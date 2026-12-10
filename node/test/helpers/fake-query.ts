@@ -27,7 +27,9 @@ export interface FakeQueryLog {
  * Stand-in for the Agent SDK query(): replies "echo: <text>"; "/compact <instructions>" and
  * "autocompact" compact like SDK 0.3.325 does (hooks, compact_boundary, context shrinks); "use <tool> <json>" calls a
  * platform tool through the real in-process MCP server; "run <command>" asks canUseTool for
- * Bash (after running the PreToolUse hooks) and reports the decision.
+ * Bash (after running the PreToolUse hooks) and reports the decision; "bg <ms>" starts a background
+ * shell (plus an ambient watcher and a background subagent that talks after the result) and, like
+ * Claude Code 2.1.325, opens a turn by itself when the shell ends <ms> later.
  */
 export function fakeQueryFactory(log: FakeQueryLog) {
   return (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query => {
@@ -173,10 +175,35 @@ class FakeQuery {
         continue;
       }
       if (text === "autocompact") await this.compaction("auto", null);
+      const bg = /^bg (\d+)$/.exec(text);
+      if (bg) {
+        this.background(Number(bg[1]), msg.uuid);
+        continue;
+      }
       const reply = await this.respond(text);
       this.push({ type: "assistant", message: { model: this.model ?? this.options.model, content: [{ type: "text", text: reply }] }, parent_tool_use_id: null, user_message_uuids: [msg.uuid], session_id: this.sid });
       this.push({ type: "result", subtype: "success", result: reply, is_error: false, num_turns: 1, duration_ms: 5, total_cost_usd: 0, usage: {}, session_id: this.sid });
     }
+  }
+
+  /** The message sequence of a background task (bg-exp-bash.log / bg-exp-agent.log, thread 155). */
+  private background(ms: number, uuid: string | undefined): void {
+    const watcher = { task_id: "w1", task_type: "monitor", description: "watch", ambient: true };
+    const shell = { task_id: "b1", task_type: "local_bash", description: "sleep; echo done" };
+    this.push({ type: "system", subtype: "background_tasks_changed", tasks: [watcher, shell], session_id: this.sid });
+    this.push({ type: "system", subtype: "task_started", task_id: "b1", description: shell.description, task_type: "local_bash", is_backgrounded: true, session_id: this.sid });
+    this.push({ type: "assistant", message: { model: this.options.model, content: [{ type: "text", text: "WAITING" }] }, parent_tool_use_id: null, user_message_uuids: [uuid], session_id: this.sid });
+    this.push({ type: "result", subtype: "success", result: "WAITING", is_error: false, num_turns: 1, duration_ms: 5, total_cost_usd: 0, usage: {}, session_id: this.sid });
+    this.push({ type: "assistant", message: { model: this.options.model, content: [{ type: "text", text: "subagent chatter" }] }, parent_tool_use_id: "toolu_agent", session_id: this.sid });
+    setTimeout(() => {
+      if (this.done) return;
+      this.push({ type: "system", subtype: "task_updated", task_id: "b1", patch: { status: "completed" }, session_id: this.sid });
+      this.push({ type: "system", subtype: "task_notification", task_id: "b1", status: "completed", output_file: "/tmp/b1.output", summary: "done", session_id: this.sid });
+      this.push({ type: "system", subtype: "background_tasks_changed", tasks: [watcher], session_id: this.sid });
+      this.push({ type: "system", subtype: "init", tools: [...(this.options.tools as string[]), "mcp__platform__complete_task"], session_id: this.sid });
+      this.push({ type: "assistant", message: { model: this.options.model, content: [{ type: "text", text: "GOT done" }] }, parent_tool_use_id: null, session_id: this.sid });
+      this.push({ type: "result", subtype: "success", result: "GOT done", is_error: false, num_turns: 1, duration_ms: 5, total_cost_usd: 0, usage: {}, session_id: this.sid });
+    }, ms);
   }
 
   /** PreCompact hooks, status compacting, compact_boundary, SessionStart(compact) hooks. */

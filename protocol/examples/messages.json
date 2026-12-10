@@ -1063,6 +1063,19 @@
   },
   {
     "v": 2,
+    "type": "session.state",
+    "id": "n_01JD3V00000000000000000BG",
+    "seq": 1869,
+    "ts": "2026-11-14T12:00:15Z",
+    "body": {
+      "session_id": "s_01JD",
+      "open_gen": 2,
+      "state": "active",
+      "background_tasks": 1
+    }
+  },
+  {
+    "v": 2,
     "type": "stream.delta",
     "id": "n_01JD3V000000000000000000N",
     "ts": "2026-11-14T12:00:15Z",

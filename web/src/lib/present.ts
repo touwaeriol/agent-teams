@@ -53,6 +53,7 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
   runs: "doing",
   merging: "doing",
   scheduled: "doing",
+  bg_tasks: "doing",
   reading: "doing",
   lead_queued: "queued",
   lead_waiting: "doing",

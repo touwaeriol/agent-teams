@@ -29,6 +29,9 @@ const USAGE_TIMEOUT_MS = 5000;
 /** How long session.context_refresh waits for getContextUsage({detail:"full"}) (token-count calls). */
 const FULL_USAGE_TIMEOUT_MS = 30_000;
 
+/** The SDK's background task messages (SDK 0.3.325): each one is activity of the session. */
+const TASK_SUBTYPES = new Set(["task_started", "task_updated", "task_progress", "task_notification", "background_tasks_changed"]);
+
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
 export interface ClaudeDriverDeps {
@@ -71,6 +74,8 @@ export class ClaudeDriver implements Driver {
   private readonly claude: ClaudeSessionOptions;
   /** A session.compact in progress: done once the /compact turn's result arrives. */
   private compacting: { done: Deferred<CompactResult>; boundary: boolean } | null = null;
+  /** Live background tasks of the CLI process (background_tasks_changed; per process, so reset on start/close). */
+  private bgTasks = 0;
 
   constructor(private readonly ctx: DriverContext, private readonly deps: ClaudeDriverDeps) {
     this.claude = ctx.spec.claude!;
@@ -81,10 +86,15 @@ export class ClaudeDriver implements Driver {
     return this.running;
   }
 
+  get background(): number {
+    return this.bgTasks;
+  }
+
   async start(): Promise<StartResult> {
     const resume = findTranscript(this.deps.claudeConfigDir, this.sdkSessionId) !== null;
     if (!resume && this.ctx.spec.resume?.sdk_session_id && this.lastTools === null) throw new ResumeFailed(`transcript ${this.sdkSessionId} not found`);
     this.closing = false;
+    this.bgTasks = 0;
     this.prompt = new AsyncQueue<SDKUserMessage>();
     this.q = (this.deps.queryFn ?? sdkQuery)({ prompt: this.prompt, options: this.options(resume) });
     void this.consume(this.q);
@@ -208,6 +218,7 @@ export class ClaudeDriver implements Driver {
     this.prompt = null;
     this.compacting?.done.resolve({ ok: false, error: "session closed" });
     this.compacting = null;
+    this.bgTasks = 0;
     this.setRunning(false);
   }
 
@@ -229,6 +240,8 @@ export class ClaudeDriver implements Driver {
 
   private async onMessage(msg: SDKMessage): Promise<void> {
     if (msg.type === "system" && msg.subtype === "init") return this.onInit(msg.tools);
+    if (msg.type === "system" && TASK_SUBTYPES.has(msg.subtype)) return this.onTask(msg);
+    if (msg.type === "assistant" && msg.parent_tool_use_id !== null) return; // a subagent's reply (a background one comes after the turn's result): not the turn's text
     if (msg.type === "system" && msg.subtype === "commands_changed") this.commandNames = sessionCommands(msg.commands).map((c) => c.name);
     if (msg.type === "system" && msg.subtype === "compact_boundary" && msg.compact_metadata.trigger === "manual" && this.compacting) this.compacting.boundary = true;
     if (msg.type === "system" && msg.subtype === "compact_boundary") this.ctx.sink.compacted?.();
@@ -277,6 +290,16 @@ export class ClaudeDriver implements Driver {
     this.waitingUuids.clear();
     this.setRunning(true);
     this.emit({ kind: "turn_started", trigger_msg_ids: triggers, tools });
+  }
+
+  /**
+   * background_tasks_changed is the full set of live tasks (REPLACE); ambient ones (watchers) are not
+   * activity. A running background task keeps the session from parking: the CLI opens a turn itself
+   * when it ends.
+   */
+  private onTask(msg: SDKMessage): void {
+    if (msg.type === "system" && msg.subtype === "background_tasks_changed") this.bgTasks = msg.tasks.filter((t) => !t.ambient).length;
+    this.ctx.sink.tasks?.();
   }
 
   private onAssistant(uuids: string[] | undefined, content: unknown): void {

@@ -45,7 +45,8 @@ func (e *Engine) lastReply(ctx context.Context, runID string) string {
 // scheduler): with no held-back message, wake-up, blocking card or waiting call pending, a run
 // that called report_result is handed in: its branch is pushed first (PushDone completes it with
 // the pushed commits), a read-only run completes at once. One that did not keeps running and is
-// reminded (remind). A failed turn is nudged once, then the run fails.
+// reminded (remind), unless it waits in a background task. A failed turn is nudged once, then
+// the run fails.
 func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, verdict string) error {
 	if !sc.Employee.IsRun() {
 		return nil
@@ -63,10 +64,13 @@ func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if waiting, err := core.RunWaiting(ctx, tx, run, sc.Session.ID); err != nil || waiting {
 		return err
 	}
-	if !reported(run) {
-		return e.remind(ctx, tx, run)
+	switch {
+	case reported(run):
+		return e.handIn(ctx, tx, run)
+	case sc.Session.BackgroundTasks > 0:
+		return nil // waits in a background task: its end opens the next turn by itself
 	}
-	return e.handIn(ctx, tx, run)
+	return e.remind(ctx, tx, run)
 }
 
 // maxReminders is how often in a row a run whose turn ended without report_result is reminded
@@ -74,7 +78,7 @@ func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 const maxReminders = 2
 
 const reminderNote = "（平台）你的回合结束了，但还没调用 report_result，run 不会因此结束。没做完就继续做；" +
-	"做完了先 git commit + push，再调用 report_result 交付。需要等待就先 schedule_create 设唤醒再结束回合。"
+	"做完了先 git commit + push，再调用 report_result 交付。需要等待就用后台任务（run_in_background，结束时会自动叫醒你），或先 schedule_create 设唤醒再结束回合。"
 
 // The count lives in the KV (like the last reply: short-lived, no column for it), written after
 // commit so a retried transaction counts once; report_result and a message reset it.

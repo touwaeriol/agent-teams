@@ -678,12 +678,13 @@ export class SessionManager implements SessionHost {
 
   /**
    * What an update's drain waits for: running git jobs, messages being delivered (downloads, waiting
-   * for a slot) and running turns. A turn waiting only on an approval or on resumable platform tools
-   * does not count: it survives a restart (the console hands the answer over as a message).
+   * for a slot), running turns and background tasks (the restart would kill them; wait_idle's deadline
+   * still bounds the wait). A turn waiting only on an approval or on resumable platform tools does not
+   * count: it survives a restart (the console hands the answer over as a message).
    */
   drainBlockers(): number {
     let n = this.d.gitRunning?.() ?? 0;
-    for (const s of this.sessions.values()) if (s.delivering > 0 || this.turnBlocksDrain(s)) n++;
+    for (const s of this.sessions.values()) if (s.delivering > 0 || s.background > 0 || this.turnBlocksDrain(s)) n++;
     return n;
   }
 

@@ -78,7 +78,7 @@ func InsertSession(ctx context.Context, tx *Tx, n NewSession) (AgentSession, err
 // generations are revoked (remote-servers.md §7.7).
 func BumpOpenGen(ctx context.Context, tx *Tx, id string) (int, error) {
 	var gen int
-	err := store.QueryRow(ctx, tx, `UPDATE at_agent_sessions SET open_gen = open_gen + 1, state = 'opening', in_turn = false WHERE id = $1
+	err := store.QueryRow(ctx, tx, `UPDATE at_agent_sessions SET open_gen = open_gen + 1, state = 'opening', in_turn = false, background_tasks = 0 WHERE id = $1
 		RETURNING open_gen`, id).Scan(&gen)
 	if err != nil {
 		return gen, MapErr(err)
@@ -110,17 +110,18 @@ func openSession(ctx context.Context, tx *Tx, id string) *gorm.DB {
 }
 
 // SetSessionState records the node-reported session state; a session that is not active runs
-// no turn. A run's session is marked in a turn with its open (orchestrator turnStarts): opening
-// and the slot wait (queued) keep the mark while the session is still opening, a turn_running
-// keeps it too.
+// no turn and no background task. A run's session is marked in a turn with its open (orchestrator
+// turnStarts): opening and the slot wait (queued) keep the mark while the session is still
+// opening, a turn_running keeps it too.
 func SetSessionState(ctx context.Context, tx *Tx, id, state string) error {
 	set := map[string]any{"state": state, "last_active_at": gorm.Expr("now()")}
 	switch state {
 	case "active", "turn_running":
 	case "opening", "queued":
 		set["in_turn"] = gorm.Expr("in_turn AND state IN ('opening','queued')")
+		set["background_tasks"] = 0
 	default:
-		set["in_turn"] = false
+		set["in_turn"], set["background_tasks"] = false, 0
 	}
 	if err := Changed(openSession(ctx, tx, id).Updates(set)); err != nil {
 		return err
@@ -129,6 +130,12 @@ func SetSessionState(ctx context.Context, tx *Tx, id, state string) error {
 		return tx.revokeSSHCerts(ctx, id, 0, "session_crashed")
 	}
 	return nil
+}
+
+// SetBackgroundTasks records how many background tasks the session's live process runs
+// (session.state background_tasks of an active or turn_running session).
+func SetBackgroundTasks(ctx context.Context, tx *Tx, id string, n int) error {
+	return openSession(ctx, tx, id).Update("background_tasks", n).Error
 }
 
 // SetInTurn records whether a turn runs in the session (turn_started / turn_ended): a project
@@ -156,7 +163,7 @@ func unackedCommands(ctx context.Context, tx *Tx, sessionID string) *gorm.DB {
 // CloseSession marks a session closed; its unacked commands are superseded, except tool
 // results queued before the close (the call that ended the thread still gets its answer).
 func CloseSession(ctx context.Context, tx *Tx, id, reason string) error {
-	err := openSession(ctx, tx, id).Updates(map[string]any{"state": "closed", "in_turn": false, "closed_at": gorm.Expr("now()"),
+	err := openSession(ctx, tx, id).Updates(map[string]any{"state": "closed", "in_turn": false, "background_tasks": 0, "closed_at": gorm.Expr("now()"),
 		"close_reason": reason}).Error
 	if err != nil {
 		return err

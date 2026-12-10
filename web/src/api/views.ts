@@ -216,6 +216,8 @@ export interface ThreadView {
   stall_nudged_at?: string | null;
   /** When the lead was still stopped after that reminder: the thread waits on the user to push it (null: not; older servers leave it out). */
   stalled_at?: string | null;
+  /** Background tasks (run_in_background) the lead's live session still runs; their end wakes the lead, the platform does not remind it meanwhile (older servers leave it out). */
+  lead_background_tasks?: number;
   /** Who handed over the brief and the user's words it came from (null: forwarded, or older threads; older servers leave it out). */
   dispatch?: ThreadDispatch | null;
   /** A session's thread (多仓库会话): its lead is the one employee the user talks to (older servers leave it out). */

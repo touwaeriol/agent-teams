@@ -268,7 +268,7 @@
 
 ### 4.7 停放（守护进程自主）
 
-空闲超过 `welcome.config.park_after_s` 且无运行中回合、无待审批、无待工具调用 → `q.close()`，发 `session.state {session_id, state:"parked"}`。下一次 `session.send` 自动 resume。设了 `max_active_sessions`（不设 = 不限）且活跃会话数达到它时，新 `session.send` 进入守护进程的等待队列，并发 `session.state {state:"queued"}`（办公室显示“排队等工位”）；需要时优先停放最久空闲的会话腾出位置。
+空闲超过 `welcome.config.park_after_s` 且无运行中回合、无后台任务、无待审批、无待工具调用 → `q.close()`，发 `session.state {session_id, state:"parked"}`。下一次 `session.send` 自动 resume。设了 `max_active_sessions`（不设 = 不限）且活跃会话数达到它时，新 `session.send` 进入守护进程的等待队列，并发 `session.state {state:"queued"}`（办公室显示“排队等工位”）；需要时优先停放最久空闲的会话腾出位置。
 
 ### 4.8 会话事件（守护进程 → 控制台，可靠，键：`session_id + event_no`）
 
@@ -300,7 +300,7 @@
 
 ### 4.9 `session.state`（守护进程 → 控制台，可靠）
 
-`{"session_id", "state": "starting|active|turn_running|parked|queued|closed|crashed", "detail"?, "cut"?}`。回合被切断后停放（排空、升级重启）时 `parked` 可带 `cut {tool, input_digest}`：中断前最后一次工具调用的名字和参数摘要（人类可读、截断到约 200 字符，不是哈希），供控制台拼续接提示；老守护进程不带。崩溃（子进程意外退出）时守护进程自动以 `resume` 重开最多 3 次（间隔 5/15/45 s），仍失败则 `crashed` + `session.event{kind:error, fatal:true}`，由控制台决定（员工 → `broken`）。
+`{"session_id", "state": "starting|active|turn_running|parked|queued|closed|crashed", "detail"?, "cut"?, "background_tasks"?}`。`background_tasks`：运行时还在跑的后台任务数（Claude 的 `run_in_background` Bash / 子 agent，按 SDK `background_tasks_changed` 的全集计，不含 ambient），不带 = 0；数目变化时守护进程在同一状态下补发一条。有后台任务的会话不停放（空闲、腾位、排空都不停，节点升级的 wait_idle 把它算作未结束的工作），任务结束时 CLI 自己开一个回合；老守护进程不带。回合被切断后停放（排空、升级重启）时 `parked` 可带 `cut {tool, input_digest}`：中断前最后一次工具调用的名字和参数摘要（人类可读、截断到约 200 字符，不是哈希），供控制台拼续接提示；老守护进程不带。崩溃（子进程意外退出）时守护进程自动以 `resume` 重开最多 3 次（间隔 5/15/45 s），仍失败则 `crashed` + `session.event{kind:error, fatal:true}`，由控制台决定（员工 → `broken`）。
 
 ### 4.10 上下文管理（`hello.features` 含 `context_usage`、`session_compact`）
 

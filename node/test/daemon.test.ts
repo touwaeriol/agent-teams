@@ -365,6 +365,40 @@ describe("daemon with a fake console", () => {
     expect(h.log.options[1]!.resume).toBe(h.log.options[0]!.sessionId);
   });
 
+  it("keeps a session with a running background task, then reports the turn the runtime opens when it ends", async () => {
+    h = await startHarness();
+    await openAndRelease("s_BG");
+    const manager = h.daemon.sessions as unknown as { parkIdle(all?: boolean): Promise<void>; drainBlockers(): number; sessions: Map<string, { idle: boolean }> };
+    h.console.command("session.send", { session_id: "s_BG", msg_id: "m_bg", text: "bg 2500" });
+    await h.console.waitType("session.event", (b) => b.kind === "turn_ended");
+    // The ambient watcher is not activity: one task, not two.
+    await h.console.waitType("session.state", (b) => b.session_id === "s_BG" && b.state === "active" && b.background_tasks === 1);
+    h.console.command("node.config", { park_after_s: 1 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await manager.parkIdle();
+    await manager.parkIdle(true); // the drain's sweep, and a max_active_sessions eviction, use the same idle check
+    expect(manager.sessions.get("s_BG")!.idle).toBe(false);
+    expect(manager.drainBlockers()).toBe(1);
+    expect(h.log.closed).toBe(0);
+
+    const before = h.console.frames.length;
+    await h.console.waitFor((f) => f.type === "session.event" && f.body.kind === "turn_ended" && h.console.frames.indexOf(f) >= before, 10_000, "turn after the task");
+    const after = h.console.frames.slice(before);
+    const started = after.find((f) => f.type === "session.event" && f.body.kind === "turn_started")!;
+    expect(started.body.trigger_msg_ids).toEqual([]);
+    expect(after.find((f) => f.type === "session.event" && f.body.kind === "text" && f.body.final)!.body.text).toBe("GOT done");
+    const states = after.filter((f) => f.type === "session.state").map((f) => [f.body.state, f.body.background_tasks]);
+    expect(states).toEqual([["active", undefined], ["turn_running", undefined], ["active", undefined]]);
+    // A background subagent's reply after the turn's result is not the turn's text.
+    expect(h.console.ofType("session.event").some((f) => f.body.text === "subagent chatter")).toBe(false);
+
+    expect(manager.sessions.get("s_BG")!.idle).toBe(true);
+    expect(manager.drainBlockers()).toBe(0);
+    await manager.parkIdle(true);
+    await h.console.waitType("session.state", (b) => b.session_id === "s_BG" && b.state === "parked");
+    expect(h.log.closed).toBe(1);
+  });
+
   it("queues sessions beyond max_active_sessions by parking the idle one", async () => {
     h = await startHarness();
     h.console.command("node.config", { max_active_sessions: 1 });

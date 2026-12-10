@@ -22,7 +22,7 @@ func (s *Store) ThreadViewsOf(ctx context.Context, q DB, ts []Thread) ([]ThreadV
 	}
 	b := viewBatch{s: s, ctx: ctx, q: q, ts: ts, vs: vs, ids: threadIDs(ts)}
 	for _, fill := range []func() error{b.parents, b.members, b.mainTasks, b.counts, b.repos, b.leadLasts,
-		b.costs, b.activity, b.dispatches, b.sessions, b.queuePositions} {
+		b.costs, b.activity, b.dispatches, b.sessions, b.leadBackground, b.queuePositions} {
 		if err := fill(); err != nil {
 			return nil, err
 		}
@@ -264,6 +264,31 @@ func (b viewBatch) sessions() error {
 	for _, s := range ss {
 		b.vs[leads[s.EmployeeID]].Session = &ThreadSession{NodeID: s.NodeID, Runtime: s.Runtime, AgentID: agents[s.EmployeeID], State: s.State,
 			Cwd: nodePath(roots, s.NodeID, s.Cwd), ContextUsed: s.ContextUsed, ContextMax: s.ContextMax}
+	}
+	return err
+}
+
+// leadBackground fills the background tasks of each lead's live sessions (members are filled).
+func (b viewBatch) leadBackground() error {
+	leads := map[string]int{} // lead employee id → view index
+	var empIDs []string
+	for i := range b.vs {
+		if l := leadOf(b.vs[i]); l != nil {
+			leads[l.ID] = i
+			empIDs = append(empIDs, l.ID)
+		}
+	}
+	if len(empIDs) == 0 {
+		return nil
+	}
+	var rows []struct {
+		EmployeeID string
+		N          int
+	}
+	err := sessions(b.ctx, b.q).Select("employee_id, sum(background_tasks) AS n").
+		Where("employee_id IN ? AND state IN ('active','turn_running') AND background_tasks > 0", empIDs).Group("employee_id").Scan(&rows).Error
+	for _, r := range rows {
+		b.vs[leads[r.EmployeeID]].LeadBackgroundTasks = r.N
 	}
 	return err
 }

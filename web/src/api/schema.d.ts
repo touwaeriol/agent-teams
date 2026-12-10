@@ -6179,6 +6179,11 @@ export interface components {
             last_activity_at: string;
             /** @description The newest deliverable the thread published (null: none) */
             latest_deliverable: components["schemas"]["DeliverableView"];
+            /**
+             * Format: int64
+             * @description Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons
+             */
+            lead_background_tasks: number;
             lead_last: components["schemas"]["LeadLast"];
             main_tasks: components["schemas"]["MainTaskView"][] | null;
             members: components["schemas"]["EmployeeBrief"][] | null;
@@ -6333,6 +6338,11 @@ export interface components {
             last_activity_at: string;
             /** @description The newest deliverable the thread published (null: none) */
             latest_deliverable: components["schemas"]["DeliverableView"];
+            /**
+             * Format: int64
+             * @description Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons
+             */
+            lead_background_tasks: number;
             lead_last: components["schemas"]["LeadLast"];
             main_tasks: components["schemas"]["MainTaskView"][] | null;
             members: components["schemas"]["EmployeeBrief"][] | null;
