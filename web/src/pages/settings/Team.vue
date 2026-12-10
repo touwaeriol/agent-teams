@@ -2,6 +2,7 @@
 // 团队岗位 (#157): the team default compaction threshold, the roles as a compact list and the open role's settings in
 // a side panel (full screen on a phone, ?role=<index>), presets and a YAML view. Roles and the team default are one
 // draft saved together by the floating bar (one PUT /api/roles).
+import Card from "@/components/app/Card.vue";
 import { $t, serverText } from "@/i18n";
 import { Plus } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -44,7 +45,7 @@ const restart = (body: Parameters<typeof teamOf>[0]) => {
   draft.value = teamOf(body);
 };
 watch(() => roles.data.value, (d) => d && !dirty.value && restart(d), { immediate: true });
-const discard = () => (roles.data.value ? restart(roles.data.value) : (draft.value = structuredClone(base.value)));
+const discard = () => (roles.data.value ? restart(roles.data.value) : (draft.value = teamOf(base.value)));
 const client = useQueryClient();
 // The draft starts again from the PUT's answer (not a later refetch): the server derived the legacy fields from the
 // agents, and a draft with stale ones would read as an older client's edit next time (roles.LegacyEdit) and lose the
@@ -147,7 +148,7 @@ function add() {
         <TeamDefaults v-model="draft.defaults" :narrow="mode !== 'wide'" />
         <div class="flex items-start gap-4">
           <RoleList class="min-w-0 flex-1" :roles="draft.roles" :mode="mode" :selected="selected" :changed="changed" :failed="failed" :defaults="draft.defaults" :windows="windows" @open="open" />
-          <aside v-if="role && wide" class="sticky top-4 max-h-[calc(100dvh-2rem)] w-[560px] shrink-0 overflow-y-auto overscroll-contain rounded-xl border bg-panel shadow-sm">
+          <Card v-if="role && wide" as="aside" class="sticky top-4 max-h-[calc(100dvh-2rem)] w-[560px] shrink-0 overflow-y-auto overscroll-contain rounded-xl p-0 shadow-sm">
             <RoleDetail
               :key="selected!"
               :role="role"
@@ -160,7 +161,7 @@ function add() {
               :dirty="changed.has(selected!)"
               @change="(p) => setRole(selected!, p)" @remove="removeRole(selected!)" @close="close"
             />
-          </aside>
+          </Card>
         </div>
       </template>
     </div>

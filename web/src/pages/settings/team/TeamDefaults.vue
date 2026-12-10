@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 团队默认 above the role list (#157): the compaction threshold a role with none inherits; empty = each runtime's own
 // default (Antigravity has none to set). Saved with the roles.
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import type { RoleDefaults } from "@/api/views";
 import StatusBadge from "@/components/common/StatusBadge.vue";
@@ -14,7 +15,7 @@ const set = (v: number | null | undefined) => (d.value = { ...d.value, compact_a
 </script>
 
 <template>
-  <section class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-panel px-4 py-3" :aria-label="$t('团队默认')" data-team-defaults>
+  <Card class="flex-row flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-4 py-3" :aria-label="$t('团队默认')" data-team-defaults>
     <span class="flex flex-col">
       <span class="text-[11px] font-medium text-muted-foreground">{{ $t("团队默认") }}</span>
       <span class="text-[13px] font-semibold">{{ $t("上下文自动压缩阈值") }}</span>
@@ -28,5 +29,5 @@ const set = (v: number | null | undefined) => (d.value = { ...d.value, compact_a
       </template>
     </span>
     <p v-if="compactProblem(d.compact_at_tokens)" class="basis-full text-xs text-destructive" role="alert">{{ compactProblem(d.compact_at_tokens) }}</p>
-  </section>
+  </Card>
 </template>

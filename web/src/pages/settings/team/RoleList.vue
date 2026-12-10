@@ -3,6 +3,7 @@
 // in order (switched off struck through, no usable node in orange), the state and the compaction threshold
 // (inherited grey, own bold, over a model's window orange). A row opens its role. `wide` while no role is open on a
 // wide screen; `narrow` beside the open role; `stack` on a phone.
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { ChevronRight } from "lucide-vue-next";
 import { computed } from "vue";
@@ -55,7 +56,7 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
 
 <template>
   <div class="flex min-w-0 flex-col gap-2">
-    <div class="overflow-hidden rounded-xl border bg-panel" role="list" :aria-label="$t('岗位列表')" data-role-list>
+    <Card as="div" class="overflow-hidden rounded-xl p-0" role="list" :aria-label="$t('岗位列表')" data-role-list>
       <div v-if="mode !== 'stack'" :class="cn(GRID[mode], 'h-9 border-b bg-raised/40 text-xs text-muted-foreground')" aria-hidden="true">
         <span>{{ $t("岗位") }}</span>
         <span>{{ mode === "wide" ? $t("Agent 方案（按顺序）") : $t("Agent 方案") }}</span>
@@ -115,7 +116,7 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
         </template>
         <ChevronRight class="ml-auto size-4 shrink-0 text-muted-foreground" />
       </button>
-    </div>
+    </Card>
     <p v-if="mode === 'wide'" class="flex justify-between gap-3 px-1 text-xs text-muted-foreground">
       <span>{{ $t("点击一行打开详情 · Agent 方案在详情里拖动排序") }}</span>
       <span>{{ $t("{n} 个岗位 · {m} 个覆盖了压缩阈值", { n: roles.length, m: overridden }) }}</span>
