@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // 团队默认 above the role list (#157): the compaction threshold a role with none inherits; empty = each runtime's own
-// default (Antigravity has none to set). Saved with the roles.
+// default (Antigravity compacts on its own; its threshold cannot be set). Saved with the roles.
 import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import type { RoleDefaults } from "@/api/views";
 import StatusBadge from "@/components/common/StatusBadge.vue";
-import { compactProblem } from "@/lib/compact";
+import { builtinCompactNote, compactProblem } from "@/lib/compact";
 import { RUNTIME_SPECS } from "@/lib/runtimes";
 import TokenInput from "./TokenInput.vue";
 
@@ -25,7 +25,7 @@ const set = (v: number | null | undefined) => (d.value = { ...d.value, compact_a
       <template v-if="narrow">{{ $t("岗位留空即继承") }}</template>
       <template v-else>
         {{ $t("岗位留空即继承；这里也留空时按各 runtime 自己的默认：") }}
-        <StatusBadge v-for="r in RUNTIME_SPECS" :key="r.id" :tone="r.compacts ? 'ok' : 'neutral'" :label="`${r.label} ${r.compacts ? $t('自动') : $t('不支持')}`" class="px-2 py-px text-[11px] font-normal" />
+        <StatusBadge v-for="r in RUNTIME_SPECS" :key="r.id" :tone="r.compacts ? 'ok' : 'neutral'" :label="`${r.label} ${r.compacts ? $t('自动') : $t('自带')}`" :title="r.compacts ? undefined : builtinCompactNote()" class="px-2 py-px text-[11px] font-normal" />
       </template>
     </span>
     <p v-if="compactProblem(d.compact_at_tokens)" class="basis-full text-xs text-destructive" role="alert">{{ compactProblem(d.compact_at_tokens) }}</p>
