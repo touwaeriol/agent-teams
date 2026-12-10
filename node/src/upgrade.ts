@@ -116,7 +116,7 @@ export class Updater {
     this.o.sessions.undrain();
     this.job = null;
     this.o.log.warn({ version: job.version, active_turns: turns }, "drain timed out; update abandoned");
-    this.o.send({ ok: false, phase: "failed", version: job.version, active_turns: turns, error: `drain_timeout: ${deadlineS} 秒后仍有 ${turns} 项工作在进行（回合、消息投递或 git 任务），已放弃本次更新，节点照常接收会话；可稍后重试，或用 mode=now 立即更新（会中断这些回合）` });
+    this.o.send({ ok: false, phase: "failed", version: job.version, active_turns: turns, error: `drain_timeout: ${deadlineS} 秒后仍有 ${turns} 项工作在进行（回合、后台任务、消息投递或 git 任务），已放弃本次更新，节点照常接收会话；可稍后重试，或用 mode=now 立即更新（会中断这些回合和后台任务）` });
   }
 
   private now(): number {

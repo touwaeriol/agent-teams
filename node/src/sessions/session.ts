@@ -110,6 +110,8 @@ export class Session implements SessionSink {
   /** The last tool call of the running turn (cleared when the turn ends). */
   cut: Cut | null = null;
   private lastEventNo = 0;
+  /** background_tasks as last sent in session.state. */
+  private sentBackground = 0;
 
   constructor(public spec: SessionOpen, private readonly host: SessionHost) {}
 
@@ -121,15 +123,26 @@ export class Session implements SessionSink {
     return this.spec.open_gen;
   }
 
-  /** Parkable: running and between turns. A process still starting is never idle (parking it kills the init). */
-  get idle(): boolean {
-    return this.state !== "starting" && !this.driver?.busy && this.host.approvals.pendingFor(this.id).length === 0 && this.host.tools.pendingFor(this.id).length === 0;
+  /** Background tasks of the runtime still running (closing the process would kill them). */
+  get background(): number {
+    return this.driver?.background ?? 0;
   }
 
+  /**
+   * Parkable: running, between turns and without background tasks. A process still starting is never
+   * idle (parking it kills the init).
+   */
+  get idle(): boolean {
+    return this.state !== "starting" && !this.driver?.busy && !this.background && this.host.approvals.pendingFor(this.id).length === 0 && this.host.tools.pendingFor(this.id).length === 0;
+  }
+
+  /** session.state; it goes out again in the same state when the background task count changed (absent = 0). */
   setState(state: State, detail?: string, cut?: Cut | null): void {
-    if (this.state === state && !detail) return;
+    const background = this.background;
+    if (this.state === state && !detail && background === this.sentBackground) return;
     this.state = state;
-    this.host.send("session.state", { session_id: this.id, open_gen: this.gen, state, ...(detail ? { detail } : {}), ...(cut ? { cut } : {}) });
+    this.sentBackground = background;
+    this.host.send("session.state", { session_id: this.id, open_gen: this.gen, state, ...(detail ? { detail } : {}), ...(cut ? { cut } : {}), ...(background ? { background_tasks: background } : {}) });
   }
 
   /** Leaves the running turn's state: state goes out with the turn's last tool call when the turn was running (cut off). */
@@ -173,6 +186,11 @@ export class Session implements SessionSink {
     this.lastActivity = Date.now();
     if (!running && this.cut && this.driver) this.forgetCut();
     this.host.onTurn(this, running);
+  }
+
+  tasks(): void {
+    this.lastActivity = Date.now();
+    this.setState(this.state);
   }
 
   toolUsed(tool: string, input: unknown): void {

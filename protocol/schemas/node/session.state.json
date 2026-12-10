@@ -50,6 +50,11 @@
           "maxLength": 400
         }
       }
+    },
+    "background_tasks": {
+      "description": "Background tasks of the runtime still running (Claude run_in_background shells and agents, ambient watchers excluded); absent = 0. The session does not park while any runs, and the runtime opens a turn itself when one ends. A change is reported with another session.state in the same state.",
+      "type": "integer",
+      "minimum": 0
     }
   }
 }

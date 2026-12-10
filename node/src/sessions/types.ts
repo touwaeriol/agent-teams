@@ -25,6 +25,8 @@ export interface SessionSink {
   compacted?(): void;
   /** A tool call started: the last one of a running turn is named when the turn is cut off (session.state cut). */
   toolUsed?(tool: string, input: unknown): void;
+  /** A background task message (task_* / background_tasks_changed): activity; Driver.background may have changed. */
+  tasks?(): void;
 }
 
 export interface DriverContext {
@@ -75,6 +77,8 @@ export interface Driver {
   setMode(change: ModeChange): Promise<ModeApplied>;
   close(): Promise<void>;
   readonly busy: boolean;
+  /** Background tasks still running between turns (Claude); the session does not park while any runs. */
+  readonly background?: number;
   /** msg_ids already present in the runtime's transcript (dedup after a daemon restart). */
   deliveredMsgIds?(msgIds: string[]): Promise<Set<string>>;
   /** Compacts the context now (session.compact); called between turns. */
