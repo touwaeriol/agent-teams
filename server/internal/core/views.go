@@ -129,6 +129,8 @@ type ThreadView struct {
 	Solo              bool             `json:"solo" doc:"The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly"`
 	Truncated         bool             `json:"truncated" doc:"Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)"`
 	Session           *ThreadSession   `json:"session" doc:"A session's (solo) employee's latest agent session on its node: working directory and context use. Null for other threads and before the employee's first session"`
+
+	LeadBackgroundTasks int `json:"lead_background_tasks" doc:"Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons"`
 }
 
 // ThreadSession is the live side of a session's employee (ThreadView.session).

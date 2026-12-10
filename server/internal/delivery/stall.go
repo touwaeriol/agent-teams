@@ -12,14 +12,14 @@ import (
 )
 
 // DefaultStallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
-// before it is reminded, and again before the coordinator is told: room for the lead's own
-// background command to call back.
+// before it is reminded, and again before the coordinator is told. A lead whose session still runs
+// background tasks is not stalled (phase bg_tasks): its runtime wakes it when they end.
 const DefaultStallGrace = 10 * time.Minute
 
 // stallNudge reminds a lead that stopped with the plan open (stallTx).
 const stallNudge = "（平台）[Thread #%d · 停住了] 你这一回合已经结束，但计划还没完成（%d/%d），也没有任何会叫醒你的东西" +
-	"（子代理、定时唤醒、等 CI 的合并、待答卡片）。后台 Bash 在回合结束后平台感知不到。" +
-	"如果在等 CI、部署等外部结果，请用 schedule_create 设定时唤醒后再结束回合；如果在等用户决定，请用 ask_user 发卡片，不要只在文字里问；否则继续推进下一步。"
+	"（子代理、后台任务、定时唤醒、等 CI 的合并、待答卡片）。" +
+	"如果在等 CI、部署等外部结果，请用后台任务（run_in_background）等，结束时会自动叫醒你，或者用 schedule_create 设定时唤醒后再结束回合；如果在等用户决定，请用 ask_user 发卡片，不要只在文字里问；否则继续推进下一步。"
 
 // stalledLead tells the coordinator (a subthread's parent lead) that a reminded lead did not move.
 const stalledLead = "讨论串 #%d 的组长停下了：计划还没完成（%d/%d），平台提醒过它继续，又过了 %d 分钟仍然没有动静，" +

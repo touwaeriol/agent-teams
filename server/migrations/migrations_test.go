@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 960 {
+	if migrations.Latest() != 970 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3923,5 +3923,35 @@ func TestThreadStallMigration(t *testing.T) {
 	}
 	if has("stall_nudged_at") || has("stalled_at") {
 		t.Fatal("stall columns left after down")
+	}
+}
+
+// TestSessionBackgroundTasksMigration: 00970 adds at_agent_sessions.background_tasks (0 for existing
+// sessions); Down drops it.
+func TestSessionBackgroundTasksMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func() bool {
+		var found bool
+		_ = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'at_agent_sessions' AND column_name = 'background_tasks')`).Scan(&found)
+		return found
+	}
+	if _, err := p.UpTo(ctx, 970); err != nil {
+		t.Fatal(err)
+	}
+	var def string
+	_ = db.QueryRow(`SELECT column_default FROM information_schema.columns WHERE table_name = 'at_agent_sessions' AND column_name = 'background_tasks'`).Scan(&def)
+	if !has() || def != "0" {
+		t.Fatalf("background_tasks missing or default %q", def)
+	}
+	if _, err := p.DownTo(ctx, 960); err != nil {
+		t.Fatal(err)
+	}
+	if has() {
+		t.Fatal("background_tasks left after down")
 	}
 }

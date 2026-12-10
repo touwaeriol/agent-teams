@@ -67,6 +67,8 @@ export type PhaseId =
   | "merging"
   /** Running, the lead has an active, enabled scheduled wake-up. */
   | "scheduled"
+  /** Running, nothing else going, the lead's session still runs background tasks (run_in_background): their end wakes it by itself. */
+  | "bg_tasks"
   /** Running, nothing else going, and the lead has not said anything yet: it is reading the brief. */
   | "reading"
   /** Running, nothing else going, the lead's session waits for a free slot on its node. */
@@ -137,7 +139,7 @@ export function pauseLine(reason: string): string {
 
 export type PhaseInput = Pick<
   ThreadView,
-  "no" | "status" | "members" | "counts" | "merge_policy" | "merge_error" | "queue_position" | "pause_reason" | "pr_number" | "reminded_at" | "lead_last" | "finish_ready_at" | "stalled_at"
+  "no" | "status" | "members" | "counts" | "merge_policy" | "merge_error" | "queue_position" | "pause_reason" | "pr_number" | "reminded_at" | "lead_last" | "finish_ready_at" | "stalled_at" | "lead_background_tasks"
 > & { pr_state?: string | null; solo?: boolean };
 
 /** The states in which a thread whose work is done waits for its lead to finish it (server core/phase.go). */
@@ -172,7 +174,8 @@ const phase = (id: PhaseId, group: ListGroupId, mark: RowMark, note: string, lab
  * active merge / CI check or a scheduled wake-up for the lead (进行中); then, with nothing else
  * going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user looks
  * at the node), queued for a slot (进行中: it comes up by itself), waiting on someone else
- * (进行中); it has not spoken yet (进行中: reading the brief); else its round ended with nothing
+ * (进行中); it waits in background tasks (进行中: their end wakes it, the platform does not remind
+ * it); it has not spoken yet (进行中: reading the brief); else its round ended with nothing
  * running: 等组长收尾 with the plan done, 进行中 while the plan is open (the platform reminds the
  * lead), 等你处理 once it stayed stopped after the reminder (stalled_at; server core/phase.go).
  * A session (solo) reads 已完成 instead when its round ended, and 已解决 when done.
@@ -211,6 +214,7 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   // user confirms it solved or goes on. Same rule as the sidebar (server sessionStatusCol) and
   // core.PhaseOf.
   if (t.solo) return phase("finished", "done", "finished", $t("做完了，等你确认是否解决"));
+  if ((t.lead_background_tasks ?? 0) > 0) return phase("bg_tasks", "active", "working", $t("组长在等后台任务，结束后会自动继续"));
   if (!t.lead_last) return phase("reading", "active", "working", $t("组长正在阅读任务"));
   if (!planOpen(t)) return phase("idle", "active", "idle", $t("组长这一轮做完了，等它收尾"));
   if (t.stalled_at) return phase("stalled", "waiting", "wait", $t("组长停下了，计划还没完成，需要你发条消息推一下"));
@@ -240,6 +244,7 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
     case "runs":
     case "merging":
     case "scheduled":
+    case "bg_tasks":
     case "lead_waiting":
       return { text: p.note, spin: true };
     case "reading":
