@@ -21,9 +21,9 @@ type RolesBody struct {
 	Roles          []store.Role           `json:"roles"`
 	Defaults       store.RoleDefaults     `json:"defaults" doc:"The user's settings for every role whose own is null"`
 	ContextWindows map[string]int         `json:"context_windows" doc:"Context window (tokens) the user's latest session of each model reported, by model id; models never run are absent (the Team page warns when a threshold exceeds a known one)"`
-	Warnings []roles.Warning        `json:"warnings"`
-	Report   []string               `json:"report,omitempty" doc:"Conversion notes (dropped v1 settings, unknown nodes)"`
-	Runtimes []runtimes.RuntimeInfo `json:"runtimes" doc:"What each runtime supports (builtin_tools reach, native skills), for the Team page's badges"`
+	Warnings       []roles.Warning        `json:"warnings"`
+	Report         []string               `json:"report,omitempty" doc:"Conversion notes (dropped v1 settings, unknown nodes)"`
+	Runtimes       []runtimes.RuntimeInfo `json:"runtimes" doc:"What each runtime supports (builtin_tools reach, native skills), for the Team page's badges"`
 }
 
 type rolesOutput struct{ Body RolesBody }

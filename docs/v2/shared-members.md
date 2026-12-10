@@ -1,6 +1,6 @@
 # 项目级共享员工与任务队列
 
-> **已被子代理取代（2026-12-05，#119）**：成员不再领任务、没有常驻会话，任务队列、领取、依赖、审查关、合并队列、共享成员切讨论串都已删除。员工和岗位只是 `spawn_agent` 的定义，编制合计 = 项目并发上限，每次 spawn 起一个独立 run。现行契约见 [subagents.md](subagents.md)。本文保留作历史；仍然有效的只有 §2 的编制模型（成员 = 项目级定义，`at_employees.thread_id = NULL`）和 §5.1 的岗位配置字段。
+> **已被子代理取代（2026-12-05，#119）**：成员不再领任务、没有常驻会话，任务队列、领取、依赖、审查关、合并队列、共享成员切讨论串都已删除。员工和岗位只是 `spawn_agent` 的定义，编制合计 = 项目并发上限，每次 spawn 起一个独立 run。现行契约见 [subagents.md](subagents.md)。本文保留作历史；仍然有效的只有 §2 的编制模型（成员 = 项目级定义，`at_employees.thread_id = NULL`）和 §5.1 的 `compact_focus`；§5.1 的 `context_limit` / `compact_*_pct` / `clear_after_tasks` 已在 #157 由单个阈值 `compact_at_tokens`（岗位覆盖 + 用户默认）取代，见 api.md RoleView 和 protocol.md §4.10。
 
 状态：设计稿（2026-11-17）；阶段 1（§2–§4、§6–§8，网页最少改动）已实现（`feat/staff-p1`），阶段 2（§5 会话管理）已实现（`feat/staff-p2`），阶段 3–4 待做。取代 architecture.md §6.1 “成员 = 讨论串 × 岗位 × count”和 §7.3 “按讨论串调度”的做法；其余章节不变。
 
@@ -150,6 +150,8 @@
 - **实现**（`scheduler/session.go`）：判断表是纯函数 `decideStep`，先看 clear（会话已收到的任务简报数 `at_agent_sessions.tasks_done` ≥ `clear_after_tasks`），再看压缩（上次回合结束记下的 `context_used`）。会话正在跑回合、还在启动或崩溃了就不动它（直接发简报）。压缩时任务停在 `claimed`（`at_tasks.compact_id`），收到 `session.compacted`（不管成功与否；守护进程等空闲最多 2 分钟、压缩最多 7 分钟，崩溃、重启、一直忙都会回 `ok: false`，见 protocol.md §4.10）或 10 分钟后再走开工前同步，同步完才发简报——两段等待串起来，每段超时按 `wait_since` 算。clear = 以 `context_clear` 关会话，简报照常投递时开新会话，`continuation` 看到这个关闭原因就在前面加 `[新会话]` 摘要（换讨论串的 `[换讨论串]` 摘要同一个函数）。旧守护进程（没有 `context_usage`）不报用量，就只按任务数 clear。
 
 ### 5.1 按岗位配置（员工模板）
+
+> #157 起已取代：阈值改为 `compact_at_tokens`（token 数，岗位覆盖 → 用户默认 → 运行时默认），下表除 `compact_focus` 外都不再读写。
 
 压缩分两种，都配在岗位模板上（`at_roles` 新列，YAML 视图 `context:` 段），项目不单独覆盖：
 

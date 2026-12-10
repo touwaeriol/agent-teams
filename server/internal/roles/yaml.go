@@ -159,8 +159,8 @@ type yamlLook struct {
 type yamlTeam struct {
 	Defaults    *yamlDefaults `yaml:"defaults,omitempty"`
 	Coordinator *yamlRole     `yaml:"coordinator,omitempty"`
-	Lead        *yamlRole  `yaml:"lead,omitempty"`
-	Members     []yamlRole `yaml:"members"`
+	Lead        *yamlRole     `yaml:"lead,omitempty"`
+	Members     []yamlRole    `yaml:"members"`
 }
 
 // yamlDefaults is the team's defaults: block (store.RoleDefaults).
