@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// One role's settings (#157), the side panel beside the list (full screen on a phone): a header (look colour, name,
-// tier, edited dot, 删除岗位, close), section tabs that jump, then 基本信息 → Agent 方案 → 自动压缩 → 服务器 → 技能 →
-// MCP → 工具 → 权限 → 高级 (folded: max turns, Codex sandbox, task kinds, what compaction keeps, look, commands).
+// One role's settings (#157), the side panel beside the list (full screen on a phone): a header (the role's look, name,
+// tier, edited dot, 删除岗位, close), the look editor (preview, random, palette, outfit, accessory), section tabs that jump, then 基本信息 → Agent 方案 → 自动压缩 → 服务器 → 技能 →
+// MCP → 工具 → 权限 → 高级 (folded: max turns, Codex sandbox, task kinds, what compaction keeps, commands).
 // Every edit is a patch of the page's draft; the floating bar saves them all.
 import { $t } from "@/i18n";
 import { MoreHorizontal, X } from "lucide-vue-next";
@@ -14,7 +14,7 @@ import Field from "@/components/common/Field.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import TagInput from "@/components/common/TagInput.vue";
 import type { OfficeLayout } from "@/office";
-import { roleAgents, type RoleAgent } from "@/lib/agents";
+import { DRAG_NOTE, roleAgents, type RoleAgent } from "@/lib/agents";
 import { noNativeSkills } from "@/lib/builtinTools";
 import { canWrite, isBuiltinRole, isPlatformOnly, isReadOnly, LEVEL, maxTurnsProblems, roleName, ruleText, runtimeCaveat, tierScope } from "@/lib/roles";
 import { serverNote, toolsRisk } from "@/lib/roleRisk";
@@ -28,6 +28,7 @@ import CompactField from "./CompactField.vue";
 import LookEditor from "./LookEditor.vue";
 import NumberInput from "./NumberInput.vue";
 import PermissionField from "./PermissionField.vue";
+import RoleAvatar from "./RoleAvatar.vue";
 import { roleReadiness } from "./team";
 
 /** agentErrors: the server's problems with the role's agents by row (agentFieldErrors); errors: with its other fields. */
@@ -90,7 +91,7 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
 <template>
   <article ref="root" class="flex min-w-0 flex-col bg-panel" :aria-label="roleName(role)" data-role-detail>
     <header class="flex items-start gap-3 px-5 pb-3 pt-4 single:px-4">
-      <span class="flex size-9 shrink-0 items-center justify-center rounded-[10px] text-sm font-semibold text-white" :style="{ background: role.look.color }">{{ roleName(role).slice(0, 1) }}</span>
+      <RoleAvatar :role="role" :layout="layout" :size="40" />
       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
         <span class="flex min-w-0 items-center gap-2">
           <span class="truncate text-base font-semibold">{{ roleName(role) }}</span>
@@ -111,6 +112,7 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
       </DropdownMenu>
       <IconButton v-if="!phone" :label="$t('关闭')" @click="emit('close')"><X /></IconButton>
     </header>
+    <LookEditor class="mx-5 mb-3 single:mx-4" :role="role" :layout="layout" @change="(look) => set({ look })" />
     <nav class="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b bg-panel px-4 pb-2 single:px-3" :aria-label="$t('岗位设置分区')">
       <button
         v-for="s in SECTIONS"
@@ -139,7 +141,7 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
       <section data-section="agents">
         <span class="flex flex-wrap items-baseline justify-between gap-2">
           <h3 :class="H">{{ $t("Agent 方案") }}</h3>
-          <span class="text-xs text-muted-foreground">{{ $t("拖动把手排序，也可在把手上按 ↑ ↓") }}</span>
+          <span class="text-xs text-muted-foreground" data-agent-drag-note>{{ DRAG_NOTE }}</span>
         </span>
         <AgentPlanList :role="role" :roles="roles" :errors="agentErrors" @change="(agents: RoleAgent[]) => set({ agents })" />
       </section>
@@ -200,7 +202,7 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
         <p v-if="runtimeCaveat(role)" :class="WARN" data-readonly-caveat>{{ runtimeCaveat(role) }}</p>
       </section>
       <section data-section="advanced">
-        <Disclosure :summary="$t('高级选项：最多回合数 · Codex 沙箱 · 压缩时保留 · 外观 · 斜杠命令')">
+        <Disclosure :summary="$t('高级选项：最多回合数 · Codex 沙箱 · 压缩时保留 · 斜杠命令')">
           <div class="grid gap-3 sm:grid-cols-2">
             <Field v-slot="{ id }" :label="$t('最多回合数')">
               <NumberInput :id="id" :model-value="role.max_turns" :placeholder="$t('运行时默认')" @update:model-value="(v) => set({ max_turns: v })" />
@@ -218,7 +220,6 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
           <Field v-slot="{ id }" :label="$t('压缩时要保留什么')" :hint="$t('拼进压缩指令，例如任务 id、分支、改过的文件、没做完的事')">
             <el-input :id="id" :model-value="role.compact_focus" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" @update:model-value="(compact_focus: string) => set({ compact_focus })" />
           </Field>
-          <LookEditor :role="role" :layout="layout" @change="(look) => set({ look })" />
           <CommandEditor :role="role" @change="set" />
         </Disclosure>
       </section>

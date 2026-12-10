@@ -19,12 +19,12 @@ import {
   MAX_AGENTS,
   moveAgent,
   newAgent,
-  orderNote,
   patchAgent,
   readinessText,
   removeAgent,
   reorderAgents,
   roleAgents,
+  scheduleNote,
   runtimeUsable,
   setAgentRuntime,
   toggleAgent,
@@ -60,7 +60,7 @@ const support = (a: RoleAgent) => {
   return level && SUPPORT[level];
 };
 const enabledCount = computed(() => list.value.filter((a) => a.enabled).length);
-const note = computed(() => orderNote(props.role.tier, enabledCount.value));
+const note = computed(() => scheduleNote(props.role.tier));
 const countLabel = computed(() =>
   enabledCount.value === list.value.length
     ? $t("共 {n} 个方案", { n: list.value.length })
@@ -94,9 +94,9 @@ function onHandleKey(e: KeyboardEvent, i: number) {
 
 <template>
   <div class="flex flex-col gap-2 text-[13px]" data-agent-plans>
-    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span>{{ $t("agent 方案") }}</span>
-      <span v-if="list.length > 1" data-agent-count>{{ countLabel }}</span>
+    <div class="flex items-start justify-between gap-3 text-xs text-muted-foreground">
+      <span class="leading-[18px]" data-agent-order-note>{{ note }}</span>
+      <span v-if="list.length > 1" class="shrink-0" data-agent-count>{{ countLabel }}</span>
     </div>
     <div class="flex flex-col gap-2" data-drag-group="agents">
     <div
@@ -182,7 +182,6 @@ function onHandleKey(e: KeyboardEvent, i: number) {
     </div>
     <span v-for="m in errors?.get(-1) ?? []" :key="m" class="text-[11px] leading-4 text-destructive" data-agent-error>{{ m }}</span>
     <span class="flex flex-wrap items-center justify-between gap-2">
-      <span v-if="note" class="text-[11px] leading-4 text-muted-foreground" data-agent-order-note>{{ note }}</span>
       <span v-if="loaded && !fresh" class="text-[11px] leading-4 text-[hsl(var(--warn))]" data-agent-no-node>{{ noNode }}</span>
       <el-button text size="small" class="!ml-auto" :disabled="list.length >= MAX_AGENTS || !fresh" :title="loaded && !fresh ? noNode : undefined" @click="add"><Plus class="mr-1 size-3.5" />{{ $t("添加方案") }}</el-button>
     </span>

@@ -76,11 +76,16 @@ export const firstIsDefault = (tier: string | undefined) => FIRST_IS_DEFAULT.has
 /** The default agent's row for the coordinator (the first enabled one), else -1. */
 export const defaultAgentIndex = (tier: string | undefined, list: RoleAgent[]) => (firstIsDefault(tier) ? list.findIndex((a) => a.enabled) : -1);
 
-/** The line under the list: what the order means for this tier ("" for one enabled agent of another tier). */
-export function orderNote(tier: string | undefined, enabled: number): string {
-  if (firstIsDefault(tier)) return $t("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
-  return enabled > 1 ? $t("新会话按用量和会话数在各方案间分摊，顺序只用于显示") : "";
-}
+/** How a tier's sessions pick among its agents (the order only breaks ties of equal load, DRAG_NOTE). */
+const SCHEDULE_NOTE: Record<string, string> = {
+  coordinator: $t("统筹用项目选定的方案（项目设置的统筹方案）；新项目默认用排第一的启用方案，之后可在项目设置或统筹输入框下方切换。"),
+  lead: $t("组长默认按负载均衡分配到启用的方案，可在讨论串里手动切换；项目也可以指定组长方案。"),
+  member: $t("成员默认按负载均衡分配到启用的方案；组长用 spawn_agent 指定 agent 或模型时，按指定的配置创建。"),
+};
+export const scheduleNote = (tier: string | undefined): string => SCHEDULE_NOTE[tier ?? ""] ?? SCHEDULE_NOTE.member!;
+
+/** What the order of the agents means for every tier. */
+export const DRAG_NOTE = $t("拖动把手排序（把手上也可按 ↑ ↓）：负载相同时靠前优先");
 
 /** Whether row i is the only enabled agent (it may be neither switched off nor removed). */
 export const lastEnabled = (list: RoleAgent[], i: number) => !!list[i]?.enabled && list.filter((a) => a.enabled).length === 1;

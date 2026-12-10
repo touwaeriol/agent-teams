@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The roles as a compact list (#157): who (look colour, name, tier, key, an orange dot when edited), the agent plans
-// in order (switched off struck through, no usable node in orange), the state and the compaction threshold
+// The roles as a compact list (#157): who (the role's look, name, tier, key, an orange dot when edited), the agent plans
+// (switched off struck through, no usable node in orange), the state and the compaction threshold
 // (inherited grey, own bold, over a model's window orange). A row opens its role. `wide` while no role is open on a
 // wide screen; `narrow` beside the open role; `stack` on a phone.
 import Card from "@/components/app/Card.vue";
@@ -12,10 +12,12 @@ import type { RoleDefaults, RoleView } from "@/api/views";
 import { agentCompact, compactProblem, effectiveThreshold, overWindow, tokenText } from "@/lib/compact";
 import { isPlatformOnly, isReadOnly, LEVEL, permissionMode, roleName } from "@/lib/roles";
 import { cn } from "@/lib/utils";
+import type { OfficeLayout } from "@/office";
+import RoleAvatar from "./RoleAvatar.vue";
 import { planSummary, roleReadiness } from "./team";
 
 export type ListMode = "wide" | "narrow" | "stack";
-const props = defineProps<{ roles: RoleView[]; mode: ListMode; selected: number | null; changed: Set<number>; failed: Set<number>; defaults: RoleDefaults; windows?: Record<string, number> | null }>();
+const props = defineProps<{ roles: RoleView[]; layout: OfficeLayout; mode: ListMode; selected: number | null; changed: Set<number>; failed: Set<number>; defaults: RoleDefaults; windows?: Record<string, number> | null }>();
 const emit = defineEmits<{ open: [i: number] }>();
 const nodes = useNodes();
 const nodeList = computed(() => (Array.isArray(nodes.data.value) ? nodes.data.value : null));
@@ -59,7 +61,7 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
     <Card as="div" class="overflow-hidden rounded-xl p-0" role="list" :aria-label="$t('岗位列表')" data-role-list>
       <div v-if="mode !== 'stack'" :class="cn(GRID[mode], 'h-9 border-b bg-raised/40 text-xs text-muted-foreground')" aria-hidden="true">
         <span>{{ $t("岗位") }}</span>
-        <span>{{ mode === "wide" ? $t("Agent 方案（按顺序）") : $t("Agent 方案") }}</span>
+        <span>{{ $t("Agent 方案") }}</span>
         <span v-if="mode === 'wide'">{{ $t("状态") }}</span>
         <span>{{ $t("压缩阈值") }}</span>
         <span />
@@ -75,7 +77,7 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
         @click="emit('open', x.i)"
       >
         <span class="flex min-w-0 items-center gap-2.5">
-          <span class="flex size-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold text-white" :style="{ background: x.r.look.color }">{{ roleName(x.r).slice(0, 1) }}</span>
+          <RoleAvatar :role="x.r" :layout="layout" :size="mode === 'stack' ? 40 : 34" />
           <span class="flex min-w-0 flex-col">
             <span class="flex min-w-0 items-center gap-1.5">
               <span class="truncate font-medium">{{ roleName(x.r) }}</span>
@@ -86,7 +88,7 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
             <span class="at-mono truncate text-[11px] text-muted-foreground">{{ x.r.role }}</span>
             <span v-if="mode === 'stack'" class="mt-0.5 flex min-w-0 flex-col gap-0.5 text-xs">
               <span class="truncate">
-                <template v-for="(p, j) in shownPlans(x.plans)" :key="j"><template v-if="j > 0"> → </template><span :class="cn('at-mono', p.off && 'text-muted-foreground line-through', p.unready && 'text-warn')">{{ p.label }}</span></template>
+                <template v-for="(p, j) in shownPlans(x.plans)" :key="j"><template v-if="j > 0"> · </template><span :class="cn('at-mono', p.off && 'text-muted-foreground line-through', p.unready && 'text-warn')">{{ p.label }}</span></template>
               </span>
               <span class="text-muted-foreground">
                 <span v-if="x.unready" class="text-warn">{{ $t("无可用节点") }}</span><template v-else>{{ $t("{on}/{n} 启用", { on: x.on, n: x.plans.length }) }}</template>
@@ -98,7 +100,7 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
         <template v-if="mode !== 'stack'">
           <span class="flex min-w-0 items-center gap-1 truncate text-xs">
             <template v-for="(p, j) in shownPlans(x.plans)" :key="j">
-              <span v-if="j > 0" class="text-muted-foreground">→</span>
+              <span v-if="j > 0" class="text-muted-foreground">·</span>
               <span :class="cn('at-mono truncate rounded bg-raised px-1.5 py-0.5', p.off && 'text-muted-foreground line-through', p.unready && 'bg-warn/10 text-warn')">{{ p.label }}</span>
             </template>
             <span v-if="x.plans.length > shownPlans(x.plans).length" class="shrink-0 text-muted-foreground">+{{ x.plans.length - shownPlans(x.plans).length }}</span>

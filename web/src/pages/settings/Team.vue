@@ -147,7 +147,7 @@ function add() {
       <template v-else>
         <TeamDefaults v-model="draft.defaults" :narrow="mode !== 'wide'" />
         <div class="flex items-start gap-4">
-          <RoleList class="min-w-0 flex-1" :roles="draft.roles" :mode="mode" :selected="selected" :changed="changed" :failed="failed" :defaults="draft.defaults" :windows="windows" @open="open" />
+          <RoleList class="min-w-0 flex-1" :roles="draft.roles" :layout="layout" :mode="mode" :selected="selected" :changed="changed" :failed="failed" :defaults="draft.defaults" :windows="windows" @open="open" />
           <Card v-if="role && wide" as="aside" class="sticky top-4 max-h-[calc(100dvh-2rem)] w-[560px] shrink-0 overflow-y-auto overscroll-contain rounded-xl p-0 shadow-sm">
             <RoleDetail
               :key="selected!"

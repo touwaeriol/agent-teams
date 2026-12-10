@@ -139,6 +139,17 @@ describe("an untouched draft", () => {
     expect(puts()).toHaveLength(0);
   });
 
+  it("shows each role's look in its row and its plans separated by ·, never as an ordered chain", async () => {
+    stub();
+    const { w } = await page();
+    await open(w, "dev"); // narrow list beside the panel
+    await w.get("[data-role-detail] button[aria-label='关闭']").trigger("click");
+    await flushPromises();
+    for (const r of ROLES) expect(w.find(`[data-role-row='${r.role}'] [data-role-avatar] svg`).exists(), r.role).toBe(true);
+    expect(w.get("[data-role-row='dev']").text()).toContain("claude·opus-5-5·codex·gpt-5.5");
+    expect(w.get("[data-role-list]").text()).not.toMatch(/→|按顺序/);
+  });
+
   it("follows the server while it has no edits", async () => {
     stub();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

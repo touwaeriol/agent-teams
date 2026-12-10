@@ -68,6 +68,17 @@ describe("RoleDetail", () => {
     expect(w.text()).not.toContain("思考强度");
   });
 
+  it("shows the role's look on top (preview, random, palette), not folded under 高级; the order note says load ties", async () => {
+    stub();
+    const w = detail(dev);
+    await flushPromises();
+    expect(w.find("header [data-role-avatar] svg").exists()).toBe(true);
+    expect(w.get("button[aria-label^='颜色 ']").element.closest("[data-section='advanced']")).toBeNull();
+    expect(w.findAll("button").some((b) => b.text() === "随机一个")).toBe(true);
+    expect(w.get("[data-agent-drag-note]").text()).toContain("负载相同时靠前优先");
+    expect(w.text()).not.toContain("按顺序");
+  });
+
   it("disables 删除岗位 for the coordinator and the lead, and lets any member (the reviewer too) be deleted", async () => {
     stub();
     for (const role of [coord, lead, dev, review]) {

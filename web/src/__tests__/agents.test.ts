@@ -11,7 +11,7 @@ import {
   newAgent,
   nodeRuntimeProblem,
   nodeUsable,
-  orderNote,
+  scheduleNote,
   readinessText,
   removeAgent,
   reorderAgents,
@@ -103,10 +103,12 @@ describe("row edits", () => {
     expect(defaultAgentIndex("coordinator", list)).toBe(0);
     expect(defaultAgentIndex("coordinator", off)).toBe(2); // fast is off too
     expect(defaultAgentIndex("member", list)).toBe(-1);
-    expect(orderNote("coordinator", 1)).toBe("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
-    expect(orderNote("lead", 2)).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
-    expect(orderNote("member", 2)).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
-    expect(orderNote("member", 1)).toBe("");
+    expect(scheduleNote("coordinator")).toContain("统筹用项目选定的方案");
+    expect(scheduleNote("lead")).toContain("组长默认按负载均衡");
+    expect(scheduleNote("lead")).toContain("讨论串里手动切换");
+    expect(scheduleNote("member")).toContain("spawn_agent 指定 agent 或模型时，按指定的配置创建");
+    expect(scheduleNote(undefined)).toBe(scheduleNote("member"));
+    for (const t of ["coordinator", "lead", "member"]) expect(scheduleNote(t)).not.toContain("按顺序");
   });
   it("never leaves no enabled agent", () => {
     const one = [a("claude", "claude"), a("codex", "codex", { enabled: false })];

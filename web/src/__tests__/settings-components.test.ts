@@ -436,7 +436,7 @@ describe("Team · role model field", () => {
     await flushPromises();
     const boxes = (await card(w, 3)).findAll<HTMLInputElement>("input[aria-label=模型]");
     expect(boxes).toHaveLength(2);
-    expect((await card(w, 3)).text()).toContain("新会话按用量和会话数在各方案间分摊");
+    expect((await card(w, 3)).text()).toContain("负载相同时靠前优先");
     await boxes[1]!.setValue("claude-sonnet-5-5");
     await boxes[1]!.trigger("keyup", { key: "Enter" });
     await flushPromises();
