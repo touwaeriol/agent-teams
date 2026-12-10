@@ -27,6 +27,7 @@ node deploy/e2e/run_forward.mjs "$S"               # coordinator forwards the us
 node deploy/e2e/run_subagents.mjs "$S"             # sub-agents: lead spawns 2 writers + 1 read-only waiter in one turn, finish refused, results once each, merge_branch × 2, open_pr, cancel_agent (haiku)
 node deploy/e2e/run_midturn.mjs "$S"               # mid-turn result delivery (#137): lead spawns a fast run + sleeps 60 s, result folds into the running turn (Claude queued_command / Codex turn/steer)
 node deploy/e2e/run_pause.mjs "$S"                 # a paused thread's sub-agent: interrupted mid-turn (no hand-in, messages held), resumed, hands in once, merged (haiku)
+node deploy/e2e/run_compact.mjs "$S"               # #157 compaction threshold: user default 500000, role big 256000, role plain empty → the Claude CLI env (/proc) has CLAUDE_CODE_AUTO_COMPACT_WINDOW 289000 / 533000, the lead 533000 (haiku, ~3 min)
 node deploy/e2e/run_attachments.mjs "$S" --old-src <old checkout>/node   # #58 attachments: multipart upload, coordinator → lead → spawn_agent run files, old daemon downgrade; --phase expire with AGENT_TEAMS_ATTACHMENT_TTL=1m (fake AI)
 node deploy/e2e/run_upgrade_resume.mjs "$S" --seed <unpacked release A> --next <release B .tgz>   # update / SIGKILL / offline mid-turn: resume, no duplicates, cred, G3 (haiku)
 # screenshots (Playwright image, NODE_PATH with the playwright package):
