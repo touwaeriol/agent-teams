@@ -188,6 +188,17 @@ describe("threadPhase", () => {
     expect(threadPhase(thread(1, { ...open, counts: counts({ main_total: 3, runs_open: 1 }), stalled_at: "x" })).id).toBe("runs");
   });
 
+  it("lead waiting in background tasks (#155): 进行中, ahead of the stall phases, until they end", () => {
+    const open = { members: [leadIdle], lead_last: replied, counts: counts({ main_total: 3, main_done: 1 }) };
+    const bg = everywhere(thread(1, { ...open, lead_background_tasks: 1, stalled_at: "2026-12-09T10:10:00Z" }));
+    expect([bg.phase, bg.group, bg.kindGroup]).toEqual(["bg_tasks", "active", "active"]);
+    expect(bg.typing).toEqual({ text: "组长在等后台任务，结束后会自动继续", spin: true });
+    expect(bg.line).toBe("组长在等后台任务，结束后会自动继续");
+    expect(threadPhase(thread(1, { ...open, lead_background_tasks: 1, lead_last: null })).id).toBe("bg_tasks");
+    expect(threadPhase(thread(1, { ...open, lead_background_tasks: 1, members: [person("lead-1", "offline")] })).id).toBe("lead_down");
+    expect(threadPhase(thread(1, { ...open, lead_background_tasks: 0, stall_nudged_at: "x" })).id).toBe("lead_idle");
+  });
+
   it("an open card the caller knows about (not yet in counts) also makes it 等你处理", () => {
     const t = thread(1, { members: [person("dev-1", "typing")] });
     expect(threadPhase(t).group).toBe("active");

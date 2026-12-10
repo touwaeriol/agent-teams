@@ -10249,6 +10249,11 @@
             "$ref": "#/components/schemas/DeliverableView",
             "description": "The newest deliverable the thread published (null: none)"
           },
+          "lead_background_tasks": {
+            "description": "Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons",
+            "format": "int64",
+            "type": "integer"
+          },
           "lead_last": {
             "$ref": "#/components/schemas/LeadLast"
           },
@@ -10484,7 +10489,8 @@
           "dispatch",
           "solo",
           "truncated",
-          "session"
+          "session",
+          "lead_background_tasks"
         ],
         "type": "object"
       },
@@ -10693,6 +10699,11 @@
           "latest_deliverable": {
             "$ref": "#/components/schemas/DeliverableView",
             "description": "The newest deliverable the thread published (null: none)"
+          },
+          "lead_background_tasks": {
+            "description": "Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons",
+            "format": "int64",
+            "type": "integer"
           },
           "lead_last": {
             "$ref": "#/components/schemas/LeadLast"
@@ -10911,7 +10922,8 @@
           "dispatch",
           "solo",
           "truncated",
-          "session"
+          "session",
+          "lead_background_tasks"
         ],
         "type": "object"
       },

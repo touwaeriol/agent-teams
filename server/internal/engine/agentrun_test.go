@@ -797,3 +797,24 @@ func TestRunReworkNeedsNewReport(t *testing.T) {
 	rt.handIn(t, "a1", "第二版")
 	rt.lead.expectSend("[Agent a1 · completed] 第二版")
 }
+
+// TestRunWaitingInBackgroundNotReminded (#155): a run's turn that ends while its session still runs
+// background tasks is no hand-in and gets no reminder (the task's end opens its next turn); without
+// them the reminder comes as before.
+func TestRunWaitingInBackgroundNotReminded(t *testing.T) {
+	rt := startLifeTeam(t, 2, nil)
+	rt.spawn(t, "实现")
+	setBackground := func(n int) {
+		sess, err := core.LiveSession(rt.w.ctx, rt.w.e.Core.Pool, rt.run(t, "a1").ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rt.inTx(t, func(tx *core.Tx, _ core.Thread) error { return core.SetBackgroundTasks(rt.w.ctx, tx, sess.ID, n) })
+	}
+	setBackground(1)
+	rt.endTurn(t, "a1")
+	rt.expectRunning(t, "a1", 0)
+	setBackground(0)
+	rt.endTurn(t, "a1")
+	rt.expectRunning(t, "a1", 1)
+}

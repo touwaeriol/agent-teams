@@ -3245,6 +3245,10 @@ export interface SessionState {
      */
     input_digest: string;
   };
+  /**
+   * Background tasks of the runtime still running (Claude run_in_background shells and agents, ambient watchers excluded); absent = 0. The session does not park while any runs, and the runtime opens a turn itself when one ends. A change is reported with another session.state in the same state.
+   */
+  background_tasks?: number;
 }
 /**
  * One line of an uploaded transcript (JSONL, oldest first). No signatures or encrypted reasoning; a tool call and its result are one tool entry.

@@ -122,6 +122,9 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 		if err := core.SetSessionState(ctx, tx, s.ID, state); err != nil {
 			return err
 		}
+		if err := setBackground(ctx, tx, s.ID, state, m.BackgroundTasks); err != nil {
+			return err
+		}
 		o.touch(tx, s.EmployeeID, "session.state:"+state)
 		if state == "crashed" {
 			return o.crashed(ctx, tx, s, m)
@@ -131,6 +134,19 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 		}
 		return nil
 	})
+}
+
+// setBackground records the background tasks a live session reports (absent: none, or an older
+// daemon); SetSessionState already cleared them for the other states.
+func setBackground(ctx context.Context, tx *core.Tx, id, state string, n *int) error {
+	if state != "active" && state != "turn_running" {
+		return nil
+	}
+	count := 0
+	if n != nil {
+		count = max(*n, 0)
+	}
+	return core.SetBackgroundTasks(ctx, tx, id, count)
 }
 
 func (o *Orchestrator) crashed(ctx context.Context, tx *core.Tx, s core.AgentSession, m *protocol.SessionState) error {

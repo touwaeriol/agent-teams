@@ -155,7 +155,7 @@ export const subthreadsOf = (threads: ThreadView[], no: number): ThreadView[] =>
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 
 /** Phases whose row line is threadPhase's note. */
-const NOTE_PHASES = new Set<PhaseId>(["tasks", "runs", "merging", "scheduled", "reading", "lead_queued", "lead_waiting", "lead_down", "finishing", "idle", "lead_idle", "stalled"]);
+const NOTE_PHASES = new Set<PhaseId>(["tasks", "runs", "merging", "scheduled", "bg_tasks", "reading", "lead_queued", "lead_waiting", "lead_down", "finishing", "idle", "lead_idle", "stalled"]);
 
 /**
  * The grey line under a title: what waits on the user; threadPhase's note while runs, merges,

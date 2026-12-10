@@ -2432,6 +2432,7 @@
   "组长合并分支": "Lead merged branch",
   "组长在等别人回复": "The lead is waiting for others to reply",
   "组长在等定时唤醒": "The lead is waiting for a scheduled wake-up",
+  "组长在等后台任务，结束后会自动继续": "The lead is waiting for background tasks and will continue automatically when they finish",
   "组长在这段时间内没有判断，请求就转给你。": "If the lead doesn't decide within this time, the request goes to you.",
   "组长拆任务时会参考这张图，遇到特殊情况可以调整，并会说明原因。": "Leads follow this chart when splitting tasks; they may adjust it for special cases and will say why.",
   "组长拆任务时会把它写进这一步的任务里。": "The lead writes this into the step's task when splitting.",

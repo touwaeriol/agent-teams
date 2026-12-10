@@ -11104,6 +11104,12 @@ func (j *SessionSetMode) UnmarshalJSON(value []byte) error {
 
 // Session lifecycle state.
 type SessionState struct {
+	// Background tasks of the runtime still running (Claude run_in_background shells
+	// and agents, ambient watchers excluded); absent = 0. The session does not park
+	// while any runs, and the runtime opens a turn itself when one ends. A change is
+	// reported with another session.state in the same state.
+	BackgroundTasks *int `json:"background_tasks,omitempty,omitzero"`
+
 	// parked after a cut turn (drain, restart): the last tool call the turn made
 	// before it was cut, so the resume prompt can name it.
 	Cut *SessionStateCut `json:"cut,omitempty,omitzero"`
@@ -11212,6 +11218,9 @@ func (j *SessionState) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.BackgroundTasks != nil && 0 > *plain.BackgroundTasks {
+		return fmt.Errorf("field %s: must be >= %v", "background_tasks", 0)
 	}
 	*j = SessionState(plain)
 	return nil

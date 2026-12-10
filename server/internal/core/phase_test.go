@@ -82,6 +82,15 @@ func TestPhaseOf(t *testing.T) {
 			"等你处理：组长停下了，计划还没完成，需要你发条消息推一下"},
 		{"stalled mark with a run going", running(func(v *ThreadView) { v.Counts.MainTotal, v.Counts.RunsOpen, v.StalledAt = 3, 1, &now }), "runs",
 			"进行中：等子代理完成（1 个在跑）"},
+		// A lead waiting in a background task (#155): its runtime wakes it, the platform stays out.
+		{"bg tasks, plan open", running(func(v *ThreadView) { v.Counts.MainTotal, v.LeadBackgroundTasks = 3, 1 }), "bg_tasks",
+			"进行中：组长在等后台任务，结束后会自动继续"},
+		{"bg tasks beat the stalled mark", running(func(v *ThreadView) { v.Counts.MainTotal, v.StalledAt, v.LeadBackgroundTasks = 3, &now, 2 }), "bg_tasks",
+			"进行中：组长在等后台任务，结束后会自动继续"},
+		{"bg tasks before reading", running(func(v *ThreadView) { v.LeadLast, v.LeadBackgroundTasks = nil, 1 }), "bg_tasks",
+			"进行中：组长在等后台任务，结束后会自动继续"},
+		{"lead offline beats bg tasks", running(func(v *ThreadView) { v.Members, v.LeadBackgroundTasks = []EmployeeBrief{lead("offline")}, 1 }), "lead_down",
+			"等你处理：组长离线：节点不在线，节点上线后才能继续"},
 		// Sessions (#53): 已完成 when the employee is not in a turn and nothing waits for the user,
 		// replied or not (the user stopped it); 已解决 once done; the rest as threads.
 		{"session replied", running(func(v *ThreadView) { v.Solo = true }), "finished", "已完成：员工这一轮做完了，等用户确认是否解决"},

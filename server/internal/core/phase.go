@@ -144,6 +144,10 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		// confirms it solved or goes on (web phase.ts, store sessionStatusCol).
 		return ph("finished", "已完成", "员工这一轮做完了，等用户确认是否解决")
 	}
+	if v.LeadBackgroundTasks > 0 {
+		// The runtime wakes the lead itself when its background task ends: nothing to remind.
+		return ph("bg_tasks", "进行中", "组长在等后台任务，结束后会自动继续")
+	}
 	if v.LeadLast == nil {
 		return ph("reading", "进行中", "组长正在阅读任务")
 	}

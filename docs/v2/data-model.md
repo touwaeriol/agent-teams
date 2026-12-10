@@ -518,6 +518,7 @@ CREATE TABLE at_agent_sessions (
   close_reason    TEXT NOT NULL DEFAULT '',        -- … | thread_done | switch_thread（项目成员换到别的讨论串）| context_clear（做满任务数或上下文太满，下一个任务开新会话）
   thread_id       TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- 00270：会话开在哪个讨论串的 worktree（讨论串结束按它关会话）
   in_turn         BOOLEAN NOT NULL DEFAULT false,  -- 00270：正在跑回合（turn_started 置位，turn_ended / 离开 active 清掉）；项目成员回合中不领别的讨论串的任务
+  background_tasks INT NOT NULL DEFAULT 0,        -- 00970：进程里还在跑的后台任务数（session.state background_tasks，离开 active/turn_running 清零）；组长有后台任务时讨论串阶段为 bg_tasks，平台不提醒
   context_used    INT,                             -- 00290：最近一个回合结束时的上下文 token 数（turn_ended.context / session.compacted）
   context_max     INT,                             -- 00290：运行时衡量用的窗口（岗位没设上限时按它算比例）
   context_detail  JSONB,                           -- 00450：最近一次 session.context 的上下文细分（ContextDetail；只有 Claude；NULL = 没报过）

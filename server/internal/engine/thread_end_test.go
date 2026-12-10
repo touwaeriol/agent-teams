@@ -836,3 +836,50 @@ func TestStallNotRemindedWhenWoken(t *testing.T) {
 		})
 	}
 }
+
+// TestStallNotRemindedWithBackgroundTasks (#155): a lead whose turn ends while its session still runs
+// a background task (session.state background_tasks) is waiting, not stalled: the count reaches the
+// thread view, the phase is bg_tasks, no reminder comes and earlier stall marks are cleared. Once
+// the node reports no task any more the last-resort reminder works as before.
+func TestStallNotRemindedWithBackgroundTasks(t *testing.T) {
+	tm := startTeam(t)
+	tm.w.e.Delivery.StallGrace = 300 * time.Millisecond
+	handIn(tm.dev, "做完了")
+	tm.lead.expectSend("[Agent a1 · completed]")
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_threads").Where("id = ?", tm.thread.ID).Update("stall_nudged_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	gen := protocol.OpenGen(tm.lead.gen)
+	state := func(s protocol.SessionStateState, bg *int) {
+		tm.lead.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(tm.lead.session), OpenGen: &gen, State: s, BackgroundTasks: bg})
+	}
+	one := 1
+	turnStarted(tm.lead)
+	state("turn_running", &one) // run_in_background started in the turn
+	tm.lead.event("text", func(e *protocol.SessionEvent) {
+		reply, final := "CI 在后台跑，结束后继续", true
+		e.Text, e.Final = &reply, &final
+	})
+	turnEnded(tm.lead, 0, 1, 1)
+	state("active", &one)
+	view := func() core.ThreadView {
+		th, err := core.ThreadByID(tm.w.ctx, tm.w.e.Core.Pool, tm.thread.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := tm.w.e.Core.ThreadViewOf(tm.w.ctx, tm.w.e.Core.Pool, th)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	eventually(t, "background task in the view", func() bool { v := view(); return v.LeadBackgroundTasks == 1 && core.PhaseOf(v).ID == "bg_tasks" })
+	eventually(t, "stall mark cleared", func() bool { return view().StallNudgedAt == nil })
+	time.Sleep(1200 * time.Millisecond)
+	if n := countMessages(t, tm.w, tm.thread.ID, "（平台）[Thread #1 · 停住了]%"); n != 0 {
+		t.Fatalf("reminded %d times while the background task ran", n)
+	}
+	state("active", nil) // the task ended (the runtime's own turn is not modelled here)
+	eventually(t, "no background task", func() bool { return view().LeadBackgroundTasks == 0 })
+	tm.lead.expectSend("（平台）[Thread #1 · 停住了]")
+}
