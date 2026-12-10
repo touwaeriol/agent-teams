@@ -4,6 +4,7 @@ import { MODEL_FORMAT_HINT, validModel } from "./models";
 import { unfit } from "./commands";
 import type { RoleView } from "@/api/views";
 import { roleAgents } from "./agents";
+import { compactProblem } from "./compact";
 import { roleRuntimes, runtimeLabel, runtimeSpec, type Runtime } from "./runtimes";
 
 export const LEVEL: Record<RoleView["tier"], { label: string; bg: string; fg: string }> = {
@@ -132,86 +133,20 @@ export const ROLE_KEY = /^[a-z][a-z0-9-]{0,23}$/;
 /** What a writing member's compaction keeps by default (server roles.DevFocus). */
 export const DEV_FOCUS = $t("保留当前任务 id、分支、改过的文件、做过的决定、还没做完的事和已知的坑");
 
-export type ContextFields = Pick<RoleView, "context_limit" | "compact_between_pct" | "compact_in_task_pct" | "clear_after_tasks" | "compact_focus">;
-
-/** Session-management defaults by kind of role (shared-members.md §5.1; server roles.ContextDefaults). */
-export function contextDefaults(r: Pick<RoleView, "tier" | "read_only">): ContextFields {
-  const none = { context_limit: null, compact_between_pct: null, clear_after_tasks: null, compact_focus: "" };
-  if (r.tier !== "member") return { ...none, compact_in_task_pct: 70 };
-  if (isReadOnly(r)) return { ...none, compact_in_task_pct: 80, clear_after_tasks: 1 };
-  return { context_limit: null, compact_between_pct: 60, compact_in_task_pct: 80, clear_after_tasks: 8, compact_focus: DEV_FOCUS };
-}
-
-/** Smallest context limit (server roles.MinContextLimit): a session starts with 15–25K, Claude compacts by window − 33K. */
-export const MIN_CONTEXT_LIMIT = 100_000;
-
-/** Claude's measured autocompact margins (shared-members.md §5.2): window clamped to 100K–1M, never later than window − 20K − 13K. */
-const CLAUDE_WINDOW = { min: 100_000, max: 1_000_000, margin: 33_000 };
-
-/** "360K" */
-export function kTokens(n: number): string {
-  return `${Math.round(n / 1000)}K`;
-}
-
-/** The token counts the role's percentages come to ("360K"), or null without a limit. */
-export function contextTokens(limit: number | null | undefined, pct: number | null | undefined): string | null {
-  if (!limit || !pct) return null;
-  return kTokens((limit * pct) / 100);
-}
-
-export interface Threshold {
-  tokens: number;
-  /** Claude compacts no later than window − 33K: the role's target was above it. */
-  cappedAt?: number;
-}
-
-/**
- * When the runtime compacts by itself during a task: limit × in-task pct; Claude never later than
- * its window − 33K (window = the limit clamped to 100K–1M). Null without a limit or pct.
- */
-export function inTaskThreshold(r: Pick<RoleView, "runtime" | "context_limit" | "compact_in_task_pct">): Threshold | null {
-  if (!r.context_limit || !r.compact_in_task_pct) return null;
-  const tokens = (r.context_limit * r.compact_in_task_pct) / 100;
-  if (r.runtime !== "claude") return { tokens };
-  const latest = Math.min(CLAUDE_WINDOW.max, Math.max(CLAUDE_WINDOW.min, r.context_limit)) - CLAUDE_WINDOW.margin;
-  return tokens > latest ? { tokens: latest, cappedAt: latest } : { tokens };
-}
-
-/** One line on a threshold: "，即 480K" or the capped value with why. */
-export function thresholdText(t: Threshold | null): string {
-  if (!t) return "";
-  if (t.cappedAt) return $t("，即 {tokens}（Claude 最晚在窗口 − 33K 时压缩，按 {cappedAt} 封顶）", { tokens: kTokens(t.tokens), cappedAt: kTokens(t.cappedAt) });
-  return $t("，即 {tokens}", { tokens: kTokens(t.tokens) });
-}
-
-const CONTEXT_KEYS = ["context_limit", "compact_between_pct", "compact_in_task_pct", "clear_after_tasks", "compact_focus"] as const;
-
-/** Whether the role's context settings are its kind's defaults (not edited). */
-export function hasContextDefaults(r: ContextFields, kind: Pick<RoleView, "tier" | "read_only">): boolean {
-  const d = contextDefaults(kind);
-  return CONTEXT_KEYS.every((k) => (r[k] ?? null) === (d[k] ?? null));
-}
-
-/** Problems of the context settings (mirrors server roles.contextChecks). */
-export function contextProblems(r: RoleView): string[] {
-  const out: string[] = [];
-  const whole = (v: number | null | undefined) => v == null || Number.isInteger(v);
-  const pct = (v: number | null | undefined) => v != null && (v < 1 || v > 100 || !Number.isInteger(v));
-  if (!whole(r.context_limit) || !whole(r.clear_after_tasks)) out.push($t("{r} 的上下文上限和连续任务数要填整数", { r: roleName(r) }));
-  if (r.context_limit != null && r.context_limit < MIN_CONTEXT_LIMIT) out.push($t("{r} 的上下文上限至少 100000 token", { r: roleName(r) }));
-  if (pct(r.compact_between_pct) || pct(r.compact_in_task_pct)) out.push($t("{r} 的压缩比例要是 1–100 之间的整数", { r: roleName(r) }));
-  if (r.clear_after_tasks != null && r.clear_after_tasks < 0) out.push($t("{r} 的连续任务数不能是负数", { r: roleName(r) }));
-  return out;
-}
-
 /** Problems of max_turns (server roles.validateOne: an integer, at least 1; empty = the runtime's default). */
 export function maxTurnsProblems(r: RoleView): string[] {
   const v = r.max_turns;
   return v == null || (Number.isInteger(v) && v >= 1) ? [] : [$t("{r} 的最多回合数要是至少 1 的整数", { r: roleName(r) })];
 }
 
-/** What the edit dialog checks before 确定 hands the role back (the page checks the list as a whole). */
-export const dialogProblems = (r: RoleView): string[] => [...maxTurnsProblems(r), ...contextProblems(r)];
+/** The compaction threshold's problem, named after the role (compactProblem). */
+export function thresholdProblems(r: RoleView): string[] {
+  const p = compactProblem(r.compact_at_tokens);
+  return p ? [$t("{r} 的压缩阈值：{p}", { r: roleName(r), p })] : [];
+}
+
+/** A role's own field problems (each also shows next to its field). */
+export const fieldProblems = (r: RoleView): string[] => [...maxTurnsProblems(r), ...thresholdProblems(r)];
 
 /** A number field's text as a value: empty = null, anything else Number (NaN when not a number, which the problems flag). */
 export const numberOf = (v: string): number | null => (v.trim() === "" ? null : Number(v));
@@ -223,7 +158,7 @@ export interface RoleErrors {
   other: string[];
 }
 
-/** The server's field problems of PUT /api/roles (paths like roles[2].context_limit) grouped by role. */
+/** The server's field problems of PUT /api/roles (paths like roles[2].compact_at_tokens) grouped by role. */
 export function roleErrors(fields: { path?: string; message: string }[]): RoleErrors {
   const out: RoleErrors = { roles: new Map(), other: [] };
   for (const f of fields) {
@@ -236,7 +171,6 @@ export function roleErrors(fields: { path?: string; message: string }[]): RoleEr
 
 export function newRole(list: RoleView[], color: string): RoleView {
   return {
-    ...contextDefaults({ tier: "member", read_only: null }),
     id: "",
     tier: "member",
     role: nextRoleKey(list),
@@ -264,6 +198,8 @@ export function newRole(list: RoleView[], color: string): RoleView {
     commands: [],
     look: { color, outfit: "tee", accessory: "none", hair: null },
     sort: list.length,
+    compact_at_tokens: null,
+    compact_focus: DEV_FOCUS,
   };
 }
 
@@ -292,7 +228,7 @@ export function roleProblems(list: RoleView[]): string[] {
     if (keys.indexOf(k) !== i) problems.push($t("岗位键“{k}”重复了", { k }));
   });
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));
-  list.forEach((r) => problems.push(...dialogProblems(r)));
+  list.forEach((r) => problems.push(...fieldProblems(r)));
   list.filter((r) => roleAgents(r).some((a) => !validModel(a.model ?? ""))).forEach((r) => problems.push($t("{r} 的{MODEL_FORMAT_HINT}", { r: roleName(r), MODEL_FORMAT_HINT })));
   return problems;
 }

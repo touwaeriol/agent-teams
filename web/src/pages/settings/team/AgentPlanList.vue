@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A role's agent configurations (#70): one row each with runtime, model, candidate nodes and an
+// A role's agent configurations (#70): one row each with runtime, model, effort (#157; empty = the role's), candidate nodes and an
 // on/off switch, reordered by dragging its handle (touch: long press; keyboard: arrow keys on the handle)
 // or removed; "添加方案" appends one. For the lead and the coordinator the first enabled row is the default (#143). The same runtime may appear
 // in several rows (Claude with opus on node A, with sonnet on node B). Each row says how many of
@@ -31,8 +31,9 @@ import {
   type RoleAgent,
 } from "@/lib/agents";
 import { SUPPORT } from "@/lib/builtinTools";
+import { effortChoices, effortLabel } from "@/lib/projectSettings";
 import { useDragSort } from "@/lib/dragSort";
-import { RUNTIME_SPECS, type Runtime } from "@/lib/runtimes";
+import { RUNTIME_SPECS, runtimeLabel, type Runtime } from "@/lib/runtimes";
 import { toast } from "@/lib/toast";
 import NodePicker from "./NodePicker.vue";
 import RoleModelSelect from "./RoleModelSelect.vue";
@@ -66,6 +67,9 @@ const countLabel = computed(() =>
     : $t("已启用 {on}/{n} 个方案", { on: enabledCount.value, n: list.value.length }),
 );
 const noNode = $t("没有可用节点，先让节点上线并安装、登录 agent");
+// Each agent's own effort; empty shows the role's (the old single setting) without writing it into the agent.
+const efforts = (a: RoleAgent) => effortChoices(a.runtime).filter((e) => e.value);
+const inherited = computed(() => (props.role.effort ? $t("继承 {e}", { e: effortLabel(props.role.effort) }) : $t("默认 effort")));
 const keepOne = () => toast.info($t("至少要启用一个 agent 方案"));
 
 const set = (next: RoleAgent[] | null) => (next ? emit("change", next) : keepOne());
@@ -115,7 +119,7 @@ function onHandleKey(e: KeyboardEvent, i: number) {
         <GripVertical class="size-4" :stroke-width="1.8" />
       </button>
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-      <div class="grid grid-cols-1 items-center gap-2 min-[480px]:grid-cols-[8rem_minmax(0,1fr)]">
+      <div class="grid grid-cols-1 items-center gap-2 min-[480px]:grid-cols-[8rem_minmax(0,1fr)_7rem]">
         <el-select
           :model-value="a.runtime"
           class="at-select-36 at-text-13"
@@ -130,6 +134,19 @@ function onHandleKey(e: KeyboardEvent, i: number) {
           </el-option>
         </el-select>
         <RoleModelSelect :runtime="a.runtime" :roles="roles" :model-value="a.model ?? ''" @update:model-value="(model: string) => patch(i, { model })" />
+        <el-select
+          v-if="efforts(a).length"
+          :model-value="a.effort || undefined"
+          clearable
+          class="at-select-36 at-text-13"
+          :placeholder="inherited"
+          :aria-label="$t('方案 {n} 的 effort', { n: i + 1 })"
+          data-agent-effort
+          @update:model-value="(effort?: string) => patch(i, { effort: effort || undefined })"
+        >
+          <el-option v-for="e in efforts(a)" :key="e.value" :value="e.value" :label="e.label" />
+        </el-select>
+        <span v-else class="px-1 text-xs text-muted-foreground" :title="$t('{rt} 没有岗位级 effort，只能在会话里选', { rt: runtimeLabel(a.runtime) })">—</span>
       </div>
       <div class="flex min-w-0 items-center gap-1">
         <NodePicker class="min-w-0 flex-1" :runtime="a.runtime" :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />

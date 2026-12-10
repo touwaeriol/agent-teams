@@ -46,9 +46,9 @@ export function newAgent(nodes: NodeState[]): RoleAgent | null {
 /** The list with row i patched. */
 export const patchAgent = (list: RoleAgent[], i: number, patch: Partial<RoleAgent>): RoleAgent[] => list.map((a, j) => (j === i ? { ...a, ...patch } : a));
 
-/** The list with row i switched to runtime: a model is per runtime, so a changed runtime clears it. */
+/** The list with row i switched to runtime: model and effort are per runtime, so a changed runtime clears them. */
 export const setAgentRuntime = (list: RoleAgent[], i: number, runtime: Runtime): RoleAgent[] =>
-  list[i]?.runtime === runtime ? list : patchAgent(list, i, { runtime, model: "" });
+  list[i]?.runtime === runtime ? list : patchAgent(list, i, { runtime, model: "", effort: undefined });
 
 /** The list with row i moved by delta (-1 up, 1 down); unchanged at the ends. */
 export function moveAgent(list: RoleAgent[], i: number, delta: number): RoleAgent[] {
