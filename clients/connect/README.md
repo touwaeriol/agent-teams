@@ -21,7 +21,7 @@
 | --- | --- |
 | `getState()` | 返回 `{ server }`（保存的服务器，没有时 null） |
 | `probe(origin)` | 从页面外请求 `<origin>/healthz`（不受 CORS 限制），返回 `{ status, body, url }`（`url` = 跟随重定向后的地址）或 `{ error }` |
-| `open(origin)` | 保存为唯一的服务器并打开；换了服务器时先清掉旧服务器的 cookie 和缓存 |
+| `open(origin)` | 保存为唯一的服务器并打开：同一服务器回到离开站点时的页面；换了服务器时先清掉旧服务器的 cookie、缓存和记下的页面，打开新服务器首页 |
 | `showConnect()` | 打开服务器页（“更换服务器”） |
 | `getInfo()` | `{ version, webVersion?, updates, status? }`，`webVersion` 是手机包内置网页的版本（SPA 启动时用 `setWebVersion` 报给宿主），`status` 是后台下载的当前状态（同 `onUpdateStatus`），`updates` = `auto`（桌面：自己下载安装）/ `notify`（没签名的 Mac 包：提示并给下载链接）/ `android`（安卓：检查更新后下载 APK，校验后“立即安装”交给系统安装器，见 `mobile/README.md`）/ `store`（iOS：App Store / TestFlight 更新，只显示版本号）/ `none`（开发版） |
 | `getSettings()` / `setSettings(s)` | 客户端设置，目前只有 `{ autoUpdate }`（默认开） |
