@@ -27,7 +27,7 @@ function plugin(methods = {}) {
   return p;
 }
 
-function load(plugins, store = {}, { platform = "android", pathname = "/index.html", dark, intervals = [] } = {}) {
+function load(plugins, store = {}, { platform = "android", pathname = "/index.html", search = "", hash = "", session = {}, dark, intervals = [] } = {}) {
   const win = new EventTarget();
   const style = new Map();
   Object.assign(win, {
@@ -38,13 +38,21 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
     AgentTeamsBuild: { version: "1.2.3" },
   });
   const replaced = [];
+  const pushed = [];
+  const docListeners = {};
   const events = [];
   win.addEventListener("agentteams:display", () => events.push(plain(win.agentTeamsHost.display())));
   const context = {
     window: win,
-    document: { documentElement: { style: { setProperty: (k, v) => style.set(k, v) } } },
+    document: {
+      documentElement: { style: { setProperty: (k, v) => style.set(k, v) } },
+      visibilityState: "visible",
+      addEventListener: (event, fn) => (docListeners[event] ??= []).push(fn),
+    },
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v), removeItem: (k) => delete store[k] },
-    location: { pathname, search: "", replace: (url) => replaced.push(url) },
+    sessionStorage: { getItem: (k) => session[k] ?? null, setItem: (k, v) => (session[k] = v) },
+    history: { replaceState: (_s, _t, url) => pushed.push(url) },
+    location: { pathname, search, hash, replace: (url) => replaced.push(url) },
     URLSearchParams,
     Event,
     setTimeout,
@@ -54,7 +62,12 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
   if (dark) win.matchMedia = () => dark;
   vm.runInNewContext(source, context);
   const host = win.agentTeamsHost;
-  return { host, win, display: () => plain(host.display()), events, style, store, replaced };
+  /** The app goes to the background. */
+  const hide = () => {
+    context.document.visibilityState = "hidden";
+    (docListeners.visibilitychange ?? []).forEach((fn) => fn());
+  };
+  return { host, win, display: () => plain(host.display()), events, style, store, session, replaced, pushed, hide };
 }
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -503,4 +516,45 @@ test("showSettings opens 更新与版本, checking right away when asked", () =>
   host.showSettings();
   host.showSettings({ check: true });
   assert.deepEqual(replaced, ["/settings.html", "/settings.html?check=1"]);
+});
+
+const A = "https://a.example";
+const onServer = (origin) => ({ "agentTeams.server": JSON.stringify({ server: origin }) });
+
+test("返回 from 设置 or 更换服务器 goes back to the SPA page it left on the same server", async () => {
+  const store = onServer(A);
+  const thread = { pathname: "/projects/p1/threads/3", search: "?tab=files", hash: "#m42" };
+  load({}, store, thread).host.showSettings({ check: true });
+  const settings = load({}, store, { pathname: "/settings.html" });
+  await settings.host.open(A);
+  assert.deepEqual(settings.replaced, ["/projects/p1/threads/3?tab=files#m42"]);
+
+  load({}, store, { pathname: "/projects/p2" }).host.showConnect();
+  const connect = load({}, store, { pathname: "/connect.html", search: "?switch=1" });
+  await connect.host.open(A);
+  assert.deepEqual(connect.replaced, ["/projects/p2"]);
+});
+
+test("changing the server starts at its home and forgets the old page", async () => {
+  const store = onServer(A);
+  load({}, store, { pathname: "/projects/p1" }).host.showConnect();
+  const connect = load({}, store, { pathname: "/connect.html", search: "?switch=1" });
+  await connect.host.open("https://b.example");
+  assert.deepEqual(connect.replaced, ["/"]);
+  assert.equal(store["agentTeams.lastPage"], undefined);
+});
+
+test("a cold start at home opens the page left in the background; reloads and local pages do not", () => {
+  const store = onServer(A);
+  load({}, store, { pathname: "/projects/p1/threads/3" }).hide();
+  const cold = load({}, store, { pathname: "/" });
+  assert.deepEqual(cold.pushed, ["/projects/p1/threads/3"]);
+  // A reload in the same WebView session (language switch, stale chunk) stays where it is.
+  assert.deepEqual(load({}, store, { pathname: "/", session: cold.session }).pushed, []);
+  // Another server's saved page is not used.
+  assert.deepEqual(load({}, onServer("https://b.example"), { pathname: "/" }).pushed, []);
+  // Hiding a local page saves nothing.
+  const empty = onServer(A);
+  load({}, empty, { pathname: "/settings.html" }).hide();
+  assert.equal(empty["agentTeams.lastPage"], undefined);
 });

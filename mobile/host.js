@@ -62,8 +62,55 @@
     }
   }
 
+  // The SPA page to come back to ({ server, path }): saved when the SPA goes to the background or opens the
+  // settings / server page; 返回 to the same server and the next cold start open it again, another server
+  // starts at home.
+  var LAST_PAGE_KEY = "agentTeams.lastPage";
+  var STARTED_KEY = "agentTeams.started";
+
+  function rememberPage() {
+    var srv = server();
+    var path = safeNotificationUrl(location.pathname + location.search + location.hash);
+    if (localPage || !srv || !path) return;
+    try {
+      localStorage.setItem(LAST_PAGE_KEY, JSON.stringify({ server: srv, path: path }));
+    } catch (e) {
+      // 返回 then starts at home.
+    }
+  }
+
+  function forgetPage() {
+    try {
+      localStorage.removeItem(LAST_PAGE_KEY);
+    } catch (e) {
+      // lastPage() checks the server anyway.
+    }
+  }
+
+  /** The page saved for the current server, else null. */
+  function lastPage() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(LAST_PAGE_KEY) || "null");
+      return saved && saved.server === server() ? safeNotificationUrl(saved.path) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Cold start (the first SPA load of this WebView session) at home: the router starts on the saved page instead. */
+  function resumeOnStart() {
+    try {
+      if (sessionStorage.getItem(STARTED_KEY)) return;
+      sessionStorage.setItem(STARTED_KEY, "1");
+    } catch (e) {
+      return;
+    }
+    var path = lastPage();
+    if (path && location.pathname === "/" && !location.search && !location.hash) history.replaceState(null, "", path);
+  }
+
   function goApp() {
-    location.replace("/");
+    location.replace(lastPage() || "/");
   }
 
   // Native extras for the SPA (web/src/lib/host.ts): the status bar follows the theme, haptics, and
@@ -620,6 +667,7 @@
       var switched = previous !== next;
       if (switched) {
         saveAuth(null, null);
+        forgetPage();
         clearSiteCache();
       }
       var clearCookies = previous && switched && plugins.CapacitorCookies ? Promise.resolve(plugins.CapacitorCookies.clearCookies({ url: previous })).catch(quiet) : Promise.resolve();
@@ -629,10 +677,12 @@
       });
     },
     showConnect: function () {
+      rememberPage();
       location.replace("/connect.html?switch=1");
     },
     /** Client settings (更新与版本); { check: true } checks for updates right away. */
     showSettings: function (opts) {
+      rememberPage();
       location.replace("/settings.html" + (opts && opts.check ? "?check=1" : ""));
     },
     /** Local SPA home for offline retry. */
@@ -663,6 +713,15 @@
     };
     if (darkScheme.addEventListener) darkScheme.addEventListener("change", followScheme);
     followScheme();
+  }
+
+  if (!localPage) {
+    resumeOnStart();
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") rememberPage();
+      });
+    }
   }
 
   var onConnectPage = /\/connect\.html$/.test(location.pathname);
