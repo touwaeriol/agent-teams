@@ -1,4 +1,4 @@
-// The shapes the settings page sees about client updates. Pure: updateState.test.ts.
+// The shapes the settings page and the menu's 检查更新… dialog see about client updates. Pure: updateState.test.ts.
 
 export type CheckResult =
   | { state: "latest"; version: string }
@@ -52,4 +52,26 @@ export function nextStatus(s: UpdateStatus, e: UpdateEvent): UpdateStatus {
   if (e.type === "downloading") return s.state === "downloading" && s.version === e.version ? s : { state: "downloading", version: e.version };
   if (s.state !== "downloading") return s;
   return e.type === "progress" ? { ...s, progress: progressOf(e) } : { state: "failed", version: s.version, message: e.message };
+}
+
+/** What a button of the update dialog does besides closing it. */
+export type UpdateAction = "install" | "openDownload";
+
+/** The native message box for the menu's 检查更新…: the window stays on its page. */
+export interface UpdateDialog {
+  type: "info" | "error";
+  message: string;
+  detail: string;
+  buttons: { label: string; action?: UpdateAction }[];
+}
+
+const OK = [{ label: "好" }];
+
+/** The dialog for one manual check result (`current`: this build's version). */
+export function updateDialog(r: CheckResult, current: string): UpdateDialog {
+  if (r.state === "error") return { type: "error", message: "检查更新失败", detail: r.message, buttons: OK };
+  if (r.state === "latest") return { type: "info", message: "已是最新版本", detail: `当前版本 ${current}。`, buttons: OK };
+  if (r.downloaded) return { type: "info", message: `新版本 ${r.version} 已下载好`, detail: "重启后即完成更新。", buttons: [{ label: "立即重启", action: "install" }, { label: "稍后" }] };
+  if (r.downloading) return { type: "info", message: `发现新版本 ${r.version}`, detail: "正在后台下载，下载好后菜单里的「检查更新…」会变成「重启以更新」。", buttons: OK };
+  return { type: "info", message: `发现新版本 ${r.version}`, detail: `当前版本 ${current}，这个版本需要到下载页手动安装。`, buttons: r.url ? [{ label: "打开下载页", action: "openDownload" }, { label: "稍后" }] : OK };
 }
