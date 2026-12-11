@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkResult, formatBytes, nextStatus, progressOf, type UpdateStatus } from "./updateState";
+import { checkResult, formatBytes, nextStatus, progressOf, updateDialog, type UpdateStatus } from "./updateState";
 
 describe("checkResult", () => {
   const url = "https://github.com/x/releases";
@@ -50,5 +50,27 @@ describe("nextStatus", () => {
     expect(nextStatus(ready, { type: "error", message: "x" })).toBe(ready);
     expect(nextStatus(ready, { type: "downloading", version: "0.2.3" })).toBe(ready);
     expect(nextStatus(ready, { type: "downloaded", version: "0.2.3" })).toEqual({ state: "downloaded", version: "0.2.3" });
+  });
+});
+
+describe("updateDialog", () => {
+  const actions = (d: ReturnType<typeof updateDialog>) => d.buttons.map((b) => b.action ?? null);
+  it("says the build is up to date", () => {
+    const d = updateDialog({ state: "latest", version: "2.1.8" }, "2.1.8");
+    expect(d).toMatchObject({ type: "info", message: "已是最新版本", detail: "当前版本 2.1.8。" });
+    expect(actions(d)).toEqual([null]);
+  });
+  it("offers 立即重启 once downloaded, and only tells while downloading", () => {
+    expect(actions(updateDialog({ state: "available", version: "2.2.0", downloaded: true }, "2.1.8"))).toEqual(["install", null]);
+    const d = updateDialog({ state: "available", version: "2.2.0", downloading: true }, "2.1.8");
+    expect(d.message).toBe("发现新版本 2.2.0");
+    expect(d.detail).toContain("重启以更新");
+    expect(actions(d)).toEqual([null]);
+  });
+  it("links to the download page when the build cannot install", () => {
+    expect(actions(updateDialog({ state: "available", version: "2.2.0", url: "https://x/releases" }, "2.1.8"))).toEqual(["openDownload", null]);
+  });
+  it("shows the error", () => {
+    expect(updateDialog({ state: "error", message: "net::ERR_INTERNET_DISCONNECTED" }, "2.1.8")).toMatchObject({ type: "error", message: "检查更新失败", detail: "net::ERR_INTERNET_DISCONNECTED" });
   });
 });

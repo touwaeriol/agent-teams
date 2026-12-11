@@ -1,7 +1,9 @@
-// The one saved server (userData/servers.json) and the client settings (userData/settings.json).
+// The one saved server (userData/servers.json), the client settings (userData/settings.json) and
+// the site page to come back to (userData/last-page.json, lastPage.ts).
 // normalizeState / normalizeSettings make sure only a bare http(s) origin ever reaches the window or
 // the permission checks.
 import { jsonStore } from "./jsonStore";
+import { normalizeLastPage } from "./lastPage";
 import { servers } from "./servers";
 
 export interface ClientSettings {
@@ -29,3 +31,4 @@ export const normalizeAuth = (raw: unknown): StoredAuth => {
 export const serverStore = jsonStore("servers.json", servers.normalizeState);
 export const settingsStore = jsonStore("settings.json", normalizeSettings);
 export const authStore = jsonStore("auth.json", normalizeAuth);
+export const lastPageStore = jsonStore("last-page.json", normalizeLastPage);

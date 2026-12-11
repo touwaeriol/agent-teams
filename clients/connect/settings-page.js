@@ -3,7 +3,7 @@
 // host.getInfo().updates: "auto" (downloads and installs itself), "notify" (says there is a new
 // version and links to it), "android" (the Android app: downloads the APK, then the system installer), "store"
 // (the app store updates it) or "none" (development build).
-// ?check=1 checks right away (the desktop menu's 检查更新…). With "auto" the desktop pushes the
+// ?check=1 checks right away (the site's 检查更新 in the mobile app; the desktop menu's 检查更新… answers in a dialog). With "auto" the desktop pushes the
 // background download (host.onUpdateStatus): progress, then 立即重启更新, or the error and 重试; "android"
 // does the same after 检查更新, ending in 立即安装.
 (function () {
