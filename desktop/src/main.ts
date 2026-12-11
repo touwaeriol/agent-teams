@@ -8,6 +8,7 @@ import {
   Notification,
   app,
   clipboard,
+  dialog,
   ipcMain,
   nativeImage,
   net,
@@ -32,10 +33,11 @@ import { createNotificationCenter, deviceId, normalizeBadgeCount, normalizeDevic
 import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
 import { jsonStore } from "./jsonStore";
-import { authStore, serverStore, settingsStore } from "./serverStore";
+import { resumeUrl, sitePath } from "./lastPage";
+import { authStore, lastPageStore, serverStore, settingsStore } from "./serverStore";
 import { servers } from "./servers";
 import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updateStatus, updatesEnabled } from "./updater";
-import type { UpdateStatus } from "./updateState";
+import { updateDialog, type UpdateAction, type UpdateStatus } from "./updateState";
 import { loadWindowState, trackWindowState } from "./windowStore";
 
 protocol.registerSchemesAsPrivileged([
@@ -49,6 +51,8 @@ let appOrigin: string | null = devServer ?? serverStore.load().server;
 /** Origin of the UI loaded inside the Electron window (`app://bundle`, or `AGENT_TEAMS_URL` in dev). */
 const uiOrigin = () => devServer ?? BUNDLE_ORIGIN;
 const homeUrl = () => (appOrigin ? `${uiOrigin()}/` : null);
+/** The page left on this server (设置 → 返回, the next start), else its home. */
+const resumeHere = () => resumeUrl(lastPageStore.load(), appOrigin, uiOrigin());
 const pagesDir = pathToFileURL(join(__dirname, "connect") + "/").href;
 const webDir = join(__dirname, "web");
 const isMac = process.platform === "darwin";
@@ -185,6 +189,7 @@ function createMainWindow(url: string | null) {
   win.show();
   // Mac keeps the page (reminders, notifications, the live session) running with the window hidden.
   win.on("close", (event) => {
+    rememberPage();
     if (!isMac || quitting) return;
     event.preventDefault();
     win.hide();
@@ -195,17 +200,24 @@ function createMainWindow(url: string | null) {
   else void win.loadFile(join(__dirname, CONNECT_PAGE));
 }
 
+/** Saves the site page open in the window, so that 返回 and the next start come back to it. */
+function rememberPage() {
+  const path = mainWindow ? sitePath(mainWindow.webContents.getURL(), uiOrigin()) : null;
+  if (appOrigin && path) lastPageStore.save({ server: appOrigin, path });
+}
+
 /** One of the shell's local pages in the main window. */
-function showLocalPage(page: string, query?: Record<string, string>) {
+function showLocalPage(page: string) {
+  rememberPage();
   if (!mainWindow) createMainWindow(null);
-  void mainWindow!.loadFile(join(__dirname, page), { query });
+  void mainWindow!.loadFile(join(__dirname, page));
   mainWindow!.show();
 }
 
 /** The server page: connect the first time, change the server after that. */
 const showConnect = () => showLocalPage(CONNECT_PAGE);
-/** Client settings (server, updates); `check` checks for updates right away. */
-const showSettings = (check = false) => showLocalPage(SETTINGS_PAGE, check ? { check: "1" } : undefined);
+/** Client settings (server, updates). */
+const showSettings = () => showLocalPage(SETTINGS_PAGE);
 
 /** Shows the window, opening `url` in it when given (deep links). */
 function showApp(url?: string) {
@@ -213,7 +225,7 @@ function showApp(url?: string) {
     pendingUrl = url ?? pendingUrl;
     return;
   }
-  if (!mainWindow) return createMainWindow(url ?? homeUrl());
+  if (!mainWindow) return createMainWindow(url ?? resumeHere());
   if (url) void mainWindow.loadURL(url);
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -305,11 +317,12 @@ async function openServer(target: unknown) {
   if (previous !== next) {
     resetNotifications();
     authStore.save({ server: null, sealedToken: null, ticket: null });
+    lastPageStore.save(null);
     await session.defaultSession.clearStorageData({ origin: BUNDLE_ORIGIN }).catch(() => undefined);
     if (previous) await session.defaultSession.clearStorageData({ origin: previous }).catch(() => undefined);
     await session.defaultSession.clearCache().catch(() => undefined);
   }
-  showApp(homeUrl() ?? undefined);
+  showApp(resumeHere() ?? undefined);
 }
 
 /** IPC for agentTeamsHost (preload.ts), answered only for the shell's own local pages and `app://bundle`. */
@@ -373,6 +386,21 @@ function setupHost() {
   });
 }
 
+const UPDATE_ACTIONS: Record<UpdateAction, (url?: string) => void> = {
+  install: installNow,
+  openDownload: (url) => url && openInBrowser(url),
+};
+
+/** The menu's 检查更新…: checks right away and answers in a message box, leaving the page as it is. */
+async function checkUpdatesFromMenu() {
+  const r = await checkForUpdatesNow();
+  const d = updateDialog(r, app.getVersion());
+  const options = { type: d.type, message: d.message, detail: d.detail, buttons: d.buttons.map((b) => b.label), defaultId: 0, cancelId: d.buttons.length - 1 };
+  const { response } = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+  const action = d.buttons[response]?.action;
+  if (action) UPDATE_ACTIONS[action](r.state === "available" ? r.url : undefined);
+}
+
 function setupMenu(ready?: string) {
   const template = menuTemplate({
     platform: process.platform,
@@ -385,7 +413,7 @@ function setupMenu(ready?: string) {
       const url = currentSiteUrl();
       if (url) void shell.openExternal(url);
     },
-    checkForUpdates: updatesEnabled(process.env) ? () => showSettings(true) : undefined,
+    checkForUpdates: updatesEnabled(process.env) ? () => void checkUpdatesFromMenu() : undefined,
     updateReady: ready ? { version: ready, install: installNow } : undefined,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -433,7 +461,7 @@ function main() {
     setupMenu();
     const link = findDeepLink(process.argv);
     const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, uiOrigin()) : null);
-    createMainWindow(first ?? homeUrl());
+    createMainWindow(first ?? resumeHere());
     if (updatesEnabled(process.env)) startAutoUpdate(onUpdateStatus);
   });
 }
