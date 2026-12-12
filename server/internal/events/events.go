@@ -72,6 +72,9 @@ type Source struct {
 	After   func(ctx context.Context, after int64, since time.Time, limit int) ([]core.Event, error)
 	Current func(ctx context.Context) (int64, error)
 	Keep    func(e core.Event) bool // filter; nil keeps everything
+	// Greet is the frame a connection gets once caught up, not stored (the user stream's
+	// badge); nil sends none.
+	Greet func(ctx context.Context) (typ string, data json.RawMessage, err error)
 }
 
 // ProjectSource is a project's stream with optional topic and thread filters.
@@ -149,17 +152,35 @@ type session struct {
 	sent   int64 // highest seq whose id the browser has seen
 }
 
+// start catches the connection up: from the current seq without Last-Event-ID (the first frame
+// carries it), else by replay; the greeting comes last so nothing replayed outdates it.
 func (s *session) start(ctx context.Context, last int64) error {
-	if last < 0 {
-		cur, err := s.src.Current(ctx)
-		s.cursor = cur
-		if err != nil {
+	if last >= 0 {
+		s.cursor, s.sent = last, last
+		if err := s.replay(ctx); err != nil {
 			return err
 		}
-		return s.ping()
+		return s.greet(ctx, func() error { return nil })
 	}
-	s.cursor, s.sent = last, last
-	return s.replay(ctx)
+	cur, err := s.src.Current(ctx)
+	s.cursor = cur
+	if err != nil {
+		return err
+	}
+	return s.greet(ctx, s.ping)
+}
+
+// greet sends src.Greet's frame with the cursor as id, or else (no greeting, or it failed).
+func (s *session) greet(ctx context.Context, orElse func() error) error {
+	if s.src.Greet == nil {
+		return orElse()
+	}
+	typ, data, err := s.src.Greet(ctx)
+	if err != nil {
+		s.h.log.Warn("stream greeting", "channel", s.src.Channel, "err", err)
+		return orElse()
+	}
+	return s.frame(s.cursor, typ, data)
 }
 
 // replay sends what was missed since Last-Event-ID, or "reset" when the window is not enough.

@@ -86,6 +86,7 @@ func (a *API) userEvents(ctx context.Context, in *userEventsInput) (*huma.Stream
 		return nil, err
 	}
 	src := a.e.Events.UserSource(u.ID)
+	src.Greet = a.e.Notify.Badge(u.ID)
 	return a.stream(func(ctx context.Context, w events.Writer) error {
 		return a.e.Events.Serve(ctx, w, src, lastID(in.LastEventID, in.Last))
 	}), nil

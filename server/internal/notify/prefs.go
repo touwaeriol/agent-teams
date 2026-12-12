@@ -123,7 +123,7 @@ func (e *Engine) Prefs(ctx context.Context, q core.DB, userID string) (Prefs, er
 	return Prefs{Enabled: row.Enabled, Types: row.Types, DND: row.DND, MutedProjects: row.MutedProjects}, nil
 }
 
-// SavePrefs stores the user's settings and syncs the badge (muting changes the open count).
+// SavePrefs stores the user's settings (muting leaves the badge alone: muted projects count).
 func (e *Engine) SavePrefs(ctx context.Context, userID string, p Prefs) error {
 	if err := p.Check(); err != nil {
 		return err
@@ -136,14 +136,7 @@ func (e *Engine) SavePrefs(ctx context.Context, userID string, p Prefs) error {
 			VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, now())
 			ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, types = EXCLUDED.types, dnd = EXCLUDED.dnd,
 				muted_projects = EXCLUDED.muted_projects, updated_at = now()`, userID, p.Enabled, jsonText(p.Types), jsonText(p.DND), jsonText(p.MutedProjects))
-		if err != nil {
-			return err
-		}
-		total, err := unreadTotal(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		return emit(ctx, tx, userID, Notification{Op: OpBadge, Tag: "badge", UnreadTotal: total})
+		return err
 	})
 }
 
