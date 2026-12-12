@@ -228,8 +228,17 @@ func TestSystemNotifications(t *testing.T) {
 		}
 	}
 	tm.b.must(200, "GET", "/api/me/notifications", nil, &settings)
-	if settings.UnreadTotal != 0 {
-		t.Fatalf("muted project counted: %d", settings.UnreadTotal)
+	if settings.UnreadTotal != 1 {
+		t.Fatalf("muted project not counted (the inbox lists it): %d", settings.UnreadTotal)
+	}
+	// A new user stream starts with the badge, so a client that missed the dismissals settles.
+	user := tm.b.stream("/api/events", "")
+	user.wait(t, notify.EventType, `"op":"badge"`)
+	user.mu.Lock()
+	first := user.frames[0]
+	user.mu.Unlock()
+	if first.Event != notify.EventType || first.Data != `{"op":"badge","tag":"badge","unread_total":1}` {
+		t.Fatalf("first frame %+v", first)
 	}
 
 	// Bad quiet hours are refused; the test notification reaches the stream and the device.

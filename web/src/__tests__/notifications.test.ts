@@ -104,6 +104,13 @@ describe("iOS app", () => {
     expect(host.syncNotifications).toHaveBeenLastCalledWith({ dismissTag: "q-1", badge: 1 });
   });
 
+  it("sets the badge from a stream's opening badge frame (0 clears it, the host also clears the delivered ones)", () => {
+    const host = { syncNotifications: vi.fn(async () => {}) };
+    const notify = createNotifier(env({ kind: "ios", host, hostPermission: () => "granted" }));
+    notify({ op: "badge", tag: "badge", unread_total: 0 });
+    expect(host.syncNotifications).toHaveBeenLastCalledWith({ badge: 0 });
+  });
+
   it("hands it to the in-app cards while notifications are not allowed (they merge one tag)", () => {
     const e = env({ kind: "ios", host: {}, hostPermission: () => "prompt" });
     const notify = createNotifier(e);

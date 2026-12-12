@@ -130,6 +130,12 @@ const (
 	// its at_projects row): an acceptance under merge_policy manual, or a merge that failed
 	// (core.AwaitsUser).
 	ReviewAwaitsUser = `t.status = 'review' AND (p.merge_policy = 'manual' OR t.merge_error IS NOT NULL)`
+	// UserWaiting counts what waits on user $1 across their unarchived projects, muted ones
+	// included: the inbox count (web inboxBadge, the sum of ProjectView.waiting) and the app badge.
+	UserWaiting = `SELECT (SELECT count(*) FROM at_questions q JOIN at_projects p ON p.id = q.project_id
+		WHERE p.user_id = $1 AND NOT p.archived AND ` + UserCardOpen + `)
+	  + (SELECT count(*) FROM at_threads t JOIN at_projects p ON p.id = t.project_id
+		WHERE p.user_id = $1 AND NOT p.archived AND ` + ReviewAwaitsUser + `)`
 )
 
 const projectCols = `p.id, p.user_id, p.name, p.description, p.context,

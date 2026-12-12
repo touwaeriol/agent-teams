@@ -360,3 +360,62 @@ func TestResealKeys(t *testing.T) {
 		t.Fatalf("device %+v %v", d, err)
 	}
 }
+
+// TestUnreadTotalIsTheInboxCount: the app badge counts what the inbox lists (open cards to the user
+// and acceptances waiting on the user) in unarchived projects, muted ones included, and no
+// notify_user request; it equals the sum of the projects' waiting counts, and the user stream's
+// greeting carries it.
+func TestUnreadTotalIsTheInboxCount(t *testing.T) {
+	f := newPushFixture(t)
+	seed := func(name string) string {
+		p, err := f.db.CreateProject(f.ctx, f.user, store.NewProject{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := strings.NewReplacer("$1", "'"+p.ID+"'", "$2", "'th_"+name+"'", "$3", "'"+f.user+"'", "$4", "'"+name+"-c'")
+		for _, q := range []string{`UPDATE at_projects SET merge_policy = 'manual' WHERE id = $1`,
+			`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ($2, $3, 't', $1, 'thread'), ($4, $3, 'c', $1, 'coordinator')`,
+			`INSERT INTO at_threads (id, project_id, user_id, no, title, status) VALUES ($2, $1, $3, 1, 't', 'review')`,
+			`INSERT INTO at_questions (conversation_id, id, project_id, thread_id, asker, audience, kind, text, status) VALUES
+				($4, 'q1', $1, NULL, 'lead', 'user', 'question', 'x', 'open'), ($4, 'q2', $1, NULL, 'lead', 'user', 'question', 'x', 'answered'),
+				($4, 'q3', $1, $2, 'lead', 'lead', 'question', 'x', 'open')`,
+			`INSERT INTO at_notification_items (id, user_id, project_id, conversation_id, collapse_key, kind, source_id, summary, url, status)
+				VALUES ('ntf_' || $1, $3, $1, $4, 'conv:' || $4, 'ai_request', 'msg:1' || $2, '', '', 'sent')`} {
+			if _, err := store.Exec(f.ctx, f.db.Pool, r.Replace(q)); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		return p.ID
+	}
+	seed("live")
+	muted, archived := seed("muted"), seed("archived")
+	prefs := DefaultPrefs()
+	prefs.MutedProjects = []string{muted}
+	if err := f.e.SavePrefs(f.ctx, f.user, prefs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_projects SET archived = true WHERE id = $1`, archived); err != nil {
+		t.Fatal(err)
+	}
+	total, err := f.e.UnreadTotal(f.ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := f.db.ListProjects(f.ctx, f.user, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox := 0
+	for _, p := range ps {
+		if !p.Archived {
+			inbox += p.Waiting
+		}
+	}
+	if total != 4 || total != inbox {
+		t.Fatalf("badge %d, inbox %d, want 4 (card + acceptance in the live and the muted project)", total, inbox)
+	}
+	typ, data, err := f.e.Badge(f.user)(f.ctx)
+	if err != nil || typ != EventType || string(data) != `{"op":"badge","tag":"badge","unread_total":4}` {
+		t.Fatalf("greeting %s %s %v", typ, data, err)
+	}
+}
