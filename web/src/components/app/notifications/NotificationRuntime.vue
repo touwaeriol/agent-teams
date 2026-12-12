@@ -1,17 +1,19 @@
 <script setup lang="ts">
 // Mounted once in the signed-in shell (ShellFrame): turns the user stream's notification frames into this
-// device's notifications (lib/notifications.ts), opens the page a clicked notification points at, registers the
-// device on sign-in. In front (or without the OS's permission) a notification is an in-app card (NotificationToasts);
+// device's notifications (lib/notifications.ts), keeps the iOS app badge on the server's count (lib/badgeSync.ts),
+// opens the page a clicked notification points at, registers the device on sign-in. In front (or without the OS's permission) a notification is an in-app card (NotificationToasts);
 // the inbox keeps it.
 // The Android app's new versions are announced here too: 更新 opens 更新与版本, which downloads it.
 import { onMounted, onScopeDispose } from "vue";
 import { useRouter } from "vue-router";
+import { fetchMyNotifications } from "@/api/notifications";
 import { $t } from "@/i18n";
+import { startBadgeSync } from "@/lib/badgeSync";
 import { currentClient } from "@/lib/clientShell";
 import { desktopBridge } from "@/lib/desktop";
 import { nativeHost } from "@/lib/host";
 import { inAppToasts } from "@/lib/inAppToasts";
-import { createNotifier, deviceKind, onNotificationFrame, webPushOn } from "@/lib/notifications";
+import { createNotifier, deviceKind, emitNotification, onNotificationFrame, webPushOn } from "@/lib/notifications";
 import { permission, refreshPermission, registerIos, syncOnce } from "@/lib/pushDevice";
 import { toast } from "@/lib/toast";
 import { safeFrom } from "@/router";
@@ -58,7 +60,8 @@ onMounted(() => {
   const open = host?.onNotificationOpen?.(go);
   const token = host?.onPushToken?.(({ token, apnsEnv }) => void registerIos(token, apnsEnv).catch(() => {}));
   const update = host?.onUpdateAvailable?.(offerUpdate);
-  [desk, open, token, update].forEach((stop) => stop && stops.push(stop));
+  const badge = startBadgeSync({ kind, total: async () => (await fetchMyNotifications()).unread_total, emit: emitNotification });
+  [desk, open, token, update, badge].forEach((stop) => stop && stops.push(stop));
   const sw = navigator.serviceWorker;
   if (!sw) return;
   sw.addEventListener("message", onWorkerMessage);

@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -195,18 +196,29 @@ func (e *Engine) settle(ctx context.Context, tx *core.Tx, userID, projectID, key
 	return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpDismiss, Note: n})
 }
 
-// unreadTotal counts the user's open items outside muted projects (the app badge).
+// unreadTotal is the app badge: what the inbox lists (store.UserWaiting).
 func unreadTotal(ctx context.Context, q core.DB, userID string) (int, error) {
 	var n int
-	err := store.QueryRow(ctx, q, `SELECT count(*) FROM at_notification_items i WHERE i.user_id = $1 AND i.status <> 'resolved'
-		AND NOT jsonb_exists(COALESCE((SELECT muted_projects FROM at_user_notification_prefs WHERE user_id = $1), '[]'), i.project_id)`,
-		userID).Scan(&n)
+	err := store.QueryRow(ctx, q, store.UserWaiting, userID).Scan(&n)
 	return n, err
 }
 
 // UnreadTotal is unreadTotal on the pool (GET /api/me/notifications).
 func (e *Engine) UnreadTotal(ctx context.Context, userID string) (int, error) {
 	return unreadTotal(ctx, e.cs.Pool, userID)
+}
+
+// Badge is the user stream's greeting (events.Source.Greet): the app badge as an unstored
+// "badge" notification, so a client that missed the dismissals while away still settles.
+func (e *Engine) Badge(userID string) func(ctx context.Context) (string, json.RawMessage, error) {
+	return func(ctx context.Context) (string, json.RawMessage, error) {
+		total, err := e.UnreadTotal(ctx, userID)
+		if err != nil {
+			return "", nil, err
+		}
+		data, err := json.Marshal(Notification{Op: OpBadge, Tag: "badge", UnreadTotal: total})
+		return EventType, data, err
+	}
 }
 
 // Request records a notify_user call: emp's message m (already posted) asks the user to reply.

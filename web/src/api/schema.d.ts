@@ -4925,7 +4925,7 @@ export interface components {
             settings: components["schemas"]["Prefs"];
             /**
              * Format: int64
-             * @description Open items waiting on the user outside muted projects (the app badge)
+             * @description What waits on the user in unarchived projects, muted ones included: the inbox count and the app badge
              */
             unread_total: number;
         };

@@ -27,7 +27,7 @@ type NotificationPush struct {
 type NotificationSettings struct {
 	Settings    notify.Prefs     `json:"settings"`
 	Push        NotificationPush `json:"push"`
-	UnreadTotal int              `json:"unread_total" doc:"Open items waiting on the user outside muted projects (the app badge)"`
+	UnreadTotal int              `json:"unread_total" doc:"What waits on the user in unarchived projects, muted ones included: the inbox count and the app badge"`
 }
 
 type notificationsOutput struct{ Body NotificationSettings }

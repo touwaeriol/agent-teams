@@ -6174,7 +6174,7 @@
             "$ref": "#/components/schemas/Prefs"
           },
           "unread_total": {
-            "description": "Open items waiting on the user outside muted projects (the app badge)",
+            "description": "What waits on the user in unarchived projects, muted ones included: the inbox count and the app badge",
             "format": "int64",
             "type": "integer"
           }
