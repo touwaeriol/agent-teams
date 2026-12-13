@@ -369,7 +369,10 @@ describe("events patch instead of refetching", () => {
     expect(ids(qc, keys.threadDeliverables("p1", 4))).toEqual([]);
     expect(ids(qc, keys.deliverables("p1", "", "", true))).toEqual(["dl_b:dl_b", "dl_a:v2"]);
     expect(ids(qc, keys.deliverables("p1", "design", "", false))).toEqual([]);
-    const invalidated = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+    const all = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+    const files = [JSON.stringify(keys.deliverableFilesAll("dl_b")), JSON.stringify(keys.deliverableFilesAll("dl_a"))];
+    expect(all.filter((k) => files.includes(k))).toEqual(files);
+    const invalidated = all.filter((k) => !files.includes(k));
     expect(invalidated).toEqual([JSON.stringify(keys.deliverables("p1", "", "spec", false)), JSON.stringify(keys.deliverables("p1", "", "spec", false))]);
     expect(invalidated).not.toContain(JSON.stringify(keys.allDeliverables("p1")));
   });

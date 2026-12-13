@@ -342,11 +342,13 @@ function changeList(qc: QueryClient, key: QueryKey, item: DeliverableView, delet
 
 /**
  * A deliverable was published, changed or deleted ({deliverable: {id}, op: "delete"}): written into
- * (or dropped from) every cached list it belongs in; the unfiltered lists also refetch their 已使用.
+ * (or dropped from) every cached list it belongs in, and its files refetch (a missed frame is covered by
+ * the newest version in the files' key); the unfiltered lists also refetch their 已使用.
  */
 function onDeliverable(qc: QueryClient, pid: string, d: { deliverable?: DeliverableView; op?: "delete" }) {
   const item = d?.deliverable;
   if (!item?.id) return qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
+  qc.invalidateQueries({ queryKey: keys.deliverableFilesAll(item.id) });
   for (const [key] of qc.getQueriesData({ queryKey: keys.allDeliverables(pid) })) {
     changeList(qc, key, item, d.op === "delete");
     if (isMainList(key)) invalidateSoon(qc, key, STORAGE_REFRESH_MS);
