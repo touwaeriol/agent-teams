@@ -25,7 +25,7 @@ const props = defineProps<{ pid: string; item: DeliverableView; thread?: ThreadV
 const hosted = computed(() => isHosted(props.item));
 const version = ref(0);
 watch(() => [props.item.id, props.item.detail.version], () => (version.value = 0));
-const files = useDeliverableFiles(() => props.item.id, version, hosted);
+const files = useDeliverableFiles(() => props.item, version, hosted);
 const author = computed(() => String(props.item.detail.author ?? props.item.published_by ?? ""));
 const shown = computed<number | undefined>(() => files.data.value?.version ?? (props.item.detail.version as number | undefined));
 const label = computed(() => deliverableKind(props.item.kind).label);

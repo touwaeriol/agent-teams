@@ -14,7 +14,7 @@ const image = computed(() => props.item.detail.hosted === true && fileIcon(props
 // An image's signed URL only once its tile is on screen.
 const tile = ref<HTMLElement | null>(null);
 const seen = useSeenOnce(tile);
-const files = useDeliverableFiles(() => props.item.id, 0, () => image.value && seen.value);
+const files = useDeliverableFiles(() => props.item, 0, () => image.value && seen.value);
 const look = computed(() => deliverableKind(props.item.kind));
 const icon = computed(() => FILE_ICONS[fileIcon(props.item)]);
 const ext = computed(() => (props.item.detail.hosted && props.item.detail.entry ? extensionOf(String(props.item.detail.entry)).toUpperCase() : ""));
