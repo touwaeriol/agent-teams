@@ -16,7 +16,7 @@ const live = computed(() => render.value === "html" || render.value === "image" 
 // The signed URL only once the card is on screen: the strip's cards past its edge wait until scrolled to.
 const card = ref<HTMLElement | null>(null);
 const seen = useSeenOnce(card);
-const files = useDeliverableFiles(() => props.item.id, 0, () => live.value && seen.value);
+const files = useDeliverableFiles(() => props.item, 0, () => live.value && seen.value);
 /** Grey placeholder lines on the top sheet (also while a Markdown text loads or when it failed). */
 const PaperLines = () =>
   h("span", { "data-blank": "", class: "flex flex-col gap-[5px] px-2.5 pt-3", "aria-hidden": "true" }, [

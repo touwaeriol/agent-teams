@@ -9,6 +9,7 @@ import { apiUrl } from "@/lib/runtimeOrigin";
 import { client, list, unwrap } from "./client";
 import type {
   AdminSettings,
+  DeliverableView,
   GitCredentialView,
   GitRepoView,
   MessageView,
@@ -114,7 +115,9 @@ export const keys = {
   contextDetail: (cid: string) => ["c", cid, "context-detail"] as const,
   /** The latest project event context of a conversation (written by events.ts, read by the 刷新 button). */
   contextEvent: (cid: string) => ["c", cid, "context-event"] as const,
-  deliverableFiles: (id: string, version = 0) => ["deliverable", id, "files", version] as const,
+  /** One version's files; version 0 (the newest) is keyed by the newest version known, so a new version is a new key. */
+  deliverableFiles: (id: string, version = 0, newest = 0) => ["deliverable", id, "files", version, version ? 0 : newest] as const,
+  deliverableFilesAll: (id: string) => ["deliverable", id, "files"] as const,
   deliverableComments: (id: string) => ["deliverable", id, "comments"] as const,
   connections: ["git"] as const,
   gitRepos: ["git-repos"] as const,
@@ -558,16 +561,21 @@ export const useWorkflows = () => useQuery({ queryKey: keys.workflows, queryFn: 
 export const useWorkflowTemplates = () => useQuery({ queryKey: keys.workflowTemplates, queryFn: () => unwrap(client.GET("/api/workflow-templates")), staleTime: 300_000 });
 export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => unwrap(client.GET("/api/skills")) });
 
-/** Signed URLs expire after two hours: refetch well before that. */
-export const useDeliverableFiles = (id: Arg, version: Arg<number> = 0, enabled: Arg<boolean> = true) =>
-  useKeyed(
-    () => keys.deliverableFiles(val(id), toValue(version)),
+/**
+ * A deliverable's files at a version (0: the newest, refetched as soon as the item says a newer one
+ * was published). Signed URLs expire after two hours: refetch well before that.
+ */
+export const useDeliverableFiles = (item: Arg<DeliverableView>, version: Arg<number> = 0, enabled: Arg<boolean> = true) => {
+  const id = () => toValue(item).id;
+  return useKeyed(
+    () => keys.deliverableFiles(id(), toValue(version), Number(toValue(item).detail.version) || 0),
     async () => {
-      const res = await unwrap(client.GET("/api/deliverables/{id}/files", { params: { path: { id: val(id) }, query: { version: toValue(version) || undefined } } }));
+      const res = await unwrap(client.GET("/api/deliverables/{id}/files", { params: { path: { id: id() }, query: { version: toValue(version) || undefined } } }));
       return { ...res, base_url: apiUrl(res.base_url), entry_url: apiUrl(res.entry_url) };
     },
-    { enabled: () => toValue(enabled) && Boolean(toValue(id)), staleTime: 30 * 60_000, refetchInterval: 60 * 60_000 },
+    { enabled: () => toValue(enabled) && Boolean(id()), staleTime: 30 * 60_000, refetchInterval: 60 * 60_000 },
   );
+};
 
 export const useDeliverableComments = (id: Arg) =>
   useKeyed(() => keys.deliverableComments(val(id)), () => unwrap(client.GET("/api/deliverables/{id}/comments", path({ id: val(id) }))), { enabled: has(id) });
