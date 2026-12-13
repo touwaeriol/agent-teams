@@ -20,6 +20,11 @@ export function pickedVersion(files: Pick<DeliverableFiles, "versions" | "versio
   return picked === latest ? 0 : picked;
 }
 
+/** "v6（最新）" or "v3": the collapsed version switcher shows only which version is open. */
+export function shortVersionLabel(version: number, latest: number): string {
+  return `v${version}${version === latest ? $t("（最新）") : ""}`;
+}
+
 /**
  * "v3（最新） · dev-2 修改 · 3 分钟前" in the version switcher: v1 is 发布, later versions 修改; the
  * publisher's thread is added when it is not the deliverable's own thread ("dev-1 修改（#2）").
