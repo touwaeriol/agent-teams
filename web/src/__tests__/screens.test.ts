@@ -9,7 +9,7 @@ import { memberStatusLine } from "@/components/app/threadviews/members";
 import { fileUrl, frameSandbox, hasPicture, isHosted, markdownUrl, renderLabel } from "@/lib/artifacts";
 import { formatBytes } from "@/lib/bytes";
 import { deliverableHref } from "@/lib/library";
-import { approvalText, pickedVersion, versionLabel, viewerSubtitle } from "@/pages/design/viewer";
+import { approvalText, pickedVersion, shortVersionLabel, versionLabel, viewerSubtitle } from "@/pages/design/viewer";
 import { threadPath } from "@/pages/main/logic";
 import { cardLook, filterThreads, prText, reviewText, teamSummary, waitingFrom, waitingText } from "@/pages/overview/logic";
 import { isWorking, queueReason, stateLabel } from "@/lib/live";
@@ -164,6 +164,8 @@ describe("library and viewer", () => {
     expect(versionLabel({ version: 1, published_by: "designer-1", created_at: now, publisher_thread_no: 1 }, 3, 1)).toMatch(/^v1 · designer-1 发布 · /);
     expect(versionLabel({ version: 2, published_by: "dev-1", created_at: now, publisher_thread_no: 2 }, 3, 1)).toMatch(/^v2 · dev-1 修改（#2） · /);
     expect(versionLabel({ version: 1, published_by: "user", created_at: now }, 1)).toMatch(/^v1（最新） · 你 发布 · /);
+    expect(shortVersionLabel(6, 6)).toBe("v6（最新）");
+    expect(shortVersionLabel(3, 6)).toBe("v3");
     expect(viewerSubtitle(undefined, "", new Date().toISOString())).not.toContain("做的");
     expect(viewerSubtitle({ no: 12, title: "T" }, "dev-2", new Date().toISOString())).toMatch(/^#12 T · dev-2 做的 · /);
     expect(approvalText("设计稿", "卡片", 3)).toBe("设计稿「卡片」第 3 版通过，按这个做。");
