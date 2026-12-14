@@ -23,7 +23,6 @@ const open = ref(false);
 const live = ref(false);
 const root = ref<HTMLElement | null>(null);
 const menu = ref<InstanceType<typeof DropdownMenu> | null>(null);
-defineExpose({ close: () => menu.value?.close() });
 
 /** Swaps in the real menu; focus follows to the real button, and a click on the stand-in opens it. */
 async function wake(how: "warm" | "focus" | "click") {
@@ -34,6 +33,12 @@ async function wake(how: "warm" | "focus" | "click") {
   root.value?.querySelector("button")?.focus({ preventScroll: true });
   if (how === "click") menu.value?.open();
 }
+async function openMenu() {
+  if (!live.value) return wake("click");
+  await nextTick();
+  menu.value?.open();
+}
+defineExpose({ close: () => menu.value?.close(), open: openMenu });
 const onEnter = (e: PointerEvent) => e.pointerType === "mouse" && wake("warm");
 /** Only keyboard focus (a tap or click focuses the button too, and its click must reach the stand-in). */
 const onFocus = (e: FocusEvent) => (e.target as HTMLElement).matches(":focus-visible") && wake("focus");

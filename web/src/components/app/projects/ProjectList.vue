@@ -4,7 +4,7 @@
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
-import { Archive, ArchiveRestore, CodeXml, FolderPlus, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
+import { Archive, ArchiveRestore, CodeXml, FolderPlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { usePrefetchProjects } from "@/api/prefetch";
 import { currentUserId, keys } from "@/api/queries";
@@ -63,12 +63,13 @@ const archive = (p: ProjectView) => patch(p, { archived: !p.archived }, p.archiv
 
 function swipes(p: ProjectView): { trailing: SwipeAction[]; leading: SwipeAction[] } {
   const arch: SwipeAction = p.archived
-    ? { key: "archive", label: $t("恢复"), icon: ArchiveRestore, color: "#2F6FDB" }
-    : { key: "archive", label: $t("归档"), icon: Archive, color: android ? "#5E5B55" : "#8E8E93" };
-  if (android) return { trailing: [arch], leading: [arch] };
-  return { trailing: [arch, { key: "pin", label: p.pinned ? $t("取消置顶") : $t("置顶"), icon: p.pinned ? PinOff : Pin, color: "#C8622A" }], leading: [] };
+    ? { key: "archive", label: $t("恢复"), icon: ArchiveRestore, color: "#2F6FDB", fullSwipe: true }
+    : { key: "archive", label: $t("归档"), icon: Archive, color: android ? "#5E5B55" : "#8E8E93", fullSwipe: true };
+  const pinAct: SwipeAction = { key: "pin", label: p.pinned ? $t("取消置顶") : $t("置顶"), icon: p.pinned ? PinOff : Pin, color: "#C8622A" };
+  const more: SwipeAction = { key: "more", label: $t("更多"), icon: MoreHorizontal, color: "#6B6862" };
+  return { trailing: [arch, pinAct, more], leading: [] };
 }
-const SWIPE: Record<string, (p: ProjectView) => void> = { pin, archive };
+const SWIPE: Record<string, (p: ProjectView) => void> = { pin, archive, more: (p) => (menuFor.value = p) };
 
 // Long press: the menu; long press and move: reorder (saved like the sidebar's).
 const menuFor = ref<ProjectView | null>(null);

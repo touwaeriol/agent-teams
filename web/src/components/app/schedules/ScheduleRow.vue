@@ -6,8 +6,10 @@ import { schedules as scheduleActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import type { ScheduleView } from "@/api/views";
+import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import { formatDateTime } from "@/lib/library";
+import { useMountOnce } from "@/lib/mountOnce";
 import { describeSchedule, scheduleCreator, scheduleStatus, scheduleTarget } from "@/lib/schedules";
 import ScheduleRuns from "./ScheduleRuns.vue";
 
@@ -15,6 +17,8 @@ const props = defineProps<{ pid: string; item: ScheduleView }>();
 const emit = defineEmits<{ edit: [] }>();
 const invalidate = () => [keys.schedules(props.pid)];
 const history = ref(false);
+const deleting = ref(false);
+const confirming = useMountOnce(() => deleting.value);
 const toggle = useAction((enabled: boolean) => scheduleActions.update(props.item.id, { enabled }), { invalidate });
 const run = useAction(() => scheduleActions.run(props.item.id), { invalidate, success: $t("已发出") });
 const remove = useAction(() => scheduleActions.remove(props.item.id), { invalidate, success: $t("已删除") });
@@ -46,7 +50,7 @@ const when = computed(() => {
         <IconButton :label="$t('现在运行一次')" :disabled="run.isPending.value" @click="run.mutate()"><Play :stroke-width="1.8" /></IconButton>
         <IconButton :label="$t('编辑')" @click="emit('edit')"><Pencil :stroke-width="1.8" /></IconButton>
       </template>
-      <IconButton :label="$t('删除')" @click="remove.mutate()"><Trash2 :stroke-width="1.8" /></IconButton>
+      <IconButton :label="$t('删除')" @click="deleting = true"><Trash2 :stroke-width="1.8" /></IconButton>
       <el-switch
         v-if="active"
         :model-value="item.enabled"
@@ -56,4 +60,12 @@ const when = computed(() => {
       />
     </span>
   </div>
+  <ConfirmAction
+    v-if="confirming"
+    v-model:open="deleting"
+    :title="$t('删除定时任务「{name}」？', { name: item.name })"
+    :description="$t('删除后不会再按计划触发，不能恢复。')"
+    :confirm-label="$t('删除')"
+    @confirm="remove.mutate()"
+  />
 </template>

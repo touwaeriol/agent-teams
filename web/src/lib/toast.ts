@@ -13,8 +13,8 @@ export interface ToastAction {
 }
 
 const DURATION = 4000;
-/** Long enough to reach the action button. */
-const ACTION_DURATION = 6000;
+/** Undo window for action toasts (5 s). */
+export const ACTION_DURATION = 5000;
 
 function content(message: string, action: ToastAction, close: () => void) {
   const click = () => {
