@@ -144,8 +144,10 @@ function onTouchMove(e: TouchEvent) {
   if (touchY == null) return;
   const y = e.touches[0].clientY;
   if (dragH.value == null) {
+    const dx = Math.abs(e.touches[0].clientX - touchX);
     const dy = y - touchY;
-    if (dy < 4 || dy < Math.abs(e.touches[0].clientX - touchX) || scrolled(touchTarget)) return;
+    if ((dx > 8 && dx > Math.abs(dy)) || touchTarget?.closest(".at-swipe.is-dragging")) return void (touchY = null);
+    if (dy <= 8 || dy < dx || scrolled(touchTarget)) return;
     begin(y);
   }
   e.preventDefault();

@@ -26,15 +26,19 @@ const spin = computed(() => (reduced.value ? 0 : pull.value * 6));
 
 let scroller: HTMLElement | null = null;
 let y0: number | null = null;
+let x0 = 0;
 
 function onStart(e: TouchEvent) {
   y0 = !props.disabled && !busy.value && e.touches.length === 1 && (scroller?.scrollTop ?? 0) <= 0 ? e.touches[0].clientY : null;
+  x0 = e.touches[0]?.clientX ?? 0;
 }
 function onMove(e: TouchEvent) {
   if (y0 == null) return;
   // Disabled mid-pull (a long press turned into a row drag): let go without refreshing.
   if (props.disabled) return void ((y0 = null), (pull.value = 0));
   const dy = e.touches[0].clientY - y0;
+  const dx = Math.abs((e.touches[0]?.clientX ?? x0) - x0);
+  if (pull.value === 0 && ((dx > 8 && dx > Math.abs(dy)) || (e.target as Element | null)?.closest?.(".at-swipe.is-dragging"))) return void (y0 = null);
   if (!pulling(dy, pull.value)) return;
   if (e.cancelable) e.preventDefault();
   const was = armed.value;

@@ -54,7 +54,7 @@ function confirm() {
     <template #footer>
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <el-button @click="shown = false">{{ $t("取消") }}</el-button>
-        <el-button type="danger" class="!ml-0" @click="confirm">{{ confirmLabel }}</el-button>
+        <el-button :type="variant === 'default' ? undefined : variant" class="!ml-0" @click="confirm">{{ confirmLabel }}</el-button>
       </div>
     </template>
   </el-dialog>
