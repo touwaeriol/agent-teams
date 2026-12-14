@@ -33,12 +33,7 @@ async function wake(how: "warm" | "focus" | "click") {
   root.value?.querySelector("button")?.focus({ preventScroll: true });
   if (how === "click") menu.value?.open();
 }
-async function openMenu() {
-  if (!live.value) return wake("click");
-  await nextTick();
-  menu.value?.open();
-}
-defineExpose({ close: () => menu.value?.close(), open: openMenu });
+defineExpose({ close: () => menu.value?.close() });
 const onEnter = (e: PointerEvent) => e.pointerType === "mouse" && wake("warm");
 /** Only keyboard focus (a tap or click focuses the button too, and its click must reach the stand-in). */
 const onFocus = (e: FocusEvent) => (e.target as HTMLElement).matches(":focus-visible") && wake("focus");

@@ -4,7 +4,7 @@
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
-import { Archive, ArchiveRestore, CodeXml, FolderPlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
+import { Archive, ArchiveRestore, CodeXml, FolderPlus, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { usePrefetchProjects } from "@/api/prefetch";
 import { currentUserId, keys } from "@/api/queries";
@@ -61,15 +61,14 @@ function patch(p: ProjectView, body: ProjectPatch, done?: string) {
 const pin = (p: ProjectView) => patch(p, { pinned: !p.pinned }, p.pinned ? $t("已取消置顶") : $t("已置顶"));
 const archive = (p: ProjectView) => patch(p, { archived: !p.archived }, p.archived ? $t("已恢复") : $t("已归档"));
 
-function swipes(p: ProjectView): { trailing: SwipeAction[]; leading: SwipeAction[] } {
+/** Left swipe, right to left: 归档 (full swipe, with 撤销) next to the finger, then 置顶. */
+function swipes(p: ProjectView): SwipeAction[] {
   const arch: SwipeAction = p.archived
-    ? { key: "archive", label: $t("恢复"), icon: ArchiveRestore, color: "#2F6FDB", fullSwipe: true }
-    : { key: "archive", label: $t("归档"), icon: Archive, color: android ? "#5E5B55" : "#8E8E93", fullSwipe: true };
-  const pinAct: SwipeAction = { key: "pin", label: p.pinned ? $t("取消置顶") : $t("置顶"), icon: p.pinned ? PinOff : Pin, color: "#C8622A" };
-  const more: SwipeAction = { key: "more", label: $t("更多"), icon: MoreHorizontal, color: "#6B6862" };
-  return { trailing: [arch, pinAct, more], leading: [] };
+    ? { key: "archive", label: $t("恢复"), color: "#2F6FDB", fullSwipe: true }
+    : { key: "archive", label: $t("归档"), color: android ? "#5E5B55" : "#8E8E93", fullSwipe: true };
+  return [arch, { key: "pin", label: p.pinned ? $t("取消置顶") : $t("置顶"), color: "#C8622A" }];
 }
-const SWIPE: Record<string, (p: ProjectView) => void> = { pin, archive, more: (p) => (menuFor.value = p) };
+const SWIPE: Record<string, (p: ProjectView) => void> = { pin, archive };
 
 // Long press: the menu; long press and move: reorder (saved like the sidebar's).
 const menuFor = ref<ProjectView | null>(null);
@@ -125,7 +124,7 @@ const dragging = computed(() => sorter.dragging.value !== null);
     <p v-else-if="groups.length === 0" class="px-8 py-6 text-center text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
     <GroupedList v-for="g in groups" :key="g.id" :header="g.title">
       <div :data-drag-group="g.id">
-        <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" v-bind="swipes(p)" :disabled="dragging" @action="(k) => SWIPE[k]?.(p)">
+        <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" :trailing="swipes(p)" :disabled="dragging" @action="(k) => SWIPE[k]?.(p)">
           <ListRow
             :to="linkOf(p)"
             :title="p.name"

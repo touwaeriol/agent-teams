@@ -5,9 +5,8 @@
 import { EDGE_PX } from "./edgeBack";
 import type { Platform } from "./platform";
 
-/** Width of one iOS action button (compact when 4+ actions sit on one row). */
+/** Width of one iOS action button (at most three sit on a side). */
 export const ACTION_WIDTH = 76;
-export const COMPACT_ACTION_WIDTH = 56;
 export const IOS_FULL = 0.6;
 export const ANDROID_FIRE = 0.35;
 /** Minimum extra drag past the open buttons before iOS full-swipe arms. */
@@ -25,11 +24,8 @@ export interface SwipeSides {
   trailing: number;
 }
 
-/** Width of one button when `count` buttons sit on that side. */
-export const actionWidth = (count: number): number => (count >= 4 ? COMPACT_ACTION_WIDTH : ACTION_WIDTH);
-
 /** Total open width for `count` buttons on a side. */
-export const openWidth = (count: number): number => count * actionWidth(count);
+export const openWidth = (count: number): number => count * ACTION_WIDTH;
 
 /** Avoids the left-edge back gesture zone (edgeBack EDGE_PX = 20). */
 export const swipeCanStart = (clientX: number, inset = 0): boolean => clientX > inset + EDGE_PX;
