@@ -11,7 +11,7 @@
 // a parent with subthreads right under it gets a "n 个子讨论串" toggle that folds them.
 import { $t } from "@/i18n";
 import { ArrowUp, Bell, ChevronDown, CornerDownRight, GitPullRequest, ListChecks, Package, Pin } from "lucide-vue-next";
-import { computed, nextTick, ref } from "vue";
+import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { usePrefetchThread } from "@/api/prefetch";
 import type { QuestionView, ThreadView } from "@/api/views";
@@ -43,14 +43,6 @@ const planOpen = ref(false);
 const landing = computed(() => landingCard(props.cards));
 const prefetch = usePrefetchThread(() => props.thread.id);
 const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.5 text-[11px] leading-none text-muted-foreground";
-const threadMenu = ref<InstanceType<typeof ThreadMenu> | null>(null);
-const menuRequested = ref(false);
-async function openMenu() {
-  menuRequested.value = true;
-  await nextTick();
-  await threadMenu.value?.open();
-}
-defineExpose({ openMenu });
 </script>
 
 <template>
@@ -100,8 +92,7 @@ defineExpose({ openMenu });
           <time :datetime="at" :title="new Date(at).toLocaleString('zh-CN')" class="text-xs text-muted-foreground">{{ ago }}</time>
         </span>
         <ThreadMenu
-          v-if="menu || menuRequested"
-          ref="threadMenu"
+          v-if="menu"
           :thread="thread"
           :class="cn('absolute right-0.5 opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:static touch:opacity-100', compact ? 'top-0' : 'top-0.5')"
           @rename="renaming = true"

@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 // Mobile list left-swipe actions (#161): status → action table, gesture thresholds and direction
 // lock, left-edge back avoidance, full-swipe vs non-full-swipe (review / waiting / failed), 5s undo,
-// single open row + close on scroll, BottomSheet drag coexistence, ProjectList more menu, and delete
+// single open row + close on scroll, BottomSheet drag coexistence, ProjectList swipe, text-only buttons (no 更多, no icons), and delete
 // confirmation on deliverables and schedules.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { h, nextTick, ref, type Component } from "vue";
+import { h, ref, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { DeliverableView, ProjectView, ScheduleView, ThreadStatus } from "@/api/views";
 import ItemMenu from "@/components/app/deliverables/ItemMenu.vue";
@@ -69,8 +71,8 @@ describe("threadSwipe status → actions table", () => {
     for (const status of ["running", "queued", "paused"] as ThreadStatus[]) {
       const acts = threadSwipeActions(thread(1, { status }));
       expect(threadSwipeKind(thread(1, { status }))).toBe("active");
-      expect(acts.map((a) => a.key)).toEqual(["resolve", "archive", "pin", "more"]);
-      expect(acts.map((a) => a.label)).toEqual(["已解决", "归档", "置顶", "更多"]);
+      expect(acts.map((a) => a.key)).toEqual(["resolve", "archive", "pin"]);
+      expect(acts.map((a) => a.label)).toEqual(["已解决", "归档", "置顶"]);
       expect(acts[0].fullSwipe).toBe(true);
     }
 
@@ -79,7 +81,7 @@ describe("threadSwipe status → actions table", () => {
 
     const review = threadSwipeActions(thread(3, { status: "review", pr_number: 8, pr_state: "open" }));
     expect(threadSwipeKind(thread(3, { status: "review", pr_state: "open" }))).toBe("review");
-    expect(review.map((a) => a.key)).toEqual(["accept", "archive", "pin", "more"]);
+    expect(review.map((a) => a.key)).toEqual(["accept", "archive", "pin"]);
     expect(review[0].label).toBe("验收通过");
     expect(review[0].fullSwipe).toBe(false);
 
@@ -94,22 +96,30 @@ describe("threadSwipe status → actions table", () => {
     ]) {
       const map = t.no === 7 ? new Map([[7, question("q1", { thread_no: 7 })]]) : undefined;
       const acts = threadSwipeActions(t, map);
-      expect(acts.map((a) => a.key)).toEqual(["archive", "pin", "more"]);
+      expect(acts.map((a) => a.key)).toEqual(["archive", "pin"]);
       expect(acts[0].fullSwipe).toBe(false);
     }
 
     const done = threadSwipeActions(thread(8, { status: "done" }));
-    expect(done.map((a) => a.key)).toEqual(["archive", "reopen", "pin", "more"]);
-    expect(done.map((a) => a.label)).toEqual(["归档", "重新打开", "置顶", "更多"]);
+    expect(done.map((a) => a.key)).toEqual(["archive", "reopen", "pin"]);
+    expect(done.map((a) => a.label)).toEqual(["归档", "重新打开", "置顶"]);
     expect(done[0].fullSwipe).toBe(true);
 
     const archived = threadSwipeActions(thread(9, { status: "archived" }));
-    expect(archived.map((a) => a.key)).toEqual(["unarchive", "more"]);
-    expect(archived.map((a) => a.label)).toEqual(["取消归档", "更多"]);
+    expect(archived.map((a) => a.key)).toEqual(["unarchive"]);
+    expect(archived.map((a) => a.label)).toEqual(["取消归档"]);
     expect(archived[0].fullSwipe).toBe(true);
 
     for (const spec of Object.values(SWIPE_BY_KIND)) {
       expect(spec.keys).not.toContain("delete");
+      expect(spec.keys).not.toContain("more");
+      expect(spec.keys.length).toBeLessThanOrEqual(3);
+    }
+    // Only the first (rightmost) action may run on a full swipe; actions carry no icon.
+    for (const status of ["running", "review", "waiting", "done", "archived"] as ThreadStatus[]) {
+      const acts = threadSwipeActions(thread(10, { status, pr_state: status === "review" ? "open" : null }));
+      expect(acts.slice(1).every((a) => !a.fullSwipe)).toBe(true);
+      expect(acts.every((a) => !("icon" in a))).toBe(true);
     }
   });
 });
@@ -118,7 +128,7 @@ describe("SwipeRow gestures, edge avoidance, single-open-row and accessibility",
   const actions = [
     { key: "resolve", label: "已解决", color: "#2E7D50", fullSwipe: true },
     { key: "archive", label: "归档", color: "#8E8E93" },
-    { key: "more", label: "更多", color: "#6B6862" },
+    { key: "pin", label: "置顶", color: "#C8622A" },
   ];
 
   it("locks direction at 8px, ignores left-edge touches (<= 20px), and resists right swipes when leading is empty", async () => {
@@ -226,11 +236,11 @@ describe("SwipeRow gestures, edge avoidance, single-open-row and accessibility",
     const w = mountWith(SwipeRow, { trailing: actions });
     const acts = w.findAll(".at-swipe-acts")[1];
     expect(acts.attributes("aria-hidden")).toBe("true");
-    expect(acts.findAll("button").map((b) => b.attributes("aria-label"))).toEqual(["已解决", "归档", "更多"]);
+    expect(acts.findAll("button").map((b) => b.attributes("aria-label"))).toEqual(["已解决", "归档", "置顶"]);
   });
 });
 
-describe("ThreadList swipe actions, full-swipe 5s undo, review confirm and more menu", () => {
+describe("ThreadList swipe actions, full-swipe 5s undo, review confirm and on-screen order", () => {
   it("uses a 5-second undo window for action toasts", () => {
     expect(ACTION_DURATION).toBe(5000);
   });
@@ -265,17 +275,17 @@ describe("ThreadList swipe actions, full-swipe 5s undo, review confirm and more 
     // Equal updated_at sorts higher thread no (#52) before #51.
     const [waitingSwipe, reviewSwipe] = w.findAll(".at-swipe");
 
-    // Full-swiping waiting row settles open at -228px (3 * 76px) and runs nothing.
+    // Full-swiping waiting row settles open at -152px (2 * 76px) and runs nothing.
     waitingSwipe.element.dispatchEvent(pointer("pointerdown", 360));
     waitingSwipe.element.dispatchEvent(pointer("pointermove", 40));
     await flushPromises();
     expect(waitingSwipe.classes()).not.toContain("is-armed");
     waitingSwipe.element.dispatchEvent(pointer("pointerup", 40));
     await new Promise((r) => setTimeout(r, 250));
-    expect(waitingSwipe.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("translateX(-228px)");
+    expect(waitingSwipe.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("translateX(-152px)");
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    // Full-swiping review row settles open at -224px (4 buttons * 56px) and runs nothing (and closes waitingSwipe).
+    // Full-swiping review row settles open at -228px (3 * 76px) and runs nothing (and closes waitingSwipe).
     reviewSwipe.element.dispatchEvent(pointer("pointerdown", 360));
     reviewSwipe.element.dispatchEvent(pointer("pointermove", 40));
     await flushPromises();
@@ -283,7 +293,7 @@ describe("ThreadList swipe actions, full-swipe 5s undo, review confirm and more 
     expect(reviewSwipe.classes()).not.toContain("is-armed");
     reviewSwipe.element.dispatchEvent(pointer("pointerup", 40));
     await flushPromises();
-    expect(reviewSwipe.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("translateX(-224px)");
+    expect(reviewSwipe.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("translateX(-228px)");
     expect(fetchSpy).not.toHaveBeenCalled();
 
     // Tapping 验收通过 opens ConfirmAction instead of calling /accept right away.
@@ -342,41 +352,53 @@ describe("ThreadList swipe actions, full-swipe 5s undo, review confirm and more 
     expect(await (fetchSpy.mock.calls[1][0] as Request).json()).toEqual({ pinned: false });
   });
 
-  it("tapping 更多 opens the row's existing ⋯ ThreadMenu (and VoiceOver still sees the ⋯ button)", async () => {
-    const w = mountWith(ThreadList, { threads: [thread(10, { id: "th_10", status: "done" })], menus: true });
+  it("lays buttons out left to right with the main action rightmost, text only, at 76px each", async () => {
+    const w = mountWith(ThreadList, {
+      threads: [thread(10, { id: "th_10", status: "done" }), thread(11, { id: "th_11", status: "running" })],
+      menus: true,
+      folded: {},
+    });
+    // The row's own ⋯ menu stays (VoiceOver still reaches it).
     expect(w.find("[data-row] button[aria-label='讨论串 #10 的操作']").exists()).toBe(true);
-
-    const swipe = w.get(".at-swipe");
-    swipe.element.dispatchEvent(pointer("pointerdown", 360));
-    swipe.element.dispatchEvent(pointer("pointermove", 180));
-    swipe.element.dispatchEvent(pointer("pointerup", 180));
-    await flushPromises();
-
-    const moreBtn = swipe.findAll(".at-swipe-acts.is-trailing button").find((b) => b.attributes("aria-label") === "更多")!;
-    await moreBtn.trigger("click");
-    await nextTick();
-    await vi.waitFor(() => expect(document.body.querySelectorAll(".el-dropdown-menu__item").length).toBeGreaterThan(0));
-    const labels = [...document.body.querySelectorAll(".el-dropdown-menu__item")].map((e) => e.textContent ?? "");
-    expect(labels.some((t) => t.includes("重命名"))).toBe(true);
-    expect(labels.some((t) => t.includes("删除"))).toBe(true);
+    const onScreen = (no: number) => {
+      const swipe = w.findAll(".at-swipe").find((s) => s.text().includes(`#${no}`) || s.find(`[href*='/${no}']`).exists())!;
+      const acts = swipe.get(".at-swipe-acts.is-trailing");
+      const buttons = acts.findAll("button");
+      for (const b of buttons) {
+        expect(b.find("svg").exists()).toBe(false);
+        expect((b.element as HTMLElement).style.width).toBe("76px");
+      }
+      return buttons.map((b) => b.text()).reverse();
+    };
+    expect(onScreen(11)).toEqual(["置顶", "归档", "已解决"]);
+    expect(onScreen(10)).toEqual(["置顶", "重新打开", "归档"]);
+    expect(w.text()).not.toContain("更多");
+    // The trailing side is laid out right to left: the first key sits at the right edge, and the buttons fill the row's height.
+    const css = readFileSync(resolve(__dirname, "../components/common/SwipeRow.vue"), "utf8");
+    expect(css).toContain(".at-swipe-acts.is-trailing { right: 0; flex-direction: row-reverse; }");
+    expect(css).toMatch(/\.at-swipe-acts \{ position: absolute; inset-block: 0;/);
+    expect(css).toMatch(/\.at-swipe-acts button \{[^}]*align-items: center;[^}]*height: 100%;/);
   });
 });
 
-describe("ProjectList left-only swipe + 更多", () => {
+describe("ProjectList left-only swipe", () => {
   const proj = (id: string, extra: Partial<ProjectView> = {}) =>
     ({ id, name: id, description: "", repos: [], kind: "project", pinned: false, archived: false, waiting: 0, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", ...extra }) as ProjectView;
 
-  it("exposes [归档, 置顶, 更多] on left swipe only (no right swipe) and 更多 opens the project menu", async () => {
+  it("shows [置顶, 归档] on screen (归档 rightmost, full swipe), no 更多, no right swipe; full swipe archives with 撤销", async () => {
     const w = mountWith(ProjectList, { projects: [proj("demo")] });
     await flushPromises();
     const swipe = w.getComponent(SwipeRow);
     expect(swipe.props("leading")).toEqual([]);
-    expect(swipe.props("trailing")?.map((a) => a.key)).toEqual(["archive", "pin", "more"]);
+    const trailing = swipe.props("trailing") ?? [];
+    expect(trailing.map((a) => a.key)).toEqual(["archive", "pin"]);
+    expect(trailing.map((a) => a.fullSwipe)).toEqual([true, undefined]);
+    expect(trailing.every((a) => !("icon" in a))).toBe(true);
 
-    swipe.vm.$emit("action", "more");
+    swipe.vm.$emit("action", "archive");
     await flushPromises();
-    const sheetButtons = [...document.body.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
-    expect(sheetButtons).toEqual(expect.arrayContaining(["置顶", "重命名", "归档", "删除"]));
+    expect(calls(fetchSpy).filter((c) => c.startsWith("PATCH"))).toEqual(["PATCH /api/projects/demo"]);
+    await vi.waitFor(() => expect(document.body.querySelector(".el-message [data-toast-action]")).not.toBeNull());
   });
 });
 

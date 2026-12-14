@@ -10,21 +10,21 @@ let closeOpen: (() => void) | null = null;
 // action on both sides, as Material does). Touch and pen only (a mouse keeps the row's own menu). Emits `action`
 // with the key; one row is open at a time and a tap elsewhere closes it. The maths are lib/swipe.ts.
 //
-//   <SwipeRow :trailing="[{ key: 'archive', label: '归档', icon: Archive, color: '#8E8E93' }]" @action="run">
+// Buttons are text only, at most three per side, the first nearest the edge.
+//
+//   <SwipeRow :trailing="[{ key: 'archive', label: '归档', color: '#8E8E93' }]" @action="run">
 //     <ListRow … />
 //   </SwipeRow>
 import { haptic } from "@/lib/haptics";
 import { prefersReducedMotion } from "@/lib/motion";
 import { usePlatform } from "@/lib/platform";
-import { actionWidth, swipeArmed, swipeCanStart, swipeEnd, swipeOffset } from "@/lib/swipe";
-import type { Component } from "vue";
+import { ACTION_WIDTH, swipeArmed, swipeCanStart, swipeEnd, swipeOffset } from "@/lib/swipe";
 import { computed, onBeforeUnmount, ref } from "vue";
 
 export interface SwipeAction {
   key: string;
   label: string;
   ariaLabel?: string;
-  icon?: Component;
   /** Background of the button (a CSS colour). */
   color: string;
   /** Whether a full swipe runs this action (read on the side's first action; default true). */
@@ -37,18 +37,13 @@ const { platform } = usePlatform();
 const root = ref<HTMLElement | null>(null);
 const offset = ref(0);
 const dragging = ref(false);
-const snapping = ref(false);
 const armed = ref(false);
 const sides = computed(() => ({ leading: props.leading.length, trailing: props.trailing.length }));
 const shown = computed(() => (offset.value < 0 ? "trailing" : offset.value > 0 ? "leading" : null));
 const canFull = (side: "leading" | "trailing") => Boolean(props[side][0]) && props[side][0].fullSwipe !== false;
 const noFull = computed(() => (shown.value ? !canFull(shown.value) : !canFull("trailing")));
 
-function close(snap = false) {
-  if (snap && offset.value && typeof requestAnimationFrame === "function") {
-    snapping.value = true;
-    requestAnimationFrame(() => (snapping.value = false));
-  }
+function close() {
   offset.value = 0;
   if (closeOpen === close) closeOpen = null;
   document.removeEventListener("pointerdown", onOutside, true);
@@ -140,7 +135,7 @@ function run(side: "leading" | "trailing") {
 }
 function pick(a: SwipeAction) {
   haptic("success");
-  close(a.key === "more");
+  close();
   emit("action", a.key);
 }
 /** A tap on an open row (or the end of a swipe) closes it instead of opening the row. */
@@ -159,7 +154,7 @@ onBeforeUnmount(() => close());
   <div
     ref="root"
     class="at-swipe"
-    :class="[shown && `shows-${shown}`, { 'is-dragging': dragging, 'is-snapping': snapping, 'is-armed': armed, 'is-no-full': noFull }]"
+    :class="[shown && `shows-${shown}`, { 'is-dragging': dragging, 'is-armed': armed, 'is-no-full': noFull }]"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
@@ -172,10 +167,9 @@ onBeforeUnmount(() => close());
         :key="a.key"
         type="button"
         :aria-label="a.ariaLabel ?? a.label"
-        :style="{ background: a.color, width: `${actionWidth(props[side].length)}px` }"
+        :style="{ background: a.color, width: `${ACTION_WIDTH}px` }"
         @click.stop="pick(a)"
       >
-        <component :is="a.icon" v-if="a.icon" aria-hidden="true" class="size-[1.4em]" />
         {{ a.label }}
       </button>
     </div>
@@ -192,21 +186,21 @@ onBeforeUnmount(() => close());
 [data-platform="android"] .at-swipe-row { background: hsl(var(--background)); }
 [data-platform="android"] .at-swipe.shows-trailing .at-swipe-row,
 [data-platform="android"] .at-swipe.shows-leading .at-swipe-row { background: var(--swipe-bg, hsl(var(--background))); }
-.at-swipe.is-dragging .at-swipe-row,
-.at-swipe.is-snapping .at-swipe-row { transition: none; }
+.at-swipe.is-dragging .at-swipe-row { transition: none; }
 .at-swipe-acts { position: absolute; inset-block: 0; display: flex; }
 .at-swipe-acts.is-trailing { right: 0; flex-direction: row-reverse; }
 .at-swipe-acts.is-leading { left: 0; }
-.at-swipe-acts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden; white-space: nowrap; color: #fff; font-size: 0.75rem; font-weight: 500; transition: width var(--motion-fade); }
+/* Text only, centred in the row's full height; a long label (English) wraps rather than spills. */
+.at-swipe-acts button { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0 6px; overflow: hidden; color: #fff; font-size: 0.875rem; font-weight: 500; line-height: 1.2; text-align: center; transition: width var(--motion-fade); }
 /* iOS full swipe: the first button fills the row. */
 .at-swipe.is-armed .at-swipe-acts { inset-inline: 0; }
 .at-swipe.is-armed .at-swipe-acts button:first-child { flex: 1; }
-html:not([data-platform="android"]) .at-swipe.is-armed .at-swipe-acts.is-trailing button:first-child { align-items: flex-end; padding-right: 24px; }
-html:not([data-platform="android"]) .at-swipe.is-armed .at-swipe-acts.is-leading button:first-child { align-items: flex-start; padding-left: 24px; }
+html:not([data-platform="android"]) .at-swipe.is-armed .at-swipe-acts.is-trailing button:first-child { justify-content: flex-end; padding-right: 24px; }
+html:not([data-platform="android"]) .at-swipe.is-armed .at-swipe-acts.is-leading button:first-child { justify-content: flex-start; padding-left: 24px; }
 .at-swipe.is-armed .at-swipe-acts button:not(:first-child) { display: none; }
 /* Android: the side's first action spans the row behind it (when full swipe is enabled). */
 [data-platform="android"] .at-swipe:not(.is-no-full) .at-swipe-acts { inset-inline: 0; }
-[data-platform="android"] .at-swipe:not(.is-no-full) .at-swipe-acts button { flex: 1; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 0 24px; font-size: 0.875rem; }
+[data-platform="android"] .at-swipe:not(.is-no-full) .at-swipe-acts button { flex: 1; justify-content: flex-start; padding: 0 24px; }
 [data-platform="android"] .at-swipe:not(.is-no-full) .at-swipe-acts.is-trailing button { justify-content: flex-end; }
 [data-platform="android"] .at-swipe:not(.is-no-full) .at-swipe-acts button:not(:first-child) { display: none; }
 [data-platform="android"] .at-swipe.is-armed .at-swipe-acts button { filter: brightness(1.15); }

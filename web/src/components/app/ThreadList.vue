@@ -50,8 +50,6 @@ const tick = setInterval(() => (now.value = Date.now()), 60_000);
 onBeforeUnmount(() => clearInterval(tick));
 
 const qc = useQueryClient();
-const rowRefs = new Map<string, InstanceType<typeof ThreadRow>>();
-const setRowRef = (id: string, el: unknown) => (el ? rowRefs.set(id, el as InstanceType<typeof ThreadRow>) : rowRefs.delete(id));
 const busy = new Set<string>();
 const acceptTarget = ref<ThreadView | null>(null);
 const acceptOpen = ref(false);
@@ -68,13 +66,12 @@ async function guard(id: string, fn: () => Promise<unknown>) {
 }
 
 function onSwipe(t: ThreadView, key: ThreadSwipeKey) {
-  if (key === "more") return void rowRefs.get(t.id)?.openMenu();
   if (key === "accept") {
     acceptTarget.value = t;
     acceptOpen.value = true;
     return;
   }
-  const STEP: Record<Exclude<ThreadSwipeKey, "more" | "accept">, () => Promise<unknown>> = {
+  const STEP: Record<Exclude<ThreadSwipeKey, "accept">, () => Promise<unknown>> = {
     resolve: () => runStep(qc, t, STEPS.resolve),
     archive: async () => {
       if (await runStep(qc, t, STEPS.archive)) forgetThread(currentUserId(qc), t.project_id, t.no);
@@ -115,7 +112,6 @@ function confirmAccept() {
             @action="(k) => onSwipe(t, k as ThreadSwipeKey)"
           >
             <ThreadRow
-              :ref="(el) => setRowRef(t.id, el)"
               :thread="t"
               :mark="rowMark(t, g.id, waitingByThread)"
               :line="rowLine(t, waitingByThread?.get(t.no))"
