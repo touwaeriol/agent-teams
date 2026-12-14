@@ -52,7 +52,7 @@ import { reminderLabel, reminderPresets } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
 import FeedbackDialog from "./thread/FeedbackDialog.vue";
 import ReminderDialog from "./thread/ReminderDialog.vue";
-import { useThreadLifecycle } from "./threadLifecycle";
+import { pinThread, useThreadLifecycle } from "./threadLifecycle";
 import { menuItems, THREAD_VIEWS, threadFullPath, threadLink, type ThreadViewId } from "./threadMenu";
 
 const props = defineProps<{
@@ -78,10 +78,6 @@ const feedback = ref(false);
 const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
 const no = computed(() => props.thread.no);
 const update = useAction((status: "paused" | "running") => threadActions.update(props.thread.id, { status }), { invalidate });
-const pin = useAction((pinned: boolean) => threadActions.update(props.thread.id, { pinned }), {
-  invalidate,
-  success: (t) => (t.pinned_at ? $t("#{no} 已置顶", { no: no.value }) : $t("#{no} 已取消置顶", { no: no.value })),
-});
 const remind = useAction((at: Date) => threadActions.remind(props.thread.id, at), {
   invalidate,
   success: (t) => $t("会在 {reminderLabel} 提醒你 #{no}", { reminderLabel: reminderLabel(t.remind_at ?? ""), no: no.value }),
@@ -131,8 +127,8 @@ const COMMANDS: Record<string, () => void> = {
   full: () => go(props.fullHref),
   copy: () => void copyLink(),
   rename: () => emit("rename"),
-  pin: () => pin.mutate(true),
-  unpin: () => pin.mutate(false),
+  pin: () => void pinThread(qc, props.thread, true),
+  unpin: () => void pinThread(qc, props.thread, false),
   complete: () => void life.run("resolve"),
   reopen: () => void life.run("reopen"),
   pause: () => update.mutate("paused"),
@@ -178,7 +174,7 @@ watch(
   { immediate: true },
 );
 
-defineExpose({ resolve });
+defineExpose({ resolve, open: () => menu.value?.open() });
 </script>
 
 <template>
