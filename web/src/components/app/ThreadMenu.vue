@@ -174,7 +174,7 @@ watch(
   { immediate: true },
 );
 
-defineExpose({ resolve, open: () => menu.value?.open() });
+defineExpose({ resolve });
 </script>
 
 <template>
