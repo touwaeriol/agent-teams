@@ -946,11 +946,12 @@ CREATE TABLE at_remote_servers (            -- 用户的服务器
   port                  INT  NOT NULL DEFAULT 22 CHECK (port BETWEEN 1 AND 65535),  -- 进凭证 AAD
   username              TEXT NOT NULL,      -- 进凭证 AAD
   auth_kind             TEXT NOT NULL CHECK (auth_kind IN ('password','private_key')),  -- 进凭证 AAD
-  cred_ciphertext       BYTEA NOT NULL,     -- AES-256-GCM(DEK, JSON {password} | {private_key, passphrase?})
-  cred_nonce            BYTEA NOT NULL,
-  wrapped_dek           BYTEA NOT NULL,     -- AES-256-GCM(KEK, DEK)，AAD 同上再加 kek_id
-  dek_nonce             BYTEA NOT NULL,
-  kek_id                TEXT  NOT NULL,     -- 哪把 KEK 包的（派生 KEK 的 sha256 前 8 字节，hex）
+  cred_ciphertext       BYTEA,              -- AES-256-GCM(DEK, JSON {password} | {private_key, passphrase?})；00990 起只有密码和还没迁移的旧私钥服务器有
+  cred_nonce            BYTEA,
+  wrapped_dek           BYTEA,              -- AES-256-GCM(KEK, DEK)，AAD 同上再加 kek_id
+  dek_nonce             BYTEA,
+  kek_id                TEXT,               -- 哪把 KEK 包的（派生 KEK 的 sha256 前 8 字节，hex）
+  ssh_key_id            TEXT REFERENCES at_ssh_keys(id) ON DELETE SET NULL,  -- 00990（#163）：private_key 用的密钥；删了密钥就是 NULL（key_missing，连不上）
   has_passphrase        BOOLEAN NOT NULL DEFAULT FALSE,
   key_fingerprint       TEXT NOT NULL DEFAULT '',   -- 私钥对应公钥的 SHA256:…（显示用）
   host_key              TEXT NOT NULL DEFAULT '',   -- 用户确认过的目标 host key（authorized_keys 一行），'' = 未确认
@@ -958,7 +959,8 @@ CREATE TABLE at_remote_servers (            -- 用户的服务器
   host_key_mac          BYTEA,              -- HMAC(KEK 派生的 MAC 密钥, id|host|port|host_key)；网关只信 MAC 正确的 host key
   host_key_confirmed_at TIMESTAMPTZ,
   created_at, updated_at, cred_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (user_id, name), UNIQUE (id, user_id)
+  UNIQUE (user_id, name), UNIQUE (id, user_id),
+  CHECK (auth_kind = 'private_key' OR (cred_ciphertext IS NOT NULL AND ssh_key_id IS NULL))   -- 00990
 );
 CREATE UNIQUE INDEX at_projects_id_user ON at_projects (id, user_id);   -- 供下面的同属主外键
 
@@ -967,6 +969,20 @@ CREATE TABLE at_project_servers (           -- 项目选用的服务器；项目
   PRIMARY KEY (project_id, server_id),
   FOREIGN KEY (project_id, user_id) REFERENCES at_projects (id, user_id) ON DELETE CASCADE,
   FOREIGN KEY (server_id, user_id) REFERENCES at_remote_servers (id, user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE at_ssh_keys (                  -- 00990（#163）：用户的 SSH 私钥，服务器按 ssh_key_id 选用
+  id TEXT PRIMARY KEY,                      -- sk_…
+  user_id TEXT NOT NULL REFERENCES at_users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,                       -- 1–80 字，用户内唯一
+  kind TEXT NOT NULL CHECK (kind IN ('ed25519','rsa','ecdsa')), bits INT NOT NULL DEFAULT 0,
+  fingerprint TEXT NOT NULL,                -- SHA256:…，用户内唯一（同一把私钥只存一份）
+  public_key TEXT NOT NULL,                 -- authorized_keys 一行
+  cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce BYTEA NOT NULL, kek_id TEXT NOT NULL,
+                                            -- JSON {private_key}：无口令 OpenSSH PEM，AAD = credvault.SSHKeyAAD(user_id, id)，不绑主机
+  has_passphrase BOOLEAN NOT NULL DEFAULT FALSE,   -- 上传的文件原来有口令（口令不保存）
+  generated BOOLEAN NOT NULL DEFAULT FALSE,        -- 平台生成（私钥只在生成那次返回）
+  created_at, updated_at
 );
 
 CREATE TABLE at_project_server_grants (     -- 能用这台服务器的岗位；没有行 = 谁都不能用
@@ -1138,6 +1154,8 @@ CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对�
 `00460_blob_storage.sql`、`00470_attachments_unowned.sql`（#58）：附件和共享文件改存对象存储、附件保留期、进行中的共享文件上传、删除队列、任务 / 会话首条消息 / 批注带附件（§2.15）。两个一起上线，上线前 pg_dump（存量附件 24 小时未用即删除，见 `attachments-rollout.md`）。
 
 `00360_node_runtimes.sql`：`at_node_runtimes`（§2.2，节点 CLI 状态）和 `at_session_holds`（§2.7，暂存的会话）；Down 删两张表。
+
+`00990_ssh_keys.sql`（#163）：`at_ssh_keys`；`at_remote_servers` 加 `ssh_key_id`（`ON DELETE SET NULL`）、行内凭证列改为可空、加 CHECK（密码服务器必须有行内凭证且没有密钥）。旧服务器的私钥由后台任务 `ssh-key-migration` 迁进 `at_ssh_keys`（Go 代码，要主密钥）。Down 在还有只靠密钥的服务器时会失败（NOT NULL），只能在迁移任务跑之前用，之后要靠备份恢复。
 
 `00330_remote_servers.sql`：`at_remote_servers`、`at_project_servers`、`at_project_server_grants`、`at_ssh_certs`、`at_ssh_audit` 和唯一索引 `at_projects_id_user`（§2.14，远程服务器）；Down 删表、删索引，并删掉 `at_settings` 的 `ssh_session_ca`、`ssh_gateway_host_key`。
 

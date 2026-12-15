@@ -1,6 +1,7 @@
 package sshgw
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
@@ -21,7 +22,8 @@ type target struct {
 	addr      string
 	hostKey   ssh.Signer
 	password  string
-	logins    atomic.Int32 // password attempts
+	userKey   ssh.PublicKey // also accepted for "deploy" when set
+	logins    atomic.Int32  // password attempts
 	mu        sync.Mutex
 	commands  []string
 	envs      []string
@@ -81,6 +83,12 @@ func (tg *target) serve(nc net.Conn) {
 		PasswordCallback: func(m ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			tg.logins.Add(1)
 			if tg.keyboard || m.User() != "deploy" || string(pw) != tg.password {
+				return nil, fmt.Errorf("denied")
+			}
+			return nil, nil
+		},
+		PublicKeyCallback: func(m ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if tg.userKey == nil || m.User() != "deploy" || !bytes.Equal(key.Marshal(), tg.userKey.Marshal()) {
 				return nil, fmt.Errorf("denied")
 			}
 			return nil, nil
