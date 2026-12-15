@@ -88,9 +88,12 @@ export function readTextFile(file: Blob): Promise<string> {
   });
 }
 
+/** A private key as saved or copied: OpenSSH refuses a key file without its final newline. */
+export const keyFileText = (text: string): string => (text.endsWith("\n") ? text : `${text}\n`);
+
 /** Saves text as a file in the browser (never sent anywhere): the one download of a generated private key. */
 export function saveTextFile(name: string, text: string, doc: Document = document): void {
-  const url = URL.createObjectURL(new Blob([text.endsWith("\n") ? text : `${text}\n`], { type: "application/x-pem-file" }));
+  const url = URL.createObjectURL(new Blob([keyFileText(text)], { type: "application/x-pem-file" }));
   const a = doc.createElement("a");
   a.href = url;
   a.download = name;

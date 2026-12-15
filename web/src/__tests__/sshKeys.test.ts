@@ -5,7 +5,7 @@ import { ApiError, toApiError } from "@/api/client";
 import type { ServerView, SshKeyCreated, SshKeyView } from "@/api/views";
 import { testView } from "@/lib/servers";
 import {
-  authorizedKeysCommand, deleteKeyText, emptyKeyForm, existingKey, fingerprintTail, keyBody, keyFileName, keyFormProblem, keyType, nameTaken, readTextFile, saveTextFile,
+  authorizedKeysCommand, deleteKeyText, emptyKeyForm, existingKey, fingerprintTail, keyBody, keyFileName, keyFileText, keyFormProblem, keyType, nameTaken, readTextFile, saveTextFile,
   serverKeyLine, serversTab, splitCreated, usedByText,
 } from "@/lib/sshKeys";
 
@@ -90,5 +90,6 @@ describe("saving the private key", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
     expect(document.querySelector("a[download]")).toBeNull();
     expect(keyFileName("a/b c")).toBe("a_b_c");
+    expect(keyFileText("PEM\n")).toBe("PEM\n");
   });
 });
