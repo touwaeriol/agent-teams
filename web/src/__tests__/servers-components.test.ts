@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
-// Remote server screens (讨论串 #38): the add / edit dialog (write-only credential), the test
-// connection result with host key reset, and project grants (every role tickable, notes for risky ticks).
+// Remote server screens (讨论串 #38): the add / edit dialog (write-only password, a key picked from the
+// SSH key list, #163), the SSH key dialog and tab, the test connection result with host key reset, and
+// project grants (every role tickable, notes for risky ticks).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Component } from "vue";
-import { createMemoryHistory, createRouter } from "vue-router";
-import type { ProjectServersView, ServerView } from "@/api/views";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import type { ProjectServersView, ServerView, SshKeyView } from "@/api/views";
 import ServerTestPanel from "@/components/app/servers/ServerTestPanel.vue";
 import ServersSection from "@/pages/projectSettings/ServersSection.vue";
 import ServerDialog from "@/pages/settings/servers/ServerDialog.vue";
 import Servers from "@/pages/settings/Servers.vue";
+import SshKeyDialog from "@/pages/settings/servers/SshKeyDialog.vue";
+import { readTextFile } from "@/lib/sshKeys";
 
 type Route = [method: string, path: RegExp, body: unknown, status?: number];
 
@@ -28,9 +31,11 @@ const calls = (spy: ReturnType<typeof api>, method: string, re: RegExp) =>
   spy.mock.calls.map((c) => c[0] as Request).filter((r) => r.method === method && re.test(new URL(r.url).pathname));
 const bodyOf = async (r: Request) => JSON.parse(await r.clone().text());
 
+let queryClient: QueryClient;
+let router: Router;
 function mountWith(c: Component, props: Record<string, unknown> = {}) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return mount(c, { props, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[] }, attachTo: document.body });
 }
 
@@ -68,9 +73,37 @@ const radio = async (text: string) => {
   await flushPromises();
 };
 
+const deployKey: SshKeyView = {
+  id: "sk_1", name: "deploy-ed25519", kind: "ed25519", bits: 256, fingerprint: "SHA256:mD2cJ6v0pB+u8Q1t3wK0yZr5XhLwq9nEf9Aq", public_key: "ssh-ed25519 AAAAC3Nza deploy",
+  has_passphrase: false, generated: true, used_by: [{ id: "srv_1", name: "prod" }, { id: "srv_2", name: "staging" }], created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+};
+const button = async (text: string) => {
+  [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text)!.click();
+  await flushPromises();
+};
+/** Picks an option of the (only) el-select by its key name. */
+async function chooseOption(name: string) {
+  const item = [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].find((o) => o.textContent?.includes(name))!;
+  item.click();
+  await flushPromises();
+}
+/** The 新增 SSH 密钥 dialog stacked over the server dialog. */
+const keyDialog = () => [...document.body.querySelectorAll<HTMLElement>(".el-dialog")].find((d) => d.textContent?.includes("新增 SSH 密钥"))!;
+async function typeIn(root: HTMLElement, label: string, value: string) {
+  const l = [...root.querySelectorAll("label")].find((x) => x.textContent?.trim() === label)!;
+  const el = document.getElementById(l.htmlFor) as HTMLInputElement;
+  el.value = value;
+  el.dispatchEvent(new Event("input"));
+  await flushPromises();
+}
+const submitIn = async (root: HTMLElement) => {
+  root.querySelector("form")!.dispatchEvent(new Event("submit"));
+  await flushPromises();
+};
+
 describe("ServerDialog", () => {
-  it("adds a password server and a private key server with a passphrase", async () => {
-    const spy = api([["POST", /\/api\/servers$/, prod]]);
+  it("adds a password server, and a key server by picking a key of the list", async () => {
+    const spy = api([["POST", /\/api\/servers$/, prod], ["GET", /\/api\/ssh-keys$/, [deployKey]]]);
     mountWith(ServerDialog, { open: true, server: null });
     await flushPromises();
     await type("名称", "prod");
@@ -89,12 +122,14 @@ describe("ServerDialog", () => {
     await type("名称", "key-box");
     await type("主机", "box.example.com");
     await type("用户", "ops");
-    await radio("SSH 私钥");
-    expect(document.body.textContent).toContain("私钥口令（可选）");
-    await type("私钥", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----");
-    await type("私钥口令（可选）", "pp");
+    await radio("SSH 密钥");
+    expect(document.body.textContent).not.toContain("私钥口令");
+    expect(document.body.querySelector("textarea")).toBeNull();
     await submit();
-    expect((await bodyOf(calls(spy, "POST", /\/api\/servers$/)[1])).auth).toEqual({ kind: "private_key", private_key: "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----", passphrase: "pp" });
+    expect(document.body.textContent).toContain("请选择一把 SSH 密钥");
+    await chooseOption("deploy-ed25519");
+    await submit();
+    expect((await bodyOf(calls(spy, "POST", /\/api\/servers$/)[1])).auth).toEqual({ kind: "private_key", key_id: "sk_1" });
   });
 
   it("keeps the saved credential when left blank, and asks for it after a host change", async () => {
@@ -121,20 +156,178 @@ describe("ServerDialog", () => {
     expect(await bodyOf(calls(spy, "PATCH", /srv_1$/)[1])).toEqual({ host: "198.51.100.1", auth: { kind: "password", password: "new" } });
   });
 
-  it("asks for the key again when only the passphrase is typed", async () => {
-    const keyed: ServerView = { ...prod, auth_kind: "private_key", has_passphrase: true, key_fingerprint: "SHA256:key" };
-    const spy = api([["PATCH", /\/api\/servers\/srv_1$/, keyed]]);
+  it("keeps a key server's key when the address changes, and asks for one when its key was deleted", async () => {
+    const keyed: ServerView = { ...prod, auth_kind: "private_key", ssh_key: { id: "sk_1", name: "deploy-ed25519", kind: "ed25519", fingerprint: deployKey.fingerprint } };
+    const spy = api([["PATCH", /\/api\/servers\/srv_1$/, keyed], ["GET", /\/api\/ssh-keys$/, [deployKey]]]);
     mountWith(ServerDialog, { open: true, server: keyed });
     await flushPromises();
-    expect(input("私钥口令（可选）").getAttribute("placeholder")).toBe("已保存，留空不修改");
-    await type("私钥口令（可选）", "new-pp");
+    await type("主机", "198.51.100.1");
+    expect(document.body.textContent).not.toContain("旧凭证随之作废");
     await submit();
-    expect(calls(spy, "PATCH", /srv_1$/)).toHaveLength(0);
-    expect(document.body.textContent).toContain("要改口令需同时重新粘贴私钥");
-    await type("私钥", "KEY");
-    expect(input("私钥口令（可选）").getAttribute("placeholder")).toBe("");
+    expect(await bodyOf(calls(spy, "PATCH", /srv_1$/)[0])).toEqual({ host: "198.51.100.1" });
+
+    document.body.innerHTML = "";
+    const missing: ServerView = { ...prod, auth_kind: "private_key", key_missing: true };
+    mountWith(ServerDialog, { open: true, server: missing });
+    await flushPromises();
+    expect(document.body.querySelector("[data-key-missing]")?.textContent).toContain("原来用的 SSH 密钥已删除");
     await submit();
-    expect((await bodyOf(calls(spy, "PATCH", /srv_1$/)[0])).auth).toEqual({ kind: "private_key", private_key: "KEY", passphrase: "new-pp" });
+    expect(calls(spy, "PATCH", /srv_1$/)).toHaveLength(1);
+    expect(document.body.textContent).toContain("请选择一把 SSH 密钥");
+    await chooseOption("deploy-ed25519");
+    await submit();
+    expect(await bodyOf(calls(spy, "PATCH", /srv_1$/)[1])).toEqual({ auth: { kind: "private_key", key_id: "sk_1" } });
+  });
+
+  it("adds a key in place and picks it, or picks the one already in the list", async () => {
+    const added = { ...deployKey, id: "sk_new", name: "laptop", generated: false, used_by: [] };
+    const spy = api([
+      ["POST", /\/api\/servers$/, prod],
+      ["GET", /\/api\/ssh-keys$/, [deployKey]],
+      ["POST", /\/api\/ssh-keys$/, added, 201],
+    ]);
+    mountWith(ServerDialog, { open: true, server: null });
+    await flushPromises();
+    await type("名称", "key-box");
+    await type("主机", "box.example.com");
+    await type("用户", "ops");
+    await radio("SSH 密钥");
+    await button("新增密钥");
+    expect(document.body.textContent).toContain("新增 SSH 密钥");
+    await typeIn(keyDialog(), "名称", "laptop");
+    await typeIn(keyDialog(), "私钥", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc");
+    await typeIn(keyDialog(), "私钥口令（可选）", "pp");
+    await submitIn(keyDialog());
+    expect(await bodyOf(calls(spy, "POST", /\/api\/ssh-keys$/)[0])).toEqual({ name: "laptop", private_key: "-----BEGIN OPENSSH PRIVATE KEY-----\nabc", passphrase: "pp" });
+    await submit();
+    expect((await bodyOf(calls(spy, "POST", /\/api\/servers$/)[0])).auth).toEqual({ kind: "private_key", key_id: "sk_new" });
+
+    // The same key again: 409 key_exists names the key there, and 直接选用 picks it.
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+    const spy2 = api([
+      ["POST", /\/api\/servers$/, prod],
+      ["GET", /\/api\/ssh-keys$/, [deployKey]],
+      ["POST", /\/api\/ssh-keys$/, { code: "key_exists", detail: "这把密钥已经在列表里了：deploy-ed25519", message: { key: "这把密钥已经在列表里了：{name}", params: { id: "sk_1", name: "deploy-ed25519" } } }, 409],
+    ]);
+    mountWith(ServerDialog, { open: true, server: null });
+    await flushPromises();
+    await type("名称", "key-box");
+    await type("主机", "box.example.com");
+    await type("用户", "ops");
+    await radio("SSH 密钥");
+    await button("新增密钥");
+    await typeIn(keyDialog(), "名称", "again");
+    await typeIn(keyDialog(), "私钥", "KEY");
+    await submitIn(keyDialog());
+    expect(keyDialog().querySelector("[data-key-exists]")?.textContent).toContain("这把密钥已经在列表里了：deploy-ed25519");
+    keyDialog().querySelector<HTMLButtonElement>("[data-pick-existing]")!.click();
+    await flushPromises();
+    await submit();
+    expect((await bodyOf(calls(spy2, "POST", /\/api\/servers$/)[0])).auth).toEqual({ kind: "private_key", key_id: "sk_1" });
+  });
+});
+
+describe("SshKeyDialog", () => {
+  it("reads a picked file in the browser and shows a taken name under the field", async () => {
+    const spy = api([["POST", /\/api\/ssh-keys$/, { code: "key_name_taken", detail: "已经有同名的密钥了" }, 409]]);
+    mountWith(SshKeyDialog, { open: true });
+    await flushPromises();
+    const file = document.body.querySelector<HTMLInputElement>("[data-key-file]")!;
+    Object.defineProperty(file, "files", { value: [new File(["-----BEGIN OPENSSH PRIVATE KEY-----\nfrom-file"], "id_ed25519")], configurable: true });
+    file.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect((input("私钥") as HTMLTextAreaElement).value).toBe("-----BEGIN OPENSSH PRIVATE KEY-----\nfrom-file"));
+    await type("名称", "laptop");
+    await submit();
+    expect(await bodyOf(calls(spy, "POST", /ssh-keys$/)[0])).toEqual({ name: "laptop", private_key: "-----BEGIN OPENSSH PRIVATE KEY-----\nfrom-file" });
+    expect(document.body.textContent).toContain("已经有同名的密钥了，换个名字");
+    expect(document.body.querySelector("[data-pick-existing]")).toBeNull();
+  });
+
+  it("generates a key, shows its public key, downloads the private key and drops it on close", async () => {
+    const pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nGENERATED\n-----END OPENSSH PRIVATE KEY-----";
+    const spy = api([["POST", /\/api\/ssh-keys$/, { ...deployKey, used_by: [], private_key: pem }, 201]]);
+    const saved: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => (saved.push(b), "blob:key")) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn();
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    const w = mountWith(SshKeyDialog, { open: true });
+    await flushPromises();
+    [...document.body.querySelectorAll<HTMLButtonElement>("[role=tab]")].find((b) => b.textContent?.trim() === "生成新密钥")!.click();
+    await flushPromises();
+    await type("名称", "deploy-ed25519");
+    await submit();
+    expect(await bodyOf(calls(spy, "POST", /ssh-keys$/)[0])).toEqual({ name: "deploy-ed25519", generate: true });
+    expect(document.body.textContent).toContain("已生成 deploy-ed25519");
+    expect(document.body.querySelector("[data-public-key]")?.textContent).toContain("ssh-ed25519 AAAAC3Nza deploy");
+    expect(document.body.textContent).toContain("关闭后无法再下载");
+    expect(document.body.textContent).not.toContain("GENERATED");
+    expect(w.emitted("created")?.[0]).toEqual([{ ...deployKey, used_by: [] }]);
+    // Nothing of the private key is kept by vue-query.
+    const cached = JSON.stringify([queryClient.getQueryCache().getAll().map((q) => q.state.data), queryClient.getMutationCache().getAll().map((m) => m.state.data)]);
+    expect(cached).not.toContain("GENERATED");
+    document.body.querySelector<HTMLButtonElement>("[data-download-key]")!.click();
+    expect(names).toEqual(["deploy-ed25519"]);
+    expect(saved).toHaveLength(1);
+    expect(await readTextFile(saved[0])).toBe(`${pem}\n`);
+    // Closed and opened again: the form is fresh and nothing can be downloaded.
+    await w.setProps({ open: false });
+    await flushPromises();
+    await w.setProps({ open: true });
+    await flushPromises();
+    expect(document.body.querySelector("[data-download-key]")).toBeNull();
+    expect(document.body.textContent).toContain("新增 SSH 密钥");
+  });
+});
+
+describe("Servers page: SSH keys tab", () => {
+  it("lists keys without private keys and deletes one in use after naming its servers", async () => {
+    const spy = api([
+      ["GET", /\/api\/servers$/, [prod]],
+      ["GET", /\/api\/ssh-keys$/, [deployKey, { ...deployKey, id: "sk_2", name: "ops-laptop", kind: "rsa", bits: 4096, generated: false, has_passphrase: true, used_by: [] }]],
+      ["DELETE", /\/api\/ssh-keys\/sk_1$/, null, 204],
+    ]);
+    const w = mountWith(Servers);
+    await router.push("/settings/servers?tab=keys");
+    await flushPromises();
+    expect(w.text()).toContain("SSH 密钥 2");
+    const row = w.get('[data-ssh-key="deploy-ed25519"]').element.closest("tr")!;
+    expect(row.textContent).toContain("ED25519");
+    expect(row.textContent).toContain(deployKey.fingerprint);
+    expect(row.textContent).toContain("prod、staging");
+    expect(w.get('[data-ssh-key="ops-laptop"]').element.closest("tr")!.textContent).toContain("RSA 4096");
+    expect(w.text()).toContain("没有服务器使用");
+    expect(w.text()).not.toMatch(/PRIVATE KEY/);
+    [...row.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "删除")!.click();
+    await flushPromises();
+    const dialog = [...document.body.querySelectorAll(".el-dialog")].find((d) => d.textContent?.includes("删除密钥 deploy-ed25519？"))!;
+    expect(dialog.textContent).toContain("prod、staging 正在用这把密钥。删除后这些服务器将连不上，需要重新选择密钥。");
+    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "删除")!.click();
+    await flushPromises();
+    expect(calls(spy, "DELETE", /ssh-keys\/sk_1$/)).toHaveLength(1);
+    // The tab lives in the address.
+    await w.findAll("[role=tab]").find((t) => t.text().startsWith("服务器"))!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(w.text()).toContain("deploy@203.0.113.10");
+  });
+
+  it("shows a server's key, and a warning when its key was deleted", async () => {
+    const keyed: ServerView = { ...prod, auth_kind: "private_key", ssh_key: { id: "sk_1", name: "deploy-ed25519", kind: "ed25519", fingerprint: deployKey.fingerprint } };
+    const orphan: ServerView = { ...prod, id: "srv_2", name: "staging", auth_kind: "private_key", key_missing: true };
+    api([["GET", /\/api\/servers$/, [keyed, orphan]], ["GET", /\/api\/ssh-keys$/, [deployKey]]]);
+    const w = mountWith(Servers);
+    await flushPromises();
+    const card = w.get('[data-server="prod"]');
+    expect(card.get("[data-server-key]").text()).toContain("deploy-ed25519");
+    expect(card.get("[data-server-key]").text()).toContain(deployKey.fingerprint);
+    expect(card.find("[data-key-missing]").exists()).toBe(false);
+    const broken = w.get('[data-server="staging"]');
+    expect(broken.get("[data-key-missing]").text()).toContain("密钥已删除，请编辑并选择另一把密钥");
+    expect(broken.find("[data-server-key]").exists()).toBe(false);
   });
 });
 
