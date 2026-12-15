@@ -57,11 +57,7 @@ const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
         <span class="text-xs text-muted-foreground">{{ $t("能访问的岗位") }}</span>
         <div class="flex flex-wrap gap-x-4 gap-y-1">
           <span v-for="r in roles" :key="r.role" :data-role="r.role">
-            <el-checkbox
-              :model-value="grantOf(s.id)?.roles.includes(r.role)"
-             
-              @update:model-value="(v) => save(toggleRole(grants, s.id, r.role, Boolean(v)))"
-            >
+            <el-checkbox :model-value="grantOf(s.id)?.roles.includes(r.role)" @update:model-value="(v) => save(toggleRole(grants, s.id, r.role, Boolean(v)))">
               {{ r.title || r.role }}<span class="ml-1 font-mono text-xs text-muted-foreground">{{ r.role }}</span>
             </el-checkbox>
           </span>
