@@ -19,6 +19,20 @@ type SSHKeyMeta struct {
 	Fingerprint string // SHA256:…
 }
 
+// MinRSABits is the smallest RSA key a user may add (the migration keeps older, shorter ones).
+const MinRSABits = 2048
+
+// OpenUserSSHKey is NormalizeSSHKey for a key a user gives (uploaded, or inline on a server):
+// surrounding blank space dropped, line ends normalized, RSA under MinRSABits refused.
+func OpenUserSSHKey(privateKey, passphrase string) (Credential, SSHKeyMeta, error) {
+	privateKey = strings.TrimSpace(strings.ReplaceAll(privateKey, "\r\n", "\n")) + "\n"
+	c, meta, err := NormalizeSSHKey(privateKey, passphrase)
+	if err == nil && meta.Kind == "rsa" && meta.Bits < MinRSABits {
+		return Credential{}, meta, msg.Wrap(ErrInvalidCredential, "RSA 密钥至少要 2048 位")
+	}
+	return c, meta, err
+}
+
 // NormalizeSSHKey opens a private key (with its passphrase when it has one) and returns it as
 // OpenSSH PEM without a passphrase, ready to seal with SSHKeyAAD: the vault already protects it,
 // so the passphrase is not kept. Key types other than Ed25519, RSA and ECDSA are refused.

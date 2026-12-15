@@ -352,11 +352,15 @@ func (s *Server) createServer(ctx context.Context, in *createServerInput) (*serv
 	if err != nil {
 		return nil, err
 	}
-	cred, err := seal(srv)
-	if err != nil {
-		return nil, err
-	}
-	row, err := s.store.CreateRemoteServer(ctx, srv, *cred)
+	var row store.RemoteServer
+	err = s.store.Tx(ctx, func(tx *store.Store) error {
+		cred, err := seal(tx, srv)
+		if err != nil {
+			return err
+		}
+		row, err = tx.CreateRemoteServer(ctx, srv, *cred)
+		return err
+	})
 	if err != nil {
 		return nil, serverStoreErr(err)
 	}
@@ -366,12 +370,15 @@ func (s *Server) createServer(ctx context.Context, in *createServerInput) (*serv
 	return &serverOutput{Body: v}, err
 }
 
-// serverSealer returns what stores auth for a server: a password sealed for the server as it will
-// be stored (AAD = its final values), or the key it picks. A private key given inline (older
-// clients) is added to the key list first, or matched there by fingerprint.
+// serverSealer checks auth and returns what stores it for a server, inside the server write's
+// transaction: a password sealed for the server as it will be stored (AAD = its final values), or
+// the key it picks, held there so a concurrent delete cannot take it before the write. A private key
+// given inline (older clients) is added to the key list in that transaction, or matched there by
+// fingerprint, so a failed write leaves no key behind.
 func (s *Server) serverSealer(ctx context.Context, userID, serverName string, auth ServerAuth) (store.SealFunc, error) {
-	if auth.Kind != credvault.AuthPrivateKey {
-		return func(srv store.RemoteServer) (*store.ServerCredential, error) {
+	switch {
+	case auth.Kind != credvault.AuthPrivateKey:
+		return func(_ *store.Store, srv store.RemoteServer) (*store.ServerCredential, error) {
 			c := auth.credential()
 			c.PrivateKey = ""
 			aad := credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username)
@@ -381,38 +388,33 @@ func (s *Server) serverSealer(ctx context.Context, userID, serverName string, au
 			}
 			return &store.ServerCredential{Sealed: sealed}, nil
 		}, nil
-	}
-	key, err := s.serverKey(ctx, userID, serverName, auth)
-	if err != nil {
-		return nil, err
-	}
-	return func(store.RemoteServer) (*store.ServerCredential, error) {
-		return &store.ServerCredential{KeyID: &key.ID}, nil
-	}, nil
-}
-
-// serverKey is the key a private_key server picks: key_id, or a private key given inline.
-func (s *Server) serverKey(ctx context.Context, userID, serverName string, auth ServerAuth) (store.SSHKey, error) {
-	if auth.KeyID != "" {
-		k, err := s.store.SSHKey(ctx, userID, auth.KeyID)
-		if errors.Is(err, store.ErrNotFound) {
-			return k, failMsg(http.StatusUnprocessableEntity, "key_not_found", msg.T("没有这把 SSH 密钥"))
-		}
-		return k, err
+	case auth.KeyID != "":
+		return func(tx *store.Store, _ store.RemoteServer) (*store.ServerCredential, error) {
+			k, err := tx.LockSSHKey(ctx, userID, auth.KeyID)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, failMsg(http.StatusUnprocessableEntity, "key_not_found", msg.T("没有这把 SSH 密钥"))
+			}
+			if err != nil {
+				return nil, err
+			}
+			return &store.ServerCredential{KeyID: &k.ID}, nil
+		}, nil
 	}
 	c := auth.credential()
 	if c.PrivateKey == "" {
-		return store.SSHKey{}, invalidField("body.auth.key_id", msg.T("私钥认证要选一把 SSH 密钥"))
+		return nil, invalidField("body.auth.key_id", msg.T("私钥认证要选一把 SSH 密钥"))
 	}
-	key, meta, err := credvault.NormalizeSSHKey(c.PrivateKey, c.Passphrase)
+	key, meta, err := credvault.OpenUserSSHKey(c.PrivateKey, c.Passphrase)
 	if err != nil {
-		return store.SSHKey{}, credErr(err)
+		return nil, credErr(err)
 	}
-	k, err := s.store.EnsureSSHKey(ctx, s.vault, userID, serverName+"-key", key, meta, c.Passphrase != "")
-	if err != nil {
-		return k, sshKeyStoreErr(ctx, s.store, userID, meta.Fingerprint, err)
-	}
-	return k, nil
+	return func(tx *store.Store, _ store.RemoteServer) (*store.ServerCredential, error) {
+		k, err := tx.EnsureSSHKey(ctx, s.vault, userID, serverName+"-key", key, meta, c.Passphrase != "")
+		if err != nil {
+			return nil, err
+		}
+		return &store.ServerCredential{KeyID: &k.ID}, nil
+	}, nil
 }
 
 func (s *Server) updateServer(ctx context.Context, in *updateServerInput) (*serverOutput, error) {
@@ -461,7 +463,7 @@ func (s *Server) updateServer(ctx context.Context, in *updateServerInput) (*serv
 		return nil, serverStoreErr(err)
 	}
 	s.certsRevoked(ctx, revoked)
-	if row.Name != before.Name {
+	if row.Name != before.Name || row.KeyMissing() != before.KeyMissing() { // a picked key brings it back
 		if ids, err := s.store.ServerProjectIDs(ctx, p.User.ID, row.ID); err == nil && len(ids) > 0 {
 			s.ssh.ServersChanged(ctx, p.User.ID, ids)
 		}

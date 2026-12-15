@@ -1,6 +1,7 @@
 package sshgw
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,14 +17,14 @@ import (
 func (f *fixture) addInlineKeyServer(name string, tg *target, key, passphrase string) store.RemoteServer {
 	f.t.Helper()
 	id := store.NewID("srv")
-	sealed, info, err := f.vault.SealCredential(credvault.ServerAAD(f.user, id, credvault.AuthPrivateKey, "127.0.0.1", tg.port(), "deploy"),
+	sealed, _, err := f.vault.SealCredential(credvault.ServerAAD(f.user, id, credvault.AuthPrivateKey, "127.0.0.1", tg.port(), "deploy"),
 		credvault.AuthPrivateKey, credvault.Credential{PrivateKey: key, Passphrase: passphrase})
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	srv, err := f.s.CreateRemoteServer(f.ctx, store.RemoteServer{ID: id, UserID: f.user, Name: name, Host: "127.0.0.1",
 		Port: tg.port(), Username: "deploy", AuthKind: credvault.AuthPrivateKey},
-		store.ServerCredential{Sealed: sealed, HasPassphrase: passphrase != "", KeyFingerprint: info.Fingerprint})
+		store.ServerCredential{Sealed: sealed})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -75,9 +76,15 @@ func TestGatewayKeyListMigration(t *testing.T) {
 		t.Fatalf("second run: %d %v %v", moved, skipped, err)
 	}
 
-	used, err := f.s.DeleteSSHKey(f.ctx, f.user, keys[0].ID)
-	if err != nil || len(used) != 2 {
-		t.Fatalf("delete: %+v %v", used, err)
+	gone, err := f.s.DeleteSSHKey(f.ctx, f.user, keys[0].ID)
+	if err != nil || len(gone.Servers) != 2 || len(gone.Projects) != 1 || gone.Projects[0] != f.project {
+		t.Fatalf("delete: %+v %v", gone, err)
+	}
+	// The session's server list (and so its next certificate) leaves them out now.
+	if _, servers, err := f.s.SessionServers(f.ctx, sid); err != nil || slices.ContainsFunc(servers, func(r store.RemoteServer) bool {
+		return r.ID == a.ID || r.ID == b.ID
+	}) {
+		t.Fatalf("session servers after key delete: %+v %v", servers, err)
 	}
 	srv, err := f.s.RemoteServer(f.ctx, f.user, a.ID)
 	if err != nil || srv.SSHKeyID != nil || !srv.KeyMissing() {

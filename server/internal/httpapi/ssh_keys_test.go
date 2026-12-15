@@ -5,13 +5,16 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/pem"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial"
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial/sshtest"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // TestSSHKeysCRUD (#163): upload (passphrase opened, not kept), duplicate fingerprint, generate (the
@@ -220,5 +223,92 @@ func TestServersWithSSHKeys(t *testing.T) {
 	}
 	if res := test(box.ID); !res.OK {
 		t.Fatalf("test after re-pick %+v", res)
+	}
+}
+
+// TestInlineKeyServerFailureLeavesNoKey (#163): an older client's inline private key is added to the
+// list in the server write's transaction, so a write that fails (name taken, unknown server) leaves
+// no key behind; the inline key follows the upload rules (RSA ≥ 2048, blank space and CRLF).
+func TestInlineKeyServerFailureLeavesNoKey(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.signUp("a@example.com")
+	inline := func(name, key string) map[string]any {
+		return map[string]any{"name": name, "host": "203.0.113.40", "username": "deploy",
+			"auth": map[string]any{"kind": "private_key", "private_key": key}}
+	}
+	keyCount := func() int {
+		t.Helper()
+		var list []SSHKeyView
+		c.must(200, "GET", "/api/ssh-keys", nil, &list)
+		return len(list)
+	}
+	c.must(201, "POST", "/api/servers", passwordServer("taken", "203.0.113.41", 22, "x"), nil)
+	_, keyPEM := sshtest.NewKey(t, "")
+	if r := c.do("POST", "/api/servers", inline("taken", keyPEM)); r.Status != 409 || r.apiError(t).Code != "server_name_taken" {
+		t.Fatalf("taken name = %d %s", r.Status, r.Body)
+	}
+	if r := c.do("PATCH", "/api/servers/srv_nope", map[string]any{"auth": inline("", keyPEM)["auth"]}); r.Status != 404 {
+		t.Fatalf("unknown server = %d %s", r.Status, r.Body)
+	}
+	rk, _ := rsa.GenerateKey(rand.Reader, 1024)
+	block, _ := ssh.MarshalPrivateKey(rk, "")
+	if r := c.do("POST", "/api/servers", inline("weak", string(pem.EncodeToMemory(block)))); r.Status != 422 {
+		t.Fatalf("rsa 1024 inline = %d %s", r.Status, r.Body)
+	}
+	if n := keyCount(); n != 0 {
+		t.Fatalf("failed writes left %d keys", n)
+	}
+	var srv ServerView
+	c.must(201, "POST", "/api/servers", inline("ok", " \r\n"+strings.ReplaceAll(keyPEM, "\n", "\r\n")+"\n "), &srv)
+	if srv.SSHKey == nil || srv.SSHKey.Name != "ok-key" || keyCount() != 1 {
+		t.Fatalf("pasted inline key %+v", srv)
+	}
+}
+
+// TestSSHKeyDeleteCutsServers (#163): deleting a key revokes the certificates naming the servers that
+// used it and tells their projects' sessions (ssh.servers_update); picking a key again tells them too.
+func TestSSHKeyDeleteCutsServers(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	c, me := h.signUp("a@example.com")
+	c.must(200, "GET", "/api/roles", nil, nil) // seeds the default templates
+	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only) VALUES ('ro_k1', $1, 'member', 'sk-dev', false)`, me.ID)
+	var prj ProjectView
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "P"}, &prj)
+	var key, spare SSHKeyCreated
+	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "k", "generate": true}, &key)
+	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "spare", "generate": true}, &spare)
+	var box, pw ServerView
+	c.must(201, "POST", "/api/servers", map[string]any{"name": "box", "host": "203.0.113.50", "username": "deploy",
+		"auth": map[string]any{"kind": "private_key", "key_id": key.ID}}, &box)
+	c.must(201, "POST", "/api/servers", passwordServer("pw", "203.0.113.51", 22, "x"), &pw)
+	c.must(200, "PUT", "/api/projects/"+prj.ID+"/servers", map[string]any{"servers": []map[string]any{
+		{"server_id": box.ID, "roles": []string{"sk-dev"}}, {"server_id": pw.ID, "roles": []string{"sk-dev"}}}}, nil)
+	cert := func(name string) int64 {
+		t.Helper()
+		x, err := h.db.InsertSSHCert(ctx, store.SSHCert{SessionID: "s_k", OpenGen: 1, NodeID: "n", ProjectID: prj.ID, Role: "sk-dev",
+			PubkeyFP: "SHA256:k", Principals: []string{name}, ValidAfter: time.Now(), ValidBefore: time.Now().Add(10 * time.Minute)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.Serial
+	}
+	boxCert := cert("box")
+	cert("pw")
+	h.ssh.take()
+
+	c.must(204, "DELETE", "/api/ssh-keys/"+key.ID, nil, nil)
+	if revoked, changed := h.ssh.take(); !slices.Equal(revoked, []int64{boxCert}) || !slices.Equal(changed, []string{prj.ID}) {
+		t.Fatalf("delete: revoked %v changed %v", revoked, changed)
+	}
+	c.must(204, "DELETE", "/api/ssh-keys/"+spare.ID, nil, nil) // used by nothing: nobody to tell
+	if revoked, changed := h.ssh.take(); len(revoked) != 0 || len(changed) != 0 {
+		t.Fatalf("unused delete: revoked %v changed %v", revoked, changed)
+	}
+	var again SSHKeyCreated
+	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "k2", "generate": true}, &again)
+	c.must(200, "PATCH", "/api/servers/"+box.ID, map[string]any{"auth": map[string]any{"kind": "private_key", "key_id": again.ID}}, nil)
+	if _, changed := h.ssh.take(); !slices.Equal(changed, []string{prj.ID}) {
+		t.Fatalf("re-pick changed %v", changed)
 	}
 }

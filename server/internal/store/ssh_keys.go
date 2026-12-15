@@ -69,39 +69,66 @@ func sshKeyErr(err error) error {
 // AddSSHKey seals c (a private key without passphrase, credvault.NormalizeSSHKey) and stores it as
 // k (ID set here when empty). A taken name is ErrConflict; a key the user already has ErrSSHKeyExists.
 func (s *Store) AddSSHKey(ctx context.Context, v *credvault.Vault, k SSHKey, c credvault.Credential) (SSHKey, error) {
+	if _, err := s.insertSSHKey(ctx, v, &k, c, false); err != nil {
+		return SSHKey{}, sshKeyErr(err)
+	}
+	return s.SSHKey(ctx, k.UserID, k.ID)
+}
+
+// insertSSHKey stores k sealed. With orSkip a unique conflict (name or fingerprint) inserts
+// nothing (inserted false) instead of failing, which leaves an enclosing transaction usable.
+func (s *Store) insertSSHKey(ctx context.Context, v *credvault.Vault, k *SSHKey, c credvault.Credential, orSkip bool) (bool, error) {
 	if k.UserID == "" {
-		return SSHKey{}, errors.New("ssh key: user_id is required")
+		return false, errors.New("ssh key: user_id is required")
 	}
 	if k.ID == "" {
 		k.ID = NewID("sk")
 	}
 	sealed, _, err := v.SealCredential(credvault.SSHKeyAAD(k.UserID, k.ID), credvault.AuthPrivateKey, c)
 	if err != nil {
-		return SSHKey{}, err
+		return false, err
 	}
 	row := map[string]any{"id": k.ID, "user_id": k.UserID, "name": k.Name, "kind": k.Kind, "bits": k.Bits,
 		"fingerprint": k.Fingerprint, "public_key": k.PublicKey, "has_passphrase": k.HasPassphrase, "generated": k.Generated,
 		"cred_ciphertext": sealed.Ciphertext, "cred_nonce": sealed.Nonce, "wrapped_dek": sealed.WrappedDEK,
 		"dek_nonce": sealed.DEKNonce, "kek_id": sealed.KEKID}
-	if err := s.g(ctx).Table("at_ssh_keys").Create(row).Error; err != nil {
-		return SSHKey{}, sshKeyErr(err)
+	q := s.g(ctx).Table("at_ssh_keys")
+	if orSkip {
+		q = q.Clauses(clause.OnConflict{DoNothing: true})
 	}
-	return s.SSHKey(ctx, k.UserID, k.ID)
+	res := q.Create(row)
+	return res.RowsAffected == 1, res.Error
 }
 
+// ensureSSHKeyTries bounds EnsureSSHKey's retries when its free name is taken concurrently.
+const ensureSSHKeyTries = 10
+
 // EnsureSSHKey returns the user's key with c's fingerprint, or adds c under a free variant of name
-// (name, name-2, …): servers given a private key inline (older clients, the migration) share one row.
+// (name, name-2, …): servers given a private key inline (older clients, the migration) share one
+// row. Safe under concurrency: an insert that loses to the same key reuses it, one that loses its
+// name to another key takes the next free name.
 func (s *Store) EnsureSSHKey(ctx context.Context, v *credvault.Vault, userID, name string, c credvault.Credential,
 	meta credvault.SSHKeyMeta, hasPassphrase bool) (SSHKey, error) {
-	k, err := s.SSHKeyByFingerprint(ctx, userID, meta.Fingerprint)
-	if !errors.Is(err, ErrNotFound) {
-		return k, err
+	for range ensureSSHKeyTries {
+		k, err := s.SSHKeyByFingerprint(ctx, userID, meta.Fingerprint)
+		if !errors.Is(err, ErrNotFound) {
+			return k, err
+		}
+		free, err := s.freeSSHKeyName(ctx, userID, name)
+		if err != nil {
+			return SSHKey{}, err
+		}
+		k = SSHKey{UserID: userID, Name: free, Kind: meta.Kind, Bits: meta.Bits, Fingerprint: meta.Fingerprint,
+			PublicKey: meta.PublicKey, HasPassphrase: hasPassphrase}
+		inserted, err := s.insertSSHKey(ctx, v, &k, c, true)
+		if err != nil {
+			return SSHKey{}, err
+		}
+		if inserted {
+			return s.SSHKey(ctx, userID, k.ID)
+		}
 	}
-	if name, err = s.freeSSHKeyName(ctx, userID, name); err != nil {
-		return SSHKey{}, err
-	}
-	return s.AddSSHKey(ctx, v, SSHKey{UserID: userID, Name: name, Kind: meta.Kind, Bits: meta.Bits,
-		Fingerprint: meta.Fingerprint, PublicKey: meta.PublicKey, HasPassphrase: hasPassphrase}, c)
+	return SSHKey{}, fmt.Errorf("ssh key: no free name for %q after %d tries", name, ensureSSHKeyTries)
 }
 
 func (s *Store) freeSSHKeyName(ctx context.Context, userID, base string) (string, error) {
@@ -118,6 +145,14 @@ func (s *Store) freeSSHKeyName(ctx context.Context, userID, base string) (string
 			return name, err
 		}
 	}
+}
+
+// LockSSHKey loads one of the user's keys and holds it (FOR KEY SHARE) until the transaction ends,
+// so a server pointed at it cannot lose it to a concurrent delete before the write.
+func (s *Store) LockSSHKey(ctx context.Context, userID, id string) (SSHKey, error) {
+	var out SSHKey
+	err := s.sshKeys(ctx).Clauses(clause.Locking{Strength: "KEY SHARE"}).Where("id = ? AND user_id = ?", id, userID).Take(&out).Error
+	return out, mapErr(err)
 }
 
 // SSHKeys lists the user's keys by name.
@@ -151,18 +186,52 @@ func (s *Store) RenameSSHKey(ctx context.Context, userID, id, name string) (SSHK
 	return s.SSHKey(ctx, userID, id)
 }
 
-// DeleteSSHKey removes one of the user's keys. The servers that used it (returned) keep no key and
-// cannot connect until another is picked (ON DELETE SET NULL).
-func (s *Store) DeleteSSHKey(ctx context.Context, userID, id string) ([]ServerRef, error) {
-	var used []ServerRef
+// DeletedSSHKey is what deleting a key removed and cut: the servers that used it, the projects
+// using those servers and the certificates naming them that were revoked.
+type DeletedSSHKey struct {
+	Name, Fingerprint string
+	Servers           []ServerRef
+	Projects          []string
+	Revoked           []int64
+}
+
+// DeleteSSHKey removes one of the user's keys. The servers that used it keep no key and cannot
+// connect until another is picked (ON DELETE SET NULL); the live certificates naming them are
+// revoked so their open connections end now.
+func (s *Store) DeleteSSHKey(ctx context.Context, userID, id string) (DeletedSSHKey, error) {
+	var out DeletedSSHKey
 	err := s.Tx(ctx, func(tx *Store) error {
 		if err := tx.g(ctx).Table("at_remote_servers").Select("id, name").Where("ssh_key_id = ? AND user_id = ?", id, userID).
-			Order("name").Find(&used).Error; err != nil {
+			Clauses(clause.Locking{Strength: "UPDATE"}).Order("name").Find(&out.Servers).Error; err != nil {
 			return err
 		}
-		return Changed(tx.g(ctx).Exec(`DELETE FROM at_ssh_keys WHERE id = ? AND user_id = ?`, id, userID))
+		var gone struct{ Name, Fingerprint string }
+		if err := Changed(tx.g(ctx).Raw(`DELETE FROM at_ssh_keys WHERE id = ? AND user_id = ? RETURNING name, fingerprint`,
+			id, userID).Scan(&gone)); err != nil {
+			return err
+		}
+		out.Name, out.Fingerprint = gone.Name, gone.Fingerprint
+		if len(out.Servers) == 0 {
+			return nil
+		}
+		ids := make([]string, len(out.Servers))
+		for i, srv := range out.Servers {
+			ids[i] = srv.ID
+		}
+		if err := tx.g(ctx).Table("at_project_servers").Distinct("project_id").Where("user_id = ? AND server_id IN ?", userID, ids).
+			Order("project_id").Pluck("project_id", &out.Projects).Error; err != nil {
+			return err
+		}
+		for _, srv := range out.Servers {
+			revoked, err := tx.RevokeServerCerts(ctx, userID, "", srv.Name, "key_deleted")
+			if err != nil {
+				return err
+			}
+			out.Revoked = append(out.Revoked, revoked...)
+		}
+		return nil
 	})
-	return used, err
+	return out, err
 }
 
 // SSHKeyUse maps each of the user's keys to the servers using it (by server name).

@@ -1155,7 +1155,7 @@ CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对�
 
 `00360_node_runtimes.sql`：`at_node_runtimes`（§2.2，节点 CLI 状态）和 `at_session_holds`（§2.7，暂存的会话）；Down 删两张表。
 
-`00990_ssh_keys.sql`（#163）：`at_ssh_keys`；`at_remote_servers` 加 `ssh_key_id`（`ON DELETE SET NULL`）、行内凭证列改为可空、加 CHECK（密码服务器必须有行内凭证且没有密钥）。旧服务器的私钥由后台任务 `ssh-key-migration` 迁进 `at_ssh_keys`（Go 代码，要主密钥）。Down 在还有只靠密钥的服务器时会失败（NOT NULL），只能在迁移任务跑之前用，之后要靠备份恢复。
+`00990_ssh_keys.sql`（#163）：`at_ssh_keys`；`at_remote_servers` 加 `ssh_key_id`（`ON DELETE SET NULL`）、行内凭证列改为可空、加 CHECK（密码服务器必须有行内凭证且没有密钥）。旧服务器的私钥由后台任务 `ssh-key-migration` 迁进 `at_ssh_keys`（Go 代码，要主密钥）。Down 在还有只靠密钥的服务器时会失败（NOT NULL），只能在迁移任务跑之前用，之后要靠部署前的备份恢复：迁移任务跑过之后不能只回滚镜像（旧二进制对已迁移服务器报 `credential_unreadable`）。
 
 `00330_remote_servers.sql`：`at_remote_servers`、`at_project_servers`、`at_project_server_grants`、`at_ssh_certs`、`at_ssh_audit` 和唯一索引 `at_projects_id_user`（§2.14，远程服务器）；Down 删表、删索引，并删掉 `at_settings` 的 `ssh_session_ca`、`ssh_gateway_host_key`。
 
