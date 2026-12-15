@@ -45,7 +45,7 @@ afterEach(() => {
 const prod: ServerView = {
   id: "srv_1", name: "prod", host: "203.0.113.10", port: 22, username: "deploy", auth_kind: "password", has_passphrase: false, key_fingerprint: "",
   host_key_fp: "SHA256:pinned", host_key_confirmed_at: "2026-11-01T00:00:00Z", cred_updated_at: "2026-11-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z",
-  updated_at: "2026-11-01T00:00:00Z", projects: [{ id: "p1", name: "agent team" }], roles: ["dev"],
+  updated_at: "2026-11-01T00:00:00Z", projects: [{ id: "p1", name: "agent team" }], roles: ["dev"], key_missing: false,
 };
 
 function input(label: string): HTMLInputElement | HTMLTextAreaElement {

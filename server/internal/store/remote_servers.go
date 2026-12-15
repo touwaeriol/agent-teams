@@ -62,7 +62,7 @@ type RemoteServer struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 	CredUpdatedAt      time.Time  `json:"cred_updated_at"`
 	SSHKeyID           *string    `json:"ssh_key_id"`
-	CredInline         bool       `json:"-" gorm:"column:cred_inline"` // a credential sealed in the row (password, or a key not migrated yet)
+	CredInline         bool       `json:"-" gorm:"column:cred_inline;->"` // a credential sealed in the row (password, or a key not migrated yet)
 }
 
 // KeyMissing is a private_key server whose key was deleted: it cannot connect until another is picked.
@@ -164,7 +164,7 @@ func (r RemoteServerSecret) Credential(v *credvault.Vault) (credvault.Credential
 
 type secretRow struct {
 	RemoteServer
-	sealedCols
+	SealedCols
 	KeyCiphertext []byte `gorm:"column:key_ciphertext"`
 	KeyNonce      []byte `gorm:"column:key_nonce"`
 	KeyWrappedDEK []byte `gorm:"column:key_wrapped_dek"`
@@ -173,16 +173,16 @@ type secretRow struct {
 	HostKeyMAC    []byte `gorm:"column:host_key_mac"`
 }
 
-// sealedCols scans the cred_* columns of a row.
-type sealedCols struct {
+// SealedCols scans the cred_* columns of a row (exported: GORM skips unexported embedded structs).
+type SealedCols struct {
 	CredCiphertext []byte
 	CredNonce      []byte
-	WrappedDEK     []byte `gorm:"column:wrapped_dek"`
-	DEKNonce       []byte `gorm:"column:dek_nonce"`
+	WrappedDEK     []byte  `gorm:"column:wrapped_dek"`
+	DEKNonce       []byte  `gorm:"column:dek_nonce"`
 	KEKID          *string `gorm:"column:kek_id"`
 }
 
-func (c sealedCols) sealed() credvault.Sealed {
+func (c SealedCols) sealed() credvault.Sealed {
 	out := credvault.Sealed{Ciphertext: c.CredCiphertext, Nonce: c.CredNonce, WrappedDEK: c.WrappedDEK, DEKNonce: c.DEKNonce}
 	if c.KEKID != nil {
 		out.KEKID = *c.KEKID

@@ -187,7 +187,7 @@ type SSHKeySecret struct {
 func (s *Store) SealedSSHKeys(ctx context.Context) ([]SSHKeySecret, error) {
 	var rows []struct {
 		SSHKey
-		sealedCols
+		SealedCols
 	}
 	if err := s.g(ctx).Table("at_ssh_keys").Select(sshKeyCols + `, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id`).
 		Order("id").Find(&rows).Error; err != nil {

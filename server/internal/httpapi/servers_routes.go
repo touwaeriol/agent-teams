@@ -58,7 +58,7 @@ type ServerView struct {
 	UpdatedAt          time.Time          `json:"updated_at"`
 	Projects           []store.ProjectRef `json:"projects" doc:"Projects using the server"`
 	Roles              []string           `json:"roles" doc:"Role templates whose employees may reach the server (role.servers); projects take them at creation and on POST /api/servers/apply-roles"`
-	SSHKey             *ServerKeyRef      `json:"ssh_key" nullable:"true" doc:"private_key: the key of the SSH key list it logs in with; null for password, a deleted key, or an older server not migrated yet"`
+	SSHKey             *ServerKeyRef      `json:"ssh_key,omitempty" doc:"private_key: the key of the SSH key list it logs in with; absent for password, a deleted key, or an older server not migrated yet"`
 	KeyMissing         bool               `json:"key_missing" doc:"private_key whose SSH key was deleted: it cannot connect until another key is picked"`
 }
 
@@ -386,7 +386,9 @@ func (s *Server) serverSealer(ctx context.Context, userID, serverName string, au
 	if err != nil {
 		return nil, err
 	}
-	return func(store.RemoteServer) (*store.ServerCredential, error) { return &store.ServerCredential{KeyID: &key.ID}, nil }, nil
+	return func(store.RemoteServer) (*store.ServerCredential, error) {
+		return &store.ServerCredential{KeyID: &key.ID}, nil
+	}, nil
 }
 
 // serverKey is the key a private_key server picks: key_id, or a private key given inline.

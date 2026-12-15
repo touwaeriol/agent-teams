@@ -11,7 +11,7 @@ import { keys } from "@/api/queries";
 
 const saved: ServerView = {
   id: "srv_1", name: "prod", host: "203.0.113.10", port: 22, username: "deploy", auth_kind: "password", has_passphrase: false,
-  key_fingerprint: "", host_key_fp: "SHA256:abc", host_key_confirmed_at: null, cred_updated_at: "", created_at: "", updated_at: "", projects: [], roles: [],
+  key_fingerprint: "", host_key_fp: "SHA256:abc", host_key_confirmed_at: null, cred_updated_at: "", created_at: "", updated_at: "", projects: [], roles: [], key_missing: false,
 };
 
 describe("server form", () => {
