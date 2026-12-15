@@ -100,6 +100,9 @@ func TestSSHKeysCRUD(t *testing.T) {
 	}
 }
 
+// keyPassphrase is long enough that random ids and keys in a response never contain it by chance.
+const keyPassphrase = "key-passphrase-7Qz"
+
 // TestServersWithSSHKeys (#163): servers pick a key by key_id, older clients' inline private keys
 // land in the list (shared by fingerprint), a key server moves without re-entering a credential,
 // and deleting a key in use leaves its servers marked key_missing with a clear test error.
@@ -108,13 +111,13 @@ func TestServersWithSSHKeys(t *testing.T) {
 	ctx := context.Background()
 	c, _ := h.signUp("a@example.com")
 	other, _ := h.signUp("b@example.com")
-	userKey, keyPEM := sshtest.NewKey(t, "pp")
+	userKey, keyPEM := sshtest.NewKey(t, keyPassphrase)
 	target := sshtest.Start(t, "deploy", "right-pw", userKey.PublicKey())
 	if err := h.db.SaveSetting(ctx, sshdial.SettingKey, sshdial.AllowedSetting{CIDRs: []string{"127.0.0.1/32"}}); err != nil {
 		t.Fatal(err)
 	}
 	var key, foreign SSHKeyCreated
-	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "deploy", "private_key": keyPEM, "passphrase": "pp"}, &key)
+	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "deploy", "private_key": keyPEM, "passphrase": keyPassphrase}, &key)
 	other.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "x", "generate": true}, &foreign)
 
 	keyServer := func(name, keyID string) map[string]any {
@@ -131,7 +134,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 	}
 	var box ServerView
 	r := c.must(201, "POST", "/api/servers", keyServer("box", key.ID), &box)
-	noSecrets(t, r, "pp")
+	noSecrets(t, r, keyPassphrase)
 	if box.SSHKey == nil || box.SSHKey.ID != key.ID || box.SSHKey.Name != "deploy" || box.SSHKey.Fingerprint != key.Fingerprint ||
 		box.KeyMissing || box.KeyFingerprint != key.Fingerprint || !box.HasPassphrase {
 		t.Fatalf("key server %+v", box)
@@ -140,7 +143,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 		t.Helper()
 		var res ServerTestResult
 		r := c.must(200, "POST", "/api/servers/"+id+"/test", nil, &res)
-		noSecrets(t, r, "pp")
+		noSecrets(t, r, keyPassphrase)
 		return res
 	}
 	if res := test(box.ID); !res.OK {
@@ -150,7 +153,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 	// An older client sends the same private key inline: the list keeps one row; a new key is added.
 	var legacy, legacyNew, pw ServerView
 	c.must(201, "POST", "/api/servers", map[string]any{"name": "old-client", "host": target.Host, "port": target.Port, "username": "deploy",
-		"auth": map[string]any{"kind": "private_key", "private_key": keyPEM, "passphrase": "pp"}}, &legacy)
+		"auth": map[string]any{"kind": "private_key", "private_key": keyPEM, "passphrase": keyPassphrase}}, &legacy)
 	if legacy.SSHKey == nil || legacy.SSHKey.ID != key.ID {
 		t.Fatalf("inline key not shared %+v", legacy)
 	}
@@ -185,7 +188,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 
 	var list []SSHKeyView
 	r = c.must(200, "GET", "/api/ssh-keys", nil, &list)
-	noSecrets(t, r, "pp")
+	noSecrets(t, r, keyPassphrase)
 	if len(list) != 2 || list[0].Name != "deploy" || len(list[0].UsedBy) != 3 || list[0].UsedBy[0].Name != "box" {
 		t.Fatalf("keys %+v", list)
 	}
@@ -194,7 +197,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 	c.must(204, "DELETE", "/api/ssh-keys/"+key.ID, nil, nil)
 	var got ServerView
 	r = c.must(200, "GET", "/api/servers/"+box.ID, nil, &got)
-	noSecrets(t, r, "pp")
+	noSecrets(t, r, keyPassphrase)
 	if got.SSHKey != nil || !got.KeyMissing || got.AuthKind != "private_key" {
 		t.Fatalf("after key delete %+v", got)
 	}
@@ -203,7 +206,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 	}
 	var servers []ServerView
 	r = c.must(200, "GET", "/api/servers", nil, &servers)
-	noSecrets(t, r, "pp", "right-pw")
+	noSecrets(t, r, keyPassphrase, "right-pw")
 	missing := 0
 	for _, s := range servers {
 		if s.KeyMissing {
@@ -215,7 +218,7 @@ func TestServersWithSSHKeys(t *testing.T) {
 	}
 	// Picking another key makes it usable again; renaming needs nothing.
 	var again SSHKeyCreated
-	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "deploy2", "private_key": keyPEM, "passphrase": "pp"}, &again)
+	c.must(201, "POST", "/api/ssh-keys", map[string]any{"name": "deploy2", "private_key": keyPEM, "passphrase": keyPassphrase}, &again)
 	c.must(200, "PATCH", "/api/servers/"+box.ID, map[string]any{"name": "box2"}, nil)
 	c.must(200, "PATCH", "/api/servers/"+box.ID, map[string]any{"auth": map[string]any{"kind": "private_key", "key_id": again.ID}}, &got)
 	if got.KeyMissing || got.SSHKey == nil {
