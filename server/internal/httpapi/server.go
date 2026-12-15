@@ -196,6 +196,7 @@ func (s *Server) register(api huma.API, r gin.IRoutes) {
 	s.registerMemory(api)
 	s.registerGit(api)
 	s.registerServers(api)
+	s.registerSSHKeys(api)
 	s.registerGitRepos(api)
 	s.registerGitHubApp(api, r)
 	s.registerNodes(api)

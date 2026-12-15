@@ -270,6 +270,11 @@ func ServerAAD(userID, serverID, authKind, host string, port int, username strin
 	return fields("at-remote-cred:v1", userID, serverID, authKind, host, strconv.Itoa(port), username)
 }
 
+// SSHKeyAAD is the AAD of a key of the user's SSH key list (at_ssh_keys): user and key id. It names
+// no host on purpose, one key serves many servers; public key authentication never hands the
+// private key to the target, and the gateway only dials host keys with a valid MAC.
+func SSHKeyAAD(userID, keyID string) []byte { return fields("at-ssh-key:v1", userID, keyID) }
+
 // SettingAAD is the AAD of a sealed at_settings value (the session CA, the gateway host key).
 func SettingAAD(key string) []byte { return fields("at-setting:v1", key) }
 

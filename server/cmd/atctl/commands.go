@@ -191,6 +191,11 @@ func reseal(ctx context.Context, db *store.Store) error {
 		if err != nil {
 			return err
 		}
+		sshKeys, err := resealSSHKeys(ctx, tx, vault)
+		fmt.Printf("rewrapped %d keys of the ssh key list\n", sshKeys)
+		if err != nil {
+			return err
+		}
 		creds, hostKeys, err := resealGit(ctx, tx, vault)
 		fmt.Printf("rewrapped %d git credentials, %d git host key MACs\n", creds, hostKeys)
 		if err != nil || !vault.Ready() {
@@ -200,6 +205,32 @@ func reseal(ctx context.Context, db *store.Store) error {
 		fmt.Printf("rewrapped %d push keys and devices\n", push)
 		return err
 	})
+}
+
+// resealSSHKeys re-wraps the private keys of the users' SSH key lists (at_ssh_keys).
+func resealSSHKeys(ctx context.Context, tx *store.Store, vault *credvault.Vault) (int, error) {
+	if !vault.Ready() {
+		return 0, nil
+	}
+	list, err := tx.SealedSSHKeys(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, k := range list {
+		sealed, changed, err := vault.Rewrap(credvault.SSHKeyAAD(k.UserID, k.ID), k.Sealed)
+		if err != nil {
+			return n, fmt.Errorf("ssh key %s (%s): %w", k.ID, k.Name, err)
+		}
+		if !changed {
+			continue
+		}
+		if err := tx.ResealSSHKey(ctx, k.ID, sealed); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 // resealGit re-wraps standalone Git repository credentials and recomputes their repositories'
@@ -262,10 +293,12 @@ func resealRemote(ctx context.Context, tx *store.Store, vault *credvault.Vault) 
 		return 0, 0, err
 	}
 	for _, srv := range list {
-		aad := credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username)
-		sealed, changed, err := vault.Rewrap(aad, srv.Sealed)
-		if err != nil {
-			return servers, keys, fmt.Errorf("remote server %s (%s): %w", srv.ID, srv.Name, err)
+		sealed, changed := srv.Sealed, false
+		if srv.CredInline {
+			aad := credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username)
+			if sealed, changed, err = vault.Rewrap(aad, srv.Sealed); err != nil {
+				return servers, keys, fmt.Errorf("remote server %s (%s): %w", srv.ID, srv.Name, err)
+			}
 		}
 		mac := srv.HostKeyMAC
 		if srv.HostKey != "" {

@@ -69,14 +69,18 @@ func (c Credential) Signer() (ssh.Signer, error) {
 	} else {
 		s, err = ssh.ParsePrivateKey([]byte(c.PrivateKey))
 	}
-	var missing *ssh.PassphraseMissingError
-	switch {
-	case errors.As(err, &missing):
-		return nil, msg.Wrap(ErrInvalidCredential, "私钥有口令，请一并填写")
-	case err != nil:
-		return nil, msg.Wrap(ErrInvalidCredential, "私钥无法解析（{reason}）", "reason", err.Error())
+	if err != nil {
+		return nil, keyParseErr(err)
 	}
 	return s, nil
+}
+
+func keyParseErr(err error) error {
+	var missing *ssh.PassphraseMissingError
+	if errors.As(err, &missing) {
+		return msg.Wrap(ErrInvalidCredential, "私钥有口令，请一并填写")
+	}
+	return msg.Wrap(ErrInvalidCredential, "私钥无法解析（{reason}）", "reason", err.Error())
 }
 
 // SealCredential checks c for kind and seals it with aad (ServerAAD).
