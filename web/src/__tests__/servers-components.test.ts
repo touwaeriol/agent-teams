@@ -263,7 +263,8 @@ describe("SshKeyDialog", () => {
     expect(await bodyOf(calls(spy, "POST", /ssh-keys$/)[0])).toEqual({ name: "deploy-ed25519", generate: true });
     expect(document.body.textContent).toContain("已生成 deploy-ed25519");
     expect(document.body.querySelector("[data-public-key]")?.textContent).toContain("ssh-ed25519 AAAAC3Nza deploy");
-    expect(document.body.textContent).toContain("关闭后无法再下载");
+    expect(document.body.textContent).toContain("只显示这一次，关闭后无法再获取");
+    expect(document.body.querySelector("[data-in-app-hint]")).toBeNull();
     expect(document.body.textContent).not.toContain("GENERATED");
     expect(w.emitted("created")?.[0]).toEqual([{ ...deployKey, used_by: [] }]);
     // Nothing of the private key is kept by vue-query.
@@ -280,6 +281,42 @@ describe("SshKeyDialog", () => {
     await flushPromises();
     expect(document.body.querySelector("[data-download-key]")).toBeNull();
     expect(document.body.textContent).toContain("新增 SSH 密钥");
+  });
+
+  async function generate(pem: string) {
+    api([["POST", /\/api\/ssh-keys$/, { ...deployKey, used_by: [], private_key: pem }, 201]]);
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const w = mountWith(SshKeyDialog, { open: true });
+    await flushPromises();
+    [...document.body.querySelectorAll<HTMLButtonElement>("[role=tab]")].find((b) => b.textContent?.trim() === "生成新密钥")!.click();
+    await flushPromises();
+    await type("名称", "deploy-ed25519");
+    await submit();
+    return { w, writeText };
+  }
+
+  it("copies the generated private key once and offers nothing after close", async () => {
+    const pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nCOPIED\n-----END OPENSSH PRIVATE KEY-----";
+    const { w, writeText } = await generate(pem);
+    document.body.querySelector<HTMLButtonElement>("[data-copy-key]")!.click();
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith(`${pem}\n`);
+    await w.setProps({ open: false });
+    await flushPromises();
+    await w.setProps({ open: true });
+    await flushPromises();
+    expect(document.body.querySelector("[data-copy-key]")).toBeNull();
+    expect(document.body.textContent).not.toContain("COPIED");
+  });
+
+  it("puts copying first in the mobile app, where a download can't be saved", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone) AgentTeamsApp/2.1.15");
+    await generate("-----BEGIN OPENSSH PRIVATE KEY-----\nX\n-----END OPENSSH PRIVATE KEY-----");
+    expect(document.body.querySelector("[data-in-app-hint]")?.textContent).toContain("App 里无法直接下载文件，请复制私钥后保存到安全的地方");
+    expect(document.body.textContent).toContain("只显示这一次，关闭后无法再获取");
+    expect(document.body.querySelector("[data-copy-key]")!.className).toContain("el-button--primary");
+    expect(document.body.querySelector("[data-download-key]")!.className).not.toContain("el-button--primary");
   });
 });
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
 /** 新增 SSH 密钥: upload one (paste or pick a file, read in the browser) or have the platform generate an
- * Ed25519 pair, then show its public key and offer its private key for download this once. The private
+ * Ed25519 pair, then show its public key and offer its private key for download or copy this once (the
+ * mobile app's WebView can't save a blob download, so there copying comes first). The private
  * key lives only in this component until it closes: never in a query cache, storage or a log. `pickable`
  * (opened from the server dialog): a key already in the list can be picked instead. */
 import { computed, ref, shallowRef, watch } from "vue";
@@ -14,8 +15,10 @@ import CopyBlock from "@/components/common/CopyBlock.vue";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
+import { currentClient } from "@/lib/clientShell";
+import { useCopy } from "@/lib/copy";
 import {
-  authorizedKeysCommand, emptyKeyForm, existingKey, keyBody, keyFileName, keyFormProblem, KEY_MODES, keyType, nameTaken, readTextFile, saveTextFile, splitCreated,
+  authorizedKeysCommand, emptyKeyForm, existingKey, keyBody, keyFileName, keyFileText, keyFormProblem, KEY_MODES, keyType, nameTaken, readTextFile, saveTextFile, splitCreated,
 } from "@/lib/sshKeys";
 
 const open = defineModel<boolean>("open", { required: true });
@@ -73,6 +76,9 @@ async function readFile(e: Event) {
   input.value = "";
 }
 const download = () => generated.value && saveTextFile(keyFileName(generated.value.name), privateKey.value);
+const inApp = currentClient() !== null;
+const { copy } = useCopy();
+const copyKey = () => copy(keyFileText(privateKey.value));
 function pickExisting() {
   emit("pick", existing.value!.id);
   open.value = false;
@@ -99,8 +105,13 @@ function pickExisting() {
       </Field>
       <Callout v-if="privateKey" tone="warn" data-private-key-once>
         <div class="flex flex-col items-start gap-2">
-          <span>{{ $t("要在自己电脑上也用这把密钥，现在下载私钥。只有这一次：关闭后无法再下载，平台不会再返回私钥。") }}</span>
-          <el-button size="small" data-download-key @click="download">{{ $t("下载私钥") }}</el-button>
+          <span v-if="inApp" data-in-app-hint>{{ $t("App 里无法直接下载文件，请复制私钥后保存到安全的地方。") }}</span>
+          <span v-else>{{ $t("要在自己电脑上也用这把密钥，现在下载或复制私钥。") }}</span>
+          <span>{{ $t("只显示这一次，关闭后无法再获取，平台不会再返回私钥。") }}</span>
+          <div class="flex flex-wrap gap-2" :class="{ 'flex-row-reverse': inApp }">
+            <el-button size="small" :type="inApp ? undefined : 'primary'" data-download-key @click="download">{{ $t("下载私钥") }}</el-button>
+            <el-button size="small" :type="inApp ? 'primary' : undefined" data-copy-key @click="copyKey">{{ $t("复制私钥") }}</el-button>
+          </div>
         </div>
       </Callout>
     </template>
@@ -130,7 +141,7 @@ function pickExisting() {
         </Field>
       </template>
       <p v-else class="text-[13px] leading-5 text-muted-foreground">
-        {{ $t("平台生成一对 Ed25519 密钥：私钥加密保存在主节点上，生成后给你公钥去放到服务器上，并可下载一次私钥。需要 RSA 的老系统请在本机生成后上传。") }}
+        {{ $t("平台生成一对 Ed25519 密钥：私钥加密保存在主节点上，生成后给你公钥去放到服务器上，并可下载或复制一次私钥。需要 RSA 的老系统请在本机生成后上传。") }}
       </p>
       <Callout v-if="existing" tone="warn" data-key-exists>
         <span>{{ $t("这把密钥已经在列表里了：{name}", { name: existing.name }) }}</span>
