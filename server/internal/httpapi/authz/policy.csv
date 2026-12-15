@@ -199,6 +199,10 @@ p, user, /api/servers/:id/audit, GET
 p, user, /api/servers/:id/host-key/reset, POST
 p, user, /api/servers/:id/roles, PUT
 p, user, /api/servers/:id/test, POST
+p, user, /api/ssh-keys, GET
+p, user, /api/ssh-keys, POST
+p, user, /api/ssh-keys/:id, PATCH
+p, user, /api/ssh-keys/:id, DELETE
 p, user, /api/sessions/:sid/stream, GET
 p, user, /api/skills, GET
 p, user, /api/skills, POST

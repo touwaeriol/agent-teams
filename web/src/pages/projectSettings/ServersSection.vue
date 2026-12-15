@@ -7,12 +7,12 @@ import { $t } from "@/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { servers as serverActions } from "@/api/actions";
-import { useQueryClient } from "@tanstack/vue-query";
-import { useAction } from "@/api/mutations";
+import { useOptimisticAction } from "@/api/mutations";
 import { keys, useProjectServers, useRoles } from "@/api/queries";
+import type { ProjectServersView } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
 import { grantNotes } from "@/lib/roleRisk";
-import { endpoint, knownRolesOnly, toggleRole, toggleServer, type Grant } from "@/lib/servers";
+import { endpoint, knownRolesOnly, toggleRole, toggleServer, withGrants, type Grant } from "@/lib/servers";
 import Heading from "./Heading.vue";
 import ServerAuditSection from "./ServerAuditSection.vue";
 
@@ -23,16 +23,15 @@ const grantOf = (id: string) => grants.value.find((g) => g.server_id === id);
 const roles = computed(() => view.data.value?.roles ?? []);
 const templates = useRoles();
 const notesOf = (g: Grant | undefined) => grantNotes(roles.value.map((r) => (templates.data.value?.roles ?? []).find((t) => t.role === r.role) ?? r), g?.roles ?? []);
-// The PUT answers with the new view: it goes straight into the cache, so the next tick builds on
-// it rather than on a stale GET (two quick ticks must not undo each other). Ticking is disabled
-// while a save or a refetch is in flight.
-const queryClient = useQueryClient();
-const put = useAction((list: Grant[]) => serverActions.setProjectServers(props.projectId, list), {
+// Every tick shows at once in the cached view and the next tick builds on it; saves go out in order
+// and the last answer (not a possibly stale GET) becomes the cache. Nothing is disabled meanwhile.
+const put = useOptimisticAction((list: Grant[]) => serverActions.setProjectServers(props.projectId, list), {
+  key: () => keys.projectServers(props.projectId),
+  apply: (v: ProjectServersView, list) => withGrants(v, list),
+  answer: (data) => data,
   invalidate: [keys.servers],
-  onSuccess: (data) => queryClient.setQueryData(keys.projectServers(props.projectId), data),
 });
-const busy = computed(() => put.isPending.value || view.isFetching.value);
-const save = (list: Grant[]) => !busy.value && put.mutate(knownRolesOnly(list, roles.value));
+const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
 </script>
 
 <template>
@@ -48,7 +47,7 @@ const save = (list: Grant[]) => !busy.value && put.mutate(knownRolesOnly(list, r
     </p>
     <div v-for="s in view.data.value?.available ?? []" :key="s.id" class="flex flex-col gap-2.5 rounded-xl border px-4 py-3" :data-project-server="s.name">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <el-checkbox :model-value="Boolean(grantOf(s.id))" :disabled="busy" @update:model-value="(v) => save(toggleServer(grants, s.id, Boolean(v)))">
+        <el-checkbox :model-value="Boolean(grantOf(s.id))" @update:model-value="(v) => save(toggleServer(grants, s.id, Boolean(v)))">
           <span class="font-mono font-semibold">{{ s.name }}</span>
         </el-checkbox>
         <span class="font-mono text-xs text-muted-foreground">{{ endpoint(s) }}</span>
@@ -58,11 +57,7 @@ const save = (list: Grant[]) => !busy.value && put.mutate(knownRolesOnly(list, r
         <span class="text-xs text-muted-foreground">{{ $t("能访问的岗位") }}</span>
         <div class="flex flex-wrap gap-x-4 gap-y-1">
           <span v-for="r in roles" :key="r.role" :data-role="r.role">
-            <el-checkbox
-              :model-value="grantOf(s.id)?.roles.includes(r.role)"
-              :disabled="busy"
-              @update:model-value="(v) => save(toggleRole(grants, s.id, r.role, Boolean(v)))"
-            >
+            <el-checkbox :model-value="grantOf(s.id)?.roles.includes(r.role)" @update:model-value="(v) => save(toggleRole(grants, s.id, r.role, Boolean(v)))">
               {{ r.title || r.role }}<span class="ml-1 font-mono text-xs text-muted-foreground">{{ r.role }}</span>
             </el-checkbox>
           </span>

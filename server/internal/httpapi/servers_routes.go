@@ -58,22 +58,37 @@ type ServerView struct {
 	UpdatedAt          time.Time          `json:"updated_at"`
 	Projects           []store.ProjectRef `json:"projects" doc:"Projects using the server"`
 	Roles              []string           `json:"roles" doc:"Role templates whose employees may reach the server (role.servers); projects take them at creation and on POST /api/servers/apply-roles"`
+	SSHKey             *ServerKeyRef      `json:"ssh_key,omitempty" doc:"private_key: the key of the SSH key list it logs in with; absent for password, a deleted key, or an older server not migrated yet"`
+	KeyMissing         bool               `json:"key_missing" doc:"private_key whose SSH key was deleted: it cannot connect until another key is picked"`
 }
 
-func serverView(r store.RemoteServer, projects []store.ProjectRef, roles []string) ServerView {
+// ServerKeyRef is the SSH key a server uses.
+type ServerKeyRef struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind" enum:"ed25519,rsa,ecdsa"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+func serverView(r store.RemoteServer, projects []store.ProjectRef, roles []string, key *store.SSHKey) ServerView {
 	if projects == nil {
 		projects = []store.ProjectRef{}
 	}
 	if roles == nil {
 		roles = []string{}
 	}
-	return ServerView{ID: r.ID, Name: r.Name, Host: r.Host, Port: r.Port, Username: r.Username, AuthKind: r.AuthKind,
+	v := ServerView{ID: r.ID, Name: r.Name, Host: r.Host, Port: r.Port, Username: r.Username, AuthKind: r.AuthKind,
 		HasPassphrase: r.HasPassphrase, KeyFingerprint: r.KeyFingerprint, HostKeyFP: r.HostKeyFP,
 		HostKeyConfirmedAt: r.HostKeyConfirmedAt, CredUpdatedAt: r.CredUpdatedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Projects: projects, Roles: roles}
+		Projects: projects, Roles: roles, KeyMissing: r.KeyMissing()}
+	if key != nil {
+		v.SSHKey = &ServerKeyRef{ID: key.ID, Name: key.Name, Kind: key.Kind, Fingerprint: key.Fingerprint}
+		v.HasPassphrase, v.KeyFingerprint = key.HasPassphrase, key.Fingerprint
+	}
+	return v
 }
 
-// serverViewer returns serverView with each server's projects and template roles, loaded once.
+// serverViewer returns serverView with each server's projects, template roles and key, loaded once.
 func (s *Server) serverViewer(ctx context.Context, userID string) (func(store.RemoteServer) ServerView, error) {
 	used, err := s.store.ServerProjects(ctx, userID)
 	if err != nil {
@@ -83,7 +98,21 @@ func (s *Server) serverViewer(ctx context.Context, userID string) (func(store.Re
 	if err != nil {
 		return nil, err
 	}
-	return func(r store.RemoteServer) ServerView { return serverView(r, used[r.ID], roles[r.Name]) }, nil
+	keys, err := s.store.SSHKeys(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*store.SSHKey, len(keys))
+	for i := range keys {
+		byID[keys[i].ID] = &keys[i]
+	}
+	return func(r store.RemoteServer) ServerView {
+		var key *store.SSHKey
+		if r.SSHKeyID != nil {
+			key = byID[*r.SSHKeyID]
+		}
+		return serverView(r, used[r.ID], roles[r.Name], key)
+	}, nil
 }
 
 // serverNames is the set of the user's server names (role validation).
@@ -100,8 +129,9 @@ func (s *Server) serverNames(ctx context.Context, userID string) (map[string]boo
 type ServerAuth struct {
 	Kind       string `json:"kind" enum:"password,private_key"`
 	Password   string `json:"password,omitempty" maxLength:"1024"`
-	PrivateKey string `json:"private_key,omitempty" maxLength:"16384" doc:"OpenSSH or PEM private key"`
-	Passphrase string `json:"passphrase,omitempty" maxLength:"1024"`
+	KeyID      string `json:"key_id,omitempty" maxLength:"64" doc:"private_key: a key of GET /api/ssh-keys"`
+	PrivateKey string `json:"private_key,omitempty" maxLength:"16384" doc:"private_key, older clients: an OpenSSH or PEM private key, added to the SSH key list (or matched there by fingerprint) and picked"`
+	Passphrase string `json:"passphrase,omitempty" maxLength:"1024" doc:"Opens private_key; not stored"`
 }
 
 func (a ServerAuth) credential() credvault.Credential {
@@ -137,14 +167,14 @@ type updateServerInput struct {
 		Host     *string     `json:"host,omitempty" maxLength:"253"`
 		Port     *int        `json:"port,omitempty" minimum:"1" maximum:"65535"`
 		Username *string     `json:"username,omitempty" maxLength:"64"`
-		Auth     *ServerAuth `json:"auth,omitempty" doc:"Replaces the credential; required when host, port, username or the auth kind changes"`
+		Auth     *ServerAuth `json:"auth,omitempty" doc:"Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port or username changes"`
 	}
 }
 
 // ServerTestResult is the answer of POST /api/servers/{id}/test.
 type ServerTestResult struct {
 	OK             bool      `json:"ok" doc:"The host key matched (or was pinned now) and the credential logged in"`
-	Error          string    `json:"error,omitempty" enum:"host_key_mismatch,host_key_invalid,auth_failed,address_blocked,resolve_failed,connect_failed,timeout,handshake_failed,credential_unreadable"`
+	Error          string    `json:"error,omitempty" enum:"host_key_mismatch,host_key_invalid,auth_failed,address_blocked,resolve_failed,connect_failed,timeout,handshake_failed,credential_unreadable,ssh_key_deleted"`
 	Message        string    `json:"message,omitempty"`
 	Text           *msg.Text `json:"text,omitempty" doc:"Translatable form of message"`
 	HostKeyFP      string    `json:"host_key_fp,omitempty" doc:"Fingerprint the target showed"`
@@ -318,31 +348,73 @@ func (s *Server) createServer(ctx context.Context, in *createServerInput) (*serv
 	}
 	srv := store.RemoteServer{ID: store.NewID("srv"), UserID: p.User.ID, Name: b.Name, Host: b.Host, Port: b.Port,
 		Username: b.Username, AuthKind: b.Auth.Kind}
-	cred, err := s.sealServer(srv, b.Auth)
+	seal, err := s.serverSealer(ctx, p.User.ID, srv.Name, b.Auth)
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.store.CreateRemoteServer(ctx, srv, *cred)
+	var row store.RemoteServer
+	err = s.store.Tx(ctx, func(tx *store.Store) error {
+		cred, err := seal(tx, srv)
+		if err != nil {
+			return err
+		}
+		row, err = tx.CreateRemoteServer(ctx, srv, *cred)
+		return err
+	})
 	if err != nil {
 		return nil, serverStoreErr(err)
 	}
 	s.audit(ctx, p.User.ID, "server_create", "server", row.ID, map[string]any{"name": row.Name, "host": row.Host,
-		"port": row.Port, "username": row.Username, "auth_kind": row.AuthKind})
-	return &serverOutput{Body: serverView(row, nil, nil)}, nil
+		"port": row.Port, "username": row.Username, "auth_kind": row.AuthKind, "ssh_key_id": row.SSHKeyID})
+	v, err := s.oneServerView(ctx, p.User.ID, row)
+	return &serverOutput{Body: v}, err
 }
 
-// sealServer checks and seals a credential for srv as it will be stored (AAD = its final values).
-func (s *Server) sealServer(srv store.RemoteServer, auth ServerAuth) (*store.ServerCredential, error) {
-	c := auth.credential()
-	if auth.Kind != credvault.AuthPrivateKey {
-		c.PrivateKey = ""
+// serverSealer checks auth and returns what stores it for a server, inside the server write's
+// transaction: a password sealed for the server as it will be stored (AAD = its final values), or
+// the key it picks, held there so a concurrent delete cannot take it before the write. A private key
+// given inline (older clients) is added to the key list in that transaction, or matched there by
+// fingerprint, so a failed write leaves no key behind.
+func (s *Server) serverSealer(ctx context.Context, userID, serverName string, auth ServerAuth) (store.SealFunc, error) {
+	switch {
+	case auth.Kind != credvault.AuthPrivateKey:
+		return func(_ *store.Store, srv store.RemoteServer) (*store.ServerCredential, error) {
+			c := auth.credential()
+			c.PrivateKey = ""
+			aad := credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username)
+			sealed, _, err := s.vault.SealCredential(aad, srv.AuthKind, c)
+			if err != nil {
+				return nil, credErr(err)
+			}
+			return &store.ServerCredential{Sealed: sealed}, nil
+		}, nil
+	case auth.KeyID != "":
+		return func(tx *store.Store, _ store.RemoteServer) (*store.ServerCredential, error) {
+			k, err := tx.LockSSHKey(ctx, userID, auth.KeyID)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, failMsg(http.StatusUnprocessableEntity, "key_not_found", msg.T("没有这把 SSH 密钥"))
+			}
+			if err != nil {
+				return nil, err
+			}
+			return &store.ServerCredential{KeyID: &k.ID}, nil
+		}, nil
 	}
-	aad := credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username)
-	sealed, info, err := s.vault.SealCredential(aad, srv.AuthKind, c)
+	c := auth.credential()
+	if c.PrivateKey == "" {
+		return nil, invalidField("body.auth.key_id", msg.T("私钥认证要选一把 SSH 密钥"))
+	}
+	key, meta, err := credvault.OpenUserSSHKey(c.PrivateKey, c.Passphrase)
 	if err != nil {
 		return nil, credErr(err)
 	}
-	return &store.ServerCredential{Sealed: sealed, HasPassphrase: c.Passphrase != "", KeyFingerprint: info.Fingerprint}, nil
+	return func(tx *store.Store, _ store.RemoteServer) (*store.ServerCredential, error) {
+		k, err := tx.EnsureSSHKey(ctx, s.vault, userID, serverName+"-key", key, meta, c.Passphrase != "")
+		if err != nil {
+			return nil, err
+		}
+		return &store.ServerCredential{KeyID: &k.ID}, nil
+	}, nil
 }
 
 func (s *Server) updateServer(ctx context.Context, in *updateServerInput) (*serverOutput, error) {
@@ -367,33 +439,37 @@ func (s *Server) updateServer(ctx context.Context, in *updateServerInput) (*serv
 			return nil, err
 		}
 	}
+	before, err := s.store.RemoteServer(ctx, p.User.ID, in.ID)
+	if err != nil {
+		return nil, serverStoreErr(err)
+	}
 	patch := store.RemoteServerPatch{Name: b.Name, Host: b.Host, Port: b.Port, Username: b.Username}
-	var seal store.SealFunc
+	var seal store.SealFunc // runs inside the update's transaction, for the row as it will be stored
 	if b.Auth != nil {
 		if err := s.requireVault(); err != nil {
 			return nil, err
 		}
 		patch.AuthKind = &b.Auth.Kind
-		auth := *b.Auth
-		// Sealed inside the update's transaction, for the row as it will be stored.
-		seal = func(merged store.RemoteServer) (*store.ServerCredential, error) { return s.sealServer(merged, auth) }
-	}
-	before, err := s.store.RemoteServer(ctx, p.User.ID, in.ID)
-	if err != nil {
-		return nil, serverStoreErr(err)
+		name := before.Name
+		if b.Name != nil {
+			name = *b.Name
+		}
+		if seal, err = s.serverSealer(ctx, p.User.ID, name, *b.Auth); err != nil {
+			return nil, err
+		}
 	}
 	row, revoked, err := s.store.UpdateRemoteServer(ctx, p.User.ID, in.ID, patch, seal)
 	if err != nil {
 		return nil, serverStoreErr(err)
 	}
 	s.certsRevoked(ctx, revoked)
-	if row.Name != before.Name {
+	if row.Name != before.Name || row.KeyMissing() != before.KeyMissing() { // a picked key brings it back
 		if ids, err := s.store.ServerProjectIDs(ctx, p.User.ID, row.ID); err == nil && len(ids) > 0 {
 			s.ssh.ServersChanged(ctx, p.User.ID, ids)
 		}
 	}
 	detail := map[string]any{"name": row.Name, "host": row.Host, "port": row.Port, "username": row.Username, "auth_kind": row.AuthKind,
-		"credential_replaced": b.Auth != nil}
+		"credential_replaced": b.Auth != nil, "ssh_key_id": row.SSHKeyID}
 	s.audit(ctx, p.User.ID, "server_update", "server", row.ID, detail)
 	v, err := s.oneServerView(ctx, p.User.ID, row)
 	return &serverOutput{Body: v}, err
@@ -483,7 +559,10 @@ func (s *Server) runServerTest(ctx context.Context, userID string, sec store.Rem
 	failed := func(code string, m msg.Text) ServerTestResult {
 		return ServerTestResult{Error: code, Message: m.String(), Text: &m}
 	}
-	cred, err := s.vault.OpenCredential(credvault.ServerAAD(userID, sec.ID, sec.AuthKind, sec.Host, sec.Port, sec.Username), sec.Sealed)
+	cred, err := sec.Credential(s.vault)
+	if errors.Is(err, store.ErrSSHKeyMissing) {
+		return failed("ssh_key_deleted", msg.Of(err))
+	}
 	if err != nil {
 		return failed("credential_unreadable", msg.T("保存的凭证解不开（主密钥变过，或数据被改动过），请重新填写凭证"))
 	}

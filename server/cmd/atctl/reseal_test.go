@@ -174,3 +174,63 @@ func TestResealCommandPush(t *testing.T) {
 		t.Fatal("VAPID key does not open with the new key")
 	}
 }
+
+// TestResealSSHKeys (#163): keys of the SSH key list open with the new key alone after reseal, and a
+// server that uses one (no inline credential) still has its host key MAC recomputed.
+func TestResealSSHKeys(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, testdb.Migrated(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	old, _ := credvault.New("old")
+	both, _ := credvault.New("new", "old")
+	newOnly, _ := credvault.New("new")
+	u, err := db.CreateUser(ctx, "reseal-keys@example.com", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen, _, err := credvault.GenerateSSHKey("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, meta, err := credvault.NormalizeSSHKey(gen.PrivateKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := db.AddSSHKey(ctx, old, store.SSHKey{UserID: u.ID, Name: "k", Kind: meta.Kind, Bits: meta.Bits,
+		Fingerprint: meta.Fingerprint, PublicKey: meta.PublicKey}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := store.NewID("srv")
+	if _, err := db.CreateRemoteServer(ctx, store.RemoteServer{ID: id, UserID: u.ID, Name: "prod", Host: "h.example", Port: 22,
+		Username: "deploy", AuthKind: credvault.AuthPrivateKey}, store.ServerCredential{KeyID: &k.ID}); err != nil {
+		t.Fatal(err)
+	}
+	hostKey := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"
+	mac, _ := old.MAC(credvault.HostKeyMACData(id, "h.example", 22, hostKey))
+	if _, err := db.SetRemoteServerHostKey(ctx, u.ID, id, hostKey, "SHA256:x", mac); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := resealSSHKeys(ctx, db, both); err != nil || n != 1 {
+		t.Fatalf("reseal keys %d %v", n, err)
+	}
+	if servers, _, err := resealRemote(ctx, db, both); err != nil || servers != 1 {
+		t.Fatalf("reseal servers %d %v", servers, err)
+	}
+	if n, err := resealSSHKeys(ctx, db, both); err != nil || n != 0 {
+		t.Fatalf("second reseal %d %v", n, err)
+	}
+	sec, err := db.RemoteServerSecret(ctx, u.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := sec.Credential(newOnly); err != nil || got.PrivateKey != c.PrivateKey {
+		t.Fatalf("key after reseal: %v", err)
+	}
+	if ok, current := newOnly.VerifyMAC(credvault.HostKeyMACData(id, "h.example", 22, hostKey), sec.HostKeyMAC); !ok || !current {
+		t.Fatal("host key MAC after reseal")
+	}
+}

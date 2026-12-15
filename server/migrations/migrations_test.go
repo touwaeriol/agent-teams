@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 980 {
+	if migrations.Latest() != 990 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3983,5 +3983,55 @@ func TestCompactThresholdMigration(t *testing.T) {
 	}
 	if has("at_roles", "compact_at_tokens") || has("at_users", "compact_at_tokens") || !has("at_roles", "context_limit") {
 		t.Fatal("down did not drop exactly the new columns")
+	}
+}
+
+// TestSSHKeysMigration: 00990 adds at_ssh_keys and at_remote_servers.ssh_key_id (#163): deleting a
+// key leaves its servers without one, a key server needs no inline credential while a password one
+// still does; Down restores the old columns while every server still has its inline credential.
+func TestSSHKeysMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 990); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO at_users (id, email, password_hash) VALUES ('u_k', 'k@example.com', 'x')`)
+	mustExec(t, db, `INSERT INTO at_ssh_keys (id, user_id, name, kind, bits, fingerprint, public_key, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id)
+		VALUES ('sk_1', 'u_k', 'laptop', 'ed25519', 256, 'SHA256:a', 'ssh-ed25519 AAAA', '\x01', '\x01', '\x01', '\x01', 'k')`)
+	if _, err := db.Exec(`INSERT INTO at_ssh_keys (id, user_id, name, kind, fingerprint, public_key, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id)
+		VALUES ('sk_2', 'u_k', 'again', 'ed25519', 'SHA256:a', 'ssh-ed25519 AAAA', '\x01', '\x01', '\x01', '\x01', 'k')`); err == nil {
+		t.Fatal("same fingerprint stored twice")
+	}
+	mustExec(t, db, `INSERT INTO at_remote_servers (id, user_id, name, host, username, auth_kind, ssh_key_id) VALUES ('srv_k', 'u_k', 'k', 'h', 'u', 'private_key', 'sk_1')`)
+	if _, err := db.Exec(`INSERT INTO at_remote_servers (id, user_id, name, host, username, auth_kind) VALUES ('srv_p', 'u_k', 'p', 'h', 'u', 'password')`); err == nil {
+		t.Fatal("password server without a credential")
+	}
+	mustExec(t, db, `DELETE FROM at_ssh_keys WHERE id = 'sk_1'`)
+	var keyID sql.NullString
+	if err := db.QueryRow(`SELECT ssh_key_id FROM at_remote_servers WHERE id = 'srv_k'`).Scan(&keyID); err != nil || keyID.Valid {
+		t.Fatalf("server after key delete: %v %v", keyID, err)
+	}
+	if _, err := p.DownTo(ctx, 980); err == nil {
+		t.Fatal("down with a server that has no inline credential")
+	}
+	mustExec(t, db, `DELETE FROM at_remote_servers WHERE id = 'srv_k'`)
+	if _, err := p.DownTo(ctx, 980); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	_ = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'at_ssh_keys')`).Scan(&found)
+	if found {
+		t.Fatal("at_ssh_keys left after down")
+	}
+}
+
+func mustExec(t *testing.T, db *sql.DB, q string) {
+	t.Helper()
+	if _, err := db.Exec(q); err != nil {
+		t.Fatalf("%s: %v", q, err)
 	}
 }

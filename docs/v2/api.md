@@ -447,9 +447,14 @@ ServerView = {
   host_key_fp: "SHA256:…"|"",                // 已固定的目标主机公钥指纹；"" = 还没测试成功过
   host_key_confirmed_at: "…"|null,
   cred_updated_at: "…", created_at: "…", updated_at: "…",
-  projects: [{id, name}]                     // 选用了这台服务器的项目
+  projects: [{id, name}],                    // 选用了这台服务器的项目
+  roles: ["dev"],                            // 勾了这台服务器的岗位模板
+  ssh_key?: {id: "sk_…", name, kind: "ed25519"|"rsa"|"ecdsa", fingerprint},   // #163：private_key 用的密钥；密码、密钥已删、旧数据还没迁移时没有这个字段
+  key_missing: false                         // #163：private_key 的密钥被删了，选另一把之前连不上
 }
-ServerAuth = {kind: "password", password} | {kind: "private_key", private_key: "-----BEGIN OPENSSH PRIVATE KEY-----…", passphrase?}
+ServerAuth = {kind: "password", password}
+           | {kind: "private_key", key_id: "sk_…"}                     // #163：选密钥列表里的一把
+           | {kind: "private_key", private_key: "-----BEGIN OPENSSH PRIVATE KEY-----…", passphrase?}   // 老客户端：按指纹找到或新建（名字“服务器名-key”）再选上
 ```
 
 | 方法 | 路径 | 说明 |
@@ -457,16 +462,34 @@ ServerAuth = {kind: "password", password} | {kind: "private_key", private_key: "
 | GET | `/api/servers` | → `ServerView[]`（按名字排序） |
 | POST | `/api/servers` | `{name, host, port?: 22, username, auth: ServerAuth}` → 201 `ServerView` |
 | GET | `/api/servers/{id}` | → `ServerView` |
-| PATCH | `/api/servers/{id}` | `{name?, host?, port?, username?, auth?: ServerAuth}` → `ServerView`。改 `host`、`port`、`username` 或认证方式（`auth.kind`）时**必须**同时提交 `auth`，否则 422 `credential_required`；只带 `auth` 就是替换凭证。改 `host`/`port` 会清掉已固定的主机公钥 |
+| PATCH | `/api/servers/{id}` | `{name?, host?, port?, username?, auth?: ServerAuth}` → `ServerView`。改认证方式（`auth.kind`）时**必须**同时提交 `auth`；密码服务器（和还没迁移的旧私钥服务器）改 `host`、`port`、`username` 也必须，否则 422 `credential_required`；用密钥列表的服务器改这三项不用。只带 `auth` 就是替换凭证或另选密钥。改 `host`/`port` 会清掉已固定的主机公钥 |
 | DELETE | `/api/servers/{id}` | 204；从所有项目移除，吊销相关会话证书（网关断开现有连接），审计保留 |
 | POST | `/api/servers/{id}/test` | 主节点直接连一次目标 → `ServerTestResult`（见下） |
 | POST | `/api/servers/{id}/host-key/reset` | 清掉已固定的主机公钥，下一次测试重新固定 → `ServerView` |
 | GET | `/api/servers/{id}/audit?kind=&employee=&cursor=&limit=` | 这台服务器的访问记录 → `SshAuditPage` |
+| GET | `/api/ssh-keys` | #163：SSH 密钥列表 → `SshKeyView[]`（按名字排序） |
+| POST | `/api/ssh-keys` | 上传 `{name, private_key, passphrase?}` 或生成 `{name, generate: true}` → 201 `SshKeyView`；生成时响应多一个 `private_key`（OpenSSH PEM，只此一次） |
+| PATCH | `/api/ssh-keys/{id}` | `{name}` 只能改名 → `SshKeyView` |
+| DELETE | `/api/ssh-keys/{id}` | 204；在用的也能删，用它的服务器 `ssh_key_id` 置空、`key_missing: true`，点名它们的会话证书立即吊销（`key_deleted`）并推 `ssh.servers_update`，删除立即生效 |
 | GET | `/api/projects/{pid}/servers` | → `ProjectServersView` |
 | PUT | `/api/projects/{pid}/servers` | `{servers: [{server_id, roles: ["dev"]}]}` 整体替换本项目选用的服务器和授权 → `ProjectServersView` |
 | GET | `/api/projects/{pid}/server-audit?server_id=&thread_id=&kind=&employee=&cursor=&limit=` | 本项目所有服务器的访问记录 → `SshAuditPage` |
 
-**校验**（422，`code` 如下）：名字、用户名格式 → `validation`（`fields` 指出字段）；凭证不合法（密码为空、私钥解析不了、私钥有口令没填或填错）→ `validation`（`fields[0].path = "body.auth"`）；主机名解析不到 → `resolve_failed`；解析到回环、链路本地（含云元数据 169.254.169.254）、未指定、组播地址或主节点所在的内网 → `address_blocked`（管理员可在 `at_settings.ssh_allowed_private_cidrs = {"cidrs": ["10.0.0.0/8"]}` 放行）；同名 → 409 `server_name_taken`。服务端没配 `AGENT_TEAMS_SECRET_KEYS` → 503 `no_secret_key`。
+**校验**（422，`code` 如下）：名字、用户名格式 → `validation`（`fields` 指出字段）；凭证不合法（密码为空、私钥解析不了、私钥有口令没填或填错）→ `validation`（`fields[0].path = "body.auth"`）；主机名解析不到 → `resolve_failed`；解析到回环、链路本地（含云元数据 169.254.169.254）、未指定、组播地址或主节点所在的内网 → `address_blocked`（管理员可在 `at_settings.ssh_allowed_private_cidrs = {"cidrs": ["10.0.0.0/8"]}` 放行）；同名 → 409 `server_name_taken`；`auth.key_id` 不是自己的密钥 → 422 `key_not_found`；`private_key` 认证既没 `key_id` 也没 `private_key` → `validation`（`body.auth.key_id`）。服务端没配 `AGENT_TEAMS_SECRET_KEYS` → 503 `no_secret_key`。
+
+```
+SshKeyView = {
+  id: "sk_…", name: "laptop",                // 1–80 字，用户内唯一
+  kind: "ed25519"|"rsa"|"ecdsa", bits: 256,
+  fingerprint: "SHA256:…", public_key: "ssh-ed25519 AAAA…",
+  has_passphrase: false,                     // 上传的私钥原来有口令（口令不保存，私钥去口令后密封）
+  generated: false,                          // 平台生成
+  used_by: [{id: "srv_…", name: "prod"}],    // 用它的服务器（按名字）
+  created_at: "…", updated_at: "…"
+}
+```
+
+SSH 密钥（#163）的错误：名字为空、私钥解析不了、有口令没填或填错、RSA 不到 2048 位、DSA 等不支持的类型、生成时又填了私钥、既没私钥也没 `generate` → 422 `validation`（`fields[0].path` 是 `body.name` 或 `body.private_key`）；同名 → 409 `key_name_taken`；同一把私钥已经在列表里 → 409 `key_exists`，`message.params` 带已有密钥的 `id` 和 `name`；不是自己的 → 404。除了生成那次的响应，任何接口都不返回私钥。
 
 **测试连接** `POST /api/servers/{id}/test`：限速每台服务器每分钟 10 次、每个用户每分钟 30 次（429）。连接结果总是 200：
 
@@ -474,7 +497,7 @@ ServerAuth = {kind: "password", password} | {kind: "private_key", private_key: "
 ServerTestResult = {
   ok: true,                         // 主机公钥符合（或这次刚固定）且用保存的凭证登录成功
   error?: "host_key_mismatch"|"host_key_invalid"|"auth_failed"|"address_blocked"|"resolve_failed"
-        |"connect_failed"|"timeout"|"handshake_failed"|"credential_unreadable",
+        |"connect_failed"|"timeout"|"handshake_failed"|"credential_unreadable"|"ssh_key_deleted",
   message?: "认证失败：密码或私钥不对，或用户不存在",   // 给人看的说明
   host_key_fp?: "SHA256:…", host_key_type?: "ssh-ed25519",   // 目标这次出示的主机公钥
   host_key_pinned: true,            // 这次测试把它固定成了 host_key（第一次测试；认证失败也会固定）
@@ -486,6 +509,7 @@ ServerTestResult = {
 - 第一次测试（`host_key_fp` 为空）：把目标出示的主机公钥固定下来，再用凭证登录；网页显示指纹，提示用户到服务器上核对（`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`）。
 - 之后：主机公钥不符 → `host_key_mismatch`，**不发送凭证**；用户核实后点“重置主机密钥”（`POST …/host-key/reset`）再测试。`host_key_invalid` 表示库里的主机公钥校验码不对（被直接改过库），同样重置后再测。
 - `credential_unreadable`：保存的凭证解不开（主密钥变过，或主机等字段被绕过接口改过），请重新填写凭证。
+- `ssh_key_deleted`（#163）：这台服务器用的 SSH 密钥已删除，给它另选一把（网关对会话的连接也以同样原因拒绝，审计 `reason = ssh_key_deleted`）。
 - 每次测试写一行访问记录（`kind: "test"`，`employee: "user"`）。
 
 ```

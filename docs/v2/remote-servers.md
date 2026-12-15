@@ -147,7 +147,7 @@
 ### 4.6 吊销
 
 - 主节点侧状态是唯一依据：`at_ssh_certs.revoked_at` + 会话本身的状态（`at_agent_sessions.state`、`open_gen`）。
-- **会话结束立即作废**：控制台在会话变为 `closed`/`crashed`、`open_gen` 前进、讨论串结束、项目删除、服务器被删除或改名、项目不再选用这台服务器或撤销了岗位授权时（`revoke_reason`：`session_closed`、`gen_advanced`、`server_removed`、`grant_removed` 等），把相关 serial 标 `revoked_at`，并在 Valkey 频道 `ssh:revoke` 广播 `{serials, session_id}`；每个副本上的网关收到后**立即断开**这些证书建立的所有连接（目标侧连接一并关闭）。
+- **会话结束立即作废**：控制台在会话变为 `closed`/`crashed`、`open_gen` 前进、讨论串结束、项目删除、服务器被删除或改名、服务器用的 SSH 密钥被删除、项目不再选用这台服务器或撤销了岗位授权时（`revoke_reason`：`session_closed`、`gen_advanced`、`server_removed`、`grant_removed`、`key_deleted` 等），把相关 serial 标 `revoked_at`，并在 Valkey 频道 `ssh:revoke` 广播 `{serials, session_id}`；每个副本上的网关收到后**立即断开**这些证书建立的所有连接（目标侧连接一并关闭）。
 - 网关建连时**总是查库**（serial 未吊销、会话活着），不信任本地缓存，所以即使广播丢了，新连接也进不来；已建立的连接靠下一节的周期复查兜底（最多 30 秒）。
 - 过期 30 天后的 `at_ssh_certs` 行由每日清理删除（审计表里另有一份引用，§9.4）。
 
@@ -665,6 +665,12 @@ sequenceDiagram
 
 **#38 实现**：方案 B，KEK 用 HKDF-SHA256 从 `AGENT_TEAMS_SECRET_KEYS` 的每把主密钥派生（第一把加密、每把都能解，`server/internal/credvault`）。服务器不再属于项目，凭证的 AAD 是 `credvault.ServerAAD` = `at-remote-cred:v1 | 用户 id | 服务器 id | 认证方式 | host | port | username`；改了 host、port、用户名或认证方式就必须同时提交新凭证（接口回 422 `credential_required`），新凭证在同一个事务里按合并后的行加密。`atctl admin reseal` 在一个事务里重新包裹全部服务器凭证和 CA、网关 host key，遇到解不开的数据整体回滚并报出是哪台服务器。
 
+**#163 SSH 密钥列表**：私钥认证不再把私钥存在服务器那一行，而是存进用户的密钥列表 `at_ssh_keys`（迁移 00990），服务器用 `ssh_key_id` 选一把。密钥的 AAD 是 `credvault.SSHKeyAAD` = `at-ssh-key:v1 | 用户 id | 密钥 id`，**不绑主机**：一把钥匙本来就给多台服务器用，公钥认证时目标服务器只拿到签名、拿不到私钥，而网关只连 host key 带合法 MAC 的主机，改库换主机仍然会被拒。所以密钥服务器改主机、端口、用户名不用重填凭证；密码认证照旧用 `ServerAAD`。上传时用口令解开私钥，重新编码成**无口令** OpenSSH PEM 再密封，口令不保存（`has_passphrase` 只是展示）。同一用户同一指纹只存一份（上传重复的回 409 `key_exists`）。平台生成的 Ed25519 密钥只在生成那次的响应里返回私钥，之后任何接口和日志都不再出现私钥。删除正被使用的密钥是允许的：外键 `ON DELETE SET NULL`，这些服务器变成“密钥已删除”（`ServerView.key_missing`），网关和测试连接都拒绝并提示 `ssh_key_deleted`，直到用户给它另选一把。删除**立即生效**：同一个事务里吊销点名这些服务器的会话证书（`revoke_reason = key_deleted`，已有连接马上断开），会话的服务器列表（`store.SessionServers`，也是新证书的 principals）不再列出它们，并给相关项目的会话推 `ssh.servers_update`；另选密钥后再推一次，服务器回到列表里。上传和老客户端行内私钥走同一套校验（`credvault.OpenUserSSHKey`：去掉首尾空白、统一换行、RSA 至少 2048 位；迁移任务不受这条限制）。老客户端的行内私钥在服务器写入的同一个事务里入列表（`store.SealFunc` 带事务），服务器没建成（比如重名）就不会留下孤儿密钥；并发入列表用 `ON CONFLICT DO NOTHING` 后按指纹查回复用，名字被抢就换下一个空名字。
+
+旧数据的迁移由后台任务 `ssh-key-migration`（`server/internal/engine/jobs.go`，主节点第一次启动时运行，之后每 6 小时空跑一次）完成：用 `ServerAAD` 解开旧凭证 → 去口令、算公钥和指纹 → 同一用户同一指纹复用已有密钥（新建的叫“服务器名-key”）→ 按 `SSHKeyAAD` 加密 → 服务器写 `ssh_key_id`、清空行内凭证，每台服务器一个事务。解不开或不支持的私钥跳过、写进任务摘要，服务器保留原凭证。迁移期间网关和测试连接两条路径都能用（`store.RemoteServerSecret.Credential`：有 `ssh_key_id` 用密钥，否则用行内凭证），私钥本身没变，目标机 `authorized_keys` 不用改。等生产全部迁完，下一个版本再收紧约束、删掉行内私钥的路径。`atctl admin reseal` 也会重新包裹 `at_ssh_keys`。
+
+**回滚注意**：`ssh-key-migration` 跑过之后，服务器的行内凭证已经清空，**不能只回滚镜像**——旧二进制读不到密钥列表，会对所有已迁移服务器报 `credential_unreadable`；迁移 00990 的 Down 也会失败（只靠密钥的服务器无法恢复 `NOT NULL`）。要回到 #163 之前的版本，只能用部署前的 `pg_dump` 备份恢复数据库（会丢掉部署之后的数据），所以部署 #163 前务必备份并验证。
+
 同一方案也用于会话 CA 私钥、网关 host key（AAD = 设置键名）。现有 PAT、App 私钥第一期**不迁移**（不在本需求范围），列为后续收敛项。
 
 ### 11.2 数据表（迁移 `server/migrations/00330_remote_servers.sql`）
@@ -674,6 +680,7 @@ sequenceDiagram
 | 表 | 内容 |
 | --- | --- |
 | `at_remote_servers` | 用户的服务器：`name`（会话里 `ssh <name>` 用的别名，`^[a-z0-9][a-z0-9-]{0,62}$`，同一用户内唯一）、`host`、`port`、`username`、`auth_kind`（`password` / `private_key`）；凭证密文直接在这一行（`cred_ciphertext`、`cred_nonce`、`wrapped_dek`、`dek_nonce`、`kek_id`），`has_passphrase`、`key_fingerprint`；已确认的 host key（`host_key`、`host_key_fp`、`host_key_mac`、`host_key_confirmed_at`）；`cred_updated_at` |
+| `at_ssh_keys` | 用户的 SSH 私钥（#163，迁移 00990）：`name`（同一用户内唯一）、`kind`（`ed25519`/`rsa`/`ecdsa`）、`bits`、`fingerprint`（同一用户内唯一）、`public_key`、密封的无口令私钥（`cred_*`，`SSHKeyAAD`）、`has_passphrase`、`generated`。`at_remote_servers.ssh_key_id` 引用它（`ON DELETE SET NULL`） |
 | `at_project_servers` | 项目选用了哪些服务器。外键带 `user_id`，数据库层面保证项目和服务器属于同一个用户 |
 | `at_project_server_grants` | 每台选用的服务器授权给哪些岗位（`project_id, server_id, role`） |
 | `at_ssh_certs` | 签出的会话证书：serial、会话、`open_gen`、节点、项目、讨论串、员工、岗位、公钥指纹、principals、有效期、`revoked_at`、`revoke_reason` |
@@ -688,12 +695,13 @@ sequenceDiagram
 完整的请求和响应见 `api.md` §3.9.1。要点：
 
 - `GET/POST /api/servers`、`GET/PATCH/DELETE /api/servers/{id}`：服务器属于当前用户，响应 `ServerView` 里没有任何明文或密文字段（`has_passphrase`、`key_fingerprint`、`host_key_fp` 这类只是元数据）。
-- `POST /api/servers/{id}/test`：用户发起的测试连接，总是 200，看 `ok` 和 `error`（`host_key_mismatch`、`host_key_invalid`、`auth_failed`、`address_blocked`、`resolve_failed`、`connect_failed`、`timeout`、`handshake_failed`、`credential_unreadable`）。§5.3 的 host key 固定只在这里发生。
+- `GET/POST /api/ssh-keys`、`PATCH/DELETE /api/ssh-keys/{id}`（#163）：SSH 密钥列表。上传 `{name, private_key, passphrase?}` 或生成 `{name, generate:true}`（只有生成的响应带一次 `private_key`）；`PATCH` 只改名；删除在用的密钥直接删，用它的服务器变成 `key_missing`，相关会话证书立即吊销并推 `ssh.servers_update`。服务器的 `auth` 用 `{kind:"private_key", key_id}` 选密钥；老客户端的 `{kind:"private_key", private_key, passphrase?}` 仍然接受，按指纹找到或新建密钥再选上。
+- `POST /api/servers/{id}/test`：用户发起的测试连接，总是 200，看 `ok` 和 `error`（`host_key_mismatch`、`host_key_invalid`、`auth_failed`、`address_blocked`、`resolve_failed`、`connect_failed`、`timeout`、`handshake_failed`、`credential_unreadable`、`ssh_key_deleted`）。§5.3 的 host key 固定只在这里发生。
 - `POST /api/servers/{id}/host-key/reset`：清掉已固定的 host key。
 - `GET/PUT /api/projects/{pid}/servers`：项目选用哪些服务器、各授权给哪些岗位；响应里的 `roles` 列出项目的全部岗位（`grantable` 恒为 `true`，`reason` 不再设置，#125）。
 - `GET /api/servers/{id}/audit`、`GET /api/projects/{pid}/server-audit`：访问记录，按 `kind`、`employee`（项目级还有 `server_id`、`thread_id`）筛选，游标翻页。
-- 写操作都记 `at_audit_log`（`server_create`、`server_update`、`server_delete`、`server_host_key_pin`、`server_host_key_reset`、`project_servers_set`）；`policy.csv` 给每条路由加了授权行。
-- 服务器删除、改名、项目授权变化时，控制台吊销相关证书、断开已有连接，并给受影响的会话发 `ssh.servers_update`（`platform.SSHHooks`）。
+- 写操作都记 `at_audit_log`（`server_create`、`server_update`、`server_delete`、`server_host_key_pin`、`server_host_key_reset`、`project_servers_set`、`ssh_key_create`、`ssh_key_rename`、`ssh_key_delete`）；`policy.csv` 给每条路由加了授权行。
+- 服务器删除、改名、所用 SSH 密钥被删除或重新选上、项目授权变化时，控制台吊销相关证书、断开已有连接，并给受影响的会话发 `ssh.servers_update`（`platform.SSHHooks`）。
 
 ### 11.4 网页
 

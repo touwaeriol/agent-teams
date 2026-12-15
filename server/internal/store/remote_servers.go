@@ -19,8 +19,10 @@ import (
 // Remote servers (讨论串 #38, remote-servers.md, data-model.md §2.14): the user's servers
 // (at_remote_servers), the servers a project uses (at_project_servers), the roles they are granted to
 // (at_project_server_grants), the session certificates the console signed (at_ssh_certs) and the
-// gateway's audit trail (at_ssh_audit). Nothing here returns a credential except
-// RemoteServerSecret / SealedRemoteServers, and those only return it sealed.
+// gateway's audit trail (at_ssh_audit). A private_key server picks a key of the user's key list
+// (at_ssh_keys, ssh_keys.go); older ones may still carry their key inline until the ssh-key-migration
+// job moves it. Nothing here returns a credential except RemoteServerSecret / SealedRemoteServers,
+// and those only return it sealed.
 
 var (
 	// ErrCredentialRequired: host, port, username or auth kind changed without a new credential
@@ -59,31 +61,44 @@ type RemoteServer struct {
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 	CredUpdatedAt      time.Time  `json:"cred_updated_at"`
+	SSHKeyID           *string    `json:"ssh_key_id"`
+	CredInline         bool       `json:"-" gorm:"column:cred_inline;->"` // a credential sealed in the row (password, or a key not migrated yet)
+}
+
+// KeyMissing is a private_key server whose key was deleted: it cannot connect until another is picked.
+func (r RemoteServer) KeyMissing() bool {
+	return r.AuthKind == credvault.AuthPrivateKey && r.SSHKeyID == nil && !r.CredInline
 }
 
 // TableName maps RemoteServer to at_remote_servers.
 func (RemoteServer) TableName() string { return "at_remote_servers" }
 
-const remoteServerCols = `id, user_id, name, host, port, username, auth_kind, has_passphrase, key_fingerprint,
-	host_key, host_key_fp, host_key_confirmed_at, created_at, updated_at, cred_updated_at`
+// remoteServerCols selects a RemoteServer from at_remote_servers r.
+const remoteServerCols = `r.id, r.user_id, r.name, r.host, r.port, r.username, r.auth_kind, r.has_passphrase, r.key_fingerprint,
+	r.host_key, r.host_key_fp, r.host_key_confirmed_at, r.created_at, r.updated_at, r.cred_updated_at, r.ssh_key_id,
+	r.cred_ciphertext IS NOT NULL AS cred_inline`
 
-// ServerCredential is a sealed credential with what may be shown about it.
+// ServerCredential is what a server logs in with: a key of the key list (KeyID) or a sealed
+// password, with what may be shown about it.
 type ServerCredential struct {
-	Sealed         credvault.Sealed
-	HasPassphrase  bool
-	KeyFingerprint string // private_key: SHA256:… of the public key
+	KeyID  *string
+	Sealed credvault.Sealed
 }
 
 func credColumns(c ServerCredential) map[string]any {
-	return map[string]any{
-		"cred_ciphertext": c.Sealed.Ciphertext, "cred_nonce": c.Sealed.Nonce, "wrapped_dek": c.Sealed.WrappedDEK,
-		"dek_nonce": c.Sealed.DEKNonce, "kek_id": c.Sealed.KEKID, "has_passphrase": c.HasPassphrase,
-		"key_fingerprint": c.KeyFingerprint, "cred_updated_at": gorm.Expr("now()"),
+	row := map[string]any{
+		"ssh_key_id": c.KeyID, "cred_ciphertext": c.Sealed.Ciphertext, "cred_nonce": c.Sealed.Nonce, "wrapped_dek": c.Sealed.WrappedDEK,
+		"dek_nonce": c.Sealed.DEKNonce, "kek_id": nil, "has_passphrase": false, // both kept by the key list now
+		"key_fingerprint": "", "cred_updated_at": gorm.Expr("now()"),
 	}
+	if c.Sealed.Ciphertext != nil {
+		row["kek_id"] = c.Sealed.KEKID
+	}
+	return row
 }
 
 func (s *Store) servers(ctx context.Context) *gorm.DB {
-	return s.g(ctx).Model(&RemoteServer{}).Select(remoteServerCols)
+	return s.g(ctx).Model(&RemoteServer{}).Table("at_remote_servers r").Select(remoteServerCols)
 }
 
 // CreateRemoteServer stores a server with its credential. srv.ID must be set (NewID("srv")) because
@@ -106,63 +121,97 @@ func (s *Store) CreateRemoteServer(ctx context.Context, srv RemoteServer, cred S
 // RemoteServers lists the user's servers by name.
 func (s *Store) RemoteServers(ctx context.Context, userID string) ([]RemoteServer, error) {
 	out := []RemoteServer{}
-	err := s.servers(ctx).Where("user_id = ?", userID).Order("name").Find(&out).Error
+	err := s.servers(ctx).Where("r.user_id = ?", userID).Order("r.name").Find(&out).Error
 	return out, err
 }
 
 // RemoteServer loads one of the user's servers.
 func (s *Store) RemoteServer(ctx context.Context, userID, id string) (RemoteServer, error) {
 	var out RemoteServer
-	err := s.servers(ctx).Where("id = ? AND user_id = ?", id, userID).Take(&out).Error
+	err := s.servers(ctx).Where("r.id = ? AND r.user_id = ?", id, userID).Take(&out).Error
 	return out, mapErr(err)
 }
 
 // RemoteServerByName loads one of the user's servers by name.
 func (s *Store) RemoteServerByName(ctx context.Context, userID, name string) (RemoteServer, error) {
 	var out RemoteServer
-	err := s.servers(ctx).Where("user_id = ? AND name = ?", userID, name).Take(&out).Error
+	err := s.servers(ctx).Where("r.user_id = ? AND r.name = ?", userID, name).Take(&out).Error
 	return out, mapErr(err)
 }
 
-// RemoteServerSecret is a server with its sealed credential and host key MAC (gateway, test
-// connection, reseal). Never send it to a client.
+// RemoteServerSecret is a server with its sealed credential (inline, or its key's) and host key MAC
+// (gateway, test connection, reseal). Never send it to a client.
 type RemoteServerSecret struct {
 	RemoteServer
-	Sealed     credvault.Sealed
+	Sealed     credvault.Sealed // inline credential (ServerAAD)
+	KeySealed  credvault.Sealed // the key of SSHKeyID (SSHKeyAAD)
 	HostKeyMAC []byte
+}
+
+// Credential opens what the server logs in with: its key's private key, or the credential sealed
+// in the row. ErrSSHKeyMissing when its key was deleted.
+func (r RemoteServerSecret) Credential(v *credvault.Vault) (credvault.Credential, error) {
+	switch {
+	case r.SSHKeyID != nil:
+		return v.OpenCredential(credvault.SSHKeyAAD(r.UserID, *r.SSHKeyID), r.KeySealed)
+	case r.CredInline:
+		return v.OpenCredential(credvault.ServerAAD(r.UserID, r.ID, r.AuthKind, r.Host, r.Port, r.Username), r.Sealed)
+	}
+	return credvault.Credential{}, ErrSSHKeyMissing
 }
 
 type secretRow struct {
 	RemoteServer
+	SealedCols
+	KeyCiphertext []byte `gorm:"column:key_ciphertext"`
+	KeyNonce      []byte `gorm:"column:key_nonce"`
+	KeyWrappedDEK []byte `gorm:"column:key_wrapped_dek"`
+	KeyDEKNonce   []byte `gorm:"column:key_dek_nonce"`
+	KeyKEKID      string `gorm:"column:key_kek_id"`
+	HostKeyMAC    []byte `gorm:"column:host_key_mac"`
+}
+
+// SealedCols scans the cred_* columns of a row (exported: GORM skips unexported embedded structs).
+type SealedCols struct {
 	CredCiphertext []byte
 	CredNonce      []byte
-	WrappedDEK     []byte `gorm:"column:wrapped_dek"`
-	DEKNonce       []byte `gorm:"column:dek_nonce"`
-	KEKID          string `gorm:"column:kek_id"`
-	HostKeyMAC     []byte `gorm:"column:host_key_mac"`
+	WrappedDEK     []byte  `gorm:"column:wrapped_dek"`
+	DEKNonce       []byte  `gorm:"column:dek_nonce"`
+	KEKID          *string `gorm:"column:kek_id"`
+}
+
+func (c SealedCols) sealed() credvault.Sealed {
+	out := credvault.Sealed{Ciphertext: c.CredCiphertext, Nonce: c.CredNonce, WrappedDEK: c.WrappedDEK, DEKNonce: c.DEKNonce}
+	if c.KEKID != nil {
+		out.KEKID = *c.KEKID
+	}
+	return out
 }
 
 func (r secretRow) secret() RemoteServerSecret {
-	return RemoteServerSecret{RemoteServer: r.RemoteServer, HostKeyMAC: r.HostKeyMAC, Sealed: credvault.Sealed{
-		Ciphertext: r.CredCiphertext, Nonce: r.CredNonce, WrappedDEK: r.WrappedDEK, DEKNonce: r.DEKNonce, KEKID: r.KEKID}}
+	return RemoteServerSecret{RemoteServer: r.RemoteServer, HostKeyMAC: r.HostKeyMAC, Sealed: r.sealed(),
+		KeySealed: credvault.Sealed{Ciphertext: r.KeyCiphertext, Nonce: r.KeyNonce, WrappedDEK: r.KeyWrappedDEK,
+			DEKNonce: r.KeyDEKNonce, KEKID: r.KeyKEKID}}
 }
 
 func (s *Store) secrets(ctx context.Context) *gorm.DB {
-	return s.g(ctx).Table("at_remote_servers").
-		Select(remoteServerCols + `, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id, host_key_mac`)
+	return s.g(ctx).Table("at_remote_servers r").Joins("LEFT JOIN at_ssh_keys k ON k.id = r.ssh_key_id").
+		Select(remoteServerCols + `, r.cred_ciphertext, r.cred_nonce, r.wrapped_dek, r.dek_nonce, r.kek_id, r.host_key_mac,
+			k.cred_ciphertext AS key_ciphertext, k.cred_nonce AS key_nonce, k.wrapped_dek AS key_wrapped_dek,
+			k.dek_nonce AS key_dek_nonce, COALESCE(k.kek_id, '') AS key_kek_id`)
 }
 
 // RemoteServerSecret loads one of the user's servers with its sealed credential.
 func (s *Store) RemoteServerSecret(ctx context.Context, userID, id string) (RemoteServerSecret, error) {
 	var row secretRow
-	err := s.secrets(ctx).Where("id = ? AND user_id = ?", id, userID).Take(&row).Error
+	err := s.secrets(ctx).Where("r.id = ? AND r.user_id = ?", id, userID).Take(&row).Error
 	return row.secret(), mapErr(err)
 }
 
 // SealedRemoteServers lists every server of every user with its sealed credential (atctl admin reseal).
 func (s *Store) SealedRemoteServers(ctx context.Context) ([]RemoteServerSecret, error) {
 	var rows []secretRow
-	if err := s.secrets(ctx).Order("id").Find(&rows).Error; err != nil {
+	if err := s.secrets(ctx).Order("r.id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]RemoteServerSecret, len(rows))
@@ -172,11 +221,14 @@ func (s *Store) SealedRemoteServers(ctx context.Context) ([]RemoteServerSecret, 
 	return out, nil
 }
 
-// ResealRemoteServer replaces a server's wrapped DEK and host key MAC (reseal; the ciphertext and
-// cred_updated_at stay).
+// ResealRemoteServer replaces a server's wrapped DEK (when it has an inline credential) and host
+// key MAC (reseal; the ciphertext and cred_updated_at stay).
 func (s *Store) ResealRemoteServer(ctx context.Context, id string, sealed credvault.Sealed, hostKeyMAC []byte) error {
-	return Changed(s.g(ctx).Table("at_remote_servers").Where("id = ?", id).Updates(map[string]any{
-		"wrapped_dek": sealed.WrappedDEK, "dek_nonce": sealed.DEKNonce, "kek_id": sealed.KEKID, "host_key_mac": hostKeyMAC}))
+	row := map[string]any{"host_key_mac": hostKeyMAC}
+	if sealed.Ciphertext != nil {
+		row["wrapped_dek"], row["dek_nonce"], row["kek_id"] = sealed.WrappedDEK, sealed.DEKNonce, sealed.KEKID
+	}
+	return Changed(s.g(ctx).Table("at_remote_servers").Where("id = ?", id).Updates(row))
 }
 
 // RemoteServerPatch is a partial update; nil fields stay.
@@ -190,8 +242,9 @@ type RemoteServerPatch struct {
 
 // SealFunc seals a new credential for the server as it will be after the update (merged: the
 // current row with the patch applied, so ServerAAD gets the final user, id, kind, host, port and
-// username). It returns nil to keep the current credential.
-type SealFunc func(merged RemoteServer) (*ServerCredential, error)
+// username). It runs in the write's transaction (tx), so what it stores (a key added to the list)
+// is rolled back with a failed write. It returns nil to keep the current credential.
+type SealFunc func(tx *Store, merged RemoteServer) (*ServerCredential, error)
 
 // UpdateRemoteServer changes a server and, when seal returns a credential, replaces it. The row is
 // locked and seal runs inside the same transaction, so a concurrent update cannot leave a
@@ -207,26 +260,27 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 	err := s.Tx(ctx, func(tx *Store) error {
 		var cur RemoteServer
 		if err := tx.servers(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ? AND user_id = ?", id, userID).Take(&cur).Error; err != nil {
+			Where("r.id = ? AND r.user_id = ?", id, userID).Take(&cur).Error; err != nil {
 			return mapErr(err)
 		}
 		merged := cur
 		row := map[string]any{"updated_at": gorm.Expr("now()")}
-		bound, hostMoved := false, false // bound: a value the credential's AAD names changed
+		// bound: a value an inline credential's AAD names changed (a key of the key list names none)
+		bound, hostMoved := false, false
 		if p.Name != nil && *p.Name != cur.Name {
 			merged.Name, row["name"] = *p.Name, *p.Name
 		}
 		if p.Host != nil && *p.Host != cur.Host {
 			merged.Host, row["host"] = *p.Host, *p.Host
-			bound, hostMoved = true, true
+			bound, hostMoved = cur.CredInline, true
 		}
 		if p.Port != nil && *p.Port != cur.Port {
 			merged.Port, row["port"] = *p.Port, *p.Port
-			bound, hostMoved = true, true
+			bound, hostMoved = cur.CredInline, true
 		}
 		if p.Username != nil && *p.Username != cur.Username {
 			merged.Username, row["username"] = *p.Username, *p.Username
-			bound = true
+			bound = cur.CredInline
 		}
 		if p.AuthKind != nil && *p.AuthKind != cur.AuthKind {
 			merged.AuthKind, row["auth_kind"] = *p.AuthKind, *p.AuthKind
@@ -235,7 +289,7 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 		var cred *ServerCredential
 		if seal != nil {
 			var err error
-			if cred, err = seal(merged); err != nil {
+			if cred, err = seal(tx, merged); err != nil {
 				return err
 			}
 		}
@@ -328,7 +382,7 @@ type ProjectServer struct {
 // ProjectServers lists the servers of one of the user's projects by name.
 func (s *Store) ProjectServers(ctx context.Context, userID, projectID string) ([]ProjectServer, error) {
 	servers := []RemoteServer{}
-	err := s.g(ctx).Model(&RemoteServer{}).Select(prefixCols("r", remoteServerCols)).Table("at_remote_servers r").
+	err := s.g(ctx).Model(&RemoteServer{}).Select(remoteServerCols).Table("at_remote_servers r").
 		Joins("JOIN at_project_servers ps ON ps.server_id = r.id").
 		Where("ps.project_id = ? AND ps.user_id = ?", projectID, userID).Order("r.name").Find(&servers).Error
 	if err != nil {
@@ -352,14 +406,6 @@ func (s *Store) ProjectServers(ctx context.Context, userID, projectID string) ([
 		}
 	}
 	return out, nil
-}
-
-func prefixCols(alias, cols string) string {
-	parts := strings.Split(cols, ",")
-	for i, c := range parts {
-		parts[i] = alias + "." + strings.TrimSpace(c)
-	}
-	return strings.Join(parts, ", ")
 }
 
 // ServerProjectIDs lists the user's projects that use a server.
@@ -537,7 +583,7 @@ func (s *Store) SetProjectServerGrants(ctx context.Context, userID, projectID, s
 	var revoked []int64
 	err := s.Tx(ctx, func(tx *Store) error {
 		var srv RemoteServer
-		err := tx.g(ctx).Model(&RemoteServer{}).Select(prefixCols("r", remoteServerCols)).Table("at_remote_servers r").
+		err := tx.g(ctx).Model(&RemoteServer{}).Select(remoteServerCols).Table("at_remote_servers r").
 			Joins("JOIN at_project_servers ps ON ps.server_id = r.id").
 			Where("ps.project_id = ? AND ps.server_id = ? AND ps.user_id = ?", projectID, serverID, userID).
 			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "ps"}}).Take(&srv).Error
@@ -642,7 +688,8 @@ func (s *Store) LiveSSHSessions(ctx context.Context, projectID string) ([]SSHSes
 }
 
 // SessionServers returns the session and the servers it may use now (granted to its role in its
-// project), by name. A session that may not use SSH at all gets none.
+// project), by name, leaving out a server whose key was deleted (KeyMissing). A session that may
+// not use SSH at all gets none.
 func (s *Store) SessionServers(ctx context.Context, sessionID string) (SSHSession, []RemoteServer, error) {
 	x, err := s.SSHSession(ctx, sessionID)
 	if err != nil {
@@ -652,10 +699,11 @@ func (s *Store) SessionServers(ctx context.Context, sessionID string) (SSHSessio
 	if !x.MayUseSSH() {
 		return x, out, nil
 	}
-	err = s.g(ctx).Model(&RemoteServer{}).Select(prefixCols("r", remoteServerCols)).Table("at_remote_servers r").
+	err = s.g(ctx).Model(&RemoteServer{}).Select(remoteServerCols).Table("at_remote_servers r").
 		Joins("JOIN at_project_servers ps ON ps.server_id = r.id").
 		Joins("JOIN at_project_server_grants g ON g.project_id = ps.project_id AND g.server_id = ps.server_id").
 		Where("ps.project_id = ? AND ps.user_id = ? AND g.role = ?", x.ProjectID, x.UserID, x.Role).
+		Where("(r.ssh_key_id IS NOT NULL OR r.cred_ciphertext IS NOT NULL)"). // not KeyMissing: nothing to log in with
 		Order("r.name").Find(&out).Error
 	return x, out, err
 }
@@ -672,8 +720,7 @@ func (s *Store) SessionServerGrant(ctx context.Context, sessionID, name string) 
 		return x, RemoteServerSecret{}, ErrNotGranted
 	}
 	var row secretRow
-	err = s.g(ctx).Table("at_remote_servers r").
-		Select(prefixCols("r", remoteServerCols+`, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id, host_key_mac`)).
+	err = s.secrets(ctx).
 		Joins("JOIN at_project_servers ps ON ps.server_id = r.id").
 		Joins("JOIN at_project_server_grants g ON g.project_id = ps.project_id AND g.server_id = ps.server_id").
 		Where("ps.project_id = ? AND ps.user_id = ? AND g.role = ? AND r.name = ?", x.ProjectID, x.UserID, x.Role, name).

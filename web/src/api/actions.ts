@@ -4,7 +4,7 @@ import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
 import type { SwitchBody } from "@/lib/modelSwitch";
 import type { components } from "./schema";
-import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, UsageRefresh } from "./views";
+import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -152,6 +152,13 @@ export const servers = {
   applyRoles: () => unwrap(client.POST("/api/servers/apply-roles")),
   setProjectServers: (pid: string, list: { server_id: string; roles: string[] }[]) =>
     unwrap(client.PUT("/api/projects/{pid}/servers", { params: { path: { pid } }, body: { servers: list } })) as Promise<ProjectServersView>,
+};
+
+/** SSH keys (讨论串 #163): sealed on the server; only a generated key's private key comes back, once, from create. */
+export const sshKeys = {
+  create: (body: S["CreateSSHKeyInputBody"]) => unwrap(client.POST("/api/ssh-keys", { body })) as Promise<SshKeyCreated>,
+  rename: (id: string, name: string) => unwrap(client.PATCH("/api/ssh-keys/{id}", { params: { path: { id } }, body: { name } })) as Promise<SshKeyView>,
+  remove: (id: string) => unwrap(client.DELETE("/api/ssh-keys/{id}", { params: { path: { id } } })),
 };
 
 /** My own memory: every project of mine reads it (MEMORY.md + topic files). */

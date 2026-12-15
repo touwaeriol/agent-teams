@@ -36,7 +36,10 @@ func (g *Gateway) dial(ctx context.Context, srv store.RemoteServerSecret) (*ssh.
 	if _, err := sshdial.ParseHostKey(srv.HostKey); err != nil {
 		return nil, nil, refused(store.SSHAuditDenied, "host_key_unparsable", unconfirmed, nil)
 	}
-	cred, err := g.vault.OpenCredential(credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username), srv.Sealed)
+	cred, err := srv.Credential(g.vault)
+	if errors.Is(err, store.ErrSSHKeyMissing) {
+		return nil, nil, refused(store.SSHAuditDenied, "ssh_key_deleted", "服务器 "+srv.Name+" 用的 SSH 密钥已删除，请用户在设置里给它选另一把密钥", nil)
+	}
 	if err != nil {
 		return nil, nil, refused(store.SSHAuditDenied, "credential_unreadable", "服务器 "+srv.Name+" 的凭证无法解开，请用户在设置里重新填写", nil)
 	}
