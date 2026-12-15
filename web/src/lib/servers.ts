@@ -9,10 +9,11 @@ import { roleName } from "@/lib/roles";
 
 export type AuthKind = "password" | "private_key";
 
-export const AUTH_LABEL: Record<AuthKind, string> = { password: $t("密码"), private_key: $t("SSH 私钥") };
+export const AUTH_LABEL: Record<AuthKind, string> = { password: $t("密码"), private_key: $t("SSH 密钥") };
 
 export const SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+/** keyId: a key of the SSH key list (private_key); the private key itself is never in this form. */
 export interface ServerForm {
   name: string;
   host: string;
@@ -20,27 +21,32 @@ export interface ServerForm {
   username: string;
   kind: AuthKind;
   password: string;
-  privateKey: string;
-  passphrase: string;
+  keyId: string;
 }
 
-export const emptyServerForm = (): ServerForm => ({ name: "", host: "", port: 22, username: "", kind: "password", password: "", privateKey: "", passphrase: "" });
+export const emptyServerForm = (): ServerForm => ({ name: "", host: "", port: 22, username: "", kind: "password", password: "", keyId: "" });
 
-/** The edit form of a saved server: credential fields empty ("已保存，留空不修改"). */
-export const serverForm = (s: ServerView): ServerForm => ({ ...emptyServerForm(), name: s.name, host: s.host, port: s.port, username: s.username, kind: s.auth_kind });
+/** The edit form of a saved server: the password empty ("已保存，留空不修改"), its SSH key picked. */
+export const serverForm = (s: ServerView): ServerForm => ({ ...emptyServerForm(), name: s.name, host: s.host, port: s.port, username: s.username, kind: s.auth_kind, keyId: s.ssh_key?.id ?? "" });
 
 const trimmed = (f: ServerForm) => ({ name: f.name.trim(), host: f.host.trim(), username: f.username.trim() });
 
-/** The credential must be (re)entered: always for a new server; when editing, if host, port, user
- * or the auth kind changed (the server seals the credential for exactly those, AAD). */
-export function credentialRequired(saved: ServerView | null, f: ServerForm): boolean {
-  if (!saved) return true;
+const addressChanged = (saved: ServerView, f: ServerForm): boolean => {
   const t = trimmed(f);
-  return t.host !== saved.host || Number(f.port) !== saved.port || t.username !== saved.username || f.kind !== saved.auth_kind;
+  return t.host !== saved.host || Number(f.port) !== saved.port || t.username !== saved.username;
+};
+
+/** The credential must be (re)entered: always for a new server and on a change of auth kind. A password
+ * is sealed for host, port and user, so changing them needs it again; a key of the list does not (only
+ * a server whose key was deleted, or one not moved to the list yet, must pick one). */
+export function credentialRequired(saved: ServerView | null, f: ServerForm): boolean {
+  if (!saved || f.kind !== saved.auth_kind) return true;
+  if (f.kind === "password") return addressChanged(saved, f);
+  return saved.key_missing || (!saved.ssh_key && addressChanged(saved, f));
 }
 
-/** Something was typed into the credential fields of the chosen kind. */
-export const credentialFilled = (f: ServerForm): boolean => (f.kind === "password" ? f.password !== "" : f.privateKey.trim() !== "");
+/** A password was typed, or a key picked. */
+export const credentialFilled = (f: ServerForm): boolean => (f.kind === "password" ? f.password !== "" : f.keyId !== "");
 
 /** The first problem of the form, or "" when it can be submitted. */
 export function serverFormProblem(saved: ServerView | null, f: ServerForm): string {
@@ -51,21 +57,14 @@ export function serverFormProblem(saved: ServerView | null, f: ServerForm): stri
   const port = Number(f.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return $t("端口要在 1–65535 之间");
   if (!t.username) return $t("请填写用户名");
-  if (credentialRequired(saved, f) && !credentialFilled(f)) {
-    if (!saved) return f.kind === "password" ? $t("请填写密码") : $t("请粘贴私钥");
-    return $t("改了主机、端口、用户或认证方式，要重新填写凭证");
-  }
-  // The passphrase is sealed together with the key: a new one alone cannot be saved.
-  if (f.kind === "private_key" && f.passphrase !== "" && !credentialFilled(f)) return $t("要改口令需同时重新粘贴私钥");
-  return "";
+  if (!credentialRequired(saved, f) || credentialFilled(f)) return "";
+  if (f.kind === "private_key") return $t("请选择一把 SSH 密钥");
+  return saved ? $t("改了主机、端口、用户或认证方式，要重新填写凭证") : $t("请填写密码");
 }
 
-type Auth = { kind: AuthKind; password?: string; private_key?: string; passphrase?: string };
+type Auth = { kind: "password"; password: string } | { kind: "private_key"; key_id: string };
 
-function auth(f: ServerForm): Auth {
-  if (f.kind === "password") return { kind: "password", password: f.password };
-  return { kind: "private_key", private_key: f.privateKey, ...(f.passphrase ? { passphrase: f.passphrase } : {}) };
-}
+const auth = (f: ServerForm): Auth => (f.kind === "password" ? { kind: "password", password: f.password } : { kind: "private_key", key_id: f.keyId });
 
 /** POST /api/servers body. */
 export function createBody(f: ServerForm) {
@@ -73,7 +72,11 @@ export function createBody(f: ServerForm) {
   return { name: t.name, host: t.host, port: Number(f.port), username: t.username, auth: auth(f) };
 }
 
-/** PATCH /api/servers/{id} body: only what changed; the credential when it was typed or is required. */
+/** The form sends a credential: required, a new password typed, or another key picked. */
+const credentialChanged = (saved: ServerView, f: ServerForm): boolean =>
+  credentialRequired(saved, f) || (f.kind === "password" ? f.password !== "" : f.keyId !== "" && f.keyId !== saved.ssh_key?.id);
+
+/** PATCH /api/servers/{id} body: only what changed, and the credential when it changed or is required. */
 export function patchBody(saved: ServerView, f: ServerForm) {
   const t = trimmed(f);
   const out: { name?: string; host?: string; port?: number; username?: string; auth?: Auth } = {};
@@ -81,7 +84,7 @@ export function patchBody(saved: ServerView, f: ServerForm) {
   if (t.host !== saved.host) out.host = t.host;
   if (Number(f.port) !== saved.port) out.port = Number(f.port);
   if (t.username !== saved.username) out.username = t.username;
-  if (credentialFilled(f) || credentialRequired(saved, f)) out.auth = auth(f);
+  if (credentialChanged(saved, f)) out.auth = auth(f);
   return out;
 }
 
@@ -113,6 +116,7 @@ const ERROR_TITLE: Record<string, string> = {
   timeout: $t("连接超时"),
   handshake_failed: $t("SSH 握手失败"),
   credential_unreadable: $t("保存的凭证解不开"),
+  ssh_key_deleted: $t("SSH 密钥已删除：请编辑这台服务器，选择另一把密钥"),
 };
 
 /** How a test connection result is shown. */

@@ -21,6 +21,7 @@ import type {
   RolesBody,
   RoleView,
   ServerView,
+  SshKeyView,
   SshAuditPage,
   ThreadDetail,
   ThreadView,
@@ -123,6 +124,7 @@ export const keys = {
   gitRepos: ["git-repos"] as const,
   gitCredentials: ["git-credentials"] as const,
   servers: ["servers"] as const,
+  sshKeys: ["ssh-keys"] as const,
   sharedFolder: ["shared-folder"] as const,
   userMemory: ["user-memory"] as const,
   userMemoryFile: (name: string) => ["user-memory", name] as const,
@@ -607,6 +609,9 @@ export const useSharedFolder = (enabled: Arg<boolean> = true) =>
   });
 
 export const useServers = () => useQuery({ queryKey: keys.servers, queryFn: () => list(client.GET("/api/servers")) as Promise<ServerView[]> });
+
+/** My SSH keys (servers pick one); public keys and fingerprints only. */
+export const useSshKeys = () => useQuery({ queryKey: keys.sshKeys, queryFn: () => list(client.GET("/api/ssh-keys")) as Promise<SshKeyView[]> });
 
 export const useProjectServers = (pid: Arg) =>
   useKeyed(() => keys.projectServers(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/servers", path({ pid: val(pid) }))) as Promise<ProjectServersView>, { enabled: has(pid) });

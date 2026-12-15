@@ -24,6 +24,8 @@ export class ApiError extends Error {
     message: string,
     public code = "",
     public fields: FieldProblem[] = [],
+    /** The params of the error's message (e.g. 409 key_exists: the id and name of the key already there). */
+    public params: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -67,7 +69,7 @@ export function toApiError(status: number, body: unknown, statusText = ""): ApiE
     const problems = fields.map((f) => f.message).filter((m) => m && m !== head);
     const cjk = currentLocale() === "zh-CN" || currentLocale() === "ja";
     const message = problems.length ? $t("{detail}：{problems}", { detail: head, problems: problems.join(cjk ? "；" : "; ") }) : head;
-    return new ApiError(status, message, typeof b.code === "string" ? b.code : "", fields);
+    return new ApiError(status, message, typeof b.code === "string" ? b.code : "", fields, b.message?.params ?? {});
   }
   return new ApiError(status, typeof body === "string" && body ? body : statusText || $t("请求失败（{status}）", { status }));
 }

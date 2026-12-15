@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
-/** One server: name, user@host:port, auth, pinned host key, credential age, projects, the role templates that may reach it; 测试连接 / 编辑 / 访问记录 / 删除. */
+/** One server: name, user@host:port, auth (its SSH key, or a warning when that key was deleted), pinned host key, password age, projects, the role templates that may reach it; 测试连接 / 编辑 / 访问记录 / 删除. */
 import { KeyRound, Lock } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { servers as serverActions } from "@/api/actions";
 import { useAction, useOptimisticAction } from "@/api/mutations";
 import { keys, useRoles } from "@/api/queries";
 import type { ServerTestResult, ServerView } from "@/api/views";
 import ServerTestPanel from "@/components/app/servers/ServerTestPanel.vue";
+import Callout from "@/components/common/Callout.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import { toggleSkill } from "@/lib/roles";
 import { grantNotes } from "@/lib/roleRisk";
 import { AUTH_LABEL, endpoint, serverRoleOptions } from "@/lib/servers";
+import { serverKeyLine } from "@/lib/sshKeys";
 import { timeAgo } from "@/lib/utils";
 import ServerAudit from "./ServerAudit.vue";
 
@@ -30,6 +33,7 @@ const reset = useAction(() => serverActions.resetHostKey(props.server.id), {
   success: $t("主机密钥已重置，再测试一次会重新固定"),
   onSuccess: () => (result.value = null),
 });
+const keyLine = computed(() => serverKeyLine(props.server));
 const roles = useRoles();
 const roleOptions = computed(() => serverRoleOptions(roles.data.value?.roles ?? [], props.server.roles ?? []));
 const notes = computed(() => grantNotes(roles.data.value?.roles ?? [], props.server.roles ?? []));
@@ -68,16 +72,20 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("认证方式") }}</dt>
         <dd class="flex items-center gap-1.5">
           <KeyRound v-if="server.auth_kind === 'private_key'" class="size-3.5" /><Lock v-else class="size-3.5" />
-          {{ AUTH_LABEL[server.auth_kind] }}<template v-if="server.has_passphrase">{{ $t("（有口令）") }}</template>
+          {{ AUTH_LABEL[server.auth_kind] }}
         </dd>
       </div>
-      <div class="flex gap-2">
+      <div v-if="server.auth_kind === 'password'" class="flex gap-2">
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("凭证更新") }}</dt>
         <dd>{{ timeAgo(server.cred_updated_at) }}</dd>
       </div>
-      <div v-if="server.key_fingerprint" class="flex min-w-0 gap-2 sm:col-span-2">
-        <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("私钥指纹") }}</dt>
-        <dd class="min-w-0 break-all font-mono text-xs leading-5">{{ server.key_fingerprint }}</dd>
+      <div v-if="keyLine" class="flex min-w-0 gap-2 sm:col-span-2" data-server-key>
+        <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("SSH 密钥") }}</dt>
+        <dd class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <RouterLink v-if="keyLine.name" :to="{ query: { tab: 'keys' } }" class="font-medium hover:underline">{{ keyLine.name }}</RouterLink>
+          <span v-if="keyLine.type" class="text-xs text-muted-foreground">{{ keyLine.type }}</span>
+          <span class="break-all font-mono text-xs leading-5">{{ keyLine.fingerprint }}</span>
+        </dd>
       </div>
       <div class="flex min-w-0 gap-2 sm:col-span-2">
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("主机指纹") }}</dt>
@@ -102,6 +110,10 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
         </dd>
       </div>
     </dl>
+    <Callout v-if="server.key_missing" tone="bad" data-key-missing>
+      <span>{{ $t("密钥已删除，请编辑并选择另一把密钥。在那之前员工连不上这台服务器。") }}</span>
+      <el-button link type="primary" class="!ml-2 align-baseline" @click="emit('edit')">{{ $t("去编辑") }}</el-button>
+    </Callout>
     <ServerTestPanel v-if="result" :result="result" :resetting="reset.isPending.value" @reset="reset.mutate()" />
     <ServerAudit v-if="showAudit" :server-id="server.id" />
   </Card>
