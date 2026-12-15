@@ -32,7 +32,8 @@ describe("server form", () => {
     expect(serverFormProblem(null, { ...ok, host: "-oProxyCommand=x" })).toBe("主机格式不对");
     expect(serverFormProblem(null, { ...ok, port: 70000 })).toContain("1–65535");
     expect(serverFormProblem(null, { ...ok, password: "" })).toBe("请填写密码");
-    expect(serverFormProblem(null, { ...ok, kind: "private_key", password: "" })).toBe("请粘贴私钥");
+    expect(serverFormProblem(null, { ...ok, kind: "private_key", password: "" })).toBe("请选择一把 SSH 密钥");
+    expect(serverFormProblem(null, { ...ok, kind: "private_key", keyId: "sk_1" })).toBe("");
     // Editing: blank credential keeps the saved one, unless a bound field changed.
     const f = serverForm(saved);
     expect(serverFormProblem(saved, f)).toBe("");
@@ -40,8 +41,9 @@ describe("server form", () => {
     expect(serverFormProblem(saved, { ...f, port: 2200, password: "new" })).toBe("");
   });
   it("builds create and patch bodies without sending what did not change", () => {
-    const f = { ...emptyServerForm(), name: " prod ", host: "h ", username: "u", kind: "private_key" as const, privateKey: "KEY", passphrase: "pp" };
-    expect(createBody(f)).toEqual({ name: "prod", host: "h", port: 22, username: "u", auth: { kind: "private_key", private_key: "KEY", passphrase: "pp" } });
+    const f = { ...emptyServerForm(), name: " prod ", host: "h ", username: "u", kind: "private_key" as const, keyId: "sk_1" };
+    expect(createBody(f)).toEqual({ name: "prod", host: "h", port: 22, username: "u", auth: { kind: "private_key", key_id: "sk_1" } });
+    expect(createBody({ ...f, kind: "password", password: "pw" }).auth).toEqual({ kind: "password", password: "pw" });
     const e = serverForm(saved);
     expect(patchBody(saved, e)).toEqual({});
     expect(patchBody(saved, { ...e, name: "prod2" })).toEqual({ name: "prod2" });
@@ -89,13 +91,30 @@ describe("grants", () => {
   });
 });
 
-describe("passphrase", () => {
-  it("cannot be changed without pasting the key again", () => {
-    const keyed = { ...saved, auth_kind: "private_key" as const, has_passphrase: true };
-    const f = { ...serverForm(keyed), passphrase: "new" };
-    expect(serverFormProblem(keyed, f)).toBe("要改口令需同时重新粘贴私钥");
-    expect(serverFormProblem(keyed, { ...f, privateKey: "KEY" })).toBe("");
-    expect(serverFormProblem(keyed, serverForm(keyed))).toBe("");
+describe("servers with an SSH key", () => {
+  const key = { id: "sk_1", name: "deploy", kind: "ed25519" as const, fingerprint: "SHA256:k1" };
+  const keyed: ServerView = { ...saved, auth_kind: "private_key", ssh_key: key };
+  it("keeps its key when the address changes, and sends another key only when one is picked", () => {
+    const f = serverForm(keyed);
+    expect(f.keyId).toBe("sk_1");
+    for (const change of [{ host: "h2" }, { port: 2222 }, { username: "root" }]) {
+      expect(credentialRequired(keyed, { ...f, ...change })).toBe(false);
+      expect(serverFormProblem(keyed, { ...f, ...change })).toBe("");
+    }
+    expect(patchBody(keyed, { ...f, host: "h2" })).toEqual({ host: "h2" });
+    expect(patchBody(keyed, { ...f, keyId: "sk_2" })).toEqual({ auth: { kind: "private_key", key_id: "sk_2" } });
+    // Switching to a password needs one; back to the key, nothing changes.
+    expect(serverFormProblem(keyed, { ...f, kind: "password", keyId: "" })).toContain("重新填写凭证");
+    expect(patchBody(keyed, { ...f, kind: "password", password: "pw" })).toEqual({ auth: { kind: "password", password: "pw" } });
+  });
+  it("must pick a key when its key was deleted, or when an unmoved inline key server changes address", () => {
+    const missing: ServerView = { ...saved, auth_kind: "private_key", key_missing: true };
+    expect(serverForm(missing).keyId).toBe("");
+    expect(serverFormProblem(missing, serverForm(missing))).toBe("请选择一把 SSH 密钥");
+    expect(patchBody(missing, { ...serverForm(missing), keyId: "sk_2" })).toEqual({ auth: { kind: "private_key", key_id: "sk_2" } });
+    const inline: ServerView = { ...saved, auth_kind: "private_key", key_fingerprint: "SHA256:old" };
+    expect(serverFormProblem(inline, serverForm(inline))).toBe("");
+    expect(serverFormProblem(inline, { ...serverForm(inline), port: 2222 })).toBe("请选择一把 SSH 密钥");
   });
 });
 

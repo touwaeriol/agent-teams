@@ -84,6 +84,9 @@ export type ForwardView = S["ForwardView"];
 /** The server always sends arrays (Go nil slices are filled), though openapi marks them nullable. */
 export type ServerView = Omit<S["ServerView"], "projects"> & { projects: S["ProjectRef"][] };
 export type ServerAuth = S["ServerAuth"];
+/** The used_by list is always an array (Go nil slices are filled). */
+export type SshKeyView = Omit<S["SSHKeyView"], "used_by"> & { used_by: S["ServerRef"][] };
+export type SshKeyCreated = SshKeyView & { private_key?: string };
 export type ServerTestResult = S["ServerTestResult"];
 export type GrantableRoleView = S["GrantableRoleView"];
 export type ProjectServerView = { server: ServerView; roles: string[] };
