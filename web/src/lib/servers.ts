@@ -4,7 +4,7 @@
 // that runs agents. The credential is write-only: the page never has it after saving.
 import { $t, serverText } from "@/i18n";
 import type { QueryKey } from "@tanstack/vue-query";
-import type { GrantableRoleView, RoleView, ServerTestResult, ServerView, SshAuditView } from "@/api/views";
+import type { GrantableRoleView, ProjectServersView, RoleView, ServerTestResult, ServerView, SshAuditView } from "@/api/views";
 import { roleName } from "@/lib/roles";
 
 export type AuthKind = "password" | "private_key";
@@ -172,6 +172,12 @@ export function toggleRole(list: Grant[], serverId: string, role: string, on: bo
 export function knownRolesOnly(list: Grant[], roles: Pick<GrantableRoleView, "role">[]): Grant[] {
   const ok = new Set(roles.map((r) => r.role));
   return list.map((g) => ({ ...g, roles: g.roles.filter((r) => ok.has(r)) }));
+}
+
+/** The project's server view with these grants (an unsaved tick shown at once): available servers only, in grant order. */
+export function withGrants(view: ProjectServersView, list: Grant[]): ProjectServersView {
+  const byId = new Map(view.available.map((s) => [s.id, s]));
+  return { ...view, servers: list.flatMap((g) => (byId.has(g.server_id) ? [{ server: byId.get(g.server_id)!, roles: g.roles }] : [])) };
 }
 
 // ---- access log -------------------------------------------------------------------------

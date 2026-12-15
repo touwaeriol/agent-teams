@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerView } from "@/api/views";
 import {
   auditResult, auditWho, createBody, credentialRequired, emptyServerForm, endpoint, fingerprintCommand, patchBody,
-  knownRolesOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer,
+  knownRolesOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer, withGrants,
 } from "@/lib/servers";
 import { newRole, roleProblems } from "@/lib/roles";
 import { grantNotes, serverNote } from "@/lib/roleRisk";
@@ -149,5 +149,12 @@ describe("role template servers", () => {
     expect(isProjectServersKey(keys.projectServers("p1"))).toBe(true);
     expect(isProjectServersKey(keys.servers)).toBe(false);
     expect(isProjectServersKey(["p", "p1", "threads"])).toBe(false);
+  });
+});
+
+describe("withGrants", () => {
+  it("shows the grants on the view, skipping servers no longer available", () => {
+    const view = { servers: [], available: [saved, { ...saved, id: "srv_2" }], roles: [] };
+    expect(withGrants(view, [{ server_id: "srv_2", roles: ["dev"] }, { server_id: "gone", roles: [] }]).servers).toEqual([{ server: { ...saved, id: "srv_2" }, roles: ["dev"] }]);
   });
 });
