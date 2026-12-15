@@ -141,7 +141,7 @@ describe("ScrollPage fixed header and inner scroller", () => {
 });
 
 describe("ShellFrame scroller overflow rules by route meta", () => {
-  it("uses overflow-hidden on chat and full routes, and overflow-x-hidden + overscroll-none on regular routes", async () => {
+  it("uses overflow-hidden on chat and full routes, and overflow-x-hidden + overscroll-none on regular routes; always opaque", async () => {
     resize(390, 844);
     const Dummy = defineComponent({ render: () => h("div") });
     const router = createRouter({
@@ -163,6 +163,8 @@ describe("ShellFrame scroller overflow rules by route meta", () => {
 
     expect(w.get("[data-main]").classes()).toContain("overflow-hidden");
     expect(w.get("[data-scroller]").classes()).toEqual(expect.arrayContaining(["overflow-y-auto", "overflow-x-hidden", "overscroll-none"]));
+    // Opaque: the push / pop snapshot of the page must hide the page it slides over.
+    expect(w.get("[data-scroller]").classes()).toContain("bg-background");
 
     await router.push("/projects/p1");
     await flushPromises();
