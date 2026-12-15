@@ -11,6 +11,8 @@
 // and style containment only, not layout or paint, so it is not a containing block: position: fixed overlays inside the
 // page (the library panel, Element poppers) stay relative to the viewport (checked in Chromium and WebKit screenshots).
 // Back without a button (iOS edge swipe, Android back button) is wired here, on the page column.
+// The page's scroller is opaque (bg-background): a push / pop captures it as the view transition's page (at-page,
+// lib/transitions.ts), and a transparent snapshot would let the page underneath show through the one sliding over it.
 // System notifications (NotificationRuntime) live here too: every signed-in shell has this frame.
 // The safe-area insets (notch, home indicator, landscape corners) are padded here, once per column, so the
 // column's own background fills behind the status bar and no page pads for them itself.
@@ -59,7 +61,7 @@ useBackGestures(page);
     >
       <div
         ref="content"
-        :class="cn('flex min-h-0 min-w-0 flex-1 flex-col', locked ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden overscroll-none')"
+        :class="cn('flex min-h-0 min-w-0 flex-1 flex-col bg-background', locked ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden overscroll-none')"
         data-scroller
       >
         <RouterView />
