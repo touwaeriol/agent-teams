@@ -174,7 +174,7 @@ func TestRemoteServerCRUD(t *testing.T) {
 		"password", credvault.Credential{Password: "new"})
 	host, port, name := "new.example.com", 2222, "prod2"
 	got, _, err := f.s.UpdateRemoteServer(ctx, f.user, prod.ID, store.RemoteServerPatch{Host: &host, Port: &port, Name: &name},
-		func(m store.RemoteServer) (*store.ServerCredential, error) {
+		func(_ *store.Store, m store.RemoteServer) (*store.ServerCredential, error) {
 			if m.Host != host || m.Port != port || m.Name != name || m.Username != "deploy" {
 				t.Errorf("merged %+v", m)
 			}

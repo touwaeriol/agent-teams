@@ -470,7 +470,7 @@ ServerAuth = {kind: "password", password}
 | GET | `/api/ssh-keys` | #163：SSH 密钥列表 → `SshKeyView[]`（按名字排序） |
 | POST | `/api/ssh-keys` | 上传 `{name, private_key, passphrase?}` 或生成 `{name, generate: true}` → 201 `SshKeyView`；生成时响应多一个 `private_key`（OpenSSH PEM，只此一次） |
 | PATCH | `/api/ssh-keys/{id}` | `{name}` 只能改名 → `SshKeyView` |
-| DELETE | `/api/ssh-keys/{id}` | 204；在用的也能删，用它的服务器 `ssh_key_id` 置空、`key_missing: true` |
+| DELETE | `/api/ssh-keys/{id}` | 204；在用的也能删，用它的服务器 `ssh_key_id` 置空、`key_missing: true`，点名它们的会话证书立即吊销（`key_deleted`）并推 `ssh.servers_update`，删除立即生效 |
 | GET | `/api/projects/{pid}/servers` | → `ProjectServersView` |
 | PUT | `/api/projects/{pid}/servers` | `{servers: [{server_id, roles: ["dev"]}]}` 整体替换本项目选用的服务器和授权 → `ProjectServersView` |
 | GET | `/api/projects/{pid}/server-audit?server_id=&thread_id=&kind=&employee=&cursor=&limit=` | 本项目所有服务器的访问记录 → `SshAuditPage` |

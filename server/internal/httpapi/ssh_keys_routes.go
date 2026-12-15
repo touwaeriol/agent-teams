@@ -84,10 +84,10 @@ func (s *Server) registerSSHKeys(api huma.API) {
 
 // sshKeyStoreErr maps a store error about a key; a key already in the list names it (message
 // params name and id).
-func sshKeyStoreErr(ctx context.Context, st *store.Store, userID, fingerprint string, err error) error {
+func (s *Server) sshKeyStoreErr(ctx context.Context, userID, fingerprint string, err error) error {
 	switch {
 	case errors.Is(err, store.ErrSSHKeyExists):
-		k, lerr := st.SSHKeyByFingerprint(ctx, userID, fingerprint)
+		k, lerr := s.store.SSHKeyByFingerprint(ctx, userID, fingerprint)
 		if lerr != nil {
 			return lerr
 		}
@@ -130,9 +130,9 @@ func (s *Server) listSSHKeys(ctx context.Context, _ *struct{}) (*sshKeysOutput, 
 
 // newKeyMaterial is the private key a create request brings or generates, opened and without passphrase.
 func newKeyMaterial(generate bool, privateKey, passphrase string) (credvault.Credential, credvault.SSHKeyMeta, error) {
-	privateKey = strings.TrimSpace(privateKey)
+	blank := strings.TrimSpace(privateKey) == ""
 	switch {
-	case generate && privateKey != "":
+	case generate && !blank:
 		return credvault.Credential{}, credvault.SSHKeyMeta{}, invalidField("body.private_key", msg.T("生成密钥时不要再填私钥"))
 	case generate:
 		gen, _, err := credvault.GenerateSSHKey("")
@@ -140,13 +140,10 @@ func newKeyMaterial(generate bool, privateKey, passphrase string) (credvault.Cre
 			return gen, credvault.SSHKeyMeta{}, err
 		}
 		return credvault.NormalizeSSHKey(gen.PrivateKey, "")
-	case privateKey == "":
+	case blank:
 		return credvault.Credential{}, credvault.SSHKeyMeta{}, invalidField("body.private_key", msg.T("要填私钥，或者让平台生成"))
 	}
-	c, meta, err := credvault.NormalizeSSHKey(privateKey+"\n", passphrase)
-	if err == nil && meta.Kind == "rsa" && meta.Bits < 2048 {
-		err = msg.Wrap(credvault.ErrInvalidCredential, "RSA 密钥至少要 2048 位")
-	}
+	c, meta, err := credvault.OpenUserSSHKey(privateKey, passphrase)
 	if err != nil {
 		return credvault.Credential{}, meta, invalidField("body.private_key", msg.Of(err))
 	}
@@ -173,7 +170,7 @@ func (s *Server) createSSHKey(ctx context.Context, in *createSSHKeyInput) (*sshK
 	k, err := s.store.AddSSHKey(ctx, s.vault, store.SSHKey{UserID: p.User.ID, Name: name, Kind: meta.Kind, Bits: meta.Bits,
 		Fingerprint: meta.Fingerprint, PublicKey: meta.PublicKey, HasPassphrase: b.Passphrase != "" && !b.Generate, Generated: b.Generate}, c)
 	if err != nil {
-		return nil, sshKeyStoreErr(ctx, s.store, p.User.ID, meta.Fingerprint, err)
+		return nil, s.sshKeyStoreErr(ctx, p.User.ID, meta.Fingerprint, err)
 	}
 	s.audit(ctx, p.User.ID, "ssh_key_create", "ssh_key", k.ID, map[string]any{"name": k.Name, "kind": k.Kind,
 		"fingerprint": k.Fingerprint, "generated": k.Generated})
@@ -195,7 +192,7 @@ func (s *Server) renameSSHKey(ctx context.Context, in *renameSSHKeyInput) (*sshK
 	}
 	k, err := s.store.RenameSSHKey(ctx, p.User.ID, in.ID, name)
 	if err != nil {
-		return nil, sshKeyStoreErr(ctx, s.store, p.User.ID, "", err)
+		return nil, s.sshKeyStoreErr(ctx, p.User.ID, "", err)
 	}
 	use, err := s.store.SSHKeyUse(ctx, p.User.ID)
 	if err != nil {
@@ -210,15 +207,17 @@ func (s *Server) deleteSSHKey(ctx context.Context, in *sshKeyIDInput) (*struct{}
 	if err != nil {
 		return nil, err
 	}
-	k, err := s.store.SSHKey(ctx, p.User.ID, in.ID)
+	gone, err := s.store.DeleteSSHKey(ctx, p.User.ID, in.ID)
 	if err != nil {
-		return nil, sshKeyStoreErr(ctx, s.store, p.User.ID, "", err)
+		return nil, s.sshKeyStoreErr(ctx, p.User.ID, "", err)
 	}
-	servers, err := s.store.DeleteSSHKey(ctx, p.User.ID, in.ID)
-	if err != nil {
-		return nil, sshKeyStoreErr(ctx, s.store, p.User.ID, "", err)
+	// The servers that used it cannot log in any more: cut their connections and drop them from
+	// the sessions' server lists now, as removing them would.
+	s.certsRevoked(ctx, gone.Revoked)
+	if len(gone.Projects) > 0 {
+		s.ssh.ServersChanged(ctx, p.User.ID, gone.Projects)
 	}
-	s.audit(ctx, p.User.ID, "ssh_key_delete", "ssh_key", in.ID, map[string]any{"name": k.Name, "fingerprint": k.Fingerprint,
-		"servers": servers})
+	s.audit(ctx, p.User.ID, "ssh_key_delete", "ssh_key", in.ID, map[string]any{"name": gone.Name, "fingerprint": gone.Fingerprint,
+		"servers": gone.Servers})
 	return nil, nil
 }

@@ -60,3 +60,24 @@ func TestSSHKeyAAD(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenUserSSHKey(t *testing.T) {
+	// Blank space around the key and CRLF line ends (pasted from Windows) are accepted.
+	pasted := "  \r\n" + strings.ReplaceAll(testKey(t, ""), "\n", "\r\n") + "\r\n\n"
+	if _, meta, err := OpenUserSSHKey(pasted, ""); err != nil || meta.Kind != "ed25519" {
+		t.Fatalf("pasted: %+v %v", meta, err)
+	}
+	short, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := ssh.MarshalPrivateKey(short, "")
+	key := string(pem.EncodeToMemory(block))
+	if _, _, err := OpenUserSSHKey(key, ""); !errors.Is(err, ErrInvalidCredential) || !strings.Contains(err.Error(), "2048") {
+		t.Fatalf("rsa 1024: %v", err)
+	}
+	// The migration still opens it (NormalizeSSHKey has no minimum).
+	if _, meta, err := NormalizeSSHKey(key, ""); err != nil || meta.Bits != 1024 {
+		t.Fatalf("normalize rsa 1024: %+v %v", meta, err)
+	}
+}

@@ -81,17 +81,15 @@ const remoteServerCols = `r.id, r.user_id, r.name, r.host, r.port, r.username, r
 // ServerCredential is what a server logs in with: a key of the key list (KeyID) or a sealed
 // password, with what may be shown about it.
 type ServerCredential struct {
-	KeyID          *string
-	Sealed         credvault.Sealed
-	HasPassphrase  bool
-	KeyFingerprint string // inline private_key (older servers): SHA256:… of the public key
+	KeyID  *string
+	Sealed credvault.Sealed
 }
 
 func credColumns(c ServerCredential) map[string]any {
 	row := map[string]any{
 		"ssh_key_id": c.KeyID, "cred_ciphertext": c.Sealed.Ciphertext, "cred_nonce": c.Sealed.Nonce, "wrapped_dek": c.Sealed.WrappedDEK,
-		"dek_nonce": c.Sealed.DEKNonce, "kek_id": nil, "has_passphrase": c.HasPassphrase,
-		"key_fingerprint": c.KeyFingerprint, "cred_updated_at": gorm.Expr("now()"),
+		"dek_nonce": c.Sealed.DEKNonce, "kek_id": nil, "has_passphrase": false, // both kept by the key list now
+		"key_fingerprint": "", "cred_updated_at": gorm.Expr("now()"),
 	}
 	if c.Sealed.Ciphertext != nil {
 		row["kek_id"] = c.Sealed.KEKID
@@ -244,8 +242,9 @@ type RemoteServerPatch struct {
 
 // SealFunc seals a new credential for the server as it will be after the update (merged: the
 // current row with the patch applied, so ServerAAD gets the final user, id, kind, host, port and
-// username). It returns nil to keep the current credential.
-type SealFunc func(merged RemoteServer) (*ServerCredential, error)
+// username). It runs in the write's transaction (tx), so what it stores (a key added to the list)
+// is rolled back with a failed write. It returns nil to keep the current credential.
+type SealFunc func(tx *Store, merged RemoteServer) (*ServerCredential, error)
 
 // UpdateRemoteServer changes a server and, when seal returns a credential, replaces it. The row is
 // locked and seal runs inside the same transaction, so a concurrent update cannot leave a
@@ -290,7 +289,7 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 		var cred *ServerCredential
 		if seal != nil {
 			var err error
-			if cred, err = seal(merged); err != nil {
+			if cred, err = seal(tx, merged); err != nil {
 				return err
 			}
 		}
@@ -689,7 +688,8 @@ func (s *Store) LiveSSHSessions(ctx context.Context, projectID string) ([]SSHSes
 }
 
 // SessionServers returns the session and the servers it may use now (granted to its role in its
-// project), by name. A session that may not use SSH at all gets none.
+// project), by name, leaving out a server whose key was deleted (KeyMissing). A session that may
+// not use SSH at all gets none.
 func (s *Store) SessionServers(ctx context.Context, sessionID string) (SSHSession, []RemoteServer, error) {
 	x, err := s.SSHSession(ctx, sessionID)
 	if err != nil {
@@ -703,6 +703,7 @@ func (s *Store) SessionServers(ctx context.Context, sessionID string) (SSHSessio
 		Joins("JOIN at_project_servers ps ON ps.server_id = r.id").
 		Joins("JOIN at_project_server_grants g ON g.project_id = ps.project_id AND g.server_id = ps.server_id").
 		Where("ps.project_id = ? AND ps.user_id = ? AND g.role = ?", x.ProjectID, x.UserID, x.Role).
+		Where("(r.ssh_key_id IS NOT NULL OR r.cred_ciphertext IS NOT NULL)"). // not KeyMissing: nothing to log in with
 		Order("r.name").Find(&out).Error
 	return x, out, err
 }
