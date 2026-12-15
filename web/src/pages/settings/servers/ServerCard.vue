@@ -5,7 +5,7 @@ import { $t } from "@/i18n";
 import { KeyRound, Lock } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { servers as serverActions } from "@/api/actions";
-import { useAction } from "@/api/mutations";
+import { useAction, useOptimisticAction } from "@/api/mutations";
 import { keys, useRoles } from "@/api/queries";
 import type { ServerTestResult, ServerView } from "@/api/views";
 import ServerTestPanel from "@/components/app/servers/ServerTestPanel.vue";
@@ -33,8 +33,13 @@ const reset = useAction(() => serverActions.resetHostKey(props.server.id), {
 const roles = useRoles();
 const roleOptions = computed(() => serverRoleOptions(roles.data.value?.roles ?? [], props.server.roles ?? []));
 const notes = computed(() => grantNotes(roles.data.value?.roles ?? [], props.server.roles ?? []));
-// Changes the role templates only; projects follow on 更新所有项目的服务器权限.
-const setRoles = useAction((list: string[]) => serverActions.setRoles(props.server.id, list), { invalidate: [keys.servers, keys.roles] });
+// Changes the role templates only; projects follow on 更新所有项目的服务器权限. The tick shows at once
+// (props.server comes from the cached list), so the next tick builds on it.
+const setRoles = useOptimisticAction((list: string[]) => serverActions.setRoles(props.server.id, list), {
+  key: () => keys.servers,
+  apply: (all: ServerView[], list) => all.map((s) => (s.id === props.server.id ? { ...s, roles: list } : s)),
+  invalidate: [keys.roles],
+});
 const toggleRole = (role: string) => setRoles.mutate(toggleSkill(props.server.roles, role));
 const remove = useAction(() => serverActions.remove(props.server.id), { invalidate: [keys.servers], success: $t("服务器已删除") });
 </script>
@@ -90,7 +95,7 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
         <dd class="flex flex-col gap-1">
           <span class="flex flex-wrap gap-x-4 gap-y-1">
             <span v-for="o in roleOptions" :key="o.role" :data-role="o.role">
-              <el-checkbox :model-value="o.on" :disabled="setRoles.isPending.value" @update:model-value="toggleRole(o.role)">{{ o.title }}</el-checkbox>
+              <el-checkbox :model-value="o.on" @update:model-value="toggleRole(o.role)">{{ o.title }}</el-checkbox>
             </span>
           </span>
           <span v-for="n in notes" :key="n" class="text-xs text-warn" data-grant-note>{{ n }}</span>

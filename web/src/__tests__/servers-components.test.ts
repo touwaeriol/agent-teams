@@ -198,6 +198,57 @@ describe("Servers page: role templates", () => {
     await flushPromises();
     expect(await bodyOf(calls(spy, "PUT", /roles$/)[0])).toEqual({ roles: ["dev", "qa"] });
   });
+  it("shows a tick at once, keeps every box enabled and sends quick ticks in order", async () => {
+    const puts: string[][] = [];
+    const releases: (() => void)[] = [];
+    let saved = prod;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      const path = new URL(req.url).pathname;
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (req.method === "PUT") {
+        const { roles: list } = await req.clone().json();
+        puts.push(list);
+        await new Promise<void>((r) => releases.push(r));
+        saved = { ...saved, roles: list };
+        return json(saved);
+      }
+      if (/\/api\/roles$/.test(path)) return json(roles);
+      if (/\/api\/servers$/.test(path)) return json([saved]); // a refetch mid-burst would drop the later tick
+      return json([]);
+    });
+    const w = mountWith(Servers);
+    await flushPromises();
+    const box = (role: string) => w.get(`[data-server='prod'] [data-server-roles] [data-role='${role}'] input`);
+    const checked = (role: string) => (box(role).element as HTMLInputElement).checked;
+    await box("qa").setValue(true);
+    await flushPromises();
+    expect(checked("qa")).toBe(true);
+    for (const r of ["coordinator", "dev", "qa", "review"]) expect(box(r).attributes("disabled")).toBeUndefined();
+    await box("review").setValue(true);
+    await flushPromises();
+    expect(checked("review")).toBe(true);
+    expect(puts).toEqual([["dev", "qa"]]);
+    releases.shift()!();
+    await flushPromises();
+    expect(checked("qa") && checked("review")).toBe(true);
+    expect(puts).toEqual([["dev", "qa"], ["dev", "qa", "review"]]);
+    releases.shift()!();
+    await flushPromises();
+    expect(checked("qa") && checked("review")).toBe(true);
+  });
+  it("rolls a failed tick back with an error", async () => {
+    const spy = api([["GET", /\/api\/servers$/, [prod]], ["GET", /\/api\/roles$/, roles], ["PUT", /\/api\/servers\/srv_1\/roles$/, { message: "不行" }, 500]]);
+    const w = mountWith(Servers);
+    await flushPromises();
+    const box = w.get("[data-server='prod'] [data-server-roles] [data-role='qa'] input");
+    await box.setValue(true);
+    expect((box.element as HTMLInputElement).checked).toBe(true);
+    await flushPromises();
+    expect(calls(spy, "PUT", /roles$/)).toHaveLength(1);
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    expect(document.body.querySelector(".el-message--error")).not.toBeNull();
+  });
   it("notes a ticked coordinator and a ticked read-only role", async () => {
     api([["GET", /\/api\/servers$/, [{ ...prod, roles: ["coordinator", "dev", "review"] }]], ["GET", /\/api\/roles$/, roles]]);
     const w = mountWith(Servers);
@@ -268,11 +319,11 @@ describe("ServersSection", () => {
     expect(w.get("[data-grant-note]").text()).toBe("组长：打开后这个岗位能直接登录服务器执行命令。");
   });
 
-  it("builds each tick on the saved answer, not a stale GET, and drops removed roles", async () => {
+  it("shows ticks at once, sends them in order and keeps the last answer, not a stale GET, dropping removed roles", async () => {
     // GET keeps answering the first state (as if the refetch were slow / stale); PUT echoes the body.
     const stale: ProjectServersView = { ...view, servers: [{ server: prod, roles: ["dev", "gone"] }] };
     const puts: unknown[] = [];
-    let release: (() => void) | null = null;
+    const releases: (() => void)[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
       const path = new URL(req.url).pathname;
@@ -280,7 +331,7 @@ describe("ServersSection", () => {
       if (req.method === "PUT") {
         const body = await req.clone().json();
         puts.push(body);
-        await new Promise<void>((r) => (release = r));
+        await new Promise<void>((r) => releases.push(r));
         const byId = new Map(view.available.map((s) => [s.id, s]));
         return json({ ...view, servers: body.servers.map((g: { server_id: string; roles: string[] }) => ({ server: byId.get(g.server_id), roles: g.roles })) });
       }
@@ -291,22 +342,27 @@ describe("ServersSection", () => {
     const w = mountWith(ServersSection, { projectId: "p1" });
     await flushPromises();
     const box = (role: string) => w.get(`[data-project-server='prod'] [data-role='${role}'] input`);
+    const staging = () => w.get("[data-project-server='staging'] .el-checkbox input");
     await box("qa").setValue(true);
     await flushPromises();
-    // While the PUT is in flight every tick is disabled.
-    expect(box("dev").attributes("disabled")).toBeDefined();
-    expect(w.get("[data-project-server='staging'] .el-checkbox input").attributes("disabled")).toBeDefined();
-    release!();
-    await flushPromises();
-    expect(box("dev").attributes("disabled")).toBeUndefined();
+    // The tick shows while the PUT is in flight and nothing is disabled.
     expect((box("qa").element as HTMLInputElement).checked).toBe(true);
-    await w.get("[data-project-server='staging'] .el-checkbox input").setValue(true);
+    expect(box("dev").attributes("disabled")).toBeUndefined();
+    expect(staging().attributes("disabled")).toBeUndefined();
+    await staging().setValue(true);
     await flushPromises();
-    release!();
+    expect((staging().element as HTMLInputElement).checked).toBe(true);
+    expect(puts).toHaveLength(1); // the second save waits for the first
+    releases.shift()!();
+    await flushPromises();
+    expect((staging().element as HTMLInputElement).checked).toBe(true); // the first answer does not undo the second tick
+    releases.shift()!();
     await flushPromises();
     expect(puts).toEqual([
       { servers: [{ server_id: "srv_1", roles: ["dev", "qa"] }] },
       { servers: [{ server_id: "srv_1", roles: ["dev", "qa"] }, { server_id: "srv_2", roles: [] }] },
     ]);
+    expect((box("qa").element as HTMLInputElement).checked).toBe(true);
+    expect((staging().element as HTMLInputElement).checked).toBe(true);
   });
 });
