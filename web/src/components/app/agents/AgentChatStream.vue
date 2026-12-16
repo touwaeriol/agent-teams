@@ -26,6 +26,7 @@ import {
   runBusy,
   runLook,
   sessionStreamPath,
+  type AgentRunDetail,
   type AgentRunEntry,
 } from "./agents";
 import {
@@ -38,13 +39,12 @@ import {
   showsLegacyNotice,
   streamRemainder,
   summaryEntry,
-  type AgentRunDetailWithSource,
   type ChatItem,
   type StreamEntriesFrame,
 } from "./chatStream";
 
 const props = defineProps<{
-  run: AgentRunDetailWithSource;
+  run: AgentRunDetail;
   tid: string;
   pid?: string;
   threadNo?: number | null;

@@ -211,9 +211,6 @@ export function synthesizeEntries(run: SynthRun, activities: Pick<ActivityView, 
   return out;
 }
 
-/** A run detail with where its entries came from (the S3 archive, or assembled from the summary fields). */
-export type AgentRunDetailWithSource = AgentRunDetail & { entries_source?: "archive" | "legacy" };
-
 /** One `entries` frame of the session stream: a snapshot replaces the list, otherwise entries merge in. */
 export interface StreamEntriesFrame {
   snapshot: boolean;
@@ -240,7 +237,7 @@ export type EntriesSource = "stream" | "detail" | "synthesized";
  * in), else the server's, else synthesized from the older fields.
  */
 export function resolveEntries(
-  run: AgentRunDetailWithSource,
+  run: AgentRunDetail,
   activities: Pick<ActivityView, "at" | "text">[] = [],
   streamEntries: AgentRunEntry[] | null = null,
 ): { entries: AgentRunEntry[]; synthesized: boolean; source: EntriesSource } {
@@ -251,7 +248,7 @@ export function resolveEntries(
 }
 
 /** A finished run shown without its full record (only instruction, tool summaries and result survive). */
-export const showsLegacyNotice = (run: Pick<AgentRunDetailWithSource, "status" | "entries_source">, source: EntriesSource) =>
+export const showsLegacyNotice = (run: Pick<AgentRunDetail, "status" | "entries_source">, source: EntriesSource) =>
   !runActive(run) && run.entries_source === "legacy" && source !== "stream";
 
 /** Follow the bottom within this many px of it; past PAUSE_PX the reader is looking back (↓ shows). */
