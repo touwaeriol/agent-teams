@@ -5,7 +5,7 @@ import type { SessionTranscribed, SessionTranscript } from "../protocol.js";
 import type { BlobUpload } from "../move/transfer.js";
 import type { Logger } from "../util/log.js";
 import { resolveInRoot } from "../util/paths.js";
-import { toJsonl } from "./entries.js";
+import { toJsonl, type TranscriptEntry } from "./entries.js";
 import type { TranscriptReader } from "./reader.js";
 
 export interface TranscriberDeps {
@@ -18,13 +18,18 @@ export interface TranscriberDeps {
 export class Transcriber {
   constructor(private readonly d: TranscriberDeps) {}
 
+  /** The session's runtime record; throws (no reader, not found, busy) with the reason. */
+  async read(b: SessionTranscript): Promise<TranscriptEntry[]> {
+    const read = this.d.readers[b.runtime];
+    if (!read) throw new Error(`runtime ${String(b.runtime)} has no transcript reader`);
+    return read(b, resolveInRoot(this.d.root, b.cwd));
+  }
+
   /** Never throws; a failure is session.transcribed {ok:false, error}. */
   async transcribe(b: SessionTranscript): Promise<SessionTranscribed> {
     const ids = { transcript_id: b.transcript_id, session_id: b.session_id };
     try {
-      const read = this.d.readers[b.runtime];
-      if (!read) throw new Error(`runtime ${String(b.runtime)} has no transcript reader`);
-      const entries = await read(b, resolveInRoot(this.d.root, b.cwd));
+      const entries = await this.read(b);
       const data = Buffer.from(toJsonl(entries), "utf8");
       const sha256 = createHash("sha256").update(data).digest("hex");
       await this.d.upload.upload(b.transcript_id, data, sha256);
