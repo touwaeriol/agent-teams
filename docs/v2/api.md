@@ -54,6 +54,9 @@
 
 `GET /api/sessions/{sid}/stream`：SSE，逐字输出（`delta`），用于讨论串里“看实时输出”。打开时控制台向节点发 `session.watch on`，所有观看者断开 30 s 后 `off`。不落库、不补发。
 
+- `event: delta`，`data: {"text": "…"}`：逐字输出（`stream.delta`）。
+- `event: entries`，`data: {"snapshot": bool, "entries": AgentRunEntry[]}`：子代理会话的对话条目（节点 `session.entries`，protocol.md §4.13），条目形状同 `GET /api/threads/{tid}/agents/{handle}` 的 `entries`，`id` = 节点的 `seq`，`created_at` = `at`。`snapshot: true` 是整表（最多 500 条，替换前端手里的）；`false` 是新增或更新的条目（同 `id` 或同 `tool_use_id` 的替换旧的，工具结束时用它补上 `ok`、`duration_ms`、`output`）。控制台只在会话有人看期间（含最后一人离开后的 30 s）在内存里留最新的条目表，新观看者连上时有表就先收到一帧 `snapshot: true`；节点重连或会话重新打开时，控制台对有人看的会话再发一次 `session.watch on`，节点随后发快照。
+
 ## 2. 视图对象
 
 ```ts
