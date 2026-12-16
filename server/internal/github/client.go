@@ -178,7 +178,7 @@ func statusError(code int, body []byte) error {
 	case code >= 400:
 		text := string(body)
 		if len(text) > 200 {
-			text = text[:200]
+			text = strings.ToValidUTF8(text[:200], "")
 		}
 		return &Error{Status: code, Message: fmt.Sprintf("GitHub 返回 %d：%s", code, text)}
 	}

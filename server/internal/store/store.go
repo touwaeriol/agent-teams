@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -94,6 +95,24 @@ func IsUnique(err error) bool {
 func IsRetryable(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "40001")
+}
+
+// permanentClasses are the SQLSTATE classes whose errors come from the statement and its data,
+// so running it again fails the same way: 21 cardinality, 22 data exception (22021 bad UTF-8,
+// 22P05 untranslatable character), 23 integrity constraint, 42 syntax or undefined object.
+var permanentClasses = map[string]bool{"21": true, "22": true, "23": true, "42": true}
+
+// IsPermanent reports whether err cannot go away by running the same work again: a PostgreSQL
+// error of a permanentClasses class, or a JSON decoding error. Anything else (connection loss,
+// timeouts, cancellation, 08/53/57/58 server states, deadlocks) is taken as transient.
+func IsPermanent(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return len(pg.Code) == 5 && permanentClasses[pg.Code[:2]]
+	}
+	var syntax *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	return errors.As(err, &syntax) || errors.As(err, &typ)
 }
 
 // MapErr turns "no row" into ErrNotFound and unique violations into ErrConflict.

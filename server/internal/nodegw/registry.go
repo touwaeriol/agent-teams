@@ -97,7 +97,7 @@ func toMap(v any) map[string]any {
 func (g *Gateway) Disconnect(ctx context.Context, nodeID, reason string) {
 	g.forgetTakeovers(nodeID)
 	if l := g.link(nodeID); l != nil {
-		l.close(CloseUnauthorized, truncate(reason, 100))
+		l.close(CloseUnauthorized, truncateUTF8(reason, 100))
 	}
 	if g.hub != nil {
 		g.hub.Publish(ctx, core.SSHRevokeChannel, `{"node_id":"`+nodeID+`"}`)

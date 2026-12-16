@@ -12,6 +12,7 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/pgtext"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -137,9 +138,10 @@ func (l *link) handleFrame(ctx context.Context, frame []byte) error {
 	}
 	env, body, err := protocol.Decode(frame)
 	if err != nil {
-		l.sendError(idOf(frame), unsupportedOrSchema(err), truncate(err.Error(), 300))
+		l.sendError(idOf(frame), unsupportedOrSchema(err), truncateUTF8(err.Error(), 300))
 		return nil
 	}
+	pgtext.CleanValue(body) // node text (tool output, logs) may hold NUL or broken UTF-8, which PostgreSQL refuses
 	if !protocol.Messages[env.Type].Reliable {
 		return l.handleUnreliable(ctx, env, body)
 	}
@@ -149,8 +151,8 @@ func (l *link) handleFrame(ctx context.Context, frame []byte) error {
 // rejectFrame answers an invalid frame with error bad_schema; a reliable one is still
 // acknowledged so the daemon does not replay it forever.
 func (l *link) rejectFrame(ctx context.Context, frame []byte, err error) error {
-	l.g.log.Warn("invalid node frame", "node_id", l.node.ID, "err", truncate(err.Error(), 300))
-	l.sendError(idOf(frame), "bad_schema", truncate(err.Error(), 300))
+	l.g.log.Warn("invalid node frame", "node_id", l.node.ID, "err", truncateUTF8(err.Error(), 300))
+	l.sendError(idOf(frame), "bad_schema", truncateUTF8(err.Error(), 300))
 	var head struct {
 		Seq int64 `json:"seq"`
 	}
@@ -179,16 +181,35 @@ func (l *link) handleReliable(ctx context.Context, env *protocol.Envelope, body 
 		l.sendError(env.ID, "unsupported", env.Type+" is a console command")
 		return l.advance(ctx, seq)
 	}
-	body, ok, err := l.g.authorize(ctx, l, env, body)
-	if err != nil {
+	if err := l.process(ctx, env, body); err != nil && !l.skipPermanent(env, seq, body, err) {
 		return err
 	}
-	if ok && l.g.handler != nil {
-		if err := l.handle(ctx, env.Type, body); err != nil {
-			return err
-		}
-	}
 	return l.advance(ctx, seq)
+}
+
+func (l *link) process(ctx context.Context, env *protocol.Envelope, body any) error {
+	body, ok, err := l.g.authorize(ctx, l, env, body)
+	if err != nil || !ok || l.g.handler == nil {
+		return err
+	}
+	return l.handle(ctx, env.Type, body)
+}
+
+// skipPermanent reports whether a reliable message that failed with err is to be acknowledged
+// anyway: an error replaying cannot fix (bad data, a broken constraint) would otherwise hold the
+// node offline forever (reconnect, replay, fail). It is logged with what the message said.
+func (l *link) skipPermanent(env *protocol.Envelope, seq int64, body any, err error) bool {
+	if !store.IsPermanent(err) {
+		return false
+	}
+	raw, _ := json.Marshal(body)
+	var head struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(raw, &head)
+	l.g.log.Error("node message failed permanently; skipped", "node_id", l.node.ID, "type", env.Type, "seq", seq,
+		"session_id", head.SessionID, "err", err, "body", truncateUTF8(string(raw), 500))
+	return true
 }
 
 // handleAttempts bounds how often a reliable message is run again here after PostgreSQL rolled
@@ -320,11 +341,4 @@ func idOf(frame []byte) string {
 	}
 	_ = json.Unmarshal(frame, &head)
 	return head.ID
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

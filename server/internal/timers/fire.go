@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -227,7 +228,7 @@ func errText(err error) string {
 	}
 	msg := err.Error()
 	if len(msg) > 500 {
-		msg = msg[:500]
+		msg = strings.ToValidUTF8(msg[:500], "")
 	}
 	return msg
 }
