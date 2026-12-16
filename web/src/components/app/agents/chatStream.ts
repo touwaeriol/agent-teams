@@ -247,9 +247,15 @@ export function resolveEntries(
   return { entries: synthesizeEntries(run, activities), synthesized: true, source: "synthesized" };
 }
 
+/** How long after a run ends its archive may still be uploading (no legacy notice meanwhile). */
+export const ARCHIVE_GRACE_MS = 2 * 60_000;
+
 /** A finished run shown without its full record (only instruction, tool summaries and result survive). */
-export const showsLegacyNotice = (run: Pick<AgentRunDetail, "status" | "entries_source">, source: EntriesSource) =>
-  !runActive(run) && run.entries_source === "legacy" && source !== "stream";
+export const showsLegacyNotice = (run: Pick<AgentRunDetail, "status" | "entries_source" | "finished_at">, source: EntriesSource, now = Date.now()) =>
+  !runActive(run) &&
+  run.entries_source === "legacy" &&
+  source !== "stream" &&
+  !(run.finished_at && now - Date.parse(run.finished_at) < ARCHIVE_GRACE_MS);
 
 /** Follow the bottom within this many px of it; past PAUSE_PX the reader is looking back (↓ shows). */
 export const FOLLOW_PX = 80;

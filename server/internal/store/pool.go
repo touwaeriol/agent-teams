@@ -64,11 +64,13 @@ func OpenPool(ctx context.Context, url string) (*Pool, error) {
 	if _, ok := cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"]; !ok {
 		cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = idleInTxTimeout
 	}
+	cfg.AfterConnect = registerCleanCodecs
 	pp, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect postgres: %w", err)
 	}
-	sqlDB := stdlib.OpenDBFromPool(pp)
+	sqlDB := sql.OpenDB(cleanConnector{stdlib.GetPoolConnector(pp)})
+	sqlDB.SetMaxIdleConns(0) // as stdlib.OpenDBFromPool: pgxpool keeps the idle connections
 	gdb, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), gormConfig())
 	if err == nil {
 		err = sqlDB.PingContext(ctx)

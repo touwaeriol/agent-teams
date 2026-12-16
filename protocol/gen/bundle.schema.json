@@ -553,11 +553,11 @@
           ]
         },
         "role": {
-          "description": "message: user (to the run) or assistant (from it); system: platform.",
+          "description": "message: user (from the user) or lead (the lead's brief and messages) to the run, assistant from it; system: platform.",
           "type": "string"
         },
         "author": {
-          "description": "Who said it (message): the sender name or the run handle.",
+          "description": "Who said it (message): lead for the lead's, the run handle for its own, none for the user's; platform for system notes.",
           "type": "string"
         },
         "content": {
@@ -2059,7 +2059,7 @@
     },
     "SessionArchive": {
       "title": "SessionArchive",
-      "description": "Archive a subagent run conversation (feature run_entries, protocol.md §4.13). The console sends it when the run reaches a terminal state, on the session lane before that session session.close. The daemon writes the session entry buffer (or, when the buffer is gone, the runtime transcript read by its Transcriber) as gzip JSONL, one RunEntry per line, uploads it with PUT /nodes/runs/{run_id}/transcript and answers session.archived.",
+      "description": "Archive a subagent run conversation (feature run_entries, protocol.md §4.13). The console sends it when the run reaches a terminal state, on the session lane before that session session.close. The daemon writes the session entry buffer (or, when the buffer is gone, the runtime transcript read by its Transcriber) as gzip JSONL, one RunEntry per line, uploads it with PUT /nodes/runs/{run_id}/transcript and answers session.archived. Keyed by the envelope id: a run archived again after a rework gets a new command, a resent one stays deduplicated.",
       "type": "object",
       "required": [
         "run_id",
@@ -2080,7 +2080,7 @@
     },
     "SessionArchived": {
       "title": "SessionArchived",
-      "description": "Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed.",
+      "description": "Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed; one per session.archive, so a run archived again answers again (the console only logs failures, a repeat is harmless).",
       "type": "object",
       "required": [
         "run_id",
@@ -3418,6 +3418,17 @@
         },
         "text": {
           "type": "string"
+        },
+        "kind": {
+          "description": "What the message is, as session.send kind (the run conversation shows a task or mail as the lead's, a system one as the platform's); absent = system.",
+          "type": "string",
+          "enum": [
+            "user",
+            "task",
+            "mail",
+            "answer",
+            "system"
+          ]
         },
         "images": {
           "description": "Images to deliver with the text (at most 8), as session.send images (daemons without attachments_v2).",

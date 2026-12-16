@@ -58,6 +58,16 @@ const FROM_EVENT: Partial<Record<EventFields["kind"], (ev: EventFields, author: 
   rate_limited: (ev) => notice("error", `限速中：${ev.detail ?? ""}`),
 };
 
+/** Who a message handed to the run is from, by session.send kind: the user, the lead (its brief and
+ * messages) or the platform (notes). */
+const SENDER: Record<NonNullable<SessionSend["kind"]>, Pick<EntryDraft, "kind" | "role" | "author">> = {
+  user: { kind: "message", role: "user" },
+  task: { kind: "message", role: "lead", author: "lead" },
+  mail: { kind: "message", role: "lead", author: "lead" },
+  answer: { kind: "message", role: "lead", author: "lead" },
+  system: { kind: "system", role: "system", author: "platform" },
+};
+
 /** The entry a runtime transcript line becomes (session.archive without a buffer). */
 const FROM_TRANSCRIPT: Record<TranscriptEntry["role"], (t: TranscriptEntry, author: string) => EntryDraft> = {
   user: (t) => ({ kind: "message", role: "user", content: t.text }),
@@ -86,9 +96,9 @@ export class RunEntries {
     return this.add(d);
   }
 
-  /** A message handed to the runtime (session.send, first_message). */
-  message(m: Pick<SessionSend, "text">): RunEntry | null {
-    return m.text.trim() ? this.add({ kind: "message", role: "user", content: m.text }) : null;
+  /** A message handed to the runtime (session.send, first_message), shown as its sender's. */
+  message(m: Pick<SessionSend, "text" | "kind">): RunEntry | null {
+    return m.text.trim() ? this.add({ ...SENDER[m.kind ?? "system"], content: m.text }) : null;
   }
 
   add(d: EntryDraft): RunEntry {

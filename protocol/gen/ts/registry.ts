@@ -111,7 +111,7 @@ export const MESSAGE_META: { readonly [K in MessageType]: MessageMeta } = {
   "node.upgrade_result": { direction: "node_to_console", reliable: true, key: [] },
   "node.usage": { direction: "node_to_console", reliable: false, key: [] },
   "node.usage_refresh": { direction: "console_to_node", reliable: false, key: [] },
-  "session.archive": { direction: "console_to_node", reliable: true, key: ["run_id"] },
+  "session.archive": { direction: "console_to_node", reliable: true, key: ["id"] },
   "session.archived": { direction: "node_to_console", reliable: true, key: ["run_id"] },
   "session.close": { direction: "console_to_node", reliable: true, key: ["session_id","open_gen"] },
   "session.closed": { direction: "node_to_console", reliable: true, key: ["session_id","open_gen"] },

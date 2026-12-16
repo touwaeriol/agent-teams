@@ -119,7 +119,7 @@ func (o *Orchestrator) ArchiveRun(ctx context.Context, tx *core.Tx, run core.Age
 // archiveRun queues session.archive for the run's session s, before anything closes it (the node
 // drops the entries with the session): only with an object store and a daemon with run_entries,
 // else the run keeps its pieced-together conversation. Not tied to the session (no SessionID), so
-// its close does not supersede it; acked by an earlier end of a reworked run, it is sent again.
+// its close does not supersede it; keyed by envelope id, so a reworked run's next end archives again.
 func (o *Orchestrator) archiveRun(ctx context.Context, tx *core.Tx, run core.AgentRun, s core.AgentSession) error {
 	if s.NodeID == nil || !o.core.Blobs.Configured() {
 		return nil
@@ -130,7 +130,7 @@ func (o *Orchestrator) archiveRun(ctx context.Context, tx *core.Tx, run core.Age
 	}
 	expires := time.Now().Add(core.RunTranscriptTTL).UTC()
 	body := protocol.SessionArchive{RunID: protocol.RunID(run.ID), SessionID: protocol.SessionID(s.ID), ExpiresAt: &expires}
-	_, err = o.gw.EnqueueAgain(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionArchive, Body: body,
+	_, err = o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionArchive, Body: body,
 		Meta: map[string]any{"run_id": run.ID}})
 	return err
 }

@@ -2,6 +2,7 @@ package timers
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -40,7 +41,7 @@ func (Run) TableName() string { return "at_schedule_runs" }
 // recordRun stores a run and drops the schedule's runs past KeepRuns.
 func recordRun(ctx context.Context, tx *core.Tx, run Run) error {
 	if len(run.Error) > 500 {
-		run.Error = run.Error[:500]
+		run.Error = strings.ToValidUTF8(run.Error[:500], "")
 	}
 	if err := tx.Gorm(ctx).Omit("ID").Create(&run).Error; err != nil {
 		return err

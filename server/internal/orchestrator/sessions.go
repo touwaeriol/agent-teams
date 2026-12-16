@@ -40,7 +40,8 @@ type Delivery struct {
 
 // firstMessage is a delivery that opens (or reopens) a session.
 func firstMessage(msgID, text string, d Delivery) *protocol.FirstMessage {
-	return &protocol.FirstMessage{MsgID: protocol.MsgID(msgID), Text: text, Attachments: attachmentRefs(dedupeRefs(d.Attachments))}
+	kind := protocol.FirstMessageKind(orDefault(d.Kind, "system"))
+	return &protocol.FirstMessage{MsgID: protocol.MsgID(msgID), Text: text, Kind: &kind, Attachments: attachmentRefs(dedupeRefs(d.Attachments))}
 }
 
 // Deliver records the message and sends it to the employee's session, opening one when needed.

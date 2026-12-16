@@ -11,7 +11,7 @@ import { silentLogger } from "../src/util/log.js";
 describe("RunEntries", () => {
   it("keeps the last 500 entries with increasing seq", () => {
     const log = new RunEntries();
-    for (let i = 1; i <= ENTRIES_MAX + 10; i++) log.message({ text: `m${i}` });
+    for (let i = 1; i <= ENTRIES_MAX + 10; i++) log.message({ text: `m${i}`, kind: "user" });
     const all = log.all();
     expect(all).toHaveLength(ENTRIES_MAX);
     expect(all[0]).toMatchObject({ seq: 11, kind: "message", role: "user", content: "m11" });
@@ -48,6 +48,20 @@ describe("RunEntries", () => {
       { seq: 4, kind: "system", role: "error", author: "platform", content: "boom" },
       { seq: 5, kind: "system", role: "error", author: "platform", content: "限速中：five_hour" },
     ]);
+  });
+
+  it("records a message under its sender by session.send kind", () => {
+    const log = new RunEntries();
+    const of = (kind?: "user" | "task" | "mail" | "answer" | "system") => {
+      const e = log.message({ text: "hi", ...(kind ? { kind } : {}) })!;
+      return [e.kind, e.role, e.author];
+    };
+    expect(of("user")).toEqual(["message", "user", undefined]);
+    expect(of("task")).toEqual(["message", "lead", "lead"]);
+    expect(of("mail")).toEqual(["message", "lead", "lead"]);
+    expect(of("answer")).toEqual(["message", "lead", "lead"]);
+    expect(of("system")).toEqual(["system", "system", "platform"]);
+    expect(of()).toEqual(["system", "system", "platform"]);
   });
 
   it("redacts and truncates every text field to its schema limit", () => {
@@ -161,7 +175,7 @@ describe("run entries in the daemon", () => {
     h = await startHarness();
     expect(h.console.ofType("hello")[0]!.body.features).toContain("run_entries");
     await openRun("s_W");
-    h.console.command("session.send", { session_id: "s_W", msg_id: "m_1", text: "hello" });
+    h.console.command("session.send", { session_id: "s_W", msg_id: "m_1", kind: "user", text: "hello" });
     await turnEnded("s_W");
     expect(entriesOf("s_W")).toEqual([]);
 
@@ -170,7 +184,7 @@ describe("run entries in the daemon", () => {
     expect(snap.seq).toBeUndefined();
     expect(snap.body.entries.map((e: RunEntry) => [e.seq, e.kind, e.role, e.content])).toEqual([[1, "message", "user", "hello"], [2, "message", "assistant", "echo: hello"]]);
 
-    h.console.command("session.send", { session_id: "s_W", msg_id: "m_2", text: 'builtin Grep {"pattern":"needle"}' });
+    h.console.command("session.send", { session_id: "s_W", msg_id: "m_2", kind: "user", text: 'builtin Grep {"pattern":"needle"}' });
     await turnEnded("s_W", 2);
     const deltas = entriesOf("s_W").filter((f) => !f.body.snapshot);
     expect(deltas.every((f) => f.seq === undefined && f.body.entries.length === 1)).toBe(true);
@@ -183,7 +197,7 @@ describe("run entries in the daemon", () => {
 
     h.console.command("session.watch", { session_id: "s_W", on: false });
     const before = entriesOf("s_W").length;
-    h.console.command("session.send", { session_id: "s_W", msg_id: "m_3", text: "quiet" });
+    h.console.command("session.send", { session_id: "s_W", msg_id: "m_3", kind: "user", text: "quiet" });
     await turnEnded("s_W", 3);
     expect(entriesOf("s_W")).toHaveLength(before);
   });
@@ -191,7 +205,7 @@ describe("run entries in the daemon", () => {
   it("keeps input, output and thinking out of session.event when the console has run_entries, not otherwise", async () => {
     h = await startHarness();
     await openRun("s_O");
-    h.console.command("session.send", { session_id: "s_O", msg_id: "m_1", text: 'builtin Grep {"pattern":"needle"}' });
+    h.console.command("session.send", { session_id: "s_O", msg_id: "m_1", kind: "user", text: 'builtin Grep {"pattern":"needle"}' });
     await turnEnded("s_O");
     const started = h.console.ofType("session.event").find((f) => f.body.session_id === "s_O" && f.body.kind === "tool_started")!;
     expect(started.body.input).toContain("needle");
@@ -200,7 +214,7 @@ describe("run entries in the daemon", () => {
     await h.restart();
     await h.console.waitFor(() => h!.console.ofType("sessions.report").length >= 2, 5000, "reconnect");
     await openRun("s_S");
-    h.console.command("session.send", { session_id: "s_S", msg_id: "m_2", text: 'builtin Grep {"pattern":"needle"}' });
+    h.console.command("session.send", { session_id: "s_S", msg_id: "m_2", kind: "user", text: 'builtin Grep {"pattern":"needle"}' });
     await turnEnded("s_S");
     const events = h.console.ofType("session.event").filter((f) => f.body.session_id === "s_S");
     expect(events.find((f) => f.body.kind === "tool_started")!.body).toMatchObject({ tool: "Grep", tool_use_id: expect.any(String), summary: expect.any(String) });
@@ -212,7 +226,7 @@ describe("run entries in the daemon", () => {
     const up = memoryUpload();
     h = await startHarness({ runArchiveUpload: up });
     await openRun("s_A");
-    h.console.command("session.send", { session_id: "s_A", msg_id: "m_1", text: "first" });
+    h.console.command("session.send", { session_id: "s_A", msg_id: "m_1", kind: "user", text: "first" });
     await turnEnded("s_A");
     h.console.command("session.archive", { run_id: runId, session_id: "s_A" });
     h.console.command("session.close", { session_id: "s_A", open_gen: 1, reason: "thread_done" });
@@ -231,18 +245,54 @@ describe("run entries in the daemon", () => {
     expect((await h.console.waitType("session.archived", (b) => b.run_id === "ar_01jd3v00000000000000000003")).body).toMatchObject({ ok: false, error: "no session s_none on this node" });
   });
 
+  it("archives a reworked run again under a new envelope, a resent envelope stays deduplicated", async () => {
+    const up = memoryUpload();
+    let uploads = 0;
+    h = await startHarness({ runArchiveUpload: { upload: (id, data, sha) => (uploads++, up.upload(id, data, sha)) } });
+    await openRun("s_R");
+    h.console.command("session.send", { session_id: "s_R", msg_id: "m_1", kind: "user", text: "first" });
+    await turnEnded("s_R");
+    const first = h.console.command("session.archive", { run_id: runId, session_id: "s_R" });
+    expect((await h.console.waitType("session.archived")).body).toMatchObject({ ok: true, entries: 2 });
+
+    h.console.command("session.send", { session_id: "s_R", msg_id: "m_2", kind: "user", text: "rework" });
+    await turnEnded("s_R", 2);
+    h.console.command("session.archive", { run_id: runId, session_id: "s_R" });
+    await h.console.waitFor(() => h!.console.ofType("session.archived").length >= 2, 5000, "second archive");
+    expect(h.console.ofType("session.archived")[1]!.body).toMatchObject({ ok: true, entries: 4 });
+    expect(lines(up.store.get(runId)!).map((e) => e.content)).toEqual(["first", "echo: first", "rework", "echo: rework"]);
+    expect(uploads).toBe(2);
+
+    h.console.command("session.archive", first.body, { id: first.id });
+    await h.console.waitFor(() => h!.console.ofType("session.archived").length >= 3, 5000, "resent archive answered");
+    expect(h.console.ofType("session.archived")[2]!.body).toMatchObject({ ok: true, entries: 2 });
+    expect(uploads).toBe(2);
+  });
+
   it("goes on with the conversation and the watch when the session reopens", async () => {
     h = await startHarness();
     await openRun("s_G");
-    h.console.command("session.send", { session_id: "s_G", msg_id: "m_1", text: "one" });
+    h.console.command("session.send", { session_id: "s_G", msg_id: "m_1", kind: "user", text: "one" });
     await turnEnded("s_G");
     h.console.command("session.watch", { session_id: "s_G", on: true });
     await h.console.waitType("session.entries", (b) => b.session_id === "s_G" && b.snapshot);
     h.console.command("session.open", claudeOpen("s_G", 2, { run: true }));
     await h.console.waitType("session.opened", (b) => b.session_id === "s_G" && b.open_gen === 2);
     h.console.command("session.release", { session_id: "s_G", open_gen: 2 });
-    h.console.command("session.send", { session_id: "s_G", msg_id: "m_2", text: "two" });
+    h.console.command("session.send", { session_id: "s_G", msg_id: "m_2", kind: "user", text: "two" });
     const d = await h.console.waitType("session.entries", (b) => b.session_id === "s_G" && b.open_gen === 2 && !b.snapshot);
     expect(d.body.entries[0]).toMatchObject({ seq: 3, role: "user", content: "two" });
+  });
+
+  it("shows the brief (first_message kind task) whole as the lead's", async () => {
+    h = await startHarness();
+    const brief = "## 任务\n调研三家供应商\n".repeat(3);
+    h.console.command("session.open", claudeOpen("s_B", 1, { run: true, first_message: { msg_id: "m_1", text: brief, kind: "task" } }));
+    await h.console.waitType("session.opened", (b) => b.session_id === "s_B");
+    h.console.command("session.release", { session_id: "s_B", open_gen: 1 });
+    await turnEnded("s_B");
+    h.console.command("session.watch", { session_id: "s_B", on: true });
+    const snap = await h.console.waitType("session.entries", (b) => b.session_id === "s_B" && b.snapshot);
+    expect(snap.body.entries[0]).toMatchObject({ seq: 1, kind: "message", role: "lead", author: "lead", content: brief });
   });
 });

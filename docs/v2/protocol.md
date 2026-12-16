@@ -187,7 +187,7 @@
   "ssh_servers": [{"name": "prod"}],               // 岗位被授权的远程服务器（§8.1，双方都有 ssh_gateway 时才带）
   "skills": [{"name": "design", "files": [{"path": "SKILL.md", "content": "…"}]}],  // 可选：岗位的技能（architecture.md §6.5）
   "plugins": [{"name": "tinyplug", "version": 2, "files": [{"path": ".claude-plugin/plugin.json", "content": "…"}], "skills": ["tinyplug:greet"], "mcp_servers": {}}],  // 可选：岗位的插件，确切版本（architecture.md §6.5）
-  "first_message": {"msg_id": "m_…", "text": "…"}, // 可选：工具核对通过、收到 session.release 后才发送
+  "first_message": {"msg_id": "m_…", "text": "…", "kind": "task"}, // 可选：工具核对通过、收到 session.release 后才发送；kind 同 session.send（缺省 system）
   "context": {"compact_at_tokens": 480000, "focus": "保留当前任务 id、分支…"}  // 可选：岗位的上下文管理（§4.10）
 }
 ```
@@ -393,7 +393,7 @@
 控制台开 run 的会话时 `session.open` 带 `run: true`。守护进程为这样的会话（以及被 `session.watch` 打开过的会话）在内存里维护一张条目表（环形缓冲，按条数和字节数封顶），每条是一个 `RunEntry`（`common.json#/$defs/RunEntry`，形状同 api.md 的 `AgentRunEntry`，`id` 换成节点的 `seq`；例子见下面的 `session.entries`）：
 
 - `seq`（必填，≥ 1）：会话内的序号，守护进程从 1 起分配；工具结束时更新原条目，`seq` 不变。
-- `kind`（必填）：`message`（`role` user = 发给 run 的、assistant = run 说的，`author` 是谁说的）、`thinking`、`tool`、`system`（平台提示）。
+- `kind`（必填）：`message`（`role` assistant = run 说的、`author` 是 run 的代号；发给 run 的按 `session.send` / `first_message` 的 `kind` 定发言人：`user` → `role` user（用户本人），`task`、`mail`、`answer` → `role` lead、`author` lead（组长的简报和消息，简报照收到的全文记）、`thinking`、`tool`、`system`（平台提示：`kind` 为 `system` 的消息记成 `role` system、`author` platform）。
 - `content`：消息 / 思考 / 提示的正文，截断 8 KB；`summary` ≤ 1000 字符；`input`、`output` 各截断 4 KB；都和 `session.event` 同名字段一样由守护进程脱敏。
 - `tool`、`category`、`subcategory`、`tool_use_id`：工具条目；`ok`、`duration_ms` 工具结束后才有。
 - `at`（必填）：发生时间。
@@ -409,17 +409,17 @@
 
 和 `stream.delta` 一样不进发件箱、没有 `seq`、丢了无所谓，只在会话被 watch 时发。控制台发 `session.watch {session_id, on: true}` 后，守护进程先发一帧 `snapshot: true`（缓冲里的整张表，接收方整体替换），之后每有新条目或条目更新就发 `snapshot: false`（按 `seq` 追加；工具条目按 `tool_use_id` 覆盖原条目）。每帧最多 500 条，快照超过帧上限（4 MiB 减余量）时守护进程从最早的条目开始丢、或拆成一帧快照加若干增量。控制台只在内存里转发和缓存，不落库。
 
-#### `session.archive`（控制台 → 守护进程，可靠，键：`run_id`）
+#### `session.archive`（控制台 → 守护进程，可靠，键：`id`）
 
 ```json
 {"run_id": "ar_01jd3v00000000000000000000", "session_id": "s_01JF", "expires_at": "2026-12-14T12:34:00Z"}
 ```
 
-子代理 run 进入终态（完成、失败、取消、超时、讨论串结束）时控制台发出，和该会话的 `session.close` 在同一会话通道上、排在它之前（守护进程关会话时会丢掉缓冲）。守护进程把该会话的条目缓冲写成 gzip 的 JSONL（每行一个 `RunEntry`，按 `seq` 排序）；缓冲没了（守护进程重启过）就用 §4.12 的转写读取器读 runtime 的转录，映射成 `RunEntry` 兜底（Antigravity 有运行中的 driver 时读不了）。然后用节点令牌 `PUT <控制台>/nodes/runs/<run_id>/transcript` 上传（`X-Content-SHA256` 头 = gzip 内容的 sha256，和 §4.11 的 `PUT /nodes/moves/<export_id>` 同一套做法；同一个 run 再次归档覆盖原文件），再回 `session.archived`。`expires_at` 是控制台删除归档的时间，仅供参考。
+子代理 run 进入终态（完成、失败、取消、超时、讨论串结束）时控制台发出，和该会话的 `session.close` 在同一会话通道上、排在它之前（守护进程关会话时会丢掉缓冲）。守护进程把该会话的条目缓冲写成 gzip 的 JSONL（每行一个 `RunEntry`，按 `seq` 排序）；缓冲没了（守护进程重启过）就用 §4.12 的转写读取器读 runtime 的转录，映射成 `RunEntry` 兜底（Antigravity 有运行中的 driver 时读不了）。然后用节点令牌 `PUT <控制台>/nodes/runs/<run_id>/transcript` 上传（`X-Content-SHA256` 头 = gzip 内容的 sha256，和 §4.11 的 `PUT /nodes/moves/<export_id>` 同一套做法；同一个 run 再次归档覆盖原文件），再回 `session.archived`。键是信封 `id`（同 `session.watch`）：被追问返工的 run 再次结束时控制台发一条新命令，守护进程重新打包上传；重发的同一条命令仍按 `done.jsonl` 去重。`expires_at` 是控制台删除归档的时间，仅供参考。
 
 #### `session.archived`（守护进程 → 控制台，可靠，键：`run_id`）
 
-成功 `session.archived {run_id, session_id, ok: true, size, sha256, entries, source}`，失败 `session.archived {run_id, session_id, ok: false, error}`（缓冲和转录都没有、上传失败……）。`source` 是 `buffer`（实时缓冲）或 `transcript`（转录兜底）。它常在会话关闭之后到达，控制台按 `run_id` 处理，不能当作关闭会话的迟到消息丢掉。没有对象存储（S3 未配置）时控制台不发 `session.archive`，run 结束后只剩摘要。
+成功 `session.archived {run_id, session_id, ok: true, size, sha256, entries, source}`，失败 `session.archived {run_id, session_id, ok: false, error}`（缓冲和转录都没有、上传失败……）。`source` 是 `buffer`（实时缓冲）或 `transcript`（转录兜底）。它常在会话关闭之后到达，控制台按 `run_id` 处理，不能当作关闭会话的迟到消息丢掉；控制台只记录失败，同一 run 多次归档各回一条也无害。没有对象存储（S3 未配置）时控制台不发 `session.archive`，run 结束后只剩摘要。
 
 ## 5. 审批
 
