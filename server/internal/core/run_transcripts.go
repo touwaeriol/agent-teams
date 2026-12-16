@@ -22,19 +22,26 @@ const (
 // maxRunEntryLine caps one JSONL line of an archive (an entry's fields are truncated to 8 KB at most).
 const maxRunEntryLine = 1 << 20
 
-// StoreRunTranscript writes a run's archive (gzip JSONL its node uploaded) over its object and
-// keeps it for RunTranscriptTTL from now. The key is reserved first: an object no run row ends up
-// pointing at (the run was deleted meanwhile) is removed by blobgc.
-func StoreRunTranscript(ctx context.Context, q DB, bs blobstore.Store, run AgentRun, data []byte, now time.Time) error {
+// StoreRunTranscript writes a run's archive (gzip JSONL its node uploaded) over its object, keeps
+// it for RunTranscriptTTL from now and tells the pages (agent_run: the archive usually lands after
+// the run ended, its open detail switches to it). The key is reserved first: an object no run row
+// ends up pointing at (the run was deleted meanwhile) is removed by blobgc.
+func (s *Store) StoreRunTranscript(ctx context.Context, bs blobstore.Store, run AgentRun, data []byte, now time.Time) error {
 	key := blobstore.RunTranscriptKey(run.ProjectID, run.ID)
-	if err := blobgc.Reserve(ctx, q, key); err != nil {
+	if err := blobgc.Reserve(ctx, s.Pool, key); err != nil {
 		return err
 	}
 	if err := bs.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "application/gzip"); err != nil {
 		return err
 	}
-	return agentRuns(ctx, q).Where("id = ?", run.ID).
-		Updates(map[string]any{"transcript_key": key, "transcript_expires_at": now.Add(RunTranscriptTTL)}).Error
+	return s.InTx(ctx, func(tx *Tx) error {
+		err := agentRuns(ctx, tx).Where("id = ?", run.ID).
+			Updates(map[string]any{"transcript_key": key, "transcript_expires_at": now.Add(RunTranscriptTTL)}).Error
+		if err != nil {
+			return err
+		}
+		return tx.EmitAgentRun(ctx, run)
+	})
 }
 
 // QueueThreadRunTranscripts queues the archives of a thread's runs for deletion (the thread is

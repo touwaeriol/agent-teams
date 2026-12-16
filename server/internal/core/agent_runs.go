@@ -155,6 +155,14 @@ type NewAgentRun struct {
 	BranchPrefix                string // thread/<no>/agent/: the branch is BranchPrefix + handle unless ReadOnly
 }
 
+// EmitAgentRun tells the pages that the run changed (agent_run: its status moved, it was warned,
+// its conversation was archived); they refetch its list and detail.
+func (tx *Tx) EmitAgentRun(ctx context.Context, run AgentRun) error {
+	_, err := tx.Emit(ctx, run.ProjectID, &run.ThreadID, EvAgentRun, "",
+		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
+	return err
+}
+
 func agentRuns(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Table("at_agent_runs") }
 
 // InsertAgentRun allocates the thread's next a<n> and stores the run as queued.

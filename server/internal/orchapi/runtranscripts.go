@@ -78,7 +78,7 @@ func (a *API) uploadRunTranscript(c *gin.Context) {
 		http.Error(w, "sha256 does not match", http.StatusBadRequest)
 		return
 	}
-	if err := core.StoreRunTranscript(r.Context(), a.e.Core.Pool, a.e.Core.Blobs, run, buf.Bytes(), time.Now()); err != nil {
+	if err := a.e.Core.StoreRunTranscript(r.Context(), a.e.Core.Blobs, run, buf.Bytes(), time.Now()); err != nil {
 		slog.Warn("store run transcript", "run_id", run.ID, "err", err)
 		http.Error(w, "store failed", http.StatusInternalServerError)
 		return

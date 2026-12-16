@@ -302,8 +302,8 @@ func uploadRunTranscript(t *testing.T, w *world, token, runID string, body []byt
 }
 
 // TestRunTranscriptUpload: only the run's node may upload its archive, within 32 MB and matching
-// X-Content-SHA256; it lands at projects/<pid>/runs/<run_id>/entries.jsonl.gz, kept 30 days, and
-// the detail reads its latest entries from it (id = seq). Once expired, or unreadable, the detail
+// X-Content-SHA256; it lands at projects/<pid>/runs/<run_id>/entries.jsonl.gz, kept 30 days, an
+// agent_run event tells the pages, and the detail reads its latest entries from it (id = seq). Once expired, or unreadable, the detail
 // falls back to the pieced-together conversation without an error; session.archived failing is
 // only logged.
 func TestRunTranscriptUpload(t *testing.T) {
@@ -340,8 +340,20 @@ func TestRunTranscriptUpload(t *testing.T) {
 	if d := rt.runDetail(t, "a1"); d.EntriesSource != core.RunEntriesLegacy {
 		t.Fatalf("before the upload: %s", d.EntriesSource)
 	}
+	runEvents := func() int {
+		var n int
+		if err := store.QueryRow(w.ctx, w.e.Core.Pool, `SELECT count(*) FROM at_events WHERE type = 'agent_run' AND payload->>'run_id' = $1`,
+			run.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := runEvents()
 	if code := uploadRunTranscript(t, w, rt.token, run.ID, body, ""); code != http.StatusNoContent {
 		t.Fatalf("upload: %d", code)
+	}
+	if runEvents() != before+1 { // the open detail refetches and shows the archive
+		t.Fatal("no agent_run event for the archive")
 	}
 	r := rt.runOf(t, "a1")
 	key := blobstore.RunTranscriptKey(rt.projectID, run.ID)

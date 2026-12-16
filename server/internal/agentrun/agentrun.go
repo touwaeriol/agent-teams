@@ -104,8 +104,7 @@ func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to str
 	if err != nil {
 		return run, err
 	}
-	_, err = tx.Emit(ctx, run.ProjectID, &run.ThreadID, core.EvAgentRun, "",
-		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
+	err = tx.EmitAgentRun(ctx, run)
 	if err != nil || wasFinal == core.RunFinal(run.Status) {
 		return run, err
 	}
