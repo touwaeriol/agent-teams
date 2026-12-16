@@ -57,7 +57,7 @@ func wsPair(t *testing.T) (*websocket.Conn, *websocket.Conn) {
 }
 
 // TestReliableMessageErrors: node text is cleaned of NUL before the handler sees it; a reliable
-// message whose handler fails with an error replaying cannot fix (bad data, SQLSTATE 22/23/42) is
+// message whose handler fails with an error replaying cannot fix (bad data, SQLSTATE 21/22/23) is
 // acknowledged and skipped instead of closing the link; a transient one still closes it for replay.
 func TestReliableMessageErrors(t *testing.T) {
 	ctx := context.Background()

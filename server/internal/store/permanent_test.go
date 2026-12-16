@@ -12,8 +12,9 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// TestIsPermanent: data, constraint and syntax errors (and JSON decoding errors) are permanent;
-// connection, resource, cancellation and deadlock errors are not. The NUL and "\u0000" cases are
+// TestIsPermanent: data, constraint, syntax and datatype-mismatch errors (and JSON decoding
+// errors) are permanent; connection, resource, cancellation and deadlock errors are not, nor are
+// an undefined table or column or a missing privilege (the schema may be changing under us). The NUL and "\u0000" cases are
 // what PostgreSQL really answers for text and jsonb.
 func TestIsPermanent(t *testing.T) {
 	ctx := context.Background()
@@ -31,7 +32,11 @@ func TestIsPermanent(t *testing.T) {
 		{nulText, true},
 		{nulJSON, true},
 		{fmt.Errorf("record: %w", &pgconn.PgError{Code: "23505"}), true},
-		{&pgconn.PgError{Code: "42P01"}, true},
+		{&pgconn.PgError{Code: "42601"}, true},
+		{&pgconn.PgError{Code: "42804"}, true},
+		{&pgconn.PgError{Code: "42P01"}, false},
+		{&pgconn.PgError{Code: "42703"}, false},
+		{&pgconn.PgError{Code: "42501"}, false},
 		{syntax, true},
 		{&pgconn.PgError{Code: "08006"}, false},
 		{&pgconn.PgError{Code: "53300"}, false},

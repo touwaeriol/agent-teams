@@ -94,3 +94,15 @@ func TestCleanJSON(t *testing.T) {
 		t.Errorf("text parameter: %s", got)
 	}
 }
+
+// TestCleanMapValues: map values of every shape are cleaned, those held by value stored back.
+func TestCleanMapValues(t *testing.T) {
+	tags := []string{"a\x00"}
+	m := map[string]any{"raw": json.RawMessage(`"r\u0000"`), "tags": tags, "inner": inner{Tags: []string{"i\x00"}}, "n": 1, "nil": nil}
+	raws := map[string]json.RawMessage{"k": json.RawMessage(`"x\u0000"`)}
+	CleanValue(&m)
+	CleanValue(&raws)
+	if string(m["raw"].(json.RawMessage)) != `"r"` || tags[0] != "a" || m["inner"].(inner).Tags[0] != "i" || m["n"] != 1 || string(raws["k"]) != `"x"` {
+		t.Fatalf("map values: %#v %#v", m, raws)
+	}
+}

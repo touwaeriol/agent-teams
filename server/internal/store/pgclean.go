@@ -11,9 +11,10 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/pgtext"
 )
 
-// PostgreSQL refuses NUL and broken UTF-8 in text (22021) and "\u0000" in jsonb (22P05). Every
-// parameter of every statement (GORM, raw SQL and River alike, all over the one pgx pool) is
-// cleaned on its way out in two places: strings in the database/sql connection (cleanConn; pgx
+// PostgreSQL refuses NUL and broken UTF-8 in text (22021) and "\u0000" in jsonb (22P05). The
+// parameters of statements over the pgx pool (GORM and raw SQL; River's too, except values it
+// passes as a driver.Valuer literal, such as pq.Array for the jsonb[] errors column) are cleaned
+// on their way out in two places: strings in the database/sql connection (cleanConn; pgx
 // sends a string in the text format without asking any codec) and everything else (bytes and
 // values marshalled for json/jsonb, text arrays) in the codecs of the connection's type map.
 

@@ -74,17 +74,53 @@ func walkList(v reflect.Value) {
 	}
 }
 
-// walkMap replaces each value with a cleaned copy (map values cannot be set in place) and moves
-// entries whose key changed.
+// walkMap cleans a map's entries and stores back only those that changed (map values cannot be
+// set in place); an entry whose key changed is moved.
 func walkMap(v reflect.Value) {
 	for _, k := range v.MapKeys() {
-		val := cleaned(v.MapIndex(k))
+		val, changed := cleanedEntry(v.MapIndex(k))
 		ck := cleaned(k)
 		if !ck.Equal(k) {
 			v.SetMapIndex(k, reflect.Value{})
+			changed = true
 		}
-		v.SetMapIndex(ck, val)
+		if changed {
+			v.SetMapIndex(ck, val)
+		}
 	}
+}
+
+// cleanedEntry cleans a map value: maps, slices and pointers share their storage with it and are
+// cleaned in place; a string, json.RawMessage, struct or array is a copy and reports a change.
+func cleanedEntry(v reflect.Value) (reflect.Value, bool) {
+	e := v
+	if e.Kind() == reflect.Interface && !e.IsNil() {
+		e = e.Elem()
+	}
+	switch {
+	case e.Type() == rawMessage:
+		c := cleaned(v)
+		return c, !bytes.Equal(e.Bytes(), raw(c))
+	case e.Kind() == reflect.Map, e.Kind() == reflect.Slice, e.Kind() == reflect.Pointer:
+		walk(e)
+		return v, false
+	case e.Kind() == reflect.String:
+		if Clean(e.String()) == e.String() {
+			return v, false
+		}
+		return cleaned(v), true
+	case e.Kind() == reflect.Struct, e.Kind() == reflect.Array:
+		return cleaned(v), true
+	}
+	return v, false
+}
+
+// raw is the bytes of a json.RawMessage value, held directly or in an interface.
+func raw(v reflect.Value) []byte {
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	return v.Bytes()
 }
 
 // cleaned returns a cleaned settable copy of v.

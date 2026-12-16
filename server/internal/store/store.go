@@ -99,16 +99,22 @@ func IsRetryable(err error) bool {
 
 // permanentClasses are the SQLSTATE classes whose errors come from the statement and its data,
 // so running it again fails the same way: 21 cardinality, 22 data exception (22021 bad UTF-8,
-// 22P05 untranslatable character), 23 integrity constraint, 42 syntax or undefined object.
-var permanentClasses = map[string]bool{"21": true, "22": true, "23": true, "42": true}
+// 22P05 untranslatable character), 23 integrity constraint.
+var permanentClasses = map[string]bool{"21": true, "22": true, "23": true}
+
+// permanentCodes are the class 42 errors that are the code's own fault (syntax, a datatype
+// mismatch). The rest of class 42 (undefined table or column, missing privilege, a prepared
+// statement gone) can be the schema or the pool changing under a running process: transient.
+var permanentCodes = map[string]bool{"42601": true, "42804": true}
 
 // IsPermanent reports whether err cannot go away by running the same work again: a PostgreSQL
-// error of a permanentClasses class, or a JSON decoding error. Anything else (connection loss,
-// timeouts, cancellation, 08/53/57/58 server states, deadlocks) is taken as transient.
+// error of a permanentClasses class or permanentCodes, or a JSON decoding error. Anything else
+// (connection loss, timeouts, cancellation, 08/53/57/58 server states, deadlocks, the rest of
+// class 42) is taken as transient.
 func IsPermanent(err error) bool {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
-		return len(pg.Code) == 5 && permanentClasses[pg.Code[:2]]
+		return len(pg.Code) == 5 && (permanentClasses[pg.Code[:2]] || permanentCodes[pg.Code])
 	}
 	var syntax *json.SyntaxError
 	var typ *json.UnmarshalTypeError
