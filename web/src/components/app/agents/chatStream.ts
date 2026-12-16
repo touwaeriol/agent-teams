@@ -211,11 +211,48 @@ export function synthesizeEntries(run: SynthRun, activities: Pick<ActivityView, 
   return out;
 }
 
-/** The run's entries: the server's, or synthesized when it sends none. */
-export function resolveEntries(run: AgentRunDetail, activities: Pick<ActivityView, "at" | "text">[] = []): { entries: AgentRunEntry[]; synthesized: boolean } {
-  const saved = runEntries(run);
-  return saved.length ? { entries: saved, synthesized: false } : { entries: synthesizeEntries(run, activities), synthesized: true };
+/** A run detail with where its entries came from (the S3 archive, or assembled from the summary fields). */
+export type AgentRunDetailWithSource = AgentRunDetail & { entries_source?: "archive" | "legacy" };
+
+/** One `entries` frame of the session stream: a snapshot replaces the list, otherwise entries merge in. */
+export interface StreamEntriesFrame {
+  snapshot: boolean;
+  entries: AgentRunEntry[];
 }
+
+const sameEntry = (a: AgentRunEntry, b: AgentRunEntry) => a.id === b.id || (a.kind === "tool" && b.kind === "tool" && !!a.tool_use_id && a.tool_use_id === b.tool_use_id);
+
+/** The stream's entry list after one frame: merged by id, a tool call replaced by its tool_use_id (keeping its place), in id order. */
+export function mergeStreamEntries(list: AgentRunEntry[] | null, frame: StreamEntriesFrame): AgentRunEntry[] {
+  const out = frame.snapshot ? [] : (list ?? []).slice();
+  for (const e of frame.entries ?? []) {
+    const at = out.findIndex((x) => sameEntry(x, e));
+    if (at < 0) out.push(e);
+    else out[at] = { ...e, id: out[at].id };
+  }
+  return out.sort((a, b) => a.id - b.id);
+}
+
+export type EntriesSource = "stream" | "detail" | "synthesized";
+
+/**
+ * The run's entries: the live stream's once it sent any (kept after the end until the archive is
+ * in), else the server's, else synthesized from the older fields.
+ */
+export function resolveEntries(
+  run: AgentRunDetailWithSource,
+  activities: Pick<ActivityView, "at" | "text">[] = [],
+  streamEntries: AgentRunEntry[] | null = null,
+): { entries: AgentRunEntry[]; synthesized: boolean; source: EntriesSource } {
+  if (streamEntries?.length && (runActive(run) || run.entries_source !== "archive")) return { entries: streamEntries, synthesized: false, source: "stream" };
+  const saved = runEntries(run);
+  if (saved.length) return { entries: saved, synthesized: false, source: "detail" };
+  return { entries: synthesizeEntries(run, activities), synthesized: true, source: "synthesized" };
+}
+
+/** A finished run shown without its full record (only instruction, tool summaries and result survive). */
+export const showsLegacyNotice = (run: Pick<AgentRunDetailWithSource, "status" | "entries_source">, source: EntriesSource) =>
+  !runActive(run) && run.entries_source === "legacy" && source !== "stream";
 
 /** Follow the bottom within this many px of it; past PAUSE_PX the reader is looking back (↓ shows). */
 export const FOLLOW_PX = 80;
