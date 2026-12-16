@@ -1064,9 +1064,11 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 - **blobgc**（`server/internal/blobgc`，`scheduler.RunAsLeader` 每分钟一轮，多副本只有一个在跑）：处理删除队列（还被某行引用的 key 不删）；
   流式补算 sha256（附件；共享文件和 `declared_sha256` 不符时标 `failed`）；abort 超过 24 小时没完成的分片上传和库里没有记录的孤儿分片；
-  把过了 `expires_at` 的附件标成 `expired`、清掉 `data` 和 `storage_key`、对象进删除队列（行保留，消息显示“已过期”）。
+  把过了 `expires_at` 的附件标成 `expired`、清掉 `data` 和 `storage_key`、对象进删除队列（行保留，消息显示“已过期”）；
+  把过了 `transcript_expires_at` 的 run 对话归档两列置空、对象进删除队列（`at_agent_runs.transcript_key` 也算引用）。
 - **预留**：写对象之前先在独立连接里插一行 `next_at = now() + 1h` 的删除记录（`blobgc.Reserve`），写对象的事务回滚时对象也会被清掉；提交了就因为有引用而保留。
   节点单个 PUT 的上传被拒或取消时对象立即删除，并用 `blobgc.RedeleteLater` 在 1 小时后（PUT 地址 30 分钟有效）再删一次，防止重放 PUT 留下孤儿对象。
+- **删讨论串**：它的 run 随讨论串级联删除，删之前把这些 run 的 `transcript_key` 放进删除队列。
 - **删项目**：同一事务里 `EnqueuePrefix('projects/<pid>/')`（必须在删行之前），没有项目的附件按 `users/` key 单独清理。
 - **存量迁移**：`atctl storage migrate | verify | purge-data | restore`（`server/internal/blobmigrate`），见 `attachments-rollout.md` §6。
   存量附件在迁移时 `expires_at` = 部署时刻 + 24h（用户确认一视同仁），没被再次使用的会过期删除。
@@ -1095,19 +1097,16 @@ CREATE TABLE at_agent_runs (
   delivered_at  TIMESTAMPTZ,                     -- 结果已作为消息落库给组长
   output_schema JSONB, group_tag TEXT, wait_id TEXT,
   timeout_min   INT NOT NULL DEFAULT 120, timeout_at, warned_at, attempts INT,
-  usage JSONB, created_at, started_at, finished_at, updated_at
+  usage JSONB, created_at, started_at, finished_at, updated_at,
+  transcript_key        TEXT,                    -- 01000（#165）：对话归档 projects/<pid>/runs/<id>/entries.jsonl.gz（节点上传，protocol.md §4.13）
+  transcript_expires_at TIMESTAMPTZ              -- 归档保留到（上传时 + 30 天）；过期 blobgc 删对象并把两列置空
 );
 -- at_agent_runs_active：未结束的 run（名额计数、排队顺序、finish 检查）
 -- at_agent_runs_undelivered：已终态但结果还没投递的 run（补投）
-
-CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对话流（抽屉展示），只记 run，不进 at_messages
-  id BIGSERIAL PRIMARY KEY, run_id TEXT REFERENCES at_agent_runs(id) ON DELETE CASCADE,
-  kind TEXT,                                   -- message | thinking | tool | system
-  role TEXT, author TEXT, content TEXT,        -- role：lead | user | assistant | error
-  tool, category, tool_use_id, summary, input, output TEXT,  -- 工具调用：tool_started 写入，tool_ended 原地补 ok / duration_ms / output
-  ok BOOLEAN, duration_ms INT, created_at TIMESTAMPTZ
-);
+-- at_agent_runs_transcript_expiry：有归档的 run 按过期时间（blobgc）
 ```
+
+run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL（#165）：运行中由节点实时流给网页，run 进入终态时控制台发 `session.archive`（排在关会话的 `session.close` 之前），节点把条目写成 gzip JSONL 上传（`PUT /nodes/runs/{run_id}/transcript`），保留 30 天。详情的 `entries` 读归档，没有归档就从指令、消息、活动和结果拼。00910 的 `at_agent_run_entries` 已由 01000 删除。
 
 ## 3. 从 v1 表的映射（历史）
 
@@ -1156,6 +1155,8 @@ CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对�
 `00360_node_runtimes.sql`：`at_node_runtimes`（§2.2，节点 CLI 状态）和 `at_session_holds`（§2.7，暂存的会话）；Down 删两张表。
 
 `00990_ssh_keys.sql`（#163）：`at_ssh_keys`；`at_remote_servers` 加 `ssh_key_id`（`ON DELETE SET NULL`）、行内凭证列改为可空、加 CHECK（密码服务器必须有行内凭证且没有密钥）。旧服务器的私钥由后台任务 `ssh-key-migration` 迁进 `at_ssh_keys`（Go 代码，要主密钥）。Down 在还有只靠密钥的服务器时会失败（NOT NULL），只能在迁移任务跑之前用，之后要靠部署前的备份恢复：迁移任务跑过之后不能只回滚镜像（旧二进制对已迁移服务器报 `credential_unreadable`）。
+
+`01000_agent_run_transcripts.sql`（#165）：删除 `at_agent_run_entries`（#141 起存的子代理对话条目，用户决定直接删，不迁移）；`at_agent_runs` 加 `transcript_key`、`transcript_expires_at`（对话归档的对象和保留期，§2.16）和部分索引 `at_agent_runs_transcript_expiry`。存量 run 两列为空，详情从指令、消息、活动和结果拼对话。Down 删两列和索引、按 00910 的结构重建空的 `at_agent_run_entries`（数据回不来）。
 
 `00330_remote_servers.sql`：`at_remote_servers`、`at_project_servers`、`at_project_server_grants`、`at_ssh_certs`、`at_ssh_audit` 和唯一索引 `at_projects_id_user`（§2.14，远程服务器）；Down 删表、删索引，并删掉 `at_settings` 的 `ssh_session_ca`、`ssh_gateway_host_key`。
 
@@ -1207,7 +1208,7 @@ CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对�
 
 `00880_retire_project_staff.sql`（#127，删除项目编制）：项目级成员行（`tier = member AND thread_id IS NULL`，不含会话员工 `spec.solo = true`）`active = false`，行保留只读；它们没关的会话置 `closed`（`close_reason = employee_removed`，节点上报会话时 Reconcile 把节点上的进程关掉），这些会话 running/waiting 的工具调用置 `cancelled`。Down 不可逆（不知道迁移前哪些是 active），什么都不做。
 
-`00910_agent_run_entries.sql`（#141）：子代理 run 的对话流表 `at_agent_run_entries`（§2.16）：派发指令、发给 run 的消息、思考、工具调用（含平台工具）、回复（最终回复与上一条相同时不重复记）和错误；GET 详情的 `entries` 读它，迁移前的 run 从指令、消息、活动和结果拼出来。
+`00910_agent_run_entries.sql`（#141）：子代理 run 的对话流表 `at_agent_run_entries`（§2.16）：派发指令、发给 run 的消息、思考、工具调用（含平台工具）、回复（最终回复与上一条相同时不重复记）和错误；GET 详情的 `entries` 读它，迁移前的 run 从指令、消息、活动和结果拼出来。01000（#165）已删除这张表。
 
 `00940_project_agent_picks.sql`（#151）：`at_projects.coordinator_pick` / `lead_pick`（JSONB `{agent, model, effort}`，`store.AgentPick`），取代项目的模型覆盖（旧四列保留不读写，删数据等批准）。旧值：`coordinator_pick` = 统筹已有的 #143 切换（`pin_agent` 的方案 + `model` 列），否则用户统筹岗位（没有就是内置的：方案 `claude`）第一个启用方案 + `coordinator_model`（该方案 runtime 跑不了就换成第一个能跑的启用方案，都不行模型留空），effort 空；`lead_pick` = `thread_model` 非空时组长岗位第一个启用的 Claude 方案 + 它，否则 `thread_codex_model` 非空时第一个启用的 Codex 方案 + 它，找不到对应方案或都为空 = 自动（agent、model 空），effort = `thread_effort`。Codex 方案的 `lead_pick` 不带 effort（Codex 不接受岗位强度）。还没有切换过（没有 `pin_agent`）的统筹钉到它的 `coordinator_pick`（岗位模板里该方案的快照 + 模型），之后统筹总是按 pick 跑；读取统筹时（`EnsureCoordinator`）遇到没钉住的也会在项目锁下补钉，pick 已经不在岗位副本里就钉岗位第一个启用方案并把它写回 `coordinator_pick`（发 project 事件）。新讨论串的 `lead_pick` 失效（方案被删、模型跑不了）时组长走自动。不改岗位（`at_roles`）。Down 删两列（补的 pin 保留）。
 

@@ -313,10 +313,14 @@ AgentRunView {
   result?: AgentResult      // 有结果（定稿或 report_result 写入）时才有：卡片显示 sha、checks 通过数
 }
 // node_name：节点名；merged：merge_branch 已把 run 分支合进讨论串分支（at_merge_queue 里 head_branch = run 分支、status = merged）
-AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], inputs, output_tail: string }
+AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], inputs, output_tail: string,
+  entries: AgentRunEntry[], entries_source: "archive"|"legacy" }
+// entries：run 的对话（最近 500 条）。archive = run 结束时节点上传的归档（对象存储，保留 30 天，id = 节点 seq）；
+// legacy = 没有归档时从指令、消息、活动和结果拼的（id 为负）
 ```
 
 - 会话流：复用现有 `GET /api/sessions/{sid}/stream`（实时增量）+ `GET /api/threads/{tid}/activity`（加可选 query `actor`，run 的活动 actor = handle）+ 详情里的 `output_tail`。不新建会话视图接口。
+- 对话归档（#165，protocol.md §4.13）：run 的对话不进 PostgreSQL。run 进入终态时（`agentrun.Engine.set` 的进入终态分支；取消、超时、讨论串结束这些要关会话的路径由 `CloseRunSession` 在 interrupt 之后、close 之前发）控制台给会话所在节点发 `session.archive`，前提是配了对象存储、节点 hello 有 `run_entries`；节点上传 `PUT /nodes/runs/{run_id}/transcript`，控制台写 `at_agent_runs.transcript_key` / `transcript_expires_at`。返工重开后再结束会再归档一次（覆盖）。`session.archived` 失败只记日志。
 - 实时更新：项目 SSE 的 `agent_run` 事件（payload `{thread_id, handle, status, run_id}`）→ 失效列表和详情查询；结果消息走现有 `message`。
 - 错误：`agentrun.ErrFinal` 409、`ErrUnknownAgent` 404、`core.ErrNotFound` 404、`core.ErrConflict` 409。引擎通过 `orchapi.RunOps`（Get/Message/Cancel）注入：`orchapi.New(...).WithRuns(e.Runs)`（wire.go 和 engine 测试 harness），没注入时 message/cancel 返回 503。handler 只解析、授权、映射错误，规则在 agentrun。
 - 网页：新目录 `web/src/components/app/agents/`（`AgentsView.vue` 面板、`AgentCard.vue`、`agents.ts` 纯逻辑 + vitest：状态分组、时长、排序、徽标计数）。子代理面板直接**取代**讨论串详情里的任务面板（⋯ 菜单和视图弹窗的"子代理"页；有 run 在跑或排队时，头部有一个子代理胶囊，手机上在输入框上方和定时器胶囊并排，不占高度）；历史讨论串（有 `at_tasks` 记录的）另显示只读的旧任务列表（现有 `GET /api/threads/{tid}/tasks` 保留只读，TasksView 去掉所有操作按钮）。卡片：状态点、handle、标题、定义 · runtime · 模型、节点、时长、进度、操作（查看输出 → 侧滑会话流；发消息 → 侧滑底部输入框；取消 → ConfirmAction）。移动端：底部抽屉，卡片只显示状态点、标题、时长、节点，长按菜单放操作。已结束（失败、取消、超时）的 run 不显示"发消息"。系统事件 `type: "agent"` 在 `SystemEvent.vue` 里显示成可折叠的一行，展开后"查看 a17"打开对应 run 的输出面板。
