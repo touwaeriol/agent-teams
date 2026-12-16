@@ -26,13 +26,25 @@ import {
   runBusy,
   runLook,
   sessionStreamPath,
-  type AgentRunDetail,
   type AgentRunEntry,
 } from "./agents";
-import { chatItems, followAfterScroll, formatToolDuration, lastReply, resolveEntries, streamRemainder, summaryEntry, type ChatItem } from "./chatStream";
+import {
+  chatItems,
+  followAfterScroll,
+  formatToolDuration,
+  lastReply,
+  mergeStreamEntries,
+  resolveEntries,
+  showsLegacyNotice,
+  streamRemainder,
+  summaryEntry,
+  type AgentRunDetailWithSource,
+  type ChatItem,
+  type StreamEntriesFrame,
+} from "./chatStream";
 
 const props = defineProps<{
-  run: AgentRunDetail;
+  run: AgentRunDetailWithSource;
   tid: string;
   pid?: string;
   threadNo?: number | null;
@@ -41,7 +53,14 @@ const props = defineProps<{
 }>();
 
 const SPEAKER = "#C8622A";
-const resolved = computed(() => resolveEntries(props.run, props.activities ?? []));
+// Entries the session stream sent (newer nodes); null until the first frame, kept after the end until the archive is in.
+const streamEntries = ref<AgentRunEntry[] | null>(null);
+watch(
+  () => props.run.id,
+  () => (streamEntries.value = null),
+);
+const resolved = computed(() => resolveEntries(props.run, props.activities ?? [], streamEntries.value));
+const legacyNotice = computed(() => showsLegacyNotice(props.run, resolved.value.source));
 const entries = computed(() => resolved.value.entries);
 const items = computed<ChatItem[]>(() => {
   const out = chatItems(entries.value);
@@ -69,8 +88,11 @@ watch(
     if (!sid || (typeof EventSource === "undefined" && !isNativeClient())) return;
     closeStream = openEventStream({
       url: sessionStreamPath(sid),
-      events: ["delta"],
-      onEvent: (_type, data) => (streamed.value = appendTail(streamed.value, (data as { text?: string }).text ?? "")),
+      events: ["delta", "entries"],
+      onEvent: (type, data) => {
+        if (type === "entries") streamEntries.value = mergeStreamEntries(streamEntries.value, data as StreamEntriesFrame);
+        else streamed.value = appendTail(streamed.value, (data as { text?: string }).text ?? "");
+      },
       onState: () => {},
     });
   },
@@ -122,6 +144,9 @@ const preview = (e: AgentRunEntry) => e.content.replace(/\s+/g, " ").trim();
   <div class="relative flex min-h-0 flex-1 flex-col" data-agent-chat>
     <div ref="scroller" class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain" data-chat-scroller @scroll.passive="onScroll">
       <div ref="content" class="flex flex-col gap-3.5 p-4">
+        <p v-if="legacyNotice" class="at-wrap m-0 rounded-lg bg-raised px-3 py-1.5 text-center text-xs text-muted-foreground" data-legacy-notice>
+          {{ $t("完整过程记录不可用或已过期，仅显示指令、工具摘要和结果") }}
+        </p>
         <template v-for="it in items" :key="it.key">
           <AgentInboundBubble v-if="it.type === 'bubble'" :entry="it.entry" :long="it.long" :thread-no="threadNo" :instruction="it.key === firstBubble">
             <div

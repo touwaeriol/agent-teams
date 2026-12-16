@@ -12,7 +12,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/events"
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
-	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 )
 
 type projectEventsInput struct {
@@ -101,26 +100,22 @@ func (a *API) sessionStream(ctx context.Context, in *sessionStreamInput) (*huma.
 	if err != nil || sc.OwnerID != u.ID {
 		return nil, httpapi.Fail(http.StatusNotFound, "not_found", "没有这个会话")
 	}
-	watch := func(on bool) { a.watch(sc.Session, on) }
+	watch := func(on bool) {
+		if err := a.e.Orch.Watch(context.Background(), sc.Session, on); err != nil {
+			a.e.Logger().Warn("session.watch", "session_id", sc.Session.ID, "on", on, "err", err)
+		}
+	}
 	return a.stream(func(ctx context.Context, w events.Writer) error {
-		return a.e.Events.ServeDeltas(ctx, w, in.SID, watch)
+		return a.e.Events.ServeSession(ctx, w, in.SID, events.SessionStream{Watch: watch, Entry: liveEntry})
 	}), nil
 }
 
-// watch turns stream.delta on or off for a session (session.watch).
-func (a *API) watch(s core.AgentSession, on bool) {
-	if s.NodeID == nil {
-		return
-	}
-	ctx := context.Background()
-	err := a.e.Core.InTx(ctx, func(tx *core.Tx) error {
-		_, err := a.e.Gateway.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionWatch,
-			Body: protocol.SessionWatch{SessionID: protocol.SessionID(s.ID), On: on}, SessionID: s.ID, OpenGen: s.OpenGen})
-		return err
-	})
-	if err != nil {
-		return
-	}
+// liveEntry shows a session.entries entry like a stored one: id = seq, created_at = at.
+func liveEntry(e protocol.RunEntry) any {
+	return AgentRunEntry{ID: int64(e.Seq), Kind: string(e.Kind), Role: deref(e.Role), Author: deref(e.Author),
+		Content: deref(e.Content), Tool: deref(e.Tool), Category: deref(e.Category), ToolUseID: deref(e.ToolUseID),
+		Summary: deref(e.Summary), Input: deref(e.Input), Output: deref(e.Output), OK: e.Ok, DurationMS: e.DurationMS,
+		CreatedAt: e.At}
 }
 
 // stream adapts an SSE writer function to huma.

@@ -1,12 +1,17 @@
-import type { ApprovalCancel, ContextDetail, SessionInit, SessionOpen, SessionSend, SessionState } from "../protocol.js";
+import type { ApprovalCancel, ContextDetail, RunEntry, SessionInit, SessionOpen, SessionSend, SessionState } from "../protocol.js";
 import { summarize } from "../util/redact.js";
 import type { ApprovalBroker } from "../approvals.js";
 import type { ToolBroker } from "../toolhost/broker.js";
 import type { ApprovalAsk, Driver, EventFields, SessionSink } from "./types.js";
+import { MAX_FRAME } from "../link/client.js";
+import { newestWithin, RunEntries, slimEvent } from "./entries.js";
 
 export type State = SessionState["state"];
 export type Cut = NonNullable<SessionState["cut"]>;
 export type SendFn = (type: string, body: object) => void;
+
+/** A session.entries snapshot stays this far under the frame limit (envelope and JSON escaping of the frame). */
+const SNAPSHOT_MAX = MAX_FRAME - 64 * 1024;
 
 /** A leading "cd <dir> &&" of a shell command: it would fill the digest with the path. */
 const CD_PREFIX = /^\s*cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*/;
@@ -63,6 +68,8 @@ export interface SessionHost {
   onCompacted?(s: Session): void;
   /** Writes the session record (the cut of a running turn survives a killed daemon). */
   persist?(s: Session): void;
+  /** The console takes session.entries (welcome.features has run_entries): session.event goes out slim. */
+  runEntriesOn?(): boolean;
 }
 
 /** One logical session: protocol state, event numbering and the SessionSink for its driver. */
@@ -77,7 +84,10 @@ export class Session implements SessionSink {
   pushed: SessionSend[] = [];
   /** Opened while the node drained: the runtime starts (and session.opened goes out) when the drain ends or after the restart. */
   deferred = false;
+  /** The console watches live output: stream.delta and session.entries go out. */
   watching = false;
+  /** A subagent run's conversation (session.open run), null for other sessions. */
+  entries: RunEntries | null;
   running = false;
   /** Holds one of the node's max_active_sessions process slots. */
   slot = false;
@@ -113,7 +123,15 @@ export class Session implements SessionSink {
   /** background_tasks as last sent in session.state. */
   private sentBackground = 0;
 
-  constructor(public spec: SessionOpen, private readonly host: SessionHost) {}
+  constructor(public spec: SessionOpen, private readonly host: SessionHost) {
+    this.entries = spec.run ? new RunEntries() : null;
+  }
+
+  /** A reopen (new open_gen) of this session goes on with the old object's watch and conversation. */
+  continueFrom(old: Session): void {
+    this.watching = old.watching;
+    if (this.entries && old.entries) this.entries = old.entries;
+  }
 
   get id(): string {
     return this.spec.session_id;
@@ -174,7 +192,29 @@ export class Session implements SessionSink {
   event(fields: EventFields): void {
     this.lastActivity = Date.now();
     this.lastEventNo = Math.max(this.lastEventNo + 1, Date.now() * 1000);
-    this.host.send("session.event", { session_id: this.id, open_gen: this.gen, event_no: this.lastEventNo, at: new Date().toISOString(), ...fields });
+    this.entry(this.entries?.event(fields, this.spec.employee.name));
+    const body = this.host.runEntriesOn?.() ? slimEvent(fields) : fields;
+    this.host.send("session.event", { session_id: this.id, open_gen: this.gen, event_no: this.lastEventNo, at: new Date().toISOString(), ...body });
+  }
+
+  /** A message handed to the runtime goes into the conversation. */
+  said(msg: SessionSend): void {
+    this.entry(this.entries?.message(msg));
+  }
+
+  /** session.watch: turning on sends the whole conversation first (the newest entries that fit one frame). */
+  watch(on: boolean): void {
+    this.watching = on;
+    if (on && this.entries) this.sendEntries(true, newestWithin(this.entries.all(), SNAPSHOT_MAX));
+  }
+
+  private entry(e: RunEntry | null | undefined): void {
+    if (e && this.watching) this.sendEntries(false, [e]);
+  }
+
+  /** Unreliable, like stream.delta: lost frames are made up by the next watch's snapshot. */
+  private sendEntries(snapshot: boolean, entries: RunEntry[]): void {
+    this.host.send("session.entries", { session_id: this.id, open_gen: this.gen, snapshot, entries });
   }
 
   delta(text: string, turnId?: string): void {

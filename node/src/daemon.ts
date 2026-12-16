@@ -25,7 +25,8 @@ import { Transcriber } from "./transcript/transcriber.js";
 import { claudeReader } from "./transcript/claude.js";
 import { codexReader } from "./transcript/codex.js";
 import { agyReader } from "./transcript/antigravity.js";
-import type { ApprovalResolve, ClaudeRuntime, CodexRuntime, CredResponse, FileDownload, Frame, GitCleanup, GitPrepare, GitPurge, GitPush, GitResult, GitStatus, Hello, NodeConfig, NodeUpgrade, NodeRuntimesRefresh, NodeUsageRefresh, SessionClose, FsMount, FsUnmount, SshCertResponse, SshServersUpdate, SessionCompact, SessionContextRefresh, SessionExport, SessionInterrupt, SessionOpen, SessionSend, SessionSetMode, SessionTranscript, SessionWatch, ToolResult, Welcome } from "./protocol.js";
+import { archiveRun } from "./transcript/archive.js";
+import type { ApprovalResolve, ClaudeRuntime, CodexRuntime, CredResponse, FileDownload, Frame, GitCleanup, GitPrepare, GitPurge, GitPush, GitResult, GitStatus, Hello, NodeConfig, NodeUpgrade, NodeRuntimesRefresh, NodeUsageRefresh, SessionClose, FsMount, FsUnmount, SshCertResponse, SshServersUpdate, SessionCompact, SessionContextRefresh, SessionArchive, SessionExport, SessionInterrupt, SessionOpen, SessionSend, SessionSetMode, SessionTranscript, SessionWatch, ToolResult, Welcome } from "./protocol.js";
 import { readClaudeAccount } from "./claude-account.js";
 import { readClaudeUsage, UsageReporter, type UsageSources } from "./usage.js";
 import type { QueryFn } from "./sessions/claude/driver.js";
@@ -116,6 +117,8 @@ export interface DaemonOptions {
   moveTransfer?: MoveTransfer;
   /** Where session transcripts are uploaded (tests; default PUT /nodes/transcripts/{id}). */
   transcriptUpload?: BlobUpload;
+  /** Where run archives are uploaded (tests; default PUT /nodes/runs/{run_id}/transcript). */
+  runArchiveUpload?: BlobUpload;
   /** Tests: wait after a turn before the session.digest read (default 3 s). */
   liveDigestDelayMs?: number;
   /** .attachments/ download budget, disk reserve and retention (AGENT_TEAMS_ATTACHMENT_*; config.ts). */
@@ -132,7 +135,7 @@ export interface DaemonOptions {
   sharedFs?: Partial<Pick<SharedFsOptions, "run" | "fetchFn" | "fuse" | "platform" | "checkMs" | "mountWaitMs" | "mounted" | "procs" | "exitWaitMs">>;
 }
 
-const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript"];
+const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript", "run_entries"];
 
 /** Wires the link, command handlers, sessions, tools, git and credentials together. */
 export class Daemon {
@@ -176,6 +179,8 @@ export class Daemon {
   private readonly mover: Mover;
   /** session.transcript: a session's runtime record as neutral entries (protocol.md §4.12). */
   private readonly transcriber: Transcriber;
+  /** session.archive uploads (PUT /nodes/runs/{run_id}/transcript). */
+  private readonly runUpload: BlobUpload;
   /** session.digest after each turn: the console's handoff fallback (move/live.ts). */
   private readonly live: LiveDigest;
   private readonly ssh: SshHub;
@@ -258,6 +263,7 @@ export class Daemon {
       onTurnEnd: (s) => this.live.turnEnded(s),
       onDriverGone: (id) => this.ssh.drop(id),
       contextDetail: () => this.welcomeFeatures.has("context_detail"),
+      runEntries: () => this.welcomeFeatures.has("run_entries"),
       fetchImage: consoleImageFetcher(o.url, o.token),
       http: this.http,
       ...(o.attachments ? { attachments: o.attachments } : {}),
@@ -272,6 +278,7 @@ export class Daemon {
         antigravity: agyReader({ launch: () => this.agy().launch(), running: (id) => this.sessions.hasDriver(id), log: o.log }),
       },
     });
+    this.runUpload = o.runArchiveUpload ?? consoleUpload(o.url, o.token, "runs");
     this.usage = new UsageReporter({
       sources: { ...this.usageSources(), ...o.usageSources }, log: o.log,
       send: (body) => this.link.send("node.usage", body),
@@ -430,6 +437,8 @@ export class Daemon {
       "session.close": { lane: session, onArrival: (b) => s.abortDownloads(b as unknown as SessionClose), run: (b) => s.close(b as unknown as SessionClose) },
       "session.export": { lane: session, run: async (b) => [{ type: "session.exported", body: await this.mover.export(b as unknown as SessionExport) }] },
       "session.transcript": { lane: session, run: async (b) => [{ type: "session.transcribed", body: await this.transcriber.transcribe(b as unknown as SessionTranscript) }] },
+      // No lane: the buffer is read on arrival, before the session.close queued behind it drops it, and the upload does not hold that close up.
+      "session.archive": { run: (b) => this.archive(b as unknown as SessionArchive) },
       "session.watch": { run: async (b) => s.watch(b as unknown as SessionWatch) },
       "session.context_refresh": { run: (b) => s.refreshContext(b as unknown as SessionContextRefresh) },
       "approval.resolve": { run: async (b) => [{ type: "approval.ack", body: this.approvals.resolve(b as unknown as ApprovalResolve) }] },
@@ -451,6 +460,12 @@ export class Daemon {
       "node.runtimes_refresh": { run: async (b, f) => [{ type: "node.runtimes", body: await this.runtimeMonitor.refresh((b as NodeRuntimesRefresh).runtimes, f.id) }] },
       "node.usage_refresh": { run: async (b) => [{ type: "node.usage", body: await this.usage.refresh((b as NodeUsageRefresh).runtimes) }] },
     };
+  }
+
+  private archive(b: SessionArchive): Promise<Reply[]> {
+    const src = this.sessions.archiveSource(b.session_id);
+    const deps = { read: (t: SessionTranscript) => this.transcriber.read(t), upload: this.runUpload, log: this.o.log };
+    return archiveRun(b, src, deps).then((body) => [{ type: "session.archived", body }]);
   }
 
   private async gitReply(p: Promise<GitResult>): Promise<Reply[]> {

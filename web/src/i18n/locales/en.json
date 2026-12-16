@@ -3255,5 +3255,6 @@
   "，输入 /名字 让 {employee} 使用。": "; type /name for {employee} to use it.",
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
-  "；浏览器也会连这个地址": "; browsers connect to this address too"
+  "；浏览器也会连这个地址": "; browsers connect to this address too",
+  "完整过程记录不可用或已过期，仅显示指令、工具摘要和结果": "The full run record is unavailable or has expired; only the instruction, tool summaries and result are shown."
 }

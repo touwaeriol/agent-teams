@@ -288,6 +288,31 @@ describe("AgentOutput chat (对话)", () => {
     vi.unstubAllGlobals();
   });
 
+  it("takes the running chat from the stream's entries frames, showing the saved entries until the first one", async () => {
+    vi.stubGlobal("EventSource", FakeSource);
+    const w = mountOutput(detail("running", { entries: [ent({ kind: "message", role: "lead", content: "开工" })] }));
+    await flushPromises();
+    expect(w.get("[data-inbound]").text()).toContain("开工");
+    const src = FakeSource.last!;
+    src.emit("entries", { snapshot: true, entries: [ent({ id: 1, kind: "message", role: "lead", content: "开工（流）" }), ent({ id: 2, kind: "tool", tool: "Bash", summary: "npm test", tool_use_id: "tu1" })] });
+    await flushPromises();
+    expect(w.get("[data-inbound]").text()).toContain("开工（流）");
+    expect(w.get("[data-tool=Bash] [data-tool-status]").text()).toBe("");
+    src.emit("entries", { snapshot: false, entries: [ent({ id: 3, kind: "tool", tool: "Bash", summary: "npm test", tool_use_id: "tu1", ok: true, duration_ms: 1500 }), ent({ id: 4, content: "测试通过" })] });
+    await flushPromises();
+    expect(w.findAll("[data-tool=Bash]")).toHaveLength(1);
+    expect(w.get("[data-tool=Bash] [data-tool-status]").text()).toBe("✓1.5s");
+    expect(w.get("[data-reply]").text()).toContain("测试通过");
+    expect(w.find("[data-legacy-notice]").exists()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("tells a finished run read from the legacy fields that the full record is gone", async () => {
+    const w = mountOutput({ ...detail("completed", { entries: [ent({ kind: "message", role: "lead", content: "开工" })], finished_at: "2026-12-05T10:05:00Z" }), entries_source: "legacy" });
+    await flushPromises();
+    expect(w.get("[data-legacy-notice]").text()).toContain("完整过程记录不可用或已过期");
+  });
+
   it("sends with Enter but not while composing or with Shift", async () => {
     const w = mountOutput(detail("running", { entries: [] }));
     await flushPromises();
