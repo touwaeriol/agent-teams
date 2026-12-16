@@ -24,8 +24,8 @@ export class FakeConsole {
   ackSeq = 0;
   welcomeAckSeq: number | null = null;
   welcomeConfig: Record<string, unknown> = { park_after_s: 900 };
-  /** Features left out of welcome.features (a console without them). */
-  welcomeDrop: string[] = [];
+  /** Features left out of welcome.features (a console without them); by default one that still takes the full session.event. */
+  welcomeDrop: string[] = ["run_entries"];
   token = "test-token";
   /** Images served at GET /nodes/attachments/{id} (node token required). */
   readonly images = new Map<string, Buffer>();
