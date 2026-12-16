@@ -232,4 +232,11 @@ describe("stream entries", () => {
     expect(showsLegacyNotice({ status: "completed", entries_source: "archive" }, "detail")).toBe(false);
     expect(showsLegacyNotice({ status: "running", entries_source: "legacy" }, "detail")).toBe(false);
   });
+
+  it("waits two minutes after the run ends before the legacy notice (the archive may still be uploading)", () => {
+    const run = { status: "completed", entries_source: "legacy", finished_at: "2026-12-07T10:00:00Z" } as const;
+    const at = (s: string) => Date.parse(`2026-12-07T10:${s}Z`);
+    expect(showsLegacyNotice(run, "detail", at("01:59"))).toBe(false);
+    expect(showsLegacyNotice(run, "detail", at("02:00"))).toBe(true);
+  });
 });

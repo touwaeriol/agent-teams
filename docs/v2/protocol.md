@@ -187,7 +187,7 @@
   "ssh_servers": [{"name": "prod"}],               // 岗位被授权的远程服务器（§8.1，双方都有 ssh_gateway 时才带）
   "skills": [{"name": "design", "files": [{"path": "SKILL.md", "content": "…"}]}],  // 可选：岗位的技能（architecture.md §6.5）
   "plugins": [{"name": "tinyplug", "version": 2, "files": [{"path": ".claude-plugin/plugin.json", "content": "…"}], "skills": ["tinyplug:greet"], "mcp_servers": {}}],  // 可选：岗位的插件，确切版本（architecture.md §6.5）
-  "first_message": {"msg_id": "m_…", "text": "…"}, // 可选：工具核对通过、收到 session.release 后才发送
+  "first_message": {"msg_id": "m_…", "text": "…", "kind": "task"}, // 可选：工具核对通过、收到 session.release 后才发送；kind 同 session.send（缺省 system）
   "context": {"compact_at_tokens": 480000, "focus": "保留当前任务 id、分支…"}  // 可选：岗位的上下文管理（§4.10）
 }
 ```
@@ -393,7 +393,7 @@
 控制台开 run 的会话时 `session.open` 带 `run: true`。守护进程为这样的会话（以及被 `session.watch` 打开过的会话）在内存里维护一张条目表（环形缓冲，按条数和字节数封顶），每条是一个 `RunEntry`（`common.json#/$defs/RunEntry`，形状同 api.md 的 `AgentRunEntry`，`id` 换成节点的 `seq`；例子见下面的 `session.entries`）：
 
 - `seq`（必填，≥ 1）：会话内的序号，守护进程从 1 起分配；工具结束时更新原条目，`seq` 不变。
-- `kind`（必填）：`message`（`role` user = 发给 run 的、assistant = run 说的，`author` 是谁说的）、`thinking`、`tool`、`system`（平台提示）。
+- `kind`（必填）：`message`（`role` assistant = run 说的、`author` 是 run 的代号；发给 run 的按 `session.send` / `first_message` 的 `kind` 定发言人：`user` → `role` user（用户本人），`task`、`mail`、`answer` → `role` lead、`author` lead（组长的简报和消息，简报照收到的全文记）、`thinking`、`tool`、`system`（平台提示：`kind` 为 `system` 的消息记成 `role` system、`author` platform）。
 - `content`：消息 / 思考 / 提示的正文，截断 8 KB；`summary` ≤ 1000 字符；`input`、`output` 各截断 4 KB；都和 `session.event` 同名字段一样由守护进程脱敏。
 - `tool`、`category`、`subcategory`、`tool_use_id`：工具条目；`ok`、`duration_ms` 工具结束后才有。
 - `at`（必填）：发生时间。

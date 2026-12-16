@@ -699,11 +699,11 @@ export interface RunEntry {
   seq: number;
   kind: "message" | "thinking" | "tool" | "system";
   /**
-   * message: user (to the run) or assistant (from it); system: platform.
+   * message: user (from the user) or lead (the lead's brief and messages) to the run, assistant from it; system: platform.
    */
   role?: string;
   /**
-   * Who said it (message): the sender name or the run handle.
+   * Who said it (message): lead for the lead's, the run handle for its own, none for the user's; platform for system notes.
    */
   author?: string;
   /**
@@ -2331,6 +2331,10 @@ export interface PlatformToolSpec {
 export interface FirstMessage {
   msg_id: MsgId;
   text: string;
+  /**
+   * What the message is, as session.send kind (the run conversation shows a task or mail as the lead's, a system one as the platform's); absent = system.
+   */
+  kind?: "user" | "task" | "mail" | "answer" | "system";
   /**
    * Images to deliver with the text (at most 8), as session.send images (daemons without attachments_v2).
    *

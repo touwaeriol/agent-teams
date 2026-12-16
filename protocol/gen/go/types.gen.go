@@ -3442,11 +3442,51 @@ type FirstMessage struct {
 	// without attachments_v2).
 	Images []ImageRef `json:"images,omitempty,omitzero"`
 
+	// What the message is, as session.send kind (the run conversation shows a task or
+	// mail as the lead's, a system one as the platform's); absent = system.
+	Kind *FirstMessageKind `json:"kind,omitempty,omitzero"`
+
 	// MsgID corresponds to the JSON schema field "msg_id".
 	MsgID MsgID `json:"msg_id"`
 
 	// Text corresponds to the JSON schema field "text".
 	Text string `json:"text"`
+}
+
+type FirstMessageKind string
+
+const FirstMessageKindAnswer FirstMessageKind = "answer"
+const FirstMessageKindMail FirstMessageKind = "mail"
+const FirstMessageKindSystem FirstMessageKind = "system"
+const FirstMessageKindTask FirstMessageKind = "task"
+const FirstMessageKindUser FirstMessageKind = "user"
+
+var enumValues_FirstMessageKind = []interface{}{
+	"user",
+	"task",
+	"mail",
+	"answer",
+	"system",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *FirstMessageKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_FirstMessageKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_FirstMessageKind, v)
+	}
+	*j = FirstMessageKind(v)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -8527,7 +8567,8 @@ type RunEntry struct {
 	// At corresponds to the JSON schema field "at".
 	At time.Time `json:"at"`
 
-	// Who said it (message): the sender name or the run handle.
+	// Who said it (message): lead for the lead's, the run handle for its own, none
+	// for the user's; platform for system notes.
 	Author *string `json:"author,omitempty,omitzero"`
 
 	// tool: edit | read | shell | web | platform | other.
@@ -8551,7 +8592,8 @@ type RunEntry struct {
 	// tool (ended): secret-free output or error snippet, truncated to 4 KB.
 	Output *string `json:"output,omitempty,omitzero"`
 
-	// message: user (to the run) or assistant (from it); system: platform.
+	// message: user (from the user) or lead (the lead's brief and messages) to the
+	// run, assistant from it; system: platform.
 	Role *string `json:"role,omitempty,omitzero"`
 
 	// Position in the session, assigned by the daemon from 1; a tool entry keeps its

@@ -224,7 +224,13 @@ func TestReworkedRunArchivesAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if open.FirstMessage == nil || open.FirstMessage.Kind == nil || *open.FirstMessage.Kind != protocol.FirstMessageKindTask {
+		t.Fatalf("brief kind %+v, want task", open.FirstMessage)
+	}
 	again := a1.expectSend("再查一家")
+	if again.Kind == nil || *again.Kind != protocol.SessionSendKindMail {
+		t.Fatalf("lead's message kind %v, want mail", again.Kind)
+	}
 	a1.mustCall("report_result", map[string]any{"summary": "又好了"})
 	runTurn(t, a1, open, again.MsgID)
 	eventually(t, "completed again", func() bool { return rt.runOf(t, run.Handle).Status == core.RunCompleted })

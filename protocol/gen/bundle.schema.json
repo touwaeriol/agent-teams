@@ -553,11 +553,11 @@
           ]
         },
         "role": {
-          "description": "message: user (to the run) or assistant (from it); system: platform.",
+          "description": "message: user (from the user) or lead (the lead's brief and messages) to the run, assistant from it; system: platform.",
           "type": "string"
         },
         "author": {
-          "description": "Who said it (message): the sender name or the run handle.",
+          "description": "Who said it (message): lead for the lead's, the run handle for its own, none for the user's; platform for system notes.",
           "type": "string"
         },
         "content": {
@@ -3418,6 +3418,17 @@
         },
         "text": {
           "type": "string"
+        },
+        "kind": {
+          "description": "What the message is, as session.send kind (the run conversation shows a task or mail as the lead's, a system one as the platform's); absent = system.",
+          "type": "string",
+          "enum": [
+            "user",
+            "task",
+            "mail",
+            "answer",
+            "system"
+          ]
         },
         "images": {
           "description": "Images to deliver with the text (at most 8), as session.send images (daemons without attachments_v2).",
