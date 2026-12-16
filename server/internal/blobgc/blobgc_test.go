@@ -315,3 +315,62 @@ func TestUserKeys(t *testing.T) {
 		t.Fatalf("unreferenced users/ object kept: %v", err)
 	}
 }
+
+// TestRunTranscripts: a run's archived conversation is referenced while its row points at it (a
+// queued deletion keeps it); past transcript_expires_at both columns are cleared and the object
+// is deleted.
+func TestRunTranscripts(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, testdb.Migrated(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	db := s.Pool
+	u, _ := s.CreateUser(ctx, "runs@example.com", "h")
+	p, err := s.CreateProject(ctx, u.ID, store.NewProject{Name: "r", WorkMode: "worktree"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs := blobtest.New(t)
+	old, live := blobstore.RunTranscriptKey(p.ID, "ar_old"), blobstore.RunTranscriptKey(p.ID, "ar_live")
+	for _, k := range []string{old, live} {
+		if err := bs.Put(ctx, k, bytes.NewReader([]byte("gz")), 2, "application/gzip"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', $2, 't', $1, 'thread')`, []any{p.ID, u.ID}},
+		{`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', $1, $2, 1, 't')`, []any{p.ID, u.ID}},
+		{`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction, transcript_key, transcript_expires_at)
+			VALUES ('ar_old', 'th1', $1, $2, 'a1', 'role', 'dev', 'x', $3, now() - interval '1 minute'),
+			('ar_live', 'th1', $1, $2, 'a2', 'role', 'dev', 'x', $4, now() + interval '30 days')`, []any{p.ID, u.ID, old, live}},
+	} {
+		if _, err := store.Exec(ctx, db, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	if err := blobgc.Enqueue(ctx, db, live); err != nil { // queued while still referenced
+		t.Fatal(err)
+	}
+	w := &blobgc.Worker{DB: db, Blobs: bs, Now: func() time.Time { return time.Now().Add(time.Minute) }}
+	st, err := w.RunOnce(ctx)
+	if err != nil || st.Expired != 1 || st.Kept != 1 || st.Deleted != 1 {
+		t.Fatalf("pass %+v %v", st, err)
+	}
+	exists := func(key string) bool { _, err := bs.Head(ctx, key); return err == nil }
+	if exists(old) || !exists(live) {
+		t.Fatalf("objects old=%v live=%v", exists(old), exists(live))
+	}
+	var n int
+	if err := store.QueryRow(ctx, db, `SELECT count(*) FROM at_agent_runs WHERE id = 'ar_old' AND transcript_key IS NULL
+		AND transcript_expires_at IS NULL`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("expired run columns %d %v", n, err)
+	}
+	if ref, err := blobgc.Referenced(ctx, db, live); err != nil || !ref {
+		t.Fatalf("live archive referenced %v %v", ref, err)
+	}
+}

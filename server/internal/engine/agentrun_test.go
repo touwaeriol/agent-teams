@@ -75,6 +75,8 @@ func (f *fakeRunSessions) CloseRunSession(ctx context.Context, tx *core.Tx, run 
 	return core.CloseSession(ctx, tx, s.ID, reason)
 }
 
+func (f *fakeRunSessions) ArchiveRun(context.Context, *core.Tx, core.AgentRun) error { return nil }
+
 func (f *fakeRunSessions) FlushRun(context.Context, *core.Tx, core.AgentRun) (bool, error) {
 	return false, nil
 }
