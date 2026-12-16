@@ -34,6 +34,8 @@ const (
 	TypeNodeUpgradeResult     = "node.upgrade_result"
 	TypeNodeUsage             = "node.usage"
 	TypeNodeUsageRefresh      = "node.usage_refresh"
+	TypeSessionArchive        = "session.archive"
+	TypeSessionArchived       = "session.archived"
 	TypeSessionClose          = "session.close"
 	TypeSessionClosed         = "session.closed"
 	TypeSessionCompact        = "session.compact"
@@ -42,6 +44,7 @@ const (
 	TypeSessionContextRefresh = "session.context_refresh"
 	TypeSessionDelivered      = "session.delivered"
 	TypeSessionDigest         = "session.digest"
+	TypeSessionEntries        = "session.entries"
 	TypeSessionEvent          = "session.event"
 	TypeSessionExport         = "session.export"
 	TypeSessionExported       = "session.exported"
@@ -100,6 +103,8 @@ var Messages = map[string]MessageMeta{
 	TypeNodeUpgradeResult:     {Direction: NodeToConsole, Reliable: true, Key: nil, New: func() any { return new(NodeUpgradeResult) }},
 	TypeNodeUsage:             {Direction: NodeToConsole, Reliable: false, Key: nil, New: func() any { return new(NodeUsage) }},
 	TypeNodeUsageRefresh:      {Direction: ConsoleToNode, Reliable: false, Key: nil, New: func() any { return new(NodeUsageRefresh) }},
+	TypeSessionArchive:        {Direction: ConsoleToNode, Reliable: true, Key: []string{"run_id"}, New: func() any { return new(SessionArchive) }},
+	TypeSessionArchived:       {Direction: NodeToConsole, Reliable: true, Key: []string{"run_id"}, New: func() any { return new(SessionArchived) }},
 	TypeSessionClose:          {Direction: ConsoleToNode, Reliable: true, Key: []string{"session_id", "open_gen"}, New: func() any { return new(SessionClose) }},
 	TypeSessionClosed:         {Direction: NodeToConsole, Reliable: true, Key: []string{"session_id", "open_gen"}, New: func() any { return new(SessionClosed) }},
 	TypeSessionCompact:        {Direction: ConsoleToNode, Reliable: true, Key: []string{"compact_id"}, New: func() any { return new(SessionCompact) }},
@@ -108,6 +113,7 @@ var Messages = map[string]MessageMeta{
 	TypeSessionContextRefresh: {Direction: ConsoleToNode, Reliable: false, Key: nil, New: func() any { return new(SessionContextRefresh) }},
 	TypeSessionDelivered:      {Direction: NodeToConsole, Reliable: true, Key: []string{"msg_id"}, New: func() any { return new(SessionDelivered) }},
 	TypeSessionDigest:         {Direction: NodeToConsole, Reliable: false, Key: nil, New: func() any { return new(SessionDigest) }},
+	TypeSessionEntries:        {Direction: NodeToConsole, Reliable: false, Key: nil, New: func() any { return new(SessionEntries) }},
 	TypeSessionEvent:          {Direction: NodeToConsole, Reliable: true, Key: []string{"session_id", "event_no"}, New: func() any { return new(SessionEvent) }},
 	TypeSessionExport:         {Direction: ConsoleToNode, Reliable: true, Key: []string{"export_id"}, New: func() any { return new(SessionExport) }},
 	TypeSessionExported:       {Direction: NodeToConsole, Reliable: true, Key: []string{"export_id"}, New: func() any { return new(SessionExported) }},

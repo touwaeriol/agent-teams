@@ -633,6 +633,44 @@
     {
       "properties": {
         "type": {
+          "const": "session.archive"
+        },
+        "body": {
+          "$ref": "session.archive.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^c_"
+        }
+      },
+      "required": [
+        "type",
+        "body",
+        "seq"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "session.archived"
+        },
+        "body": {
+          "$ref": "session.archived.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^n_"
+        }
+      },
+      "required": [
+        "type",
+        "body",
+        "seq"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
           "const": "session.close"
         },
         "body": {
@@ -778,6 +816,29 @@
         },
         "body": {
           "$ref": "session.digest.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^n_"
+        }
+      },
+      "required": [
+        "type",
+        "body"
+      ],
+      "not": {
+        "required": [
+          "seq"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "session.entries"
+        },
+        "body": {
+          "$ref": "session.entries.json"
         },
         "id": {
           "type": "string",

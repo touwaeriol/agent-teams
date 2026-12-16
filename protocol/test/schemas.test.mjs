@@ -19,12 +19,14 @@ const EXPECTED_TYPES = {
     "session.close", "session.watch", "approval.resolve", "tool.result", "file.download", "git.prepare", "git.status", "git.push",
     "git.cleanup", "git.purge", "cred.response", "node.config", "node.upgrade", "node.drain", "node.usage_refresh", "node.runtimes_refresh",
     "ssh.cert_response", "ssh.servers_update", "session.export", "session.transcript", "session.context_refresh", "fs.mount", "fs.unmount",
+    "session.archive",
   ],
   node_to_console: [
     "hello", "sessions.report", "session.opened", "session.delivered", "session.compacted", "session.interrupted", "session.mode_set", "session.closed",
     "session.event", "session.state", "stream.delta", "approval.request", "approval.ack", "approval.cancel",
     "tool.call", "tool.cancel", "file.chunk", "git.result", "cred.request", "node.stats", "node.usage", "node.runtimes", "node.upgrade_result", "log",
     "ssh.cert_request", "session.exported", "session.transcribed", "session.digest", "session.context", "fs.status",
+    "session.entries", "session.archived",
   ],
   both: ["ack", "error"],
 };
@@ -78,7 +80,7 @@ test("message types and directions match protocol.md", () => {
 
 test("reliability matches protocol.md 2.1", () => {
   const unreliable = ["hello", "welcome", "ack", "error", "stream.delta", "log", "node.stats", "node.usage", "node.usage_refresh", "node.runtimes", "node.runtimes_refresh", "cred.request", "cred.response",
-    "ssh.cert_request", "ssh.cert_response", "session.digest", "session.context", "session.context_refresh",
+    "ssh.cert_request", "ssh.cert_response", "session.digest", "session.context", "session.context_refresh", "session.entries",
     "fs.mount", "fs.unmount", "fs.status"];
   for (const m of messageSchemas()) assert.equal(m.schema["x-reliable"], !unreliable.includes(m.type), m.type);
 });

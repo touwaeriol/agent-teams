@@ -28,6 +28,10 @@
     "employee": {
       "$ref": "#/$defs/EmployeeRef"
     },
+    "run": {
+      "description": "The session runs a subagent run: the daemon keeps a ring buffer of its RunEntry lines for session.entries and session.archive (feature run_entries). Older daemons ignore it.",
+      "type": "boolean"
+    },
     "runtime": {
       "$ref": "common.json#/$defs/Runtime"
     },

@@ -33,6 +33,8 @@ export interface MessageBodies {
   "node.upgrade_result": T.NodeUpgradeResult;
   "node.usage": T.NodeUsage;
   "node.usage_refresh": T.NodeUsageRefresh;
+  "session.archive": T.SessionArchive;
+  "session.archived": T.SessionArchived;
   "session.close": T.SessionClose;
   "session.closed": T.SessionClosed;
   "session.compact": T.SessionCompact;
@@ -41,6 +43,7 @@ export interface MessageBodies {
   "session.context_refresh": T.SessionContextRefresh;
   "session.delivered": T.SessionDelivered;
   "session.digest": T.SessionDigest;
+  "session.entries": T.SessionEntries;
   "session.event": T.SessionEvent;
   "session.export": T.SessionExport;
   "session.exported": T.SessionExported;
@@ -108,6 +111,8 @@ export const MESSAGE_META: { readonly [K in MessageType]: MessageMeta } = {
   "node.upgrade_result": { direction: "node_to_console", reliable: true, key: [] },
   "node.usage": { direction: "node_to_console", reliable: false, key: [] },
   "node.usage_refresh": { direction: "console_to_node", reliable: false, key: [] },
+  "session.archive": { direction: "console_to_node", reliable: true, key: ["run_id"] },
+  "session.archived": { direction: "node_to_console", reliable: true, key: ["run_id"] },
   "session.close": { direction: "console_to_node", reliable: true, key: ["session_id","open_gen"] },
   "session.closed": { direction: "node_to_console", reliable: true, key: ["session_id","open_gen"] },
   "session.compact": { direction: "console_to_node", reliable: true, key: ["compact_id"] },
@@ -116,6 +121,7 @@ export const MESSAGE_META: { readonly [K in MessageType]: MessageMeta } = {
   "session.context_refresh": { direction: "console_to_node", reliable: false, key: [] },
   "session.delivered": { direction: "node_to_console", reliable: true, key: ["msg_id"] },
   "session.digest": { direction: "node_to_console", reliable: false, key: [] },
+  "session.entries": { direction: "node_to_console", reliable: false, key: [] },
   "session.event": { direction: "node_to_console", reliable: true, key: ["session_id","event_no"] },
   "session.export": { direction: "console_to_node", reliable: true, key: ["export_id"] },
   "session.exported": { direction: "node_to_console", reliable: true, key: ["export_id"] },

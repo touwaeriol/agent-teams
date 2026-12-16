@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/session.entries.json",
+  "title": "SessionEntries",
+  "description": "Unreliable conversation entries of a subagent run session (feature run_entries, protocol.md §4.13); not stored, like stream.delta. snapshot=true is the whole buffered table, sent when session.watch turns on; snapshot=false carries new or updated entries (a tool entry replaces the one with the same tool_use_id).",
+  "x-direction": "node_to_console",
+  "x-reliable": false,
+  "type": "object",
+  "required": [
+    "session_id",
+    "snapshot",
+    "entries"
+  ],
+  "properties": {
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "open_gen": {
+      "$ref": "common.json#/$defs/OpenGen"
+    },
+    "snapshot": {
+      "description": "true: entries is the whole buffer (replace what you hold); false: entries to append or update by seq / tool_use_id.",
+      "type": "boolean"
+    },
+    "entries": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "common.json#/$defs/RunEntry"
+      }
+    }
+  }
+}
