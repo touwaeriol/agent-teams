@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +32,11 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 	e := r.e
 	switch m := body.(type) {
 	case *protocol.SessionOpened:
-		return e.Orch.HandleOpened(ctx, m)
+		if err := e.Orch.HandleOpened(ctx, m); err != nil {
+			return err
+		}
+		r.rewatch(ctx, node, []string{string(m.SessionID)})
+		return nil
 	case *protocol.SessionState:
 		return r.sessionState(ctx, node, m)
 	case *protocol.SessionDelivered:
@@ -77,6 +82,9 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 	case *protocol.StreamDelta:
 		e.Events.Delta(string(m.SessionID), m.Text)
 		return nil
+	case *protocol.SessionEntries:
+		e.Events.Entries(string(m.SessionID), m.Snapshot, m.Entries)
+		return nil
 	case *protocol.FsStatus:
 		return e.fsStatus(ctx, node, m)
 	}
@@ -111,6 +119,15 @@ func (r *router) NodeOnline(ctx context.Context, node store.Node) {
 	r.e.Orch.ReleaseHolds(ctx, node.UserID)
 	r.e.pushFSNode(ctx, node.ID, node.UserID)
 	r.e.Runs.KickUser(ctx, node.UserID)
+	r.rewatch(ctx, node, r.e.Events.Watched())
+}
+
+// rewatch asks the node again for the live output of those sessions that have viewers here.
+func (r *router) rewatch(ctx context.Context, node store.Node, sessionIDs []string) {
+	watched := slices.DeleteFunc(sessionIDs, func(id string) bool { return !r.e.Events.Watching(id) })
+	if err := r.e.Orch.Rewatch(ctx, node.ID, watched); err != nil {
+		r.e.log.Warn("session.watch again", "node_id", node.ID, "err", err)
+	}
 }
 
 // RuntimesChanged implements nodegw.RuntimesHandler: the node's runtime CLIs changed (installed,
