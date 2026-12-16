@@ -21,8 +21,8 @@ const (
 )
 
 // RunEntry is one line of a sub-agent run's conversation: a message to or from it, its thinking,
-// a tool call (output and outcome filled in once it ends) or a platform notice. ID is the node's
-// seq for an archived entry, negative for a pieced-together one.
+// a tool call (output and outcome filled in once it ends) or a platform notice, pieced together
+// (LegacyRunEntries: ID negative); archived entries stay protocol.RunEntry.
 type RunEntry struct {
 	ID         int64
 	RunID      string

@@ -512,16 +512,18 @@ func (a *API) getAgent(ctx context.Context, in *agentInput) (*agentDetailOutput,
 		}
 		d.OutputTail = deref(g.OutputTail)
 	}
-	entries, source, err := core.RunConversation(ctx, a.e.Core.Pool, a.e.Core.Blobs, r, d.OutputTail, time.Now())
+	conv, err := core.LoadRunConversation(ctx, a.e.Core.Pool, a.e.Core.Blobs, r, d.OutputTail, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	d.EntriesSource = source
-	d.Entries = make([]AgentRunEntry, len(entries))
-	for i, x := range entries {
-		d.Entries[i] = AgentRunEntry{ID: x.ID, Kind: x.Kind, Role: x.Role, Author: x.Author, Content: x.Content, Tool: x.Tool,
+	d.EntriesSource, d.Entries = conv.Source, make([]AgentRunEntry, 0, len(conv.Archive)+len(conv.Legacy))
+	for _, x := range conv.Archive {
+		d.Entries = append(d.Entries, liveEntry(x))
+	}
+	for _, x := range conv.Legacy {
+		d.Entries = append(d.Entries, AgentRunEntry{ID: x.ID, Kind: x.Kind, Role: x.Role, Author: x.Author, Content: x.Content, Tool: x.Tool,
 			Category: x.Category, ToolUseID: x.ToolUseID, Summary: x.Summary, Input: x.Input, Output: x.Output, OK: x.OK,
-			DurationMS: x.DurationMS, CreatedAt: x.CreatedAt}
+			DurationMS: x.DurationMS, CreatedAt: x.CreatedAt})
 	}
 	return &agentDetailOutput{Body: d}, nil
 }

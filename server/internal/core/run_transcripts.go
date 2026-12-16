@@ -55,21 +55,29 @@ func QueueThreadRunTranscripts(ctx context.Context, tx *Tx, threadID string) err
 	return blobgc.Enqueue(ctx, tx, keys...)
 }
 
-// RunConversation is the run's conversation, oldest first (the latest RunEntryLimit), and its
-// source: the archive while it is kept and readable, else the pieced-together one (a failed read
-// only costs the detail, so it falls back quietly).
-func RunConversation(ctx context.Context, q DB, bs blobstore.Store, r AgentRun, outputTail string, now time.Time) ([]RunEntry, string, error) {
+// RunConversation is a run's conversation, oldest first (the latest RunEntryLimit): the archive
+// its node uploaded (Archive, entries as the daemon wrote them) or, without one, the
+// pieced-together Legacy.
+type RunConversation struct {
+	Source  string // RunEntriesArchive | RunEntriesLegacy
+	Archive []protocol.RunEntry
+	Legacy  []RunEntry
+}
+
+// LoadRunConversation reads the archive while it is kept and readable, else pieces the
+// conversation together (a failed read only costs the detail, so it falls back quietly).
+func LoadRunConversation(ctx context.Context, q DB, bs blobstore.Store, r AgentRun, outputTail string, now time.Time) (RunConversation, error) {
 	if r.TranscriptKey != nil && r.TranscriptExpiresAt != nil && now.Before(*r.TranscriptExpiresAt) {
-		if out, err := archivedRunEntries(ctx, bs, *r.TranscriptKey, r.ID); err == nil {
-			return out, RunEntriesArchive, nil
+		if out, err := archivedRunEntries(ctx, bs, *r.TranscriptKey); err == nil {
+			return RunConversation{Source: RunEntriesArchive, Archive: out}, nil
 		}
 	}
 	out, err := LegacyRunEntries(ctx, q, r, outputTail)
-	return out, RunEntriesLegacy, err
+	return RunConversation{Source: RunEntriesLegacy, Legacy: out}, err
 }
 
 // archivedRunEntries reads the latest RunEntryLimit entries of an archive (gzip JSONL of protocol.RunEntry).
-func archivedRunEntries(ctx context.Context, bs blobstore.Store, key, runID string) ([]RunEntry, error) {
+func archivedRunEntries(ctx context.Context, bs blobstore.Store, key string) ([]protocol.RunEntry, error) {
 	body, err := bs.Open(ctx, key)
 	if err != nil {
 		return nil, err
@@ -81,7 +89,7 @@ func archivedRunEntries(ctx context.Context, bs blobstore.Store, key, runID stri
 	}
 	sc := bufio.NewScanner(zr)
 	sc.Buffer(make([]byte, 0, 64<<10), maxRunEntryLine)
-	out := []RunEntry{}
+	out := []protocol.RunEntry{}
 	for sc.Scan() {
 		if len(sc.Bytes()) == 0 {
 			continue
@@ -93,14 +101,7 @@ func archivedRunEntries(ctx context.Context, bs blobstore.Store, key, runID stri
 		if len(out) == RunEntryLimit {
 			out = append(out[:0], out[1:]...)
 		}
-		out = append(out, runEntryOf(runID, e))
+		out = append(out, e)
 	}
 	return out, sc.Err()
-}
-
-func runEntryOf(runID string, e protocol.RunEntry) RunEntry {
-	return RunEntry{ID: int64(e.Seq), RunID: runID, Kind: string(e.Kind), Role: deref(e.Role), Author: deref(e.Author),
-		Content: deref(e.Content), Tool: deref(e.Tool), Category: deref(e.Category), ToolUseID: deref(e.ToolUseID),
-		Summary: deref(e.Summary), Input: deref(e.Input), Output: deref(e.Output), OK: e.Ok, DurationMS: e.DurationMS,
-		CreatedAt: e.At}
 }

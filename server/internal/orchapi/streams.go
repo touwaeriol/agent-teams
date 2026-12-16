@@ -106,12 +106,13 @@ func (a *API) sessionStream(ctx context.Context, in *sessionStreamInput) (*huma.
 		}
 	}
 	return a.stream(func(ctx context.Context, w events.Writer) error {
-		return a.e.Events.ServeSession(ctx, w, in.SID, events.SessionStream{Watch: watch, Entry: liveEntry})
+		return a.e.Events.ServeSession(ctx, w, in.SID, events.SessionStream{Watch: watch, Entry: func(e protocol.RunEntry) any { return liveEntry(e) }})
 	}), nil
 }
 
-// liveEntry shows a session.entries entry like a stored one: id = seq, created_at = at.
-func liveEntry(e protocol.RunEntry) any {
+// liveEntry shows a daemon's entry (session.entries, an archive) like a stored one: id = seq,
+// created_at = at.
+func liveEntry(e protocol.RunEntry) AgentRunEntry {
 	return AgentRunEntry{ID: int64(e.Seq), Kind: string(e.Kind), Role: deref(e.Role), Author: deref(e.Author),
 		Content: deref(e.Content), Tool: deref(e.Tool), Category: deref(e.Category), ToolUseID: deref(e.ToolUseID),
 		Summary: deref(e.Summary), Input: deref(e.Input), Output: deref(e.Output), OK: e.Ok, DurationMS: e.DurationMS,
