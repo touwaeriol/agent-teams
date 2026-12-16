@@ -31,7 +31,6 @@ export const PROJECT_EVENTS = [
   "main_task",
   "task",
   "agent_run",
-  "agent_run_entry",
   "question",
   "mail",
   "activity",
@@ -207,11 +206,6 @@ export function refreshAgentDetail(qc: QueryClient, tid: string, handle: string)
 function onAgentRun(qc: QueryClient, pid: string, d: { thread_id: string; handle: string }) {
   void qc.invalidateQueries({ queryKey: keys.agents(d.thread_id) });
   refreshOffice(qc, pid);
-}
-
-/** A sub-agent wrote a conversation entry (thinking, tool start/end, text, message): refetch only that run's detail. */
-function onAgentRunEntry(qc: QueryClient, _pid: string, d: { thread_id: string; handle: string; run_id: string; entry_id: number; kind: string }) {
-  if (d?.thread_id && d.handle) refreshAgentDetail(qc, d.thread_id, d.handle);
 }
 
 function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null; question: QuestionView }) {
@@ -416,7 +410,6 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   main_task: onMainTask,
   task: onTask,
   agent_run: onAgentRun,
-  agent_run_entry: onAgentRunEntry,
   question: onQuestion,
   mail: onMail,
   activity: onActivity,
