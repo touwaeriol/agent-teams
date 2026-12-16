@@ -72,3 +72,25 @@ func TestCleanValue(t *testing.T) {
 		t.Fatal("bytes and unexported fields are left alone")
 	}
 }
+
+// TestCleanJSON: \u0000 escapes go, an escaped backslash before "u0000" stays, layout and numbers
+// are kept; a string parameter loses them only when it is a JSON document.
+func TestCleanJSON(t *testing.T) {
+	cases := map[string]string{
+		`{"a": "x\u0000y",  "n": 12345678901234567890}`: `{"a": "xy",  "n": 12345678901234567890}`,
+		`["\\u0000", "\\\u0000"]`:                       `["\\u0000", "\\"]`,
+		"{\"a\":\"b\x00\xff\"}":                         "{\"a\":\"b\uFFFD\"}",
+		`{"ok":true}`:                                   `{"ok":true}`,
+	}
+	for in, want := range cases {
+		if got := string(CleanJSON([]byte(in))); got != want {
+			t.Errorf("CleanJSON(%s) = %s, want %s", in, got, want)
+		}
+	}
+	if got := CleanParam(`"s\u0000"`); got != `"s"` {
+		t.Errorf("JSON string parameter: %s", got)
+	}
+	if got := CleanParam("printf(\"\\u0000\")\x00"); got != `printf("\u0000")` {
+		t.Errorf("text parameter: %s", got)
+	}
+}

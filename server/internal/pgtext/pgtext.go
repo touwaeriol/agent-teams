@@ -18,6 +18,14 @@ func Clean(s string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(s, "�"), "\x00", "")
 }
 
+// CleanBytes is Clean for encoded text; b comes back as is when it is already clean.
+func CleanBytes(b []byte) []byte {
+	if utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 {
+		return b
+	}
+	return []byte(Clean(string(b)))
+}
+
 // CleanValue cleans, in place, every string reachable from v (a pointer): struct fields, slice
 // and map elements, map keys, interface values and the strings inside json.RawMessage.
 func CleanValue(v any) { walk(reflect.ValueOf(v)) }
@@ -54,7 +62,7 @@ func walk(v reflect.Value) {
 func walkList(v reflect.Value) {
 	if v.Type() == rawMessage {
 		if v.CanSet() {
-			v.SetBytes(cleanJSON(v.Bytes()))
+			v.SetBytes(CleanJSON(v.Bytes()))
 		}
 		return
 	}
@@ -87,22 +95,42 @@ func cleaned(v reflect.Value) reflect.Value {
 	return c
 }
 
-// cleanJSON returns raw with its strings cleaned; raw is returned as is when it holds no NUL
-// (raw or escaped) and is valid UTF-8, or when it does not parse.
-func cleanJSON(raw []byte) []byte {
-	if utf8.Valid(raw) && !bytes.Contains(raw, []byte(`\u0000`)) && bytes.IndexByte(raw, 0) < 0 {
+// CleanJSON returns the JSON document raw cleaned for jsonb: broken UTF-8 replaced, raw NUL
+// dropped and "\u0000" escapes removed (jsonb refuses them, 22P05). It works on the text, so the
+// document keeps its layout and numbers; raw comes back as is when there is nothing to clean.
+func CleanJSON(raw []byte) []byte {
+	raw = CleanBytes(raw)
+	if !bytes.Contains(raw, nulEscape) {
 		return raw
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	var x any
-	if d.Decode(&x) != nil {
-		return raw
+	return dropNULEscapes(raw)
+}
+
+// CleanParam is Clean for a string parameter, which may be bound for a json or jsonb column
+// (a serialized value): a string that is a JSON document also loses its "\u0000" escapes.
+func CleanParam(s string) string {
+	s = Clean(s)
+	if !strings.Contains(s, string(nulEscape)) || !json.Valid([]byte(s)) {
+		return s
 	}
-	CleanValue(&x)
-	out, err := json.Marshal(x)
-	if err != nil {
-		return raw
+	return string(dropNULEscapes([]byte(s)))
+}
+
+var nulEscape = []byte(`\u0000`)
+
+// dropNULEscapes removes each \u0000 escape, leaving an escaped backslash followed by "u0000" alone.
+func dropNULEscapes(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] != '\\' || i+1 == len(b):
+			out = append(out, b[i])
+		case bytes.HasPrefix(b[i:], nulEscape):
+			i += len(nulEscape) - 1
+		default:
+			out = append(out, b[i], b[i+1])
+			i++
+		}
 	}
 	return out
 }

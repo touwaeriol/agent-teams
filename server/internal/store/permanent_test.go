@@ -19,8 +19,9 @@ func TestIsPermanent(t *testing.T) {
 	ctx := context.Background()
 	pool := openPool(t)
 	var s string
-	nulText := pool.Gorm(ctx).Raw(`SELECT $1::text`, "a\x00b").Scan(&s).Error
-	nulJSON := pool.Gorm(ctx).Raw(`SELECT $1::jsonb::text`, `{"a":"\u0000"}`).Scan(&s).Error
+	// literals: parameters are cleaned on their way (TestWritesCleanText)
+	nulText := pool.Gorm(ctx).Raw(`SELECT convert_from('\x610062'::bytea, 'UTF8')`).Scan(&s).Error
+	nulJSON := pool.Gorm(ctx).Raw(`SELECT '{"a":"\u0000"}'::jsonb::text`).Scan(&s).Error
 	var syntax *json.SyntaxError
 	errors.As(json.Unmarshal([]byte("{"), &s), &syntax)
 	cases := []struct {
@@ -47,5 +48,35 @@ func TestIsPermanent(t *testing.T) {
 	}
 	if nulText == nil || nulJSON == nil {
 		t.Fatalf("PostgreSQL took NUL: %v %v", nulText, nulJSON)
+	}
+}
+
+// TestWritesCleanText: text, varchar, jsonb and text[] parameters lose NUL, "\u0000" and broken
+// UTF-8 on their way to PostgreSQL, through raw SQL and GORM alike, instead of failing with 22021
+// or 22P05; clean values and NULL go through unchanged.
+func TestWritesCleanText(t *testing.T) {
+	ctx := context.Background()
+	pool := openPool(t)
+	if _, err := store.Exec(ctx, pool, `CREATE TABLE nul_t (t text, v varchar(20), j jsonb, a text[])`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := store.Exec(ctx, pool, `INSERT INTO nul_t VALUES ($1, $2, $3, $4)`, "a\x00b\xff", "v\x00", []byte(`{"k\u0000":"x\u0000y","n":1}`), []string{"e\x00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Gorm(ctx).Exec(`INSERT INTO nul_t VALUES (?, ?, ?::jsonb, NULL)`, "g\x00", "plain", `"s\u0000"`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct {
+		T, J string
+		V    *string
+		A    *string
+	}
+	if err := pool.Gorm(ctx).Raw(`SELECT t, v, j::text AS j, a::text AS a FROM nul_t ORDER BY t`).Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].T != "ab\uFFFD" || *rows[0].V != "v" || rows[0].J != `{"k": "xy", "n": 1}` || *rows[0].A != "{e}" ||
+		rows[1].T != "g" || *rows[1].V != "plain" || rows[1].J != `"s"` || rows[1].A != nil {
+		t.Fatalf("rows %+v", rows)
 	}
 }
