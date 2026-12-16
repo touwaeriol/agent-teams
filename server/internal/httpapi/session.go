@@ -237,9 +237,10 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+// truncate cuts s to at most n bytes without splitting a character (PostgreSQL refuses broken UTF-8).
 func truncate(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		return strings.ToValidUTF8(s[:n], "")
 	}
 	return s
 }
