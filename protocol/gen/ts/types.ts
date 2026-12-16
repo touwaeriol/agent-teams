@@ -1549,7 +1549,7 @@ export interface NodeUsageRefresh {
   runtimes?: ("claude" | "codex" | "antigravity")[];
 }
 /**
- * Archive a subagent run conversation (feature run_entries, protocol.md §4.13). The console sends it when the run reaches a terminal state, on the session lane before that session session.close. The daemon writes the session entry buffer (or, when the buffer is gone, the runtime transcript read by its Transcriber) as gzip JSONL, one RunEntry per line, uploads it with PUT /nodes/runs/{run_id}/transcript and answers session.archived.
+ * Archive a subagent run conversation (feature run_entries, protocol.md §4.13). The console sends it when the run reaches a terminal state, on the session lane before that session session.close. The daemon writes the session entry buffer (or, when the buffer is gone, the runtime transcript read by its Transcriber) as gzip JSONL, one RunEntry per line, uploads it with PUT /nodes/runs/{run_id}/transcript and answers session.archived. Keyed by the envelope id: a run archived again after a rework gets a new command, a resent one stays deduplicated.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "SessionArchive".
@@ -1560,7 +1560,7 @@ export interface SessionArchive {
   expires_at?: Timestamp1;
 }
 /**
- * Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed.
+ * Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed; one per session.archive, so a run archived again answers again (the console only logs failures, a repeat is harmless).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "SessionArchived".

@@ -103,7 +103,7 @@ var Messages = map[string]MessageMeta{
 	TypeNodeUpgradeResult:     {Direction: NodeToConsole, Reliable: true, Key: nil, New: func() any { return new(NodeUpgradeResult) }},
 	TypeNodeUsage:             {Direction: NodeToConsole, Reliable: false, Key: nil, New: func() any { return new(NodeUsage) }},
 	TypeNodeUsageRefresh:      {Direction: ConsoleToNode, Reliable: false, Key: nil, New: func() any { return new(NodeUsageRefresh) }},
-	TypeSessionArchive:        {Direction: ConsoleToNode, Reliable: true, Key: []string{"run_id"}, New: func() any { return new(SessionArchive) }},
+	TypeSessionArchive:        {Direction: ConsoleToNode, Reliable: true, Key: []string{"id"}, New: func() any { return new(SessionArchive) }},
 	TypeSessionArchived:       {Direction: NodeToConsole, Reliable: true, Key: []string{"run_id"}, New: func() any { return new(SessionArchived) }},
 	TypeSessionClose:          {Direction: ConsoleToNode, Reliable: true, Key: []string{"session_id", "open_gen"}, New: func() any { return new(SessionClose) }},
 	TypeSessionClosed:         {Direction: NodeToConsole, Reliable: true, Key: []string{"session_id", "open_gen"}, New: func() any { return new(SessionClosed) }},

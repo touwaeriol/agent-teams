@@ -199,7 +199,7 @@ func TestRunEndArchivesBeforeClose(t *testing.T) {
 }
 
 // TestReworkedRunArchivesAgain: a completed run reopened by a message and handed in again is
-// archived again (its acked archive does not stop the new one).
+// archived again (session.archive is keyed by envelope id, so its acked archive does not stop the new one).
 func TestReworkedRunArchivesAgain(t *testing.T) {
 	rt := startRunTeamWith(t, archiveFeatures, nil)
 	w := rt.w

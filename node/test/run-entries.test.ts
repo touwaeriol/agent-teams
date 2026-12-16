@@ -231,6 +231,30 @@ describe("run entries in the daemon", () => {
     expect((await h.console.waitType("session.archived", (b) => b.run_id === "ar_01jd3v00000000000000000003")).body).toMatchObject({ ok: false, error: "no session s_none on this node" });
   });
 
+  it("archives a reworked run again under a new envelope, a resent envelope stays deduplicated", async () => {
+    const up = memoryUpload();
+    let uploads = 0;
+    h = await startHarness({ runArchiveUpload: { upload: (id, data, sha) => (uploads++, up.upload(id, data, sha)) } });
+    await openRun("s_R");
+    h.console.command("session.send", { session_id: "s_R", msg_id: "m_1", text: "first" });
+    await turnEnded("s_R");
+    const first = h.console.command("session.archive", { run_id: runId, session_id: "s_R" });
+    expect((await h.console.waitType("session.archived")).body).toMatchObject({ ok: true, entries: 2 });
+
+    h.console.command("session.send", { session_id: "s_R", msg_id: "m_2", text: "rework" });
+    await turnEnded("s_R", 2);
+    h.console.command("session.archive", { run_id: runId, session_id: "s_R" });
+    await h.console.waitFor(() => h!.console.ofType("session.archived").length >= 2, 5000, "second archive");
+    expect(h.console.ofType("session.archived")[1]!.body).toMatchObject({ ok: true, entries: 4 });
+    expect(lines(up.store.get(runId)!).map((e) => e.content)).toEqual(["first", "echo: first", "rework", "echo: rework"]);
+    expect(uploads).toBe(2);
+
+    h.console.command("session.archive", first.body, { id: first.id });
+    await h.console.waitFor(() => h!.console.ofType("session.archived").length >= 3, 5000, "resent archive answered");
+    expect(h.console.ofType("session.archived")[2]!.body).toMatchObject({ ok: true, entries: 2 });
+    expect(uploads).toBe(2);
+  });
+
   it("goes on with the conversation and the watch when the session reopens", async () => {
     h = await startHarness();
     await openRun("s_G");

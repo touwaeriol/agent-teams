@@ -140,24 +140,6 @@ func (g *Gateway) Resend(ctx context.Context, tx *core.Tx, nodeID string, seq in
 	return g.Enqueue(ctx, tx, nodeID, cmd)
 }
 
-// EnqueueAgain is Enqueue for a command that must run again although one with the same key was
-// already acked (a run archived again after a rework): the acked command is retired first; one
-// still waiting is kept (it runs later with the newer state anyway).
-func (g *Gateway) EnqueueAgain(ctx context.Context, tx *core.Tx, nodeID string, cmd Command) (Queued, error) {
-	body, err := json.Marshal(cmd.Body)
-	if err != nil {
-		return Queued{}, err
-	}
-	key, err := idemKey(cmd.Type, "", body)
-	if err != nil {
-		return Queued{}, err
-	}
-	if err := commandByKey(ctx, tx, nodeID, key).Where("status = 'acked'").Update("status", "expired").Error; err != nil {
-		return Queued{}, err
-	}
-	return g.Enqueue(ctx, tx, nodeID, cmd)
-}
-
 func retired(status string) bool {
 	return status == "expired" || status == "superseded" || status == "failed"
 }

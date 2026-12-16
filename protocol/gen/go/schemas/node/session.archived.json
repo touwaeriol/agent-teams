@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/node/session.archived.json",
   "title": "SessionArchived",
-  "description": "Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed.",
+  "description": "Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed; one per session.archive, so a run archived again answers again (the console only logs failures, a repeat is harmless).",
   "x-direction": "node_to_console",
   "x-key": [
     "run_id"

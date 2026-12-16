@@ -9390,7 +9390,9 @@ func (j *ServerGitAccessResult) UnmarshalJSON(value []byte) error {
 // before that session session.close. The daemon writes the session entry buffer
 // (or, when the buffer is gone, the runtime transcript read by its Transcriber) as
 // gzip JSONL, one RunEntry per line, uploads it with PUT
-// /nodes/runs/{run_id}/transcript and answers session.archived.
+// /nodes/runs/{run_id}/transcript and answers session.archived. Keyed by the
+// envelope id: a run archived again after a rework gets a new command, a resent
+// one stays deduplicated.
 type SessionArchive struct {
 	// When the console deletes the archive (informational).
 	ExpiresAt *time.Time `json:"expires_at,omitempty,omitzero"`
@@ -9424,7 +9426,8 @@ func (j *SessionArchive) UnmarshalJSON(value []byte) error {
 }
 
 // Result of session.archive: the archive is uploaded (ok) or why not (error). May
-// arrive after the session is closed.
+// arrive after the session is closed; one per session.archive, so a run archived
+// again answers again (the console only logs failures, a repeat is harmless).
 type SessionArchived struct {
 	// Entries in the archive (ok).
 	Entries *int `json:"entries,omitempty,omitzero"`
