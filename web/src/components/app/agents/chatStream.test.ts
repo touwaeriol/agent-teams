@@ -226,11 +226,11 @@ describe("stream entries", () => {
   });
 
   it("shows the legacy notice only for a finished run read from the legacy fields", () => {
-    expect(showsLegacyNotice({ status: "completed", entries_source: "legacy" }, "detail")).toBe(true);
-    expect(showsLegacyNotice({ status: "failed", entries_source: "legacy" }, "synthesized")).toBe(true);
-    expect(showsLegacyNotice({ status: "completed", entries_source: "legacy" }, "stream")).toBe(false);
-    expect(showsLegacyNotice({ status: "completed", entries_source: "archive" }, "detail")).toBe(false);
-    expect(showsLegacyNotice({ status: "running", entries_source: "legacy" }, "detail")).toBe(false);
+    expect(showsLegacyNotice({ status: "completed", entries_source: "legacy", finished_at: null }, "detail")).toBe(true);
+    expect(showsLegacyNotice({ status: "failed", entries_source: "legacy", finished_at: null }, "synthesized")).toBe(true);
+    expect(showsLegacyNotice({ status: "completed", entries_source: "legacy", finished_at: null }, "stream")).toBe(false);
+    expect(showsLegacyNotice({ status: "completed", entries_source: "archive", finished_at: null }, "detail")).toBe(false);
+    expect(showsLegacyNotice({ status: "running", entries_source: "legacy", finished_at: null }, "detail")).toBe(false);
   });
 
   it("waits two minutes after the run ends before the legacy notice (the archive may still be uploading)", () => {
