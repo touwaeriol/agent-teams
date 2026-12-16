@@ -32,7 +32,7 @@
 | 方向 | 可靠（有 `seq`，需 ACK，可重放） | 不可靠（无 `seq`，丢了无所谓） |
 | --- | --- | --- |
 | 控制台 → 守护进程 | 所有命令（`session.*`、`approval.resolve`、`tool.result`、`git.*`、`node.*`（`node.usage_refresh`、`node.runtimes_refresh` 除外）、`run.*`） | `ack`、`pong` 类、`node.usage_refresh`、`node.runtimes_refresh`、`session.context_refresh`（§4.10）、`cred.response`（§8：带令牌，不进发件箱，靠 `req_id` 配对，丢了守护进程会重试 `cred.request`） |
-| 守护进程 → 控制台 | 会话事件、命令结果、审批请求/取消、工具调用、git 结果 | `ack`、`stream.delta`（逐字输出，可选）、`session.digest`（§4.11）、`session.context`（§4.10）、`log`、`node.stats`、`node.usage`、`node.runtimes`、`cred.request`（§8） |
+| 守护进程 → 控制台 | 会话事件、命令结果、审批请求/取消、工具调用、git 结果 | `ack`、`stream.delta`（逐字输出，可选）、`session.entries`（子代理条目，§4.13）、`session.digest`（§4.11）、`session.context`（§4.10）、`log`、`node.stats`、`node.usage`、`node.runtimes`、`cred.request`（§8） |
 
 - **ACK**：`{type:"ack", body:{seq: N}}` 表示“seq ≤ N 的可靠消息我已持久处理”。接收方至少每 200 ms 或每 50 条发一次累计 ACK。
 - **守护进程发件箱**：可靠消息先追加写入 `state/outbox/<epoch>.jsonl` 再发送；收到 ACK 后推进游标，游标之前的文件可删除。守护进程重启后 `seq` 从文件里的最大值继续（`epoch` 只在状态目录被清空时变化）。
@@ -102,6 +102,8 @@
 
 `features` 含 `agent_runs` 表示守护进程接受子代理 run 的分支 `refs/heads/thread/<no>/agent/a<n>`（§7.3 `git.push`）；写分支的 run 只调度到带这个特性的节点（[subagents.md](subagents.md) §3.1）。
 
+`features` 含 `run_entries` 表示守护进程认得 `session.open` 的 `run`，为子代理 run 的会话保留对话条目缓冲，会发 `session.entries`、能处理 `session.archive`（§4.13）；控制台在 `welcome.features` 里也带它时，守护进程不再在 `session.event` 里带 `input`、`output` 和思考文本。
+
 `features` 含 `runtime_status` 表示守护进程会持续检测各 CLI 的安装和登录状态并发 `node.runtimes`，也能处理 `node.runtimes_refresh`（§9.2）；控制台以 `node.runtimes` 为准，`hello.runtimes` 只作为没有这个特性的旧守护进程的兜底。
 
 `features` 含 `ssh_gateway` 表示守护进程能接远程服务器（§8.1）：认得 `session.open` 的 `ssh_servers`，会发 `ssh.cert_request`，能处理 `ssh.servers_update`。这样的守护进程还可以带 `"ssh_client": {"version": "OpenSSH_9.6p1"}`（`ssh -V` 的结果，找不到 ssh 就不带）。
@@ -150,6 +152,7 @@
   "session_id": "s_01JD…",
   "open_gen": 3,                                  // 第几次打开（每次 resume 加 1）
   "employee": {"name": "dev-2", "role": "dev", "tier": "member", "project_id": "…", "thread_no": 12, "scope": "project"},
+  "run": false,                                    // 可选：true = 子代理 run 的会话，守护进程保留条目缓冲（§4.13，双方 features 都含 run_entries 时才带）
   "runtime": "claude",                             // claude | codex | antigravity
   "cwd": "projects/7a1c…/threads/12/dev-2",       // 相对 root
   "prepare": "g_01JD…",                            // 可选：依赖的 git.prepare 命令键，守护进程先确保它已成功
@@ -184,7 +187,7 @@
   "ssh_servers": [{"name": "prod"}],               // 岗位被授权的远程服务器（§8.1，双方都有 ssh_gateway 时才带）
   "skills": [{"name": "design", "files": [{"path": "SKILL.md", "content": "…"}]}],  // 可选：岗位的技能（architecture.md §6.5）
   "plugins": [{"name": "tinyplug", "version": 2, "files": [{"path": ".claude-plugin/plugin.json", "content": "…"}], "skills": ["tinyplug:greet"], "mcp_servers": {}}],  // 可选：岗位的插件，确切版本（architecture.md §6.5）
-  "first_message": {"msg_id": "m_…", "text": "…"}, // 可选：工具核对通过、收到 session.release 后才发送
+  "first_message": {"msg_id": "m_…", "text": "…", "kind": "task"}, // 可选：工具核对通过、收到 session.release 后才发送；kind 同 session.send（缺省 system）
   "context": {"compact_at_tokens": 480000, "focus": "保留当前任务 id、分支…"}  // 可选：岗位的上下文管理（§4.10）
 }
 ```
@@ -298,6 +301,8 @@
 
 另有不可靠的 `stream.delta {session_id, turn_id, text}`：只在网页有人打开“实时输出”时由控制台发 `session.watch {session_id, on}` 开启，用于逐字显示，不落库。
 
+控制台的 `welcome.features` 含 `run_entries` 时，新守护进程发的 `session.event` 不再带 `input`、`output`、`thinking` 的 `text`（结构不变，这些字段本来就可选）：子代理 run 的过程条目改走 `session.entries`（§4.13），控制台不再把它们写进数据库。`text` 事件的助手文本、工具的 `summary` 等照旧，状态和活动不受影响。
+
 ### 4.9 `session.state`（守护进程 → 控制台，可靠）
 
 `{"session_id", "state": "starting|active|turn_running|parked|queued|closed|crashed", "detail"?, "cut"?, "background_tasks"?}`。`background_tasks`：运行时还在跑的后台任务数（Claude 的 `run_in_background` Bash / 子 agent，按 SDK `background_tasks_changed` 的全集计，不含 ambient），不带 = 0；数目变化时守护进程在同一状态下补发一条。有后台任务的会话不停放（空闲、腾位、排空都不停，节点升级的 wait_idle 把它算作未结束的工作），任务结束时 CLI 自己开一个回合；老守护进程不带。回合被切断后停放（排空、升级重启）时 `parked` 可带 `cut {tool, input_digest}`：中断前最后一次工具调用的名字和参数摘要（人类可读、截断到约 200 字符，不是哈希），供控制台拼续接提示；老守护进程不带。崩溃（子进程意外退出）时守护进程自动以 `resume` 重开最多 3 次（间隔 5/15/45 s），仍失败则 `crashed` + `session.event{kind:error, fatal:true}`，由控制台决定（员工 → `broken`）。
@@ -380,6 +385,41 @@
 成功 `session.transcribed {transcript_id, session_id, ok: true, size, sha256, entries}`，失败 `session.transcribed {transcript_id, session_id, ok: false, error}`（记录找不到、读取或上传失败……）。
 
 控制台总是先发 `session.close` 关掉旧会话、再发 `session.transcript`（和 `session.export` 一样；Antigravity 有运行中的 driver 时守护进程会回 `ok: false`）。只有这次切换在等的那个节点能上传（否则 404），读 body 之前核对归属、`Content-Length`（超过 32 MB 回 413）和摘要头格式（400），和会话迁移共用上传名额；内容只在 Valkey 里放 10 分钟、`session.transcribed` 一到就删，不进数据库。`session.transcribed` 也只认这次切换在等的（迟到的悄悄丢掉）。150 秒没有答复（守护进程给 Antigravity 回放留 120 秒；每 20 秒扫一次）、`ok: false`、或上传的摘要对不上，控制台都改用交接摘要开新会话；等待期间员工的新消息暂扣，随新会话的第一条消息一起送达。渲染后的首条消息不超过 2.5 MiB（超了和超上下文一样先删思考摘要、再截最早部分），`session.open` 入队前若整条命令仍超过帧上限（4 MiB 减余量）就截掉首条消息的中间部分。没有活会话时保存的跨 runtime 切换，下次开会话前对最近一个已关闭的会话做同样的转写。
+
+### 4.13 子代理对话条目（`hello.features` 含 `run_entries`）
+
+子代理 run 的对话（发给它和它发出的消息、思考、工具调用）不进 PostgreSQL：运行中按需实时流给网页，结束后由节点归档成对象存储里的一个文件（保留 30 天）。以下消息只在双方 `features` 都含 `run_entries` 时发。
+
+控制台开 run 的会话时 `session.open` 带 `run: true`。守护进程为这样的会话（以及被 `session.watch` 打开过的会话）在内存里维护一张条目表（环形缓冲，按条数和字节数封顶），每条是一个 `RunEntry`（`common.json#/$defs/RunEntry`，形状同 api.md 的 `AgentRunEntry`，`id` 换成节点的 `seq`；例子见下面的 `session.entries`）：
+
+- `seq`（必填，≥ 1）：会话内的序号，守护进程从 1 起分配；工具结束时更新原条目，`seq` 不变。
+- `kind`（必填）：`message`（`role` assistant = run 说的、`author` 是 run 的代号；发给 run 的按 `session.send` / `first_message` 的 `kind` 定发言人：`user` → `role` user（用户本人），`task`、`mail`、`answer` → `role` lead、`author` lead（组长的简报和消息，简报照收到的全文记）、`thinking`、`tool`、`system`（平台提示：`kind` 为 `system` 的消息记成 `role` system、`author` platform）。
+- `content`：消息 / 思考 / 提示的正文，截断 8 KB；`summary` ≤ 1000 字符；`input`、`output` 各截断 4 KB；都和 `session.event` 同名字段一样由守护进程脱敏。
+- `tool`、`category`、`subcategory`、`tool_use_id`：工具条目；`ok`、`duration_ms` 工具结束后才有。
+- `at`（必填）：发生时间。
+
+#### `session.entries`（守护进程 → 控制台，不可靠）
+
+```json
+{"session_id": "s_01JF", "open_gen": 1, "snapshot": false,
+ "entries": [{"seq": 3, "kind": "tool", "tool": "Bash", "category": "shell", "subcategory": "test", "tool_use_id": "toolu_01",
+              "summary": "npm test", "input": "cd protocol && npm test", "output": "# pass 42", "ok": true, "duration_ms": 5400,
+              "at": "2026-11-14T12:30:05Z"}]}
+```
+
+和 `stream.delta` 一样不进发件箱、没有 `seq`、丢了无所谓，只在会话被 watch 时发。控制台发 `session.watch {session_id, on: true}` 后，守护进程先发一帧 `snapshot: true`（缓冲里的整张表，接收方整体替换），之后每有新条目或条目更新就发 `snapshot: false`（按 `seq` 追加；工具条目按 `tool_use_id` 覆盖原条目）。每帧最多 500 条，快照超过帧上限（4 MiB 减余量）时守护进程从最早的条目开始丢、或拆成一帧快照加若干增量。控制台只在内存里转发和缓存，不落库。
+
+#### `session.archive`（控制台 → 守护进程，可靠，键：`id`）
+
+```json
+{"run_id": "ar_01jd3v00000000000000000000", "session_id": "s_01JF", "expires_at": "2026-12-14T12:34:00Z"}
+```
+
+子代理 run 进入终态（完成、失败、取消、超时、讨论串结束）时控制台发出，和该会话的 `session.close` 在同一会话通道上、排在它之前（守护进程关会话时会丢掉缓冲）。守护进程把该会话的条目缓冲写成 gzip 的 JSONL（每行一个 `RunEntry`，按 `seq` 排序）；缓冲没了（守护进程重启过）就用 §4.12 的转写读取器读 runtime 的转录，映射成 `RunEntry` 兜底（Antigravity 有运行中的 driver 时读不了）。然后用节点令牌 `PUT <控制台>/nodes/runs/<run_id>/transcript` 上传（`X-Content-SHA256` 头 = gzip 内容的 sha256，和 §4.11 的 `PUT /nodes/moves/<export_id>` 同一套做法；同一个 run 再次归档覆盖原文件），再回 `session.archived`。键是信封 `id`（同 `session.watch`）：被追问返工的 run 再次结束时控制台发一条新命令，守护进程重新打包上传；重发的同一条命令仍按 `done.jsonl` 去重。`expires_at` 是控制台删除归档的时间，仅供参考。
+
+#### `session.archived`（守护进程 → 控制台，可靠，键：`run_id`）
+
+成功 `session.archived {run_id, session_id, ok: true, size, sha256, entries, source}`，失败 `session.archived {run_id, session_id, ok: false, error}`（缓冲和转录都没有、上传失败……）。`source` 是 `buffer`（实时缓冲）或 `transcript`（转录兜底）。它常在会话关闭之后到达，控制台按 `run_id` 处理，不能当作关闭会话的迟到消息丢掉；控制台只记录失败，同一 run 多次归档各回一条也无害。没有对象存储（S3 未配置）时控制台不发 `session.archive`，run 结束后只剩摘要。
 
 ## 5. 审批
 

@@ -105,6 +105,12 @@ func SharedKey(projectID, objectID string) string {
 	return ProjectPrefix(projectID) + "shared/" + objectID
 }
 
+// RunTranscriptKey is where a sub-agent run's archived conversation lives (gzip JSONL of
+// RunEntry, uploaded by its node: protocol.md §4.13); a new archive of the run overwrites it.
+func RunTranscriptKey(projectID, runID string) string {
+	return ProjectPrefix(projectID) + "runs/" + runID + "/entries.jsonl.gz"
+}
+
 // UserAttachmentKey is where an attachment uploaded without a project lives (POST /api/uploads).
 func UserAttachmentKey(userID, attachmentID string) string {
 	return UserPrefix(userID) + "attachments/" + attachmentID

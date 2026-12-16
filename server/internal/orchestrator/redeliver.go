@@ -114,6 +114,9 @@ func (o *Orchestrator) fold(ctx context.Context, tx *core.Tx, sessionID, head st
 		return nil, nil
 	}
 	first.Text = strings.Join(texts, "\n\n---\n")
+	if head == "" && len(queued) == 1 {
+		first.Kind = queued[0].Kind // one message as it was sent; a merge stays a platform note
+	}
 	if len(queued) > 1 {
 		return &first, o.markForwarded(ctx, tx, sessionID, queued[1:])
 	}

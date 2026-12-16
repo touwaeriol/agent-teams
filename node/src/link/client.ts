@@ -28,7 +28,8 @@ export interface LinkEvents {
   stopped: [string];
 }
 
-const MAX_FRAME = 4 * 1024 * 1024;
+/** The largest WebSocket frame either side takes (protocol.md §1). */
+export const MAX_FRAME = 4 * 1024 * 1024;
 
 /**
  * WebSocket link to <console>/nodes/connect (protocol.md §1, §3): hello → welcome →

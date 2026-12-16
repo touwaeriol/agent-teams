@@ -3237,6 +3237,8 @@ export interface components {
             def_kind: "employee" | "role";
             def_name: string;
             entries: components["schemas"]["AgentRunEntry"][] | null;
+            /** @enum {string} */
+            entries_source: "archive" | "legacy";
             error_kind: string;
             /** Format: date-time */
             finished_at: string | null;

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -32,10 +31,7 @@ func (e *Engine) Message(ctx context.Context, tx *core.Tx, t core.Thread, handle
 	if err != nil {
 		return run, err
 	}
-	if run, err = e.message(ctx, tx, run, text, atts); err != nil {
-		return run, err
-	}
-	if err := recordMessage(ctx, tx, run, by, text, time.Time{}); err != nil {
+	if run, err = e.message(ctx, tx, run, by, text, atts); err != nil {
 		return run, err
 	}
 	if by.Kind != "user" {
@@ -44,14 +40,14 @@ func (e *Engine) Message(ctx context.Context, tx *core.Tx, t core.Thread, handle
 	return run, e.notifyLead(ctx, tx, t, run.ID, &core.SystemEventRef{Agent: run.Handle}, fmt.Sprintf("[用户 → %s] %s", run.Handle, text))
 }
 
-func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, text string, atts []core.AttachmentRef) (core.AgentRun, error) {
+func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, by Actor, text string, atts []core.AttachmentRef) (core.AgentRun, error) {
 	switch {
 	case run.Status == core.RunQueued:
 		return run, core.AppendRunInstruction(ctx, tx, run, beforeStart+text)
 	case core.RunFinal(run.Status) && run.Status != core.RunCompleted:
 		return run, ErrFinal
 	}
-	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "next", Attachments: atts})
+	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: messageKind(by), Priority: "next", Attachments: atts})
 	// A message reopens the work like a new run: only a new report_result hands it in.
 	rework := core.RunChange{}
 	if reported(run) {
@@ -69,6 +65,15 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, te
 		return e.set(ctx, tx, run, run.Status, rework)
 	}
 	return run, nil
+}
+
+// messageKind is the session.send kind of a message to a run: the run's conversation shows the
+// user's own as theirs, anything else as the lead's.
+func messageKind(by Actor) string {
+	if by.Kind == "user" {
+		return "user"
+	}
+	return "mail"
 }
 
 // Wake delivers a wake-up the run set for itself (timers, schedule_create): a working run takes it

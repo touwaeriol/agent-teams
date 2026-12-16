@@ -8,7 +8,7 @@ import type { AgentRunDetailView, AgentRunEntryView, AgentRunView, NodeBrief, Of
 import Office from "@/pages/Office.vue";
 import { attentionTarget, buildOfficeFloor, defaultSelection, stepSelection } from "@/pages/office/floor";
 import { MIN_RUN_DESKS, NARROW_WIDTH, planFloor, type FloorPlan } from "@/office/floorplan";
-import { AGENT_DETAIL_REFRESH_MS, applyProjectEvent, PROJECT_EVENTS } from "@/api/events";
+import { applyProjectEvent, PROJECT_EVENTS } from "@/api/events";
 import { keys } from "@/api/queries";
 import type { OfficeSnapshot } from "@/api/views";
 import {
@@ -119,6 +119,7 @@ describe("run duration, timeout warning, timeline folding and transcript", () =>
     const detail: AgentRunDetailView = {
       ...makeRun("a4", "completed", { finished_at: "2026-12-06T10:20:00Z" }),
       entries: null,
+      entries_source: "legacy",
       instruction: "重写办公室页面",
       inputs: {},
       repos: null,
@@ -423,22 +424,12 @@ describe("office live status events", () => {
     expect(qc.getQueryData(keys.office("p1"))).toBe(after);
   });
 
-  it("agent_run_entry refetches only that run's detail, once per burst, without touching the office", () => {
-    vi.useFakeTimers();
+  it("no longer follows agent_run_entry (entries come from the session stream)", () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, "invalidateQueries");
-    expect(PROJECT_EVENTS).toContain("agent_run_entry");
-    for (let i = 1; i <= 5; i++) applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a1", run_id: "ar_1", entry_id: i, kind: "text" });
-    applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a2", run_id: "ar_2", entry_id: 1, kind: "tool_started" });
+    expect(PROJECT_EVENTS).not.toContain("agent_run_entry");
+    applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a1", run_id: "ar_1", entry_id: 1, kind: "text" });
     expect(spy).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(AGENT_DETAIL_REFRESH_MS);
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([keys.agent("th_128", "a1"), keys.agent("th_128", "a2")]);
-    // a later entry starts a new window
-    applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a1", run_id: "ar_1", entry_id: 6, kind: "tool_ended" });
-    vi.advanceTimersByTime(AGENT_DETAIL_REFRESH_MS);
-    expect(spy).toHaveBeenCalledTimes(3);
-    expect(spy.mock.calls.some((c) => JSON.stringify(c[0]?.queryKey) === JSON.stringify(keys.office("p1")))).toBe(false);
-    vi.useRealTimers();
   });
 
   it("refreshes an open run detail on that sub-agent's activity (throttled), not other runs", async () => {
@@ -470,6 +461,7 @@ describe("Office.vue big office, machine room and session pane", () => {
   const entry = (id: number, e: Partial<AgentRunEntryView>): AgentRunEntryView => ({ id, kind: "message" as const, role: "assistant", author: "a1", content: "", created_at: "2026-12-06T10:00:00Z", ...e });
   const detail = (r: AgentRunView): AgentRunDetailView => ({
     ...r,
+    entries_source: "archive",
     instruction: "按原型实现办公室",
     inputs: {},
     repos: null,

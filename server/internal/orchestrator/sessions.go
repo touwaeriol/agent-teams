@@ -40,7 +40,8 @@ type Delivery struct {
 
 // firstMessage is a delivery that opens (or reopens) a session.
 func firstMessage(msgID, text string, d Delivery) *protocol.FirstMessage {
-	return &protocol.FirstMessage{MsgID: protocol.MsgID(msgID), Text: text, Attachments: attachmentRefs(dedupeRefs(d.Attachments))}
+	kind := protocol.FirstMessageKind(orDefault(d.Kind, "system"))
+	return &protocol.FirstMessage{MsgID: protocol.MsgID(msgID), Text: text, Kind: &kind, Attachments: attachmentRefs(dedupeRefs(d.Attachments))}
 }
 
 // Deliver records the message and sends it to the employee's session, opening one when needed.
@@ -537,10 +538,16 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err != nil {
 		return err
 	}
+	runEntries := false
+	if env.emp.IsRun() {
+		if runEntries, err = core.NodeHasFeature(ctx, tx, node.ID, nodegw.FeatureRunEntries); err != nil {
+			return err
+		}
+	}
 	open, err := buildOpen(sessionInput{emp: env.emp, thread: env.thread, project: env.project, node: node, sess: sess,
 		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: env.project.HasRepos(), // the credential channel is fixed when the session opens
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
-		defaults: defaults, controls: controls, agentSpec: agent})
+		defaults: defaults, controls: controls, agentSpec: agent, runEntries: runEntries})
 	if err != nil {
 		return err
 	}

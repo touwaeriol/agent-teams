@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/session.archived.json",
+  "title": "SessionArchived",
+  "description": "Result of session.archive: the archive is uploaded (ok) or why not (error). May arrive after the session is closed; one per session.archive, so a run archived again answers again (the console only logs failures, a repeat is harmless).",
+  "x-direction": "node_to_console",
+  "x-key": [
+    "run_id"
+  ],
+  "x-reliable": true,
+  "type": "object",
+  "required": [
+    "run_id",
+    "session_id",
+    "ok"
+  ],
+  "properties": {
+    "run_id": {
+      "$ref": "common.json#/$defs/RunId"
+    },
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "size": {
+      "description": "Uploaded gzip bytes (ok).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "sha256": {
+      "description": "Hex sha256 of the uploaded gzip (ok).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "entries": {
+      "description": "Entries in the archive (ok).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": {
+      "description": "buffer: the live entry buffer; transcript: read back from the runtime transcript.",
+      "type": "string",
+      "enum": [
+        "buffer",
+        "transcript"
+      ]
+    },
+    "error": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "if": {
+    "properties": {
+      "ok": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "size",
+      "sha256"
+    ]
+  },
+  "else": {
+    "required": [
+      "error"
+    ]
+  }
+}

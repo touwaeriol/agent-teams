@@ -3442,11 +3442,51 @@ type FirstMessage struct {
 	// without attachments_v2).
 	Images []ImageRef `json:"images,omitempty,omitzero"`
 
+	// What the message is, as session.send kind (the run conversation shows a task or
+	// mail as the lead's, a system one as the platform's); absent = system.
+	Kind *FirstMessageKind `json:"kind,omitempty,omitzero"`
+
 	// MsgID corresponds to the JSON schema field "msg_id".
 	MsgID MsgID `json:"msg_id"`
 
 	// Text corresponds to the JSON schema field "text".
 	Text string `json:"text"`
+}
+
+type FirstMessageKind string
+
+const FirstMessageKindAnswer FirstMessageKind = "answer"
+const FirstMessageKindMail FirstMessageKind = "mail"
+const FirstMessageKindSystem FirstMessageKind = "system"
+const FirstMessageKindTask FirstMessageKind = "task"
+const FirstMessageKindUser FirstMessageKind = "user"
+
+var enumValues_FirstMessageKind = []interface{}{
+	"user",
+	"task",
+	"mail",
+	"answer",
+	"system",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *FirstMessageKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_FirstMessageKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_FirstMessageKind, v)
+	}
+	*j = FirstMessageKind(v)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4880,7 +4920,8 @@ type Hello struct {
 	// attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount,
 	// session.open.fs), agent_spec (session.open.agent instead of the per-runtime
 	// options block), transcript (session.transcript, session.transcribed,
-	// /nodes/transcripts).
+	// /nodes/transcripts), run_entries (session.open.run, session.entries,
+	// session.archive, session.archived, /nodes/runs/{id}/transcript).
 	Features []string `json:"features,omitempty,omitzero"`
 
 	// Host corresponds to the JSON schema field "host".
@@ -8516,6 +8557,156 @@ func (j *ReviewPermissionInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// One line of a subagent run conversation (orchapi.AgentRunEntry with the node seq
+// as id): a message to or from the run, its thinking, a tool call (ok, duration
+// and output once it ended) or a platform notice. Texts are secret-free and
+// truncated by the daemon like the same session.event fields. Sent live in
+// session.entries and archived as gzip JSONL (one RunEntry per line) by
+// session.archive.
+type RunEntry struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// Who said it (message): lead for the lead's, the run handle for its own, none
+	// for the user's; platform for system notes.
+	Author *string `json:"author,omitempty,omitzero"`
+
+	// tool: edit | read | shell | web | platform | other.
+	Category *string `json:"category,omitempty,omitzero"`
+
+	// message / thinking / system text, truncated to 8 KB.
+	Content *string `json:"content,omitempty,omitzero"`
+
+	// tool (ended).
+	DurationMS *int `json:"duration_ms,omitempty,omitzero"`
+
+	// tool: secret-free arguments or command detail, truncated to 4 KB.
+	Input *string `json:"input,omitempty,omitzero"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind RunEntryKind `json:"kind"`
+
+	// tool: absent while running, then whether it succeeded.
+	Ok *bool `json:"ok,omitempty,omitzero"`
+
+	// tool (ended): secret-free output or error snippet, truncated to 4 KB.
+	Output *string `json:"output,omitempty,omitzero"`
+
+	// message: user (from the user) or lead (the lead's brief and messages) to the
+	// run, assistant from it; system: platform.
+	Role *string `json:"role,omitempty,omitzero"`
+
+	// Position in the session, assigned by the daemon from 1; a tool entry keeps its
+	// seq when tool_ended updates it.
+	Seq int `json:"seq"`
+
+	// tool: e.g. test, commit, ci.
+	Subcategory *string `json:"subcategory,omitempty,omitzero"`
+
+	// tool: secret-free summary (Bash command truncated to 200 chars).
+	Summary *string `json:"summary,omitempty,omitzero"`
+
+	// tool: tool name.
+	Tool *string `json:"tool,omitempty,omitzero"`
+
+	// tool: the call id; a later entry with the same tool_use_id replaces this one.
+	ToolUseID *string `json:"tool_use_id,omitempty,omitzero"`
+}
+
+type RunEntryKind string
+
+const RunEntryKindMessage RunEntryKind = "message"
+const RunEntryKindSystem RunEntryKind = "system"
+const RunEntryKindThinking RunEntryKind = "thinking"
+const RunEntryKindTool RunEntryKind = "tool"
+
+var enumValues_RunEntryKind = []interface{}{
+	"message",
+	"thinking",
+	"tool",
+	"system",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RunEntryKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_RunEntryKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_RunEntryKind, v)
+	}
+	*j = RunEntryKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RunEntry) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in RunEntry: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in RunEntry: required")
+	}
+	if _, ok := raw["seq"]; raw != nil && !ok {
+		return fmt.Errorf("field seq in RunEntry: required")
+	}
+	type Plain RunEntry
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Content != nil && utf8.RuneCountInString(string(*plain.Content)) > 8192 {
+		return fmt.Errorf("field %s length: must be <= %d", "content", 8192)
+	}
+	if plain.DurationMS != nil && 0 > *plain.DurationMS {
+		return fmt.Errorf("field %s: must be >= %v", "duration_ms", 0)
+	}
+	if plain.Input != nil && utf8.RuneCountInString(string(*plain.Input)) > 4096 {
+		return fmt.Errorf("field %s length: must be <= %d", "input", 4096)
+	}
+	if plain.Output != nil && utf8.RuneCountInString(string(*plain.Output)) > 4096 {
+		return fmt.Errorf("field %s length: must be <= %d", "output", 4096)
+	}
+	if 1 > plain.Seq {
+		return fmt.Errorf("field %s: must be >= %v", "seq", 1)
+	}
+	if plain.Summary != nil && utf8.RuneCountInString(string(*plain.Summary)) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "summary", 1000)
+	}
+	*j = RunEntry(plain)
+	return nil
+}
+
+// Subagent run id (ar_ + ULID, at_agent_runs.id), generated by the console:
+// session.archive, session.archived and /nodes/runs/{run_id}/transcript.
+type RunID string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RunID) UnmarshalJSON(value []byte) error {
+	type Plain RunID
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^ar_[0-9A-Za-z]{10,40}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^ar_[0-9A-Za-z]{10,40}$`)
+	}
+	*j = RunID(plain)
+	return nil
+}
+
 type Runtime string
 
 const RuntimeAntigravity Runtime = "antigravity"
@@ -9236,6 +9427,144 @@ func (j *ServerGitAccessResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Archive a subagent run conversation (feature run_entries, protocol.md §4.13).
+// The console sends it when the run reaches a terminal state, on the session lane
+// before that session session.close. The daemon writes the session entry buffer
+// (or, when the buffer is gone, the runtime transcript read by its Transcriber) as
+// gzip JSONL, one RunEntry per line, uploads it with PUT
+// /nodes/runs/{run_id}/transcript and answers session.archived. Keyed by the
+// envelope id: a run archived again after a rework gets a new command, a resent
+// one stays deduplicated.
+type SessionArchive struct {
+	// When the console deletes the archive (informational).
+	ExpiresAt *time.Time `json:"expires_at,omitempty,omitzero"`
+
+	// RunID corresponds to the JSON schema field "run_id".
+	RunID RunID `json:"run_id"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionArchive) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["run_id"]; raw != nil && !ok {
+		return fmt.Errorf("field run_id in SessionArchive: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in SessionArchive: required")
+	}
+	type Plain SessionArchive
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SessionArchive(plain)
+	return nil
+}
+
+// Result of session.archive: the archive is uploaded (ok) or why not (error). May
+// arrive after the session is closed; one per session.archive, so a run archived
+// again answers again (the console only logs failures, a repeat is harmless).
+type SessionArchived struct {
+	// Entries in the archive (ok).
+	Entries *int `json:"entries,omitempty,omitzero"`
+
+	// Error corresponds to the JSON schema field "error".
+	Error *string `json:"error,omitempty,omitzero"`
+
+	// Ok corresponds to the JSON schema field "ok".
+	Ok bool `json:"ok"`
+
+	// RunID corresponds to the JSON schema field "run_id".
+	RunID RunID `json:"run_id"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// Hex sha256 of the uploaded gzip (ok).
+	SHA256 *string `json:"sha256,omitempty,omitzero"`
+
+	// Uploaded gzip bytes (ok).
+	Size *int `json:"size,omitempty,omitzero"`
+
+	// buffer: the live entry buffer; transcript: read back from the runtime
+	// transcript.
+	Source *SessionArchivedSource `json:"source,omitempty,omitzero"`
+}
+
+type SessionArchivedSource string
+
+const SessionArchivedSourceBuffer SessionArchivedSource = "buffer"
+const SessionArchivedSourceTranscript SessionArchivedSource = "transcript"
+
+var enumValues_SessionArchivedSource = []interface{}{
+	"buffer",
+	"transcript",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionArchivedSource) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_SessionArchivedSource {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_SessionArchivedSource, v)
+	}
+	*j = SessionArchivedSource(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionArchived) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["ok"]; raw != nil && !ok {
+		return fmt.Errorf("field ok in SessionArchived: required")
+	}
+	if _, ok := raw["run_id"]; raw != nil && !ok {
+		return fmt.Errorf("field run_id in SessionArchived: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in SessionArchived: required")
+	}
+	type Plain SessionArchived
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Entries != nil && 0 > *plain.Entries {
+		return fmt.Errorf("field %s: must be >= %v", "entries", 0)
+	}
+	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "error", 2000)
+	}
+	if plain.SHA256 != nil {
+		if matched, _ := regexp.MatchString(`^[0-9a-f]{64}$`, string(*plain.SHA256)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "SHA256", `^[0-9a-f]{64}$`)
+		}
+	}
+	if plain.Size != nil && 1 > *plain.Size {
+		return fmt.Errorf("field %s: must be >= %v", "size", 1)
+	}
+	*j = SessionArchived(plain)
+	return nil
+}
+
 // Close a session.
 type SessionClose struct {
 	// Also delete the local session record (SDK transcript is kept 7 days).
@@ -9671,8 +10000,56 @@ func (j *SessionDigest) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Unreliable conversation entries of a subagent run session (feature run_entries,
+// protocol.md §4.13); not stored, like stream.delta. snapshot=true is the whole
+// buffered table, sent when session.watch turns on; snapshot=false carries new or
+// updated entries (a tool entry replaces the one with the same tool_use_id).
+type SessionEntries struct {
+	// Entries corresponds to the JSON schema field "entries".
+	Entries []RunEntry `json:"entries"`
+
+	// OpenGen corresponds to the JSON schema field "open_gen".
+	OpenGen *OpenGen `json:"open_gen,omitempty,omitzero"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// true: entries is the whole buffer (replace what you hold); false: entries to
+	// append or update by seq / tool_use_id.
+	Snapshot bool `json:"snapshot"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionEntries) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["entries"]; raw != nil && !ok {
+		return fmt.Errorf("field entries in SessionEntries: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in SessionEntries: required")
+	}
+	if _, ok := raw["snapshot"]; raw != nil && !ok {
+		return fmt.Errorf("field snapshot in SessionEntries: required")
+	}
+	type Plain SessionEntries
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Entries) > 500 {
+		return fmt.Errorf("field %s length: must be <= %d", "entries", 500)
+	}
+	*j = SessionEntries(plain)
+	return nil
+}
+
 // Session activity event; which fields are present depends on kind (protocol.md
-// 4.8).
+// 4.8). When welcome.features contains run_entries, the daemon leaves input,
+// output and thinking text out of session.event: the conversation of a run goes in
+// session.entries instead.
 type SessionEvent struct {
 	// subagent.
 	AgentType *string `json:"agent_type,omitempty,omitzero"`
@@ -10491,6 +10868,11 @@ type SessionOpen struct {
 
 	// null on first open.
 	Resume *ResumeRef `json:"resume,omitempty,omitzero"`
+
+	// The session runs a subagent run: the daemon keeps a ring buffer of its RunEntry
+	// lines for session.entries and session.archive (feature run_entries). Older
+	// daemons ignore it.
+	Run *bool `json:"run,omitempty,omitzero"`
 
 	// Runtime corresponds to the JSON schema field "runtime".
 	Runtime Runtime `json:"runtime"`

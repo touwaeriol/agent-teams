@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/session.archive.json",
+  "title": "SessionArchive",
+  "description": "Archive a subagent run conversation (feature run_entries, protocol.md §4.13). The console sends it when the run reaches a terminal state, on the session lane before that session session.close. The daemon writes the session entry buffer (or, when the buffer is gone, the runtime transcript read by its Transcriber) as gzip JSONL, one RunEntry per line, uploads it with PUT /nodes/runs/{run_id}/transcript and answers session.archived. Keyed by the envelope id: a run archived again after a rework gets a new command, a resent one stays deduplicated.",
+  "x-direction": "console_to_node",
+  "x-key": [
+    "id"
+  ],
+  "x-reliable": true,
+  "type": "object",
+  "required": [
+    "run_id",
+    "session_id"
+  ],
+  "properties": {
+    "run_id": {
+      "$ref": "common.json#/$defs/RunId"
+    },
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "expires_at": {
+      "description": "When the console deletes the archive (informational).",
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  }
+}

@@ -27,7 +27,6 @@
 | `thread` | `{thread: ThreadView}`，删除时 `{deleted: {id, no}}` | 讨论串新建 / 状态 / PR / 计数变化 / 删除 |
 | `main_task` | `{thread_no, main_tasks: MainTaskView[]}` | 计划变化、自动打勾 |
 | `agent_run` | `{thread_id, handle, status, run_id}` | 子代理 run 状态变化（#119，[subagents.md](subagents.md) §5）：网页据此失效 run 列表和详情查询；结果消息本身走 `message` |
-| `agent_run_entry` | `{thread_id, handle, run_id, entry_id, kind}` | 子代理对话流多了一条，或工具调用补齐了结果（#141，`at_agent_run_entries`）：网页据此刷新这个 run 的详情（`entries`） |
 | `task` | `{thread_no, task: TaskView, counts: ThreadCounts}` | 历史：#119 删除任务机制前的小任务变化（不再发出）；`counts` 是变化后讨论串的计数（含 `tasks_open`），网页据此更新列表里的讨论串，不用等 `thread` 事件 |
 | `question` | `{thread_no?, question: QuestionView}` | 提问 / 审批新建、答复、取消 |
 | `mail` | `{thread_no, mail: MailView}` | 员工间留言 |
@@ -53,6 +52,9 @@
 ### 1.3 只在需要时的实时输出
 
 `GET /api/sessions/{sid}/stream`：SSE，逐字输出（`delta`），用于讨论串里“看实时输出”。打开时控制台向节点发 `session.watch on`，所有观看者断开 30 s 后 `off`。不落库、不补发。
+
+- `event: delta`，`data: {"text": "…"}`：逐字输出（`stream.delta`）。
+- `event: entries`，`data: {"snapshot": bool, "entries": AgentRunEntry[]}`：子代理会话的对话条目（节点 `session.entries`，protocol.md §4.13），条目形状同 `GET /api/threads/{tid}/agents/{handle}` 的 `entries`，`id` = 节点的 `seq`，`created_at` = `at`。`snapshot: true` 是整表（最多 500 条，替换前端手里的）；`false` 是新增或更新的条目（同 `id` 或同 `tool_use_id` 的替换旧的，工具结束时用它补上 `ok`、`duration_ms`、`output`）。控制台只在会话有人看期间（含最后一人离开后的 30 s）在内存里留最新的条目表，新观看者连上时有表就先收到一帧 `snapshot: true`；节点重连或会话重新打开时，控制台对有人看的会话再发一次 `session.watch on`，节点随后发快照。
 
 ## 2. 视图对象
 
@@ -277,7 +279,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/threads/{tid}/agents?status=&group=` | → `{items: AgentRunView[]}`，按 handle 顺序；`status` 可多值 |
-| GET | `/api/threads/{tid}/agents/{handle}` | → `AgentRunDetail`（`AgentRunView` + 指令、仓库和 base sha、inputs、`output_tail`）；会话流用现有 `GET /api/sessions/{sid}/stream` |
+| GET | `/api/threads/{tid}/agents/{handle}` | → `AgentRunDetail`（`AgentRunView` + 指令、仓库和 base sha、inputs、`output_tail`、`entries` 和 `entries_source`）；`entries` 是 run 的对话（最近 500 条，旧的在前）：有未过期的归档（`transcript_key`）就从对象存储读，`entries_source = archive`，`id` 是节点的 `seq`；否则（#165 之前的 run、没配对象存储、旧守护进程、归档已过期或读不出来）从指令、发给它的消息、活动和结果拼，`entries_source = legacy`，`id` 为负。读归档失败不报错；会话流用现有 `GET /api/sessions/{sid}/stream` |
 | POST | `/api/threads/{tid}/agents/{handle}/message` | `{content (1–50000 字), attachments?: string[]}` → 202 `AgentRunView`。以用户身份给 run 发消息，同时抄送组长（“[用户 → a17] …”）；已完成的 run 会重开会话接着做 |
 | POST | `/api/threads/{tid}/agents/{handle}/cancel` | `{reason?}` → `AgentRunView`。取消 run（网页 ConfirmAction），通知组长，`error_kind = cancelled_by_user` |
 
@@ -345,6 +347,7 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/nodes/attachments/{id}/url` | 节点投递附件前现取下载地址（session.send 只带附件引用，地址不进可重放的节点命令）：→ `{size, sha256, name, content_type, url?, expires_at?}`，`url` 是 15 分钟有效的预签名 GET；#58 之前字节还在库里的附件没有 `url`，节点退回 `GET /nodes/attachments/{id}`（流式输出字节）。只能取本节点所属用户的项目附件；算一次使用。过期 410 `attachment_expired`，不存在 404，没配对象存储 503 |
+| PUT | `/nodes/runs/{run_id}/transcript` | 子代理 run 结束时节点上传它的对话归档（protocol.md §4.13，收到 `session.archive` 后）：body 是 gzip 的 JSONL（每行一个 `RunEntry`），`X-Content-SHA256` = body 的 sha256，最大 32 MB。只接受这个 run 当前所在的节点（别的节点、不存在的 run 404），摘要不符 400，过大 413，没配对象存储 503；成功 204。写到 `projects/<pid>/runs/<run_id>/entries.jsonl.gz`（同一 run 再传覆盖），`at_agent_runs.transcript_key` / `transcript_expires_at` = 现在 + 30 天 |
 
 ### 3.6 NewProject 与 ProjectSettings
 

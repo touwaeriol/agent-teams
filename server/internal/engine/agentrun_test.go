@@ -32,6 +32,7 @@ type fakeRunSessions struct {
 	briefs    []string         // first message of each open
 	opened    []string         // handles
 	delivered []string         // handle: text
+	kinds     []string         // session.send kind of each delivered
 	closed    []string         // handle: reason
 }
 
@@ -57,7 +58,7 @@ func (f *fakeRunSessions) DeliverToRun(_ context.Context, _ *core.Tx, run core.A
 	if f.sendNone {
 		return core.Message{}, &orchestrator.NoNodeError{Reason: "没有可用的节点"}
 	}
-	f.delivered = append(f.delivered, run.Handle+": "+d.Text)
+	f.delivered, f.kinds = append(f.delivered, run.Handle+": "+d.Text), append(f.kinds, d.Kind)
 	return core.Message{}, nil
 }
 
@@ -74,6 +75,8 @@ func (f *fakeRunSessions) CloseRunSession(ctx context.Context, tx *core.Tx, run 
 	}
 	return core.CloseSession(ctx, tx, s.ID, reason)
 }
+
+func (f *fakeRunSessions) ArchiveRun(context.Context, *core.Tx, core.AgentRun) error { return nil }
 
 func (f *fakeRunSessions) FlushRun(context.Context, *core.Tx, core.AgentRun) (bool, error) {
 	return false, nil
@@ -403,8 +406,8 @@ func TestRunReworkDeliversAgain(t *testing.T) {
 	if r.Status != core.RunRunning || r.DeliveredAt != nil || !r.TimeoutAt.After(*before.TimeoutAt) {
 		t.Fatalf("after rework: %s delivered %v timeout %v (was %v)", r.Status, r.DeliveredAt, r.TimeoutAt, before.TimeoutAt)
 	}
-	if got := rt.runs.list(&rt.runs.delivered); len(got) != 1 || got[0] != "a1: 边界情况没处理" {
-		t.Fatalf("delivered to the run %v", got)
+	if got, kinds := rt.runs.list(&rt.runs.delivered), rt.runs.list(&rt.runs.kinds); len(got) != 1 || got[0] != "a1: 边界情况没处理" || kinds[0] != "user" {
+		t.Fatalf("delivered to the run %v (kinds %v)", got, kinds)
 	}
 	rt.lead.expectSend("[用户 → a1] 边界情况没处理")
 	rt.handIn(t, "a1", "第二版")

@@ -5,8 +5,10 @@ import {
   followAfterScroll,
   formatToolDuration,
   isLongText,
+  mergeStreamEntries,
   parseToolText,
   resolveEntries,
+  showsLegacyNotice,
   streamRemainder,
   summaryEntry,
   synthesizeEntries,
@@ -166,7 +168,75 @@ describe("synthesizeEntries", () => {
 
   it("prefers the server's entries", () => {
     const saved = [entry({ content: "from server" })];
-    expect(resolveEntries({ ...detail(), entries: saved } as AgentRunDetail)).toEqual({ entries: saved, synthesized: false });
+    expect(resolveEntries({ ...detail(), entries: saved } as AgentRunDetail)).toEqual({ entries: saved, synthesized: false, source: "detail" });
     expect(resolveEntries(detail()).synthesized).toBe(true);
+  });
+});
+
+describe("stream entries", () => {
+  const e = (id: number, x: Partial<AgentRunEntry> = {}) => entry({ id, content: `#${id}`, ...x });
+
+  it("a snapshot replaces the list, increments merge by id in id order", () => {
+    let list = mergeStreamEntries(null, { snapshot: true, entries: [e(1), e(2)] });
+    expect(list.map((x) => x.id)).toEqual([1, 2]);
+    list = mergeStreamEntries(list, { snapshot: false, entries: [e(4), e(3), e(2, { content: "edited" })] });
+    expect(list.map((x) => [x.id, x.content])).toEqual([
+      [1, "#1"],
+      [2, "edited"],
+      [3, "#3"],
+      [4, "#4"],
+    ]);
+    expect(mergeStreamEntries(list, { snapshot: true, entries: [e(9)] }).map((x) => x.id)).toEqual([9]);
+  });
+
+  it("a finished tool call replaces its started row by tool_use_id, keeping its place", () => {
+    const started = e(2, { kind: "tool", tool: "Bash", tool_use_id: "tu_1", ok: undefined });
+    let list = mergeStreamEntries(null, { snapshot: true, entries: [e(1), started, e(3)] });
+    list = mergeStreamEntries(list, { snapshot: false, entries: [e(5, { kind: "tool", tool: "Bash", tool_use_id: "tu_1", ok: true, duration_ms: 1200 })] });
+    expect(list.map((x) => x.id)).toEqual([1, 2, 3]);
+    expect(list[1]).toMatchObject({ ok: true, duration_ms: 1200, tool_use_id: "tu_1" });
+    // a message never matches a tool by tool_use_id
+    list = mergeStreamEntries(list, { snapshot: false, entries: [e(6, { tool_use_id: "tu_1" })] });
+    expect(list.map((x) => x.id)).toEqual([1, 2, 3, 6]);
+  });
+
+  it("does not mutate the previous list", () => {
+    const prev = mergeStreamEntries(null, { snapshot: true, entries: [e(1)] });
+    mergeStreamEntries(prev, { snapshot: false, entries: [e(2)] });
+    expect(prev.map((x) => x.id)).toEqual([1]);
+  });
+
+  it("prefers the stream while it has entries, else the detail, else synthesizes", () => {
+    const live = [e(1, { content: "live" })];
+    const saved = [e(1, { content: "saved" })];
+    const running = detail({ status: "running", entries: saved });
+    expect(resolveEntries(running, [], live)).toEqual({ entries: live, synthesized: false, source: "stream" });
+    // nothing streamed yet (or an empty snapshot / an older node): the detail's entries, no blank pane
+    expect(resolveEntries(running, [], null).source).toBe("detail");
+    expect(resolveEntries(running, [], []).entries).toEqual(saved);
+    expect(resolveEntries(detail({ status: "running" }), [], null).source).toBe("synthesized");
+  });
+
+  it("after the end keeps the stream until the archive is in", () => {
+    const live = [e(1, { content: "live" })];
+    const saved = [e(1, { content: "archived" })];
+    expect(resolveEntries({ ...detail({ entries: saved }), entries_source: "archive" }, [], live).entries).toEqual(saved);
+    expect(resolveEntries({ ...detail({ entries: saved }), entries_source: "legacy" }, [], live).source).toBe("stream");
+    expect(resolveEntries(detail({ entries: saved }), [], live).source).toBe("stream");
+  });
+
+  it("shows the legacy notice only for a finished run read from the legacy fields", () => {
+    expect(showsLegacyNotice({ status: "completed", entries_source: "legacy", finished_at: null }, "detail")).toBe(true);
+    expect(showsLegacyNotice({ status: "failed", entries_source: "legacy", finished_at: null }, "synthesized")).toBe(true);
+    expect(showsLegacyNotice({ status: "completed", entries_source: "legacy", finished_at: null }, "stream")).toBe(false);
+    expect(showsLegacyNotice({ status: "completed", entries_source: "archive", finished_at: null }, "detail")).toBe(false);
+    expect(showsLegacyNotice({ status: "running", entries_source: "legacy", finished_at: null }, "detail")).toBe(false);
+  });
+
+  it("waits two minutes after the run ends before the legacy notice (the archive may still be uploading)", () => {
+    const run = { status: "completed", entries_source: "legacy", finished_at: "2026-12-07T10:00:00Z" } as const;
+    const at = (s: string) => Date.parse(`2026-12-07T10:${s}Z`);
+    expect(showsLegacyNotice(run, "detail", at("01:59"))).toBe(false);
+    expect(showsLegacyNotice(run, "detail", at("02:00"))).toBe(true);
   });
 });

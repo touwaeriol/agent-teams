@@ -28,6 +28,10 @@
     "employee": {
       "$ref": "#/$defs/EmployeeRef"
     },
+    "run": {
+      "description": "The session runs a subagent run: the daemon keeps a ring buffer of its RunEntry lines for session.entries and session.archive (feature run_entries). Older daemons ignore it.",
+      "type": "boolean"
+    },
     "runtime": {
       "$ref": "common.json#/$defs/Runtime"
     },
@@ -790,6 +794,17 @@
         },
         "text": {
           "type": "string"
+        },
+        "kind": {
+          "description": "What the message is, as session.send kind (the run conversation shows a task or mail as the lead's, a system one as the platform's); absent = system.",
+          "type": "string",
+          "enum": [
+            "user",
+            "task",
+            "mail",
+            "answer",
+            "system"
+          ]
         },
         "images": {
           "description": "Images to deliver with the text (at most 8), as session.send images (daemons without attachments_v2).",

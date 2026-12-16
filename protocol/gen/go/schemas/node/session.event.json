@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/node/session.event.json",
   "title": "SessionEvent",
-  "description": "Session activity event; which fields are present depends on kind (protocol.md 4.8).",
+  "description": "Session activity event; which fields are present depends on kind (protocol.md 4.8). When welcome.features contains run_entries, the daemon leaves input, output and thinking text out of session.event: the conversation of a run goes in session.entries instead.",
   "x-direction": "node_to_console",
   "x-key": [
     "session_id",

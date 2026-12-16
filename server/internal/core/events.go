@@ -32,8 +32,6 @@ const (
 	EvContext         = "context"   // a session's context breakdown changed or a refresh failed (protocol.md §4.10)
 	EvSchedule        = "schedule"  // a schedule was created, changed, ended or deleted (the page refetches its list)
 	EvAgentRun        = "agent_run" // a sub-agent run was spawned or changed status ({thread_id, handle, status})
-	// EvAgentRunEntry: a run's conversation got an entry or a tool call's outcome ({thread_id, handle, run_id, entry_id, kind}).
-	EvAgentRunEntry = "agent_run_entry"
 	// EvConversationModel: the model state of a conversation's lead or coordinator changed (a
 	// switch saved, answered, waiting, done or failed; {conversation_id}, #143).
 	EvConversationModel = "conversation_model"

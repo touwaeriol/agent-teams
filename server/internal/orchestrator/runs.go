@@ -5,11 +5,13 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -55,16 +57,19 @@ func (o *Orchestrator) DeliverToRun(ctx context.Context, tx *core.Tx, run core.A
 type runEngineCall struct{}
 
 // runStop is how a run's session stops for the run engine's reason: the session.interrupt and
-// session.close reasons the protocol has for it.
+// session.close reasons the protocol has for it, and whether the run ends with it (its entries
+// are archived between the interrupt and the close).
 type runStop struct {
 	interrupt protocol.SessionInterruptReason
 	close     protocol.SessionCloseReason
+	final     bool
 }
 
 var runStops = map[string]runStop{
-	string(protocol.AgentErrorKindCancelledByLead): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved},
-	string(protocol.AgentErrorKindCancelledByUser): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved},
-	string(protocol.AgentErrorKindThreadEnded):     {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonThreadDone},
+	string(protocol.AgentErrorKindCancelledByLead): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved, true},
+	string(protocol.AgentErrorKindCancelledByUser): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved, true},
+	string(protocol.AgentErrorKindThreadEnded):     {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonThreadDone, true},
+	string(protocol.AgentErrorKindTimeout):         {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonEmployeeRemoved, true},
 }
 
 // stopOf maps a run engine reason (an error kind: cancelled_by_*, thread_ended, timeout…).
@@ -72,7 +77,7 @@ func stopOf(reason string) runStop {
 	if st, ok := runStops[reason]; ok {
 		return st
 	}
-	return runStop{protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonEmployeeRemoved}
+	return runStop{protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonEmployeeRemoved, false}
 }
 
 // CloseRunSession interrupts the run's turn, then closes its session (cancel, timeout, thread
@@ -90,7 +95,44 @@ func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run cor
 	if err := o.Interrupt(ctx, tx, run.Subject(), string(st.interrupt)); err != nil {
 		return err
 	}
+	if st.final {
+		if err := o.archiveRun(ctx, tx, run, s); err != nil {
+			return err
+		}
+	}
 	return o.closeAll(ctx, tx, []core.AgentSession{s}, string(st.close))
+}
+
+// ArchiveRun asks the node of the run's live session to archive its entries (the run has ended
+// with its session still open: completed, failed); nothing without one.
+func (o *Orchestrator) ArchiveRun(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	s, err := core.LiveSession(ctx, tx, run.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return o.archiveRun(ctx, tx, run, s)
+}
+
+// archiveRun queues session.archive for the run's session s, before anything closes it (the node
+// drops the entries with the session): only with an object store and a daemon with run_entries,
+// else the run keeps its pieced-together conversation. Not tied to the session (no SessionID), so
+// its close does not supersede it; keyed by envelope id, so a reworked run's next end archives again.
+func (o *Orchestrator) archiveRun(ctx context.Context, tx *core.Tx, run core.AgentRun, s core.AgentSession) error {
+	if s.NodeID == nil || !o.core.Blobs.Configured() {
+		return nil
+	}
+	ok, err := core.NodeHasFeature(ctx, tx, *s.NodeID, nodegw.FeatureRunEntries)
+	if err != nil || !ok {
+		return err
+	}
+	expires := time.Now().Add(core.RunTranscriptTTL).UTC()
+	body := protocol.SessionArchive{RunID: protocol.RunID(run.ID), SessionID: protocol.SessionID(s.ID), ExpiresAt: &expires}
+	_, err = o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionArchive, Body: body,
+		Meta: map[string]any{"run_id": run.ID}})
+	return err
 }
 
 // FlushRun sends the oldest message held for the run while its turn ran (deliverRun): the

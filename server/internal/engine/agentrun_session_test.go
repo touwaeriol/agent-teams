@@ -8,6 +8,7 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -31,8 +32,14 @@ var runFeatures = []string{"sessions", "git_worktree", "cred_helper", "file_down
 
 func startRunTeam(t *testing.T) *runTeam {
 	t.Helper()
+	return startRunTeamWith(t, runFeatures, nil)
+}
+
+// startRunTeamWith is startRunTeam with the node's hello.features and a tune of the engine.
+func startRunTeamWith(t *testing.T, features []string, tune func(*engine.Engine)) *runTeam {
+	t.Helper()
 	_, ghSrv := newFakeGitHub(t)
-	w := newWorld(t, ghSrv)
+	w := newWorldWith(t, ghSrv, tune)
 	b := w.signUp("runs@example.com")
 	rt := &runTeam{w: w, b: b}
 	var node nodeCreated
@@ -44,7 +51,7 @@ func startRunTeam(t *testing.T) *runTeam {
 	var project struct{ ID string }
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
 	rt.projectID = project.ID
-	rt.n = w.connect(node.Token, nodetest.Options{Features: runFeatures})
+	rt.n = w.connect(node.Token, nodetest.Options{Features: features})
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Runs", "brief": "子代理"}, &rt.thread)
 	rt.lead, _ = expectOpen(t, w, rt.n, "lead-1")
 	answerPrepares(t, w, rt.n)

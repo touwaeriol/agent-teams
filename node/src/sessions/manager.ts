@@ -10,6 +10,7 @@ import type { Logger } from "../util/log.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { loadImages, removeImages, type ImageFetcher, type LoadedImage } from "./images.js";
 import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp } from "./attachments.js";
+import type { ArchiveSource } from "./entries.js";
 import { Session, type Cut, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
 import { codexMode } from "./codex/mode.js";
@@ -47,6 +48,8 @@ export interface ManagerDeps {
   onTurnEnd?: (s: { id: string; gen: number; spec: SessionOpen; absCwd: string }) => void;
   /** The console takes session.context (welcome.features has context_detail). */
   contextDetail?: () => boolean;
+  /** The console takes session.entries (welcome.features has run_entries). */
+  runEntries?: () => boolean;
   /** Git jobs running now (a drain waits for them). */
   gitRunning?: () => number;
   /** Called whenever a session's driver stops (closed, parked, crashed): per-driver secrets such as the SSH key are dropped. */
@@ -174,6 +177,7 @@ export class SessionManager implements SessionHost {
     if (existing?.deferred && existing.gen === spec.open_gen) return [];
     if (existing) await this.stop(existing, "process_restarted");
     const session = new Session(structuredClone(spec), this);
+    if (existing) session.continueFrom(existing);
     session.taskAnchor = spec.anchor ?? ""; // the task the employee holds; a first_message anchor replaces it
     if (this.draining) return this.defer(session);
     return this.start(session);
@@ -315,7 +319,7 @@ export class SessionManager implements SessionHost {
     s.released = true;
     this.persist(s);
     const first = s.spec.first_message;
-    const queue = [...(first ? [{ session_id: s.id, msg_id: first.msg_id, text: first.text, kind: "system" as const, ...(first.images ? { images: first.images } : {}), ...(first.attachments ? { attachments: first.attachments } : {}), ...(first.anchor !== undefined ? { anchor: first.anchor } : {}) }] : []), ...s.held.splice(0)];
+    const queue = [...(first ? [{ session_id: s.id, msg_id: first.msg_id, text: first.text, kind: first.kind ?? "system", ...(first.images ? { images: first.images } : {}), ...(first.attachments ? { attachments: first.attachments } : {}), ...(first.anchor !== undefined ? { anchor: first.anchor } : {}) }] : []), ...s.held.splice(0)];
     void this.deliverQueued(s, queue);
     return [];
   }
@@ -387,6 +391,7 @@ export class SessionManager implements SessionHost {
     s.sends++;
     if (body.anchor !== undefined) this.setAnchor(s, body.anchor);
     if (await this.alreadyDelivered(s, body.msg_id)) return [delivered(s, body.msg_id)];
+    s.said(body);
     // Downloads (up to 200 MB each, minutes) come before the runtime is started: the session may be
     // parked meanwhile (idle timeout, max_active_sessions) without losing the message.
     const fetched = await this.fetchAttachments(s, body);
@@ -659,10 +664,24 @@ export class SessionManager implements SessionHost {
     return this.d.contextDetail?.() ?? false;
   }
 
+  runEntriesOn(): boolean {
+    return this.d.runEntries?.() ?? false;
+  }
+
   watch(body: SessionWatch): Reply[] {
-    const s = this.sessions.get(body.session_id);
-    if (s) s.watching = body.on;
+    this.sessions.get(body.session_id)?.watch(body.on);
     return [];
+  }
+
+  /**
+   * What session.archive reads: the live session's entry buffer (a copy) and spec, else the spec
+   * of its persisted record (closed, or gone with a restart); null when this node never had it.
+   */
+  archiveSource(id: string): ArchiveSource | null {
+    const s = this.sessions.get(id);
+    const spec = s?.spec ?? readJsonFile<SessionRecord | null>(this.recordPath(id), null)?.spec;
+    if (!spec) return null;
+    return { entries: s?.entries?.all() ?? [], partial: !s?.entries || s.entries.partial, spec };
   }
 
   drain(): void {
@@ -881,6 +900,7 @@ export class SessionManager implements SessionHost {
       s.state = "parked";
       s.released = rec.released;
       s.checkTranscript = true;
+      if (s.entries) s.entries.partial = true;
       s.taskAnchor = rec.anchor ?? "";
       s.pdfBudget = rec.pdf_budget ?? null;
       s.deferred = !!rec.deferred;
