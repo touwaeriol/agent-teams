@@ -96,6 +96,30 @@ func TestRunEntriesRecordConversation(t *testing.T) {
 	}
 }
 
+// TestRunEntriesToolOutputWithNUL: a tool's output with NUL bytes (a Bash command printing binary)
+// and broken UTF-8 is stored cleaned instead of failing the event forever (PostgreSQL text refuses
+// 0x00, SQLSTATE 22021), and the link keeps going: the next event is handled too.
+func TestRunEntriesToolOutputWithNUL(t *testing.T) {
+	rt := startRunTeam(t)
+	_, a1, _ := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "看日志", ReadOnly: true})
+	a1.event("tool_started", func(ev *protocol.SessionEvent) {
+		ev.Tool, ev.Category, ev.ToolUseID, ev.Summary, ev.Input = ptr("Bash"), ptr("shell"), ptr("tu1"), ptr("cat"), ptr("cat a\x00.bin")
+	})
+	ok, ms := true, 3
+	a1.event("tool_ended", func(ev *protocol.SessionEvent) {
+		ev.ToolUseID, ev.Ok, ev.DurationMS, ev.Output = ptr("tu1"), &ok, &ms, ptr("ab\x00\x00c\x00 中\xe6")
+	})
+	a1.event("thinking", func(ev *protocol.SessionEvent) { ev.Text = ptr("接着看") })
+	want := strings.Join([]string{
+		"message/lead/lead-1: 看日志",
+		"tool/Bash/shell: cat | cat a.bin => abc 中\uFFFD ok",
+		"thinking/assistant/a1: 接着看",
+	}, "\n")
+	if got := entryLines(rt.runEntries(t, "a1")); got != want {
+		t.Fatalf("entries:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestRunEntriesForOlderRuns: a run from before entries were kept shows its instruction, the
 // messages to it, its activity and its result instead of an empty conversation.
 func TestRunEntriesForOlderRuns(t *testing.T) {

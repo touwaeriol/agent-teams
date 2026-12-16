@@ -92,7 +92,7 @@ func (g *Gateway) RecordUpgrade(ctx context.Context, nodeID string, m *protocol.
 		}
 		st.Phase, st.UpdatedAt, st.Error, st.ActiveTurns = phase, now, "", 0
 		if m.Error != nil {
-			st.Error = truncate(*m.Error, 1000)
+			st.Error = truncateUTF8(*m.Error, 1000)
 		}
 		if m.ActiveTurns != nil {
 			st.ActiveTurns = *m.ActiveTurns
