@@ -119,6 +119,7 @@ describe("run duration, timeout warning, timeline folding and transcript", () =>
     const detail: AgentRunDetailView = {
       ...makeRun("a4", "completed", { finished_at: "2026-12-06T10:20:00Z" }),
       entries: null,
+      entries_source: "legacy",
       instruction: "重写办公室页面",
       inputs: {},
       repos: null,
@@ -460,6 +461,7 @@ describe("Office.vue big office, machine room and session pane", () => {
   const entry = (id: number, e: Partial<AgentRunEntryView>): AgentRunEntryView => ({ id, kind: "message" as const, role: "assistant", author: "a1", content: "", created_at: "2026-12-06T10:00:00Z", ...e });
   const detail = (r: AgentRunView): AgentRunDetailView => ({
     ...r,
+    entries_source: "archive",
     instruction: "按原型实现办公室",
     inputs: {},
     repos: null,

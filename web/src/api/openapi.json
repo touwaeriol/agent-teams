@@ -584,6 +584,13 @@
               "null"
             ]
           },
+          "entries_source": {
+            "enum": [
+              "archive",
+              "legacy"
+            ],
+            "type": "string"
+          },
           "error_kind": {
             "type": "string"
           },
@@ -731,6 +738,7 @@
           "output_tail",
           "timeline",
           "entries",
+          "entries_source",
           "id",
           "thread_id",
           "thread_no",

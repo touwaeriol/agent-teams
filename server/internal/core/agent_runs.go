@@ -120,6 +120,10 @@ type AgentRun struct {
 	Progress     string
 	Usage        json.RawMessage
 	WaitID       string // the wait_agents set holding its result back (00810); '' = none
+	// TranscriptKey is the object of its archived conversation (01000), kept until
+	// TranscriptExpiresAt (blobgc then deletes it and clears both).
+	TranscriptKey       *string
+	TranscriptExpiresAt *time.Time
 	// AvoidNode is never stored: a node the session layer must not (re)open the run on (out of quota).
 	AvoidNode  string `gorm:"-"`
 	CreatedAt  time.Time
@@ -149,6 +153,14 @@ type NewAgentRun struct {
 	GroupTag                    string
 	TimeoutMin                  int    // 0 = 120
 	BranchPrefix                string // thread/<no>/agent/: the branch is BranchPrefix + handle unless ReadOnly
+}
+
+// EmitAgentRun tells the pages that the run changed (agent_run: its status moved, it was warned,
+// its conversation was archived); they refetch its list and detail.
+func (tx *Tx) EmitAgentRun(ctx context.Context, run AgentRun) error {
+	_, err := tx.Emit(ctx, run.ProjectID, &run.ThreadID, EvAgentRun, "",
+		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
+	return err
 }
 
 func agentRuns(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Table("at_agent_runs") }

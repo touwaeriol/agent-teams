@@ -47,6 +47,7 @@ p, node-token, /nodes/connect, GET
 p, node-token, /nodes/moves/:id, GET
 p, node-token, /nodes/moves/:id, PUT
 p, node-token, /nodes/transcripts/:id, PUT
+p, node-token, /nodes/runs/:run_id/transcript, PUT
 p, node-token, /nodes/v2/connect, GET
 p, node-token, /nodes/ssh, GET
 

@@ -63,14 +63,15 @@ func Reserve(ctx context.Context, q store.DB, key string) error {
 // referencedSQL tells whether a row still points at an object key ($1; $2 = its project id).
 const referencedSQL = `SELECT EXISTS (SELECT 1 FROM at_attachments WHERE project_id = $2 AND storage_key = $1)
 	OR EXISTS (SELECT 1 FROM at_shared_files WHERE project_id = $2 AND storage_key = $1)
-	OR EXISTS (SELECT 1 FROM at_shared_uploads WHERE project_id = $2 AND storage_key = $1)`
+	OR EXISTS (SELECT 1 FROM at_shared_uploads WHERE project_id = $2 AND storage_key = $1)
+	OR EXISTS (SELECT 1 FROM at_agent_runs WHERE project_id = $2 AND transcript_key = $1)`
 
 // userKeySQL tells whether an attachment row points at a users/<uid>/… key (uploaded without a
 // project; the row may since have joined one).
 const userKeySQL = `SELECT EXISTS (SELECT 1 FROM at_attachments WHERE storage_key = $1 AND storage_key LIKE 'users/%')`
 
-// Referenced reports whether a row of at_attachments, at_shared_files or at_shared_uploads still
-// points at key (keys are projects/<pid>/…, or users/<uid>/attachments/… for an attachment
+// Referenced reports whether a row of at_attachments, at_shared_files, at_shared_uploads or
+// at_agent_runs (an archived conversation) still points at key (keys are projects/<pid>/…, or users/<uid>/attachments/… for an attachment
 // uploaded without a project).
 func Referenced(ctx context.Context, q store.DB, key string) (bool, error) {
 	if strings.HasPrefix(key, "users/") {
@@ -194,7 +195,7 @@ func (w *Worker) RunOnce(ctx context.Context) (Stats, error) {
 	if !blobstore.Or(w.Blobs).Configured() {
 		return st, nil
 	}
-	steps := []func(context.Context, *Stats) error{w.expireUploads, w.expireAttachments, w.deletions, w.hashes, w.strayMultipart}
+	steps := []func(context.Context, *Stats) error{w.expireUploads, w.expireAttachments, w.expireRunTranscripts, w.deletions, w.hashes, w.strayMultipart}
 	var first error
 	for _, f := range steps {
 		if err := f(ctx, &st); err != nil && first == nil {
@@ -264,6 +265,27 @@ func (w *Worker) expireAttachments(ctx context.Context, st *Stats) error {
 		FROM due WHERE a.id = due.id RETURNING a.id),
 	q AS (INSERT INTO at_blob_deletions (key) SELECT due.storage_key FROM due JOIN done ON done.id = due.id
 		WHERE due.storage_key IS NOT NULL ON CONFLICT (key) DO UPDATE SET next_at = LEAST(at_blob_deletions.next_at, now()))
+	SELECT id FROM done`, w.now(), w.batch()).Scan(&n).Error
+	if err != nil {
+		return err
+	}
+	st.Expired += len(n)
+	return nil
+}
+
+// expireRunTranscripts ends the retention of runs' archived conversations past
+// transcript_expires_at (core.RunTranscriptTTL): both columns are cleared (the run's detail falls
+// back to its pieced-together conversation) and the object is queued for deletion.
+func (w *Worker) expireRunTranscripts(ctx context.Context, st *Stats) error {
+	var n []struct{ ID string }
+	err := store.Raw(ctx, w.DB, `WITH due AS (
+		SELECT id, transcript_key FROM at_agent_runs WHERE transcript_expires_at < $1
+		ORDER BY transcript_expires_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+	done AS (
+		UPDATE at_agent_runs r SET transcript_key = NULL, transcript_expires_at = NULL
+		FROM due WHERE r.id = due.id RETURNING r.id),
+	q AS (INSERT INTO at_blob_deletions (key) SELECT due.transcript_key FROM due JOIN done ON done.id = due.id
+		WHERE due.transcript_key IS NOT NULL ON CONFLICT (key) DO UPDATE SET next_at = LEAST(at_blob_deletions.next_at, now()))
 	SELECT id FROM done`, w.now(), w.batch()).Scan(&n).Error
 	if err != nil {
 		return err

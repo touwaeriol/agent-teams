@@ -70,6 +70,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerUploads(api, r)
 	a.registerMoves(r)
 	a.registerTranscripts(r)
+	a.registerRunTranscripts(r)
 	a.registerProjectFiles(api)
 	a.registerComposer(api)
 	a.registerContextDetail(api)

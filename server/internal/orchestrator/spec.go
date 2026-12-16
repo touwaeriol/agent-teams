@@ -158,6 +158,9 @@ type sessionInput struct {
 	// agentSpec: the node's daemon has agent_spec (#96): session.open carries the AgentSpec and,
 	// once the session's mode is recorded, no legacy block (agentOpen).
 	agentSpec bool
+	// runEntries: a run's session on a daemon with run_entries: marked run (the daemon keeps the
+	// run's entries, protocol.md §4.13).
+	runEntries bool
 }
 
 // buildOpen renders session.open for an employee.
@@ -177,6 +180,10 @@ func buildOpen(in sessionInput) (protocol.SessionOpen, error) {
 	if gitCreds && len(in.protRefs) > 0 {
 		// The platform pre-push hook refuses these (architecture.md §8.1), whatever the runtime.
 		open.Env[ProtectedRefsEnv] = strings.Join(in.protRefs, " ")
+	}
+	if in.runEntries {
+		run := true
+		open.Run = &run
 	}
 	setPrepare(&open, in.prepare)
 	// Legacy: the per-runtime block, still built for every daemon (it records the session's mode);

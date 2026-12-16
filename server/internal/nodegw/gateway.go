@@ -40,8 +40,13 @@ const (
 // MaxFrame is the frame size limit (4 MiB).
 const MaxFrame = 4 << 20
 
+// FeatureRunEntries: the daemon keeps a run session's entries, streams them as session.entries and
+// archives them on session.archive (protocol.md §4.13); with it in welcome.features it no longer
+// sends input/output/thinking in session.event.
+const FeatureRunEntries = "run_entries"
+
 // Features the console supports (welcome.features is the intersection with hello.features).
-var Features = []string{"sessions", "codex_app_server", "git_worktree", "git_sync", "cred_helper", "upgrade", "file_download", "usage", "ssh_gateway", "self_update", FeatureRuntimeStatus, FeatureContextDetail, "fs_s3_mount", "fs_external"}
+var Features = []string{"sessions", "codex_app_server", "git_worktree", "git_sync", "cred_helper", "upgrade", "file_download", "usage", "ssh_gateway", "self_update", FeatureRuntimeStatus, FeatureContextDetail, "fs_s3_mount", "fs_external", FeatureRunEntries}
 
 // Handler receives the messages of authenticated links, one at a time per link.
 type Handler interface {

@@ -230,7 +230,6 @@ describe("stream entries", () => {
     expect(showsLegacyNotice({ status: "failed", entries_source: "legacy" }, "synthesized")).toBe(true);
     expect(showsLegacyNotice({ status: "completed", entries_source: "legacy" }, "stream")).toBe(false);
     expect(showsLegacyNotice({ status: "completed", entries_source: "archive" }, "detail")).toBe(false);
-    expect(showsLegacyNotice({ status: "completed" }, "detail")).toBe(false);
     expect(showsLegacyNotice({ status: "running", entries_source: "legacy" }, "detail")).toBe(false);
   });
 });

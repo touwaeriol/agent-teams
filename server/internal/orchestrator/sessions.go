@@ -537,10 +537,16 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err != nil {
 		return err
 	}
+	runEntries := false
+	if env.emp.IsRun() {
+		if runEntries, err = core.NodeHasFeature(ctx, tx, node.ID, nodegw.FeatureRunEntries); err != nil {
+			return err
+		}
+	}
 	open, err := buildOpen(sessionInput{emp: env.emp, thread: env.thread, project: env.project, node: node, sess: sess,
 		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: env.project.HasRepos(), // the credential channel is fixed when the session opens
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
-		defaults: defaults, controls: controls, agentSpec: agent})
+		defaults: defaults, controls: controls, agentSpec: agent, runEntries: runEntries})
 	if err != nil {
 		return err
 	}

@@ -41,6 +41,9 @@ type Sessions interface {
 	OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first orchestrator.Delivery) (core.AgentSession, error)
 	DeliverToRun(ctx context.Context, tx *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error)
 	CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error
+	// ArchiveRun asks the node to archive the conversation of a run that ended with its session
+	// still open (protocol.md §4.13); CloseRunSession does it itself before closing for an end.
+	ArchiveRun(ctx context.Context, tx *core.Tx, run core.AgentRun) error
 	// FlushRun sends the oldest message DeliverToRun held back while the run was in a turn;
 	// false when none waits.
 	FlushRun(ctx context.Context, tx *core.Tx, run core.AgentRun) (bool, error)
@@ -86,7 +89,8 @@ const (
 )
 
 // set moves a run (core.SetAgentRunStatus) and tells the pages (agent_run event; the thread view
-// too when the run opens or ends, its counts.runs_open moved).
+// too when the run opens or ends, its counts.runs_open moved). A run that ends gets its
+// conversation archived from the session it still has (one closed for the end was archived first).
 func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to string, ch core.RunChange) (core.AgentRun, error) {
 	wasFinal := core.RunFinal(run.Status)
 	if run.Status == core.RunStarting && to == core.RunCompleted {
@@ -100,10 +104,14 @@ func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to str
 	if err != nil {
 		return run, err
 	}
-	_, err = tx.Emit(ctx, run.ProjectID, &run.ThreadID, core.EvAgentRun, "",
-		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
+	err = tx.EmitAgentRun(ctx, run)
 	if err != nil || wasFinal == core.RunFinal(run.Status) {
 		return run, err
+	}
+	if !wasFinal {
+		if err := e.sessions.ArchiveRun(ctx, tx, run); err != nil {
+			return run, err
+		}
 	}
 	return run, tx.EmitThread(ctx, run.ThreadID)
 }
