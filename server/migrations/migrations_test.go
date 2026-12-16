@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 990 {
+	if migrations.Latest() != 1000 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -4027,6 +4027,52 @@ func TestSSHKeysMigration(t *testing.T) {
 	if found {
 		t.Fatal("at_ssh_keys left after down")
 	}
+}
+
+// TestAgentRunTranscriptsMigration: 01000 drops at_agent_run_entries (#165) and gives runs an
+// archive key and expiry, empty for existing runs; Down drops the columns and makes the table
+// again, empty.
+func TestAgentRunTranscriptsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 990); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`)
+	mustExec(t, db, `INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`)
+	mustExec(t, db, `INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`)
+	mustExec(t, db, `INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`)
+	mustExec(t, db, `INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+		VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`)
+	mustExec(t, db, `INSERT INTO at_agent_run_entries (run_id, kind, role, content) VALUES ('r1', 'message', 'lead', 'x')`)
+	if _, err := p.UpTo(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM at_agent_run_entries`); err == nil {
+		t.Fatal("at_agent_run_entries survived up")
+	}
+	var key sql.NullString
+	var expires sql.NullTime
+	if err := db.QueryRow(`SELECT transcript_key, transcript_expires_at FROM at_agent_runs WHERE id = 'r1'`).Scan(&key, &expires); err != nil ||
+		key.Valid || expires.Valid {
+		t.Fatalf("existing run %v %v %v", key, expires, err)
+	}
+	mustExec(t, db, `UPDATE at_agent_runs SET transcript_key = 'projects/p1/runs/r1/entries.jsonl.gz', transcript_expires_at = now() WHERE id = 'r1'`)
+	if _, err := p.DownTo(ctx, 990); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT transcript_key FROM at_agent_runs`); err == nil {
+		t.Fatal("transcript_key survived down")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_agent_run_entries`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("entries after down %d %v", n, err)
+	}
+	mustExec(t, db, `INSERT INTO at_agent_run_entries (run_id, kind, tool, tool_use_id) VALUES ('r1', 'tool', 'Bash', 'tu1')`)
 }
 
 func mustExec(t *testing.T, db *sql.DB, q string) {

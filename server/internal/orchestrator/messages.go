@@ -543,9 +543,10 @@ func (o *Orchestrator) Unarchive(ctx context.Context, tx *core.Tx, t core.Thread
 }
 
 // DeleteThread removes a thread for good: its sessions are closed, then the thread and
-// everything hanging off it (employees, tasks, cards, messages) is deleted. Deliverables stay
-// in the project library without the thread link. purge queues the worktree removal: it runs
-// after the session closes are queued (so they reach the nodes first) and before the rows go.
+// everything hanging off it (employees, tasks, cards, messages, runs) is deleted; the runs'
+// archived conversations are queued for deletion. Deliverables stay in the project library
+// without the thread link. purge queues the worktree removal: it runs after the session closes
+// are queued (so they reach the nodes first) and before the rows go.
 func (o *Orchestrator) DeleteThread(ctx context.Context, tx *core.Tx, t core.Thread, purge func() error) error {
 	if err := o.endThreadWork(ctx, tx, t.ID, true); err != nil {
 		return err
@@ -558,6 +559,9 @@ func (o *Orchestrator) DeleteThread(ctx context.Context, tx *core.Tx, t core.Thr
 	}
 	tx.NotifyProjectWaiting(t.ProjectID) // its cards and its review go with it
 	if err := deleteThreadImages(ctx, tx, t); err != nil {
+		return err
+	}
+	if err := core.QueueThreadRunTranscripts(ctx, tx, t.ID); err != nil {
 		return err
 	}
 	if err := tx.Gorm(ctx).Where("id = ?", t.ID).Delete(&core.Conversation{}).Error; err != nil {

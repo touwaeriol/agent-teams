@@ -91,6 +91,12 @@ func (r *router) other(ctx context.Context, node store.Node, typ string, body an
 		}
 	case *protocol.SessionInterrupted:
 		r.e.log.Debug("session interrupted", "session_id", m.SessionID)
+	case *protocol.SessionArchived:
+		// The upload (PUT /nodes/runs/{id}/transcript) recorded the archive; a failure leaves the
+		// run its pieced-together conversation.
+		if !m.Ok {
+			r.e.log.Warn("run archive failed on the node", "node_id", node.ID, "run_id", m.RunID, "session_id", m.SessionID, "err", val(m.Error))
+		}
 	case *protocol.NodeUpgradeResult:
 		r.e.log.Info("node upgrade progress", "node_id", node.ID, "ok", m.Ok, "phase", m.Phase, "version", m.Version, "error", m.Error)
 		r.e.Gateway.RecordUpgrade(ctx, node.ID, m)
@@ -288,11 +294,6 @@ func (r *router) sessionEvent(ctx context.Context, ev *protocol.SessionEvent) er
 }
 
 func (r *router) applyEvent(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) ([]status.Observation, error) {
-	if sc.Employee.IsRun() {
-		if err := r.e.Runs.RecordEvent(ctx, tx, *sc.Employee.Run, sc.Employee.Name, ev); err != nil {
-			return nil, err
-		}
-	}
 	cause := string(ev.Kind)
 	switch ev.Kind {
 	case "turn_started":

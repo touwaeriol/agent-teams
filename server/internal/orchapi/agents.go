@@ -111,6 +111,9 @@ type AgentRunDetail struct {
 	OutputTail  string                 `json:"output_tail"`
 	Timeline    []AgentRunTimelineItem `json:"timeline"`
 	Entries     []AgentRunEntry        `json:"entries"`
+	// EntriesSource: archive = the conversation its node archived at its end (kept 30 days),
+	// legacy = pieced together from its instruction, messages, activity and result.
+	EntriesSource string `json:"entries_source" enum:"archive,legacy"`
 }
 
 // AgentRunList is GET /api/threads/{tid}/agents.
@@ -509,10 +512,11 @@ func (a *API) getAgent(ctx context.Context, in *agentInput) (*agentDetailOutput,
 		}
 		d.OutputTail = deref(g.OutputTail)
 	}
-	entries, err := core.ListRunEntries(ctx, a.e.Core.Pool, r, d.OutputTail)
+	entries, source, err := core.RunConversation(ctx, a.e.Core.Pool, a.e.Core.Blobs, r, d.OutputTail, time.Now())
 	if err != nil {
 		return nil, err
 	}
+	d.EntriesSource = source
 	d.Entries = make([]AgentRunEntry, len(entries))
 	for i, x := range entries {
 		d.Entries[i] = AgentRunEntry{ID: x.ID, Kind: x.Kind, Role: x.Role, Author: x.Author, Content: x.Content, Tool: x.Tool,

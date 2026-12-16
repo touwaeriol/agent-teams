@@ -15,8 +15,9 @@ import (
 const maxRejectsPerMinute = 20
 
 // afterClose messages are still taken for a session closed meanwhile (same open_gen): the live
-// digest of its last turn arrives after a close the turn itself caused (a usage limit, a move).
-var afterClose = map[string]bool{protocol.TypeSessionDigest: true, protocol.TypeSessionContext: true}
+// digest of its last turn arrives after a close the turn itself caused (a usage limit, a move);
+// a run's archive result after the close that followed it (protocol.md §4.13).
+var afterClose = map[string]bool{protocol.TypeSessionDigest: true, protocol.TypeSessionContext: true, protocol.TypeSessionArchived: true}
 
 // terminal messages about a session that is already closed are dropped quietly.
 var terminal = map[string]bool{

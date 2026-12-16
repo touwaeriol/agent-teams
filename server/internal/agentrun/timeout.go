@@ -105,7 +105,7 @@ func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error 
 
 // timedOut closes the run's session and ends it as timed_out.
 func (e *Engine) timedOut(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
-	if err := e.sessions.CloseRunSession(ctx, tx, run, "timeout"); err != nil {
+	if err := e.sessions.CloseRunSession(ctx, tx, run, string(protocol.AgentErrorKindTimeout)); err != nil {
 		return err
 	}
 	res := pendingResult(run)

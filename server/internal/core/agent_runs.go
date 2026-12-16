@@ -120,6 +120,10 @@ type AgentRun struct {
 	Progress     string
 	Usage        json.RawMessage
 	WaitID       string // the wait_agents set holding its result back (00810); '' = none
+	// TranscriptKey is the object of its archived conversation (01000), kept until
+	// TranscriptExpiresAt (blobgc then deletes it and clears both).
+	TranscriptKey       *string
+	TranscriptExpiresAt *time.Time
 	// AvoidNode is never stored: a node the session layer must not (re)open the run on (out of quota).
 	AvoidNode  string `gorm:"-"`
 	CreatedAt  time.Time
