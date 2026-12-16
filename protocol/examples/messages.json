@@ -498,6 +498,112 @@
   },
   {
     "v": 2,
+    "type": "session.entries",
+    "id": "n_01JD3V0000000000000000066",
+    "ts": "2026-11-14T12:33:00Z",
+    "body": {
+      "session_id": "s_01JF",
+      "open_gen": 1,
+      "snapshot": true,
+      "entries": [
+        {
+          "seq": 1,
+          "kind": "message",
+          "role": "user",
+          "author": "lead",
+          "content": "Add RunEntry to the protocol.",
+          "at": "2026-11-14T12:30:00Z"
+        },
+        {
+          "seq": 2,
+          "kind": "thinking",
+          "content": "Look at session.event first.",
+          "at": "2026-11-14T12:30:02Z"
+        },
+        {
+          "seq": 3,
+          "kind": "tool",
+          "tool": "Bash",
+          "category": "shell",
+          "subcategory": "test",
+          "tool_use_id": "toolu_01",
+          "summary": "npm test",
+          "input": "cd protocol && npm test",
+          "output": "# pass 42",
+          "ok": true,
+          "duration_ms": 5400,
+          "at": "2026-11-14T12:30:05Z"
+        }
+      ]
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.entries",
+    "id": "n_01JD3V0000000000000000067",
+    "ts": "2026-11-14T12:33:01Z",
+    "body": {
+      "session_id": "s_01JF",
+      "open_gen": 1,
+      "snapshot": false,
+      "entries": [
+        {
+          "seq": 4,
+          "kind": "tool",
+          "tool": "Read",
+          "category": "read",
+          "tool_use_id": "toolu_02",
+          "summary": "common.json",
+          "input": "protocol/schemas/node/common.json",
+          "at": "2026-11-14T12:33:01Z"
+        }
+      ]
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.archive",
+    "id": "c_01JD3V0000000000000000066",
+    "seq": 997,
+    "ts": "2026-11-14T12:34:00Z",
+    "body": {
+      "run_id": "ar_01jd3v00000000000000000000",
+      "session_id": "s_01JF",
+      "expires_at": "2026-12-14T12:34:00Z"
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.archived",
+    "id": "n_01JD3V0000000000000000068",
+    "seq": 5604,
+    "ts": "2026-11-14T12:34:02Z",
+    "body": {
+      "run_id": "ar_01jd3v00000000000000000000",
+      "session_id": "s_01JF",
+      "ok": true,
+      "size": 20480,
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "entries": 212,
+      "source": "buffer"
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.archived",
+    "id": "n_01JD3V0000000000000000069",
+    "seq": 5605,
+    "ts": "2026-11-14T12:34:03Z",
+    "body": {
+      "run_id": "ar_01jd3v00000000000000000001",
+      "session_id": "s_01JG",
+      "ok": false,
+      "source": "transcript",
+      "error": "upload failed: 503"
+    }
+  },
+  {
+    "v": 2,
     "type": "session.digest",
     "id": "n_01JD3V0000000000000000063",
     "ts": "2026-11-14T12:31:07Z",

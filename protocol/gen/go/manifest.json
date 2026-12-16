@@ -252,6 +252,24 @@
       "key": []
     },
     {
+      "type": "session.archive",
+      "name": "SessionArchive",
+      "direction": "console_to_node",
+      "reliable": true,
+      "key": [
+        "run_id"
+      ]
+    },
+    {
+      "type": "session.archived",
+      "name": "SessionArchived",
+      "direction": "node_to_console",
+      "reliable": true,
+      "key": [
+        "run_id"
+      ]
+    },
+    {
       "type": "session.close",
       "name": "SessionClose",
       "direction": "console_to_node",
@@ -315,6 +333,13 @@
     {
       "type": "session.digest",
       "name": "SessionDigest",
+      "direction": "node_to_console",
+      "reliable": false,
+      "key": []
+    },
+    {
+      "type": "session.entries",
+      "name": "SessionEntries",
       "direction": "node_to_console",
       "reliable": false,
       "key": []
