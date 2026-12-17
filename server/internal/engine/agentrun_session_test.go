@@ -317,9 +317,7 @@ func TestRunSessionMovesWithRecap(t *testing.T) {
 	s1.send(protocol.TypeSessionOpened, protocol.SessionOpened{SessionID: open1.SessionID, OpenGen: open1.OpenGen,
 		SDKSessionID: ptr("sdk-a1")})
 	eventually(t, "sdk session recorded", func() bool { return sessionOf(t, w, s1.session).SDKSessionID != nil })
-	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error { return core.CloseSession(w.ctx, tx, s1.session, "node_closed") }); err != nil {
-		t.Fatal(err)
-	}
+	closeSessionNow(t, w, s1.session)
 	var other nodeCreated
 	rt.b.must(201, "POST", "/api/nodes", map[string]string{"name": "other"}, &other)
 	n2 := w.connect(other.Token, nodetest.Options{Features: runFeatures})

@@ -176,9 +176,7 @@ func TestRunWithoutNodeGoesBackToQueue(t *testing.T) {
 	a1.mustCall("report_result", map[string]any{"summary": "调研完了"})
 	runTurn(t, a1, open, open.FirstMessage.MsgID)
 	rt.lead.expectSend("[Agent a1 · completed] 调研完了")
-	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error { return core.CloseSession(w.ctx, tx, a1.session, "node_closed") }); err != nil {
-		t.Fatal(err)
-	}
+	closeSessionNow(t, w, a1.session)
 	rt.n.Close()
 	eventually(t, "node offline", func() bool { return !w.e.Gateway.Online(rt.nodeID) })
 
