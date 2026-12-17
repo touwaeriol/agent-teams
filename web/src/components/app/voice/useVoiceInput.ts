@@ -79,15 +79,20 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
   /** The other field this recording writes into (a card's 其他 line); null: our own box. */
   let target: VoiceTarget | null = null;
 
-  const caretAt = (el: Field | null | undefined, caret: number) => void nextTick(() => el?.setSelectionRange(caret, caret));
-  // An unfocused field (the mic took focus, always on phones) doesn't scroll to its caret: scroll
-  // to where it is, estimated by its share of the text (centred; the browser clamps at the ends).
-  const showCaret = (el: Field, caret: number) =>
-    void nextTick(() => (el.scrollLeft = (el.scrollWidth * caret) / Math.max(1, el.value.length) - el.clientWidth / 2));
+  // Only a focused field gets its caret moved: WebKit focuses a field on setSelectionRange, and that
+  // focus (no user gesture) shows no keyboard, nor does the tap that follows (it is focused already).
+  // An unfocused field (the mic took focus, always on phones) is scrolled to where the caret is,
+  // estimated by its share of the text (centred; the browser clamps at the ends).
+  const caretAt = (el: Field | null | undefined, caret: number) =>
+    void nextTick(() => {
+      if (!el) return;
+      if (el === el.ownerDocument.activeElement) el.setSelectionRange(caret, caret);
+      else el.scrollLeft = (el.scrollWidth * caret) / Math.max(1, el.value.length) - el.clientWidth / 2;
+    });
 
   function render(t: Transcript) {
     // Another field has no grey overlay: its partial text goes straight into the value.
-    if (target) return (target.set(t.value), caretAt(target.el, t.caret), showCaret(target.el, t.caret));
+    if (target) return (target.set(t.value), caretAt(target.el, t.caret));
     text.value = t.value;
     parts.value = t.pending ? t.parts : null;
     caretAt(field.value, t.caret);
@@ -136,7 +141,10 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     const value = target ? target.get() : text.value;
     const selStart = el?.selectionStart ?? value.length;
     const selEnd = el?.selectionEnd ?? selStart;
+    // focus=false (touch): no keyboard while recording; a focused field would stay focused but
+    // readonly, and on iOS the next tap on it would not bring the keyboard back.
     if (focus) el?.focus();
+    else if (el && el === el.ownerDocument.activeElement) el.blur();
     const language = languages.value.some((l) => l.code === prefs.language) ? prefs.language : "auto";
     void ctl.start({ text: value, selStart, selEnd, language, deviceId: prefs.deviceId }).then(() => {
       if (state.phase === "error") toast.error(state.error);
