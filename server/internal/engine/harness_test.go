@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"github.com/touwaeriol/agent-teams/server/internal/blobstore/blobtest"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 
 	"bufio"
 	"bytes"
@@ -355,6 +356,21 @@ func eventually(t *testing.T, what string, cond func() bool) {
 		time.Sleep(30 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// closeSessionNow closes a session as its node going away would, retrying a deadlock with the
+// background work it races, as nodegw does.
+func closeSessionNow(t *testing.T, w *world, session string) {
+	t.Helper()
+	for attempt := 0; ; attempt++ {
+		err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error { return core.CloseSession(w.ctx, tx, session, "node_closed") })
+		if err == nil {
+			return
+		}
+		if !store.IsRetryable(err) || attempt == 3 {
+			t.Fatal(err)
+		}
+	}
 }
 
 func contextShort() (context.Context, context.CancelFunc) {
