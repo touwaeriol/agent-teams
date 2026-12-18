@@ -388,6 +388,29 @@ describe("antigravity sessions over agy acp", () => {
     await finalText("s_X3", "echo: again");
   });
 
+  it("reports an escalated stop as a turn that ended, not one a restart cut off: idle before the restart, the steered message not sent again", async () => {
+    const calls = await startAgy({ crashDelaysMs: [60_000] });
+    await openAndRelease("s_X5");
+    await say("s_X5", "m_1", "hang forever");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_X5" && b.kind === "turn_started");
+    await say("s_X5", "m_2", "hang forever, steered");
+    await h!.console.waitFor(() => of(calls(), "session/prompt").length === 2);
+    h!.console.command("session.interrupt", { session_id: "s_X5", reason: "user_stop" });
+    await h!.console.waitFor(() => of(calls(), "session/cancel").length === 1);
+    await say("s_X5", "m_3", "after the stop"); // waits for the cancelled turn's end
+    h!.console.command("session.interrupt", { session_id: "s_X5", reason: "user_stop" });
+    expect((await turnEnd("s_X5")).body.result_subtype).toBe("cancelled");
+    await finalText("s_X5", "echo: after the stop");
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["hang forever", "hang forever, steered", "after the stop"]);
+    const states = h!.console.ofType("session.state").filter((f) => f.body.session_id === "s_X5").map((f) => f.body);
+    const restart = states.findIndex((b) => b.state === "starting" && b.detail === "restarting");
+    // the console resumes a turn that goes turn_running → starting (cutTurn): the turn ended first, so active comes between
+    expect(states.slice(restart - 2, restart + 1).map((b) => b.state)).toEqual(["turn_running", "active", "starting"]);
+    expect(states.some((b) => b.cut)).toBe(false);
+    expect(events("s_X5").filter((e) => e.kind === "turn_ended").map((e) => e.result_subtype)).toEqual(["cancelled", "success"]);
+    expect(sessionRecord(h!, "s_X5").held).toBeUndefined();
+  });
+
   it("restarts at once after each escalated stop, never as a crash: 4 in a row and the session still works", async () => {
     // a crash restart would wait a minute here: only the intended restart can pass
     const calls = await startAgy({ crashDelaysMs: [60_000, 60_000, 60_000] });
@@ -554,15 +577,17 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   const exits: Error[] = [];
   const turns: boolean[] = [];
   const intended: boolean[] = [];
+  const waiting: string[][] = [];
   const sink = {
     event: (e: EventFields) => evs.push(e), delta: () => undefined, turn: (on: boolean) => turns.push(on),
     requestApproval: async (a: { approval_id: string }) => (cards.push(a.approval_id), (o.approve ?? (async () => ({ decision: "deny" })))()),
-    cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error, i?: boolean) => (exits.push(e), intended.push(!!i)), anchor: () => "",
+    cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error, i?: { waiting: string[] }) => (exits.push(e), intended.push(!!i), i && waiting.push(i.waiting)), anchor: () => "",
   };
   const ctx = { spec: agyOpen(sessionId, o.opts), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log, ...env } as Record<string, string>, policy: policy(o.policy), sink, log: silentLogger } as unknown as DriverContext;
   const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home: o.home ?? scratch() });
+  // real-time limits, not loop counts: fake agy is a separate process, slow on a busy machine
   const ended = async (n: number) => {
-    for (let i = 0; i < 300 && evs.filter((e) => e.kind === "turn_ended").length < n; i++) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; evs.filter((e) => e.kind === "turn_ended").length < n && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
     return evs.filter((e) => e.kind === "turn_ended");
   };
   const close = async () => {
@@ -570,9 +595,9 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
     await toolhost.stop();
   };
   const until = async (f: () => boolean) => {
-    for (let i = 0; i < 500 && !f(); i++) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; !f() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
   };
-  return { d, evs, cards, cancels, exits, intended, turns, ended, until, calls: () => readLog(log), close, opts: () => (ctx.spec as SessionOpen).antigravity! };
+  return { d, evs, cards, cancels, exits, intended, waiting, turns, ended, until, calls: () => readLog(log), close, opts: () => (ctx.spec as SessionOpen).antigravity! };
 }
 
 describe("antigravity driver: refused tools", () => {
@@ -593,8 +618,29 @@ describe("antigravity driver: refused tools", () => {
     expect(t.evs.find((e) => e.kind === "text" && e.final)).toMatchObject({ text: `echo: ${follow}` });
     expect(t.evs.some((e) => e.kind === "error")).toBe(false);
     expect(t.turns).toEqual([true, false]);
+    expect(of(t.calls(), "session/cancel")).toEqual([]); // agy ended the unsteered prompt itself
     // both prompts' tokens are counted (fake agy: 100 in, 5 out, 2 thinking, 107 total each)
     expect(ended!.usage).toEqual({ input_tokens: 200, output_tokens: 10, thinking_tokens: 4, cache_read_tokens: 0, cache_write_tokens: 0, total_tokens: 214 });
+    await t.close();
+  });
+
+  it("ends a steering prompt agy keeps open after refusing its tool (session/cancel), then follows the refusal up in the same turn", async () => {
+    const t = await driver("s_R5", {}, { opts: { approval: "auto" } });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "hold on", priority: "next" });
+    await t.until(() => prompts(t).length === 1);
+    expect(await t.d.push({ msg_id: "m2", text: "run cat /secret/token", priority: "now" })).toEqual({ turn_id: expect.any(String) });
+    const [ended] = await t.ended(1);
+    const follow = `（平台）刚才的工具调用被拒绝：run_command：${secretCmd}。这条路不通，换别的办法继续原来的工作；不要重复同样的命令。`;
+    expect(prompts(t)).toEqual(["hold on", "run cat /secret/token", follow]);
+    expect(of(t.calls(), "session/cancel")).toHaveLength(1);
+    // the cancel went after the refusal, not before it
+    const log = t.calls().map((c) => c.method);
+    expect(log.indexOf("session/cancel")).toBeGreaterThan(log.indexOf("__permission"));
+    expect(ended).toMatchObject({ result_subtype: "success" });
+    expect(t.evs.filter((e) => e.kind === "turn_started")).toHaveLength(1);
+    expect(t.evs.find((e) => e.kind === "text" && e.final)).toMatchObject({ text: `echo: ${follow}` });
+    expect(t.turns).toEqual([true, false]);
     await t.close();
   });
 
@@ -719,6 +765,7 @@ describe("antigravity driver: an agy that stops answering", () => {
     await t.until(() => t.exits.length > 0);
     expect(alive(pid)).toBe(false);
     expect(t.intended).toEqual([true]);
+    expect(t.waiting).toEqual([[]]);
     expect(t.turns).toEqual([true]);
     expect(t.evs.some((e) => e.kind === "error")).toBe(false);
     expect(t.d.busy).toBe(false);
@@ -737,6 +784,7 @@ describe("antigravity driver: an agy that stops answering", () => {
     expect(await t.d.push({ msg_id: "m2", text: "meanwhile", priority: "now" })).toEqual({});
     await t.until(() => t.exits.length > 0);
     expect(prompts(t)).toEqual(["hang forever"]);
+    expect(t.waiting).toEqual([["m2"]]); // the manager sends it again, not the turn's own messages
     await t.close();
   });
 

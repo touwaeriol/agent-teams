@@ -7,6 +7,11 @@ import type { ToolPolicy } from "./policy.js";
 export type EventFields = Omit<SessionEvent, "session_id" | "event_no" | "at" | "open_gen">;
 export type ApprovalAsk = Omit<ApprovalRequest, "session_id" | "open_gen">;
 
+/** A runtime stop the driver chose after ending its turn: the pushed messages it had not sent yet. */
+export interface IntendedExit {
+  waiting: string[];
+}
+
 /** What a driver reports back to the session manager. */
 export interface SessionSink {
   event(fields: EventFields): void;
@@ -15,8 +20,11 @@ export interface SessionSink {
   requestApproval(ask: ApprovalAsk): Promise<ApprovalResolve>;
   cancelApproval(approvalId: string, reason: ApprovalCancel["reason"]): void;
   callTool(tool: string, args: Record<string, unknown>, toolUseId?: string): Promise<McpToolResult>;
-  /** The runtime process went away without close(); intended: the driver stopped it to start it again (not a crash). */
-  exited(err: Error, intended?: boolean): void;
+  /**
+   * The runtime process went away without close(); intended: the driver ended its turn and stopped
+   * the runtime to start it again (not a crash, no turn cut off), waiting: the pushed messages it had not sent yet.
+   */
+  exited(err: Error, intended?: IntendedExit): void;
   /** The current task anchor (session.send anchor; "" = none), re-injected after the runtime compacts. */
   anchor(): string;
   /** The context breakdown after a turn (session.context reason turn; Claude only). */

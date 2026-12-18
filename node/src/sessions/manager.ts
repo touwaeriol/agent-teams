@@ -12,7 +12,7 @@ import { loadImages, removeImages, type ImageFetcher, type LoadedImage } from ".
 import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp } from "./attachments.js";
 import type { ArchiveSource } from "./entries.js";
 import { Session, type Cut, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
-import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
+import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type IntendedExit, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
 import { codexMode } from "./codex/mode.js";
 
 export class CommandError extends Error {
@@ -843,10 +843,11 @@ export class SessionManager implements SessionHost {
     if (!running) this.d.onTurnEnd?.(s);
   }
 
-  onExit(s: Session, err: Error, intended = false): void {
+  onExit(s: Session, err: Error, intended?: IntendedExit): void {
     const driver = s.driver;
     if (!driver) return;
     this.d.log.warn({ session: s.id, err: err.message }, "session process exited");
+    if (intended) this.turnEndedBeforeExit(s, intended.waiting);
     s.driver = null;
     void driver.close().catch(() => undefined); // settles a session.compact in progress (ok=false)
     this.d.onDriverGone?.(s.id);
@@ -854,7 +855,18 @@ export class SessionManager implements SessionHost {
     this.freeSlot(s);
     this.reclaimPushed(s);
     if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them while draining)
-    void this.restartAfterCrash(s, err, intended);
+    void this.restartAfterCrash(s, err, !!intended);
+  }
+
+  /**
+   * The driver ended the turn itself before stopping its runtime (a stop it escalated): the session
+   * reports idle before the restart, so the console sees a turn that ended, not one a restart cut off
+   * (no resume note), and only the messages the turn had not taken are sent again.
+   */
+  private turnEndedBeforeExit(s: Session, waiting: readonly string[]): void {
+    s.pushed = s.pushed.filter((m) => waiting.includes(m.msg_id));
+    s.cut = null;
+    s.setState("active");
   }
 
   /** Restarts after a crash with backoff, counted; an intended exit (the driver stopped its runtime on purpose) first restarts at once, uncounted. */

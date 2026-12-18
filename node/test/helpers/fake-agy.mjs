@@ -7,7 +7,8 @@
 // $FAKE_AGY_AUTH=none: not logged in; $FAKE_AGY_USAGE_ERROR: /usage fails with that error;
 // $FAKE_AGY_STUBBORN: the prompt the platform's "(platform) refused" follow-ups are answered as.
 // Measured agy 1.5.20 behaviors (#168): a prompt while one runs steers it (the earlier one answers
-// end_turn at once; $FAKE_AGY_NO_STEER: refused instead); "worker dies": the session's worker is gone (not in a resumed session)
+// end_turn at once; $FAKE_AGY_NO_STEER: refused instead; a steering prompt whose tool is refused is never
+// answered until session/cancel, as agy 1.5.20 does); "worker dies": the session's worker is gone (not in a resumed session)
 // (-32603, then Session not found); "hang forever": never answers, ignores session/cancel
 // ($FAKE_AGY_CLOSE=hang: session/close too; $FAKE_AGY_IGNORE_TERM: SIGTERM and the end of its stdin too); "fail as text: <why>":
 // agy's error text with end_turn and no output tokens; "drop output": stdout ends, the process stays.
@@ -123,6 +124,7 @@ function serve() {
       log({ method: "session/prompt", params: { sessionId: params.sessionId, prompt: params.prompt.map((b) => (b.type === "text" ? b : { type: b.type, mimeType: b.mimeType ?? b.resource?.mimeType, bytes: (b.data ?? b.resource?.blob ?? "").length })) } });
       const s = sessions.get(params.sessionId);
       if (!s || s.dead) throw new acp.RequestError(-32602, `Session not found: ${params.sessionId}`);
+      const steering = !!s.inflight;
       if (s.inflight) {
         if (process.env.FAKE_AGY_NO_STEER) throw new acp.RequestError(-32603, "a turn is already running");
         s.inflight({ stopReason: "end_turn" });
@@ -130,14 +132,14 @@ function serve() {
       let mine;
       const steered = new Promise((r) => (mine = r));
       s.inflight = mine;
-      return Promise.race([turn(params, client, s), steered]).finally(() => {
+      return Promise.race([turn(params, client, s, steering), steered]).finally(() => {
         if (s.inflight === mine) s.inflight = null;
       });
     })
     .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
   if (!process.env.FAKE_AGY_IGNORE_TERM) process.stdin.on("end", () => process.exit(0));
 
-  async function turn(params, client, s) {
+  async function turn(params, client, s, steering) {
       const cancelled = new Promise((r) => (s.cancel = r));
       const update = (u) => client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: u });
       const say = async (text) => {
@@ -148,7 +150,7 @@ function serve() {
         await update({ sessionUpdate: "usage_update", used: 5000, size: 1048576 });
         return { stopReason, usage: USAGE };
       };
-      /** A tool call asking for permission first; run() when allowed. agy ends the turn without a word on a refusal. */
+      /** A tool call asking for permission first; run() when allowed. agy ends the turn without a word on a refusal (a steering prompt: only once cancelled). */
       const tool = async (call, run) => {
         await update({ sessionUpdate: "tool_call", status: "pending", ...call });
         const p = client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId: call.toolCallId }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
@@ -157,7 +159,9 @@ function serve() {
         const allowed = answer.outcome.outcome === "selected" && answer.outcome.optionId === "allow";
         if (!allowed) {
           await update({ sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "failed" });
-          return null;
+          if (!steering) return null;
+          await cancelled;
+          return "cancelled";
         }
         const out = await run();
         const content = typeof out === "string" ? [{ type: "content", content: { type: "text", text: out } }] : undefined;

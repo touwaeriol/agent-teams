@@ -2,7 +2,7 @@ import type { ApprovalCancel, ContextDetail, RunEntry, SessionInit, SessionOpen,
 import { summarize } from "../util/redact.js";
 import type { ApprovalBroker } from "../approvals.js";
 import type { ToolBroker } from "../toolhost/broker.js";
-import type { ApprovalAsk, Driver, EventFields, SessionSink } from "./types.js";
+import type { ApprovalAsk, Driver, EventFields, IntendedExit, SessionSink } from "./types.js";
 import { MAX_FRAME } from "../link/client.js";
 import { newestWithin, RunEntries, slimEvent } from "./entries.js";
 
@@ -61,7 +61,7 @@ export interface SessionHost {
   approvals: ApprovalBroker;
   tools: ToolBroker;
   onTurn(s: Session, running: boolean): void;
-  onExit(s: Session, err: Error, intended?: boolean): void;
+  onExit(s: Session, err: Error, intended?: IntendedExit): void;
   /** The console takes session.context (welcome.features has context_detail). */
   contextDetailOn?(): boolean;
   /** The runtime compacted the conversation (auto or session.compact). */
@@ -258,7 +258,7 @@ export class Session implements SessionSink {
     return this.host.tools.call({ sessionId: this.id, openGen: this.gen, tool, args, cwd: this.absCwd, ...(toolUseId ? { toolUseId } : {}) });
   }
 
-  exited(err: Error, intended?: boolean): void {
+  exited(err: Error, intended?: IntendedExit): void {
     this.host.onExit(this, err, intended);
   }
 
