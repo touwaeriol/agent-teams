@@ -56,6 +56,7 @@ export interface MessageBodies {
   "session.send": T.SessionSend;
   "session.set_mode": T.SessionSetMode;
   "session.state": T.SessionState;
+  "session.text_delta": T.SessionTextDelta;
   "session.transcribed": T.SessionTranscribed;
   "session.transcript": T.SessionTranscript;
   "session.watch": T.SessionWatch;
@@ -134,6 +135,7 @@ export const MESSAGE_META: { readonly [K in MessageType]: MessageMeta } = {
   "session.send": { direction: "console_to_node", reliable: true, key: ["msg_id"] },
   "session.set_mode": { direction: "console_to_node", reliable: true, key: ["id"] },
   "session.state": { direction: "node_to_console", reliable: true, key: [] },
+  "session.text_delta": { direction: "node_to_console", reliable: false, key: [] },
   "session.transcribed": { direction: "node_to_console", reliable: true, key: ["transcript_id"] },
   "session.transcript": { direction: "console_to_node", reliable: true, key: ["transcript_id"] },
   "session.watch": { direction: "console_to_node", reliable: true, key: ["id"] },

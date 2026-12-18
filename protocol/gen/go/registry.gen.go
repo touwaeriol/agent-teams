@@ -57,6 +57,7 @@ const (
 	TypeSessionSend           = "session.send"
 	TypeSessionSetMode        = "session.set_mode"
 	TypeSessionState          = "session.state"
+	TypeSessionTextDelta      = "session.text_delta"
 	TypeSessionTranscribed    = "session.transcribed"
 	TypeSessionTranscript     = "session.transcript"
 	TypeSessionWatch          = "session.watch"
@@ -126,6 +127,7 @@ var Messages = map[string]MessageMeta{
 	TypeSessionSend:           {Direction: ConsoleToNode, Reliable: true, Key: []string{"msg_id"}, New: func() any { return new(SessionSend) }},
 	TypeSessionSetMode:        {Direction: ConsoleToNode, Reliable: true, Key: []string{"id"}, New: func() any { return new(SessionSetMode) }},
 	TypeSessionState:          {Direction: NodeToConsole, Reliable: true, Key: nil, New: func() any { return new(SessionState) }},
+	TypeSessionTextDelta:      {Direction: NodeToConsole, Reliable: false, Key: nil, New: func() any { return new(SessionTextDelta) }},
 	TypeSessionTranscribed:    {Direction: NodeToConsole, Reliable: true, Key: []string{"transcript_id"}, New: func() any { return new(SessionTranscribed) }},
 	TypeSessionTranscript:     {Direction: ConsoleToNode, Reliable: true, Key: []string{"transcript_id"}, New: func() any { return new(SessionTranscript) }},
 	TypeSessionWatch:          {Direction: ConsoleToNode, Reliable: true, Key: []string{"id"}, New: func() any { return new(SessionWatch) }},
