@@ -69,11 +69,12 @@ export function upsert<T extends { id: string }>(list: T[] | undefined, item: T)
   return next;
 }
 
-/** Appends a message to the newest page; one already there is replaced in place (a chat card that was updated). */
+/** Appends a message to the newest page; one already there is replaced in place (a chat card that was updated, a message delivered). */
 export function appendMessage(data: MessagePages | undefined, message: MessageView): MessagePages | undefined {
   if (!data || data.pages.length === 0) return data;
   const old = data.pages.flatMap((p) => p.items).find((m) => m.id === message.id);
-  if (old && old.content === message.content && JSON.stringify(old.meta) === JSON.stringify(message.meta)) return data;
+  if (old && old.content === message.content && old.delivered_at === message.delivered_at && JSON.stringify(old.meta) === JSON.stringify(message.meta))
+    return data;
   if (old)
     return { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.map((m) => (m.id === message.id ? message : m)) })) };
   const [first, ...rest] = data.pages;
@@ -252,9 +253,16 @@ function onStatus(qc: QueryClient, pid: string, d: StatusFrame) {
     patchThread(qc, pid, t.id, (x) => ({ ...x, members: x.members.map(after) }));
     liveWrite<ThreadView["members"]>(qc, keys.members(t.id), (list) => list?.map(after));
   }
+  // The coordinator chat's progress line and stop button read the coordinator view.
+  liveWrite<CoordinatorView>(qc, keys.coordinator(pid), (c) => (c ? coordinatorAfterStatus(c, d) : c));
   // The office draws leads and the coordinator from its snapshot: bubbles and typing follow each frame.
   liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? officeAfterStatus(s, d) : s));
   liveWrite<StatusFrame[]>(qc, statusLogKey(pid), (log) => [...(log ?? []), d].slice(-STATUS_LOG_LIMIT));
+}
+
+/** The coordinator view after a status frame: its status when the frame is the coordinator's. */
+export function coordinatorAfterStatus(c: CoordinatorView, d: StatusFrame): CoordinatorView {
+  return c.employee.id === employeeId(d) ? { ...c, employee: { ...c.employee, status: d.status } } : c;
 }
 
 /** The office snapshot after a status frame: that employee's status (and thread, when the frame names it). */

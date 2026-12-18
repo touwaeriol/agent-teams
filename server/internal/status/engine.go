@@ -3,6 +3,7 @@ package status
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,7 +24,8 @@ const (
 	ToolStarted
 	ToolEnded
 	SetStatus
-	Woken // a message is on its way to the employee (its session may be parked or closed)
+	Woken        // a message is on its way to the employee (its session may be parked or closed)
+	SessionState // the session's state changed; Text is why a queued session waits (the daemon's detail)
 )
 
 // WakeTTL is how long a woken employee shows as busy without its turn starting.
@@ -36,7 +38,7 @@ type Observation struct {
 	Category string
 	Sub      string
 	Summary  string
-	Text     string // SetStatus bubble
+	Text     string // SetStatus bubble; SessionState: the queued detail
 	BubbleKd string
 }
 
@@ -46,6 +48,9 @@ type activity struct {
 	toolCat     string
 	toolSub     string
 	summary     string
+	tool        string // the running tool's name, kept in the status cause so the chat can name it
+	queueNote   string // why the queued session waits, as the daemon said
+	sentTool    string // the tool the last status frame named
 	bubble      string
 	bubbleKind  string
 	bubbleUntil time.Time
@@ -98,15 +103,17 @@ func (e *Engine) apply(employeeID string, o Observation) {
 	case TurnStarted:
 		a.turn, a.wakeUntil = true, time.Time{}
 	case TurnEnded:
-		a.turn, a.toolCat, a.toolSub, a.summary, a.wakeUntil = false, "", "", "", time.Time{}
+		a.turn, a.toolCat, a.toolSub, a.summary, a.tool, a.wakeUntil = false, "", "", "", "", time.Time{}
 	case ToolStarted:
 		a.turn, a.wakeUntil = true, time.Time{}
-		a.toolCat, a.toolSub, a.summary = o.Category, o.Sub, o.Summary
+		a.toolCat, a.toolSub, a.summary, a.tool = o.Category, o.Sub, o.Summary, toolOf(o.Cause)
 	case Woken:
 		a.wakeUntil = time.Now().Add(WakeTTL)
 		time.AfterFunc(WakeTTL+time.Second, func() { e.flush(context.Background(), employeeID) })
 	case ToolEnded:
-		a.toolCat, a.toolSub = "", ""
+		a.toolCat, a.toolSub, a.tool = "", "", ""
+	case SessionState:
+		a.queueNote = o.Text
 	case SetStatus:
 		a.bubble, a.bubbleKind, a.bubbleUntil = o.Text, o.BubbleKd, time.Now().Add(BubbleTTL)
 	}
@@ -171,16 +178,22 @@ func (e *Engine) write(ctx context.Context, tx *core.Tx, employeeID string) erro
 	}
 	row := e.row(emp, Decide(f), a)
 	same, err := unchanged(ctx, tx, row)
-	if err != nil || same {
+	if err != nil || same && a.sentTool == a.tool { // a new tool is news even in the same state: the chat names it
 		return err
 	}
-	_, err = tx.EmitStatus(ctx, row)
-	return err
+	if _, err = tx.EmitStatus(ctx, row); err != nil {
+		return err
+	}
+	e.sent(employeeID, a.tool)
+	return nil
 }
 
 func (e *Engine) row(emp core.Employee, d Decision, a activity) core.StatusRow {
 	row := core.StatusRow{ProjectID: emp.ProjectID, ThreadID: emp.WorkThreadID(), EmployeeID: emp.ID, Tier: emp.Tier,
 		Role: emp.Role, State: d.State, Substate: d.Substate, Cause: a.cause}
+	if a.tool != "" {
+		row.Cause = toolCause + a.tool
+	}
 	row.Bubble, row.BubbleKind = defaultBubble(d, a.summary)
 	if a.bubble != "" && time.Now().Before(a.bubbleUntil) && d.State != "raising_hand" && d.Substate != SubstateNoRuntime {
 		until := a.bubbleUntil
@@ -196,6 +209,16 @@ func first(a, b string) string {
 	return b
 }
 
+const toolCause = "tool_started:"
+
+// toolOf is the tool a status cause names ("" when it is not a tool start).
+func toolOf(cause string) string {
+	if tool, ok := strings.CutPrefix(cause, toolCause); ok {
+		return tool
+	}
+	return ""
+}
+
 // unchanged reports whether the employee's latest status already says the same.
 func unchanged(ctx context.Context, tx *core.Tx, r core.StatusRow) (bool, error) {
 	var cur struct{ State, Substate, Bubble, TaskID string }
@@ -206,4 +229,13 @@ func unchanged(ctx context.Context, tx *core.Tx, r core.StatusRow) (bool, error)
 	}
 	return err == nil && cur.State == r.State && cur.Substate == r.Substate && cur.Bubble == r.Bubble &&
 		cur.TaskID == r.TaskID, err
+}
+
+// sent remembers the tool the last status frame named.
+func (e *Engine) sent(employeeID, tool string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if a := e.act[employeeID]; a != nil {
+		a.sentTool = tool
+	}
 }

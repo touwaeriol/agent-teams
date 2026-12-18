@@ -7,12 +7,14 @@ import { $t } from "@/i18n";
  */
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import { useQuestions } from "@/api/queries";
+import { flattenMessages, useMessages, useQuestions } from "@/api/queries";
 import type { CoordinatorView, QuestionView, ThreadView } from "@/api/views";
 import Chat from "@/components/app/Chat.vue";
+import ProgressLine from "@/components/app/ProgressLine.vue";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import Loading from "@/components/common/Loading.vue";
 import { chatQuestions } from "@/lib/ask";
+import { chatProgress } from "@/lib/chatProgress";
 import { coordinatorShows } from "@/lib/chat";
 import { projectMessagePath } from "@/lib/contextAttrs";
 import { isSelecting, selection, startSelecting, toggle } from "@/lib/forward";
@@ -24,6 +26,9 @@ const cid = computed(() => props.coordinator?.conversation_id);
 const questions = useQuestions(cid);
 const inserts = computed(() => (cid.value ? chatQuestions(questions.data.value).map((q: QuestionView) => ({ key: q.id, at: q.created_at, question: q })) : []));
 const selecting = computed(() => isSelecting(cid.value));
+// Same query as the chat's (shared cache): what happens to the user's last message until the reply shows.
+const messages = useMessages(cid);
+const progress = computed(() => chatProgress(flattenMessages(messages.data.value), props.coordinator?.employee));
 
 // ?msg=<id> and ?card=<id>: scroll there once the chat is loaded, then drop the query. With a
 // thread open beside it (/threads/:no) ?msg= is the thread's message, so ThreadChat takes it.
@@ -50,6 +55,7 @@ useJumpQuery(cid, { messages: () => !route.params.no });
     @toggle="toggle"
   >
     <template #insert="{ item }"><WaitingCard :cid="cid!" :pid="pid" :question="item.question" variant="soft" /></template>
+    <template #after><ProgressLine :line="progress" /></template>
     <template #empty>
       <div class="flex flex-col items-center gap-2 py-16 text-center">
         <p class="text-[15px] font-medium">{{ $t("和项目统筹说说要做什么") }}</p>

@@ -162,7 +162,7 @@ const statusEventData = `jsonb_build_object(
 		'thread_no', t.no),
 	'status', jsonb_build_object('state', s.state, 'substate', s.substate, 'bubble', s.bubble,
 		'bubble_kind', s.bubble_kind, 'task_id', s.task_id, 'task_kind', s.task_kind, 'tier', s.tier, 'role', s.role,
-		'since', s.created_at, 'seq', s.seq))`
+		'since', s.created_at, 'seq', s.seq, 'cause', s.cause))`
 
 // EventsAfter returns the project's events with seq > after (both tables), oldest first.
 func EventsAfter(ctx context.Context, q DB, projectID string, after int64, since time.Time, limit int) ([]Event, error) {

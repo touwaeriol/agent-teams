@@ -16,6 +16,7 @@ type Facts struct {
 	Broken      bool
 	RaisedHand  bool
 	Queued      bool
+	QueueNote   string // the daemon's reason for a queued session ("" = waiting for a free slot)
 	Held        string // why the employee's session waits for a node (no candidate has its runtime ready)
 	ToolCat     string // edit | read | web | shell | platform | other | "" (no tool running)
 	ToolSub     string // shell: test | git_commit | git_push | ci | install
@@ -34,6 +35,10 @@ type Decision struct {
 // candidate node has its runtime (CLI) installed and logged in; the bubble says why.
 const SubstateNoRuntime = "no_runtime"
 
+// SubstateMaintenance is the queued substate of a session its node holds while it is drained for
+// maintenance or an update: it is delivered once the node is back.
+const SubstateMaintenance = "maintenance"
+
 // Decide applies the priority table: the first condition that holds wins.
 func Decide(f Facts) Decision {
 	switch {
@@ -46,7 +51,7 @@ func Decide(f Facts) Decision {
 	case f.Held != "":
 		return Decision{State: "queued", Substate: SubstateNoRuntime, Note: f.Held}
 	case f.Queued:
-		return Decision{State: "queued"}
+		return queued(f.QueueNote)
 	}
 	if d, ok := toolState(f); ok {
 		return d
@@ -58,6 +63,14 @@ func Decide(f Facts) Decision {
 		return Decision{State: "thinking", Substate: "waking"}
 	}
 	return Decision{State: "idle"}
+}
+
+// queued tells a node held for maintenance (the daemon's detail) from waiting for a free slot.
+func queued(note string) Decision {
+	if strings.Contains(note, "maintenance") || strings.Contains(note, "draining") {
+		return Decision{State: "queued", Substate: SubstateMaintenance}
+	}
+	return Decision{State: "queued"}
 }
 
 func toolState(f Facts) (Decision, bool) {
@@ -97,6 +110,9 @@ func defaultBubble(d Decision, summary string) (string, string) {
 	case "queued":
 		if d.Substate == SubstateNoRuntime {
 			return d.Note, "ask"
+		}
+		if d.Substate == SubstateMaintenance {
+			return msg.K("节点维护中，结束后就送达"), "plain"
 		}
 		return msg.K("排队等工位"), "plain"
 	case "typing", "reading", "running":

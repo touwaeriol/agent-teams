@@ -372,7 +372,11 @@ export interface MessageView {
   /** chat / note / interrupt / event (a system event, meta.event), or a chat card: todos, plan, artifact, resumed, model_switched (#143), image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
   kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "model_switched" | "image" | "relay";
   content: string;
+  /** A user message: when the employee's session took it (absent while it waits for delivery). */
+  delivered_at?: string | null;
   meta: {
+    /** A message sent to the employee's session: its delivery id (session.send / first message). */
+    msg_id?: string;
     thread_no?: number;
     /** A relay card: a message sent to (out) or received from (in) another thread or the coordinator, a subthread report, or an opened subthread. */
     relay?: RelayMeta;

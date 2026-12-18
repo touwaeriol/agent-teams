@@ -5191,6 +5191,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "delivered_at": {
+            "description": "A user message: when the employee's session took it (absent while it waits for delivery).",
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"

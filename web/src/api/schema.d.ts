@@ -4636,6 +4636,11 @@ export interface components {
             content: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description A user message: when the employee's session took it (absent while it waits for delivery).
+             */
+            delivered_at?: string;
             /** Format: int64 */
             id: number;
             /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay). */
