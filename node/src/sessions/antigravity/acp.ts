@@ -41,6 +41,8 @@ export type AgyLaunch = Pick<AgyAcpOptions, "command" | "env" | "confine">;
 /** agy's arguments: one ACP server, a worker process per session (user decision #96). */
 export const AGY_ACP_ARGS = ["acp", "--process-per-session"];
 const STDERR_LINES = 20;
+/** How long close() lets agy go on SIGTERM before SIGKILL. */
+export const KILL_AFTER_MS = 3_000;
 
 /** A JSON-RPC error code of a failed request, if it is one. */
 export function errorCode(err: unknown): number | undefined {
@@ -54,6 +56,8 @@ export const AUTH_REQUIRED = -32000;
 export class AgyAcp {
   private closing = false;
   private readonly stderr: string[] = [];
+  /** Settles when agy has exited, with what it said last. */
+  private exit!: Promise<Error>;
 
   private constructor(private readonly child: ChildProcess, private readonly conn: acp.ClientConnection, readonly info: acp.InitializeResponse) {}
 
@@ -111,19 +115,25 @@ export class AgyAcp {
       if (this.stderr.length > STDERR_LINES) this.stderr.shift();
       o.log.debug({ stderr: line.slice(0, 2000) }, "agy");
     });
-    this.child.once("close", (code, signal) => {
+    this.exit = new Promise((resolve) => this.child.once("close", (code, signal) => {
       this.conn.close();
-      if (!this.closing) o.handlers.exited(new Error(`agy exited (${code ?? signal})${this.stderr.length ? `: ${this.stderr.at(-1)}` : ""}`));
-    });
+      const err = new Error(`agy exited (${code ?? signal})${this.stderr.length ? `: ${this.stderr.at(-1)}` : ""}`);
+      resolve(err);
+      if (!this.closing) o.handlers.exited(err);
+    }));
   }
 
-  /** Ends the connection and agy (its per-session workers go with it). */
-  close(): void {
-    if (this.closing) return;
+  /** Ends the connection and agy (its per-session workers go with it): SIGTERM, SIGKILL when it stays; settles once it has exited. */
+  close(): Promise<Error> {
+    if (this.closing) return this.exit;
     this.closing = true;
     this.conn.close();
     this.child.stdin?.end();
     this.child.kill("SIGTERM");
+    const kill = setTimeout(() => this.child.kill("SIGKILL"), KILL_AFTER_MS);
+    kill.unref();
+    void this.exit.finally(() => clearTimeout(kill));
+    return this.exit;
   }
 }
 

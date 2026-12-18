@@ -843,7 +843,7 @@ export class SessionManager implements SessionHost {
     if (!running) this.d.onTurnEnd?.(s);
   }
 
-  onExit(s: Session, err: Error): void {
+  onExit(s: Session, err: Error, intended = false): void {
     const driver = s.driver;
     if (!driver) return;
     this.d.log.warn({ session: s.id, err: err.message }, "session process exited");
@@ -854,15 +854,16 @@ export class SessionManager implements SessionHost {
     this.freeSlot(s);
     this.reclaimPushed(s);
     if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them while draining)
-    void this.restartAfterCrash(s, err);
+    void this.restartAfterCrash(s, err, intended);
   }
 
-  private async restartAfterCrash(s: Session, err: Error): Promise<void> {
+  /** Restarts after a crash with backoff, counted; an intended exit (the driver stopped its runtime on purpose) first restarts at once, uncounted. */
+  private async restartAfterCrash(s: Session, err: Error, intended = false): Promise<void> {
     const delays = this.d.crashDelaysMs ?? DEFAULT_CRASH_DELAYS;
-    while (s.crashes < delays.length && this.sessions.get(s.id) === s) {
-      await sleep(delays[s.crashes++]!);
+    for (let now = intended; (now || s.crashes < delays.length) && this.sessions.get(s.id) === s; now = false) {
+      if (!now) await sleep(delays[s.crashes++]!);
       if (this.sessions.get(s.id) !== s || s.driver) return;
-      s.leaveTurn("starting", "restarting after crash");
+      s.leaveTurn("starting", now ? "restarting" : "restarting after crash");
       const failure = await this.run(s).then(() => null, (e: Error) => e);
       if (!failure) return;
       if (failure instanceof ResumeFailed) {
