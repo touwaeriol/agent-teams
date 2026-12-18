@@ -868,7 +868,7 @@ func (o *Orchestrator) moveResume(ctx context.Context, tx *core.Tx, e core.Emplo
 	recap := o.recapOf
 	if switching {
 		recap = func(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) {
-			return o.switchHead(ctx, tx, e, nil, maxFirstBytes)
+			return o.switchHead(ctx, tx, e, nil, "")
 		}
 	}
 	summary, err := recap(ctx, tx, e)

@@ -233,7 +233,7 @@ func TestLeadSwitchSameRuntime(t *testing.T) {
 
 // TestLeadSwitchCrossRuntime: an idle lead switches to the role's disabled Codex agent: the old
 // session closes, its node reads the transcript and uploads it, messages sent meanwhile wait, and
-// the Codex session opens with the transcript rendered, then those messages; the card follows.
+// the Codex session opens with those messages after the intro, then the transcript; the card follows.
 func TestLeadSwitchCrossRuntime(t *testing.T) {
 	tm := switchTeam(t, "session_controls", "transcript")
 	th, lead := tm.openThread(t, "Cross", nil)
@@ -283,8 +283,8 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 			t.Errorf("first message lacks %q:\n%s", want, first)
 		}
 	}
-	if strings.Index(first, "【你】看完了") > strings.Index(first, "切换期间的消息") {
-		t.Errorf("held messages go after the transcript:\n%s", first)
+	if strings.Index(first, "切换期间的消息") > strings.Index(first, "【用户】先看一下登录页") {
+		t.Errorf("held messages go before the transcript:\n%s", first)
 	}
 	eventually(t, "card", func() bool { return len(tm.cards(t, th.ID, "model_switched")) == 1 })
 	if c := tm.cards(t, th.ID, "model_switched")[0]; c.Meta["model_switch"].(map[string]any)["how"] != "handoff" {

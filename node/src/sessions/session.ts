@@ -61,7 +61,7 @@ export interface SessionHost {
   approvals: ApprovalBroker;
   tools: ToolBroker;
   onTurn(s: Session, running: boolean): void;
-  onExit(s: Session, err: Error): void;
+  onExit(s: Session, err: Error, intended?: boolean): void;
   /** The console takes session.context (welcome.features has context_detail). */
   contextDetailOn?(): boolean;
   /** The runtime compacted the conversation (auto or session.compact). */
@@ -258,8 +258,8 @@ export class Session implements SessionSink {
     return this.host.tools.call({ sessionId: this.id, openGen: this.gen, tool, args, cwd: this.absCwd, ...(toolUseId ? { toolUseId } : {}) });
   }
 
-  exited(err: Error): void {
-    this.host.onExit(this, err);
+  exited(err: Error, intended?: boolean): void {
+    this.host.onExit(this, err, intended);
   }
 
   anchor(): string {

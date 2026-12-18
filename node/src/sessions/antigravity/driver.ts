@@ -9,10 +9,12 @@ import { textEvent } from "../claude/mapper.js";
 import type { Confine } from "../confine.js";
 import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
-import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
-import { addUsage, approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, stopError, thinkingEvent, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall, type Refusal } from "./mapper.js";
+import { acp, AgyAcp, AUTH_REQUIRED, errorCode, withTimeout } from "./acp.js";
+import { addUsage, agyErrorText, approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, oversizedPrompt, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, sessionGone, stopError, thinkingEvent, toolEnded, toolName, toolStarted, turnEnded, unresponsive, type AgyToolCall, type Refusal } from "./mapper.js";
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
+import { ATTACH_DIR } from "../attachments.js";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export interface AntigravityDriverDeps {
@@ -45,7 +47,11 @@ const SAFE_ID = /^[\w-]+$/;
 type AbortReason = "agy" | "interrupted" | "closed" | "exited";
 /** How a withdrawn approval card is reported, by why the permission request was given up. */
 const CANCEL_REASON: Record<AbortReason, ApprovalCancel["reason"]> = { agy: "interrupted", interrupted: "interrupted", closed: "session_closed", exited: "process_restarted" };
-/** Queue order while a turn runs (ACP v1 has no mid-turn injection): now → next → later, FIFO within each. */
+/** How long agy has to end a cancelled turn before the stop goes further (session/close, then its process). */
+export const STOP_GRACE_MS = 10_000;
+/** How long a stop waits for agy's answer to session/close before stopping the process. */
+const CLOSE_WAIT_MS = 5_000;
+/** Order of the messages waiting for the turn's end (later ones, and any a steer could not take): now → next → later, FIFO within each. */
 const PRIORITY_RANK: Record<OutgoingMessage["priority"], number> = { now: 0, next: 1, later: 2 };
 
 interface Turn {
@@ -61,8 +67,16 @@ interface Turn {
   followUps: number;
   /** The usage of the prompts before the follow-ups, added to the last one's at turn_ended. */
   usage?: acp.Usage | null;
-  /** The platform interrupted it: a refusal is not followed up. */
+  /** session/prompt requests of the turn not answered yet: a steer is one more, the turn ends with the last answer. */
+  prompts: number;
+  /** Why the earlier prompts of a steered turn ended. */
+  stop?: acp.StopReason;
+  /** The platform interrupted it: a refusal is not followed up, a message waits for its end. */
   interrupted?: boolean;
+  /** Ends a stop agy did not answer (STOP_GRACE_MS after the cancel). */
+  grace?: NodeJS.Timeout;
+  /** The stop went past session/cancel: agy's answers no longer count, the driver ends the turn. */
+  escalated?: boolean;
   /** A /compact: its output is not shown, its end settles compact(). */
   compact?: (r: CompactResult) => void;
 }
@@ -84,6 +98,8 @@ export class AntigravityDriver implements Driver {
   private readonly pending = new Set<AbortController>();
   private starting: AbortController | null = null;
   private closed = false;
+  /** agy is being stopped to be started again (lose): messages wait for the restart. */
+  private losing = false;
   private config: acp.SessionConfigOption[] = [];
   private context: ContextUsage | undefined;
   private model: string | undefined;
@@ -101,7 +117,7 @@ export class AntigravityDriver implements Driver {
   }
 
   get busy(): boolean {
-    return this.turn !== null;
+    return this.turn !== null || this.losing;
   }
 
   private get readOnly(): boolean {
@@ -116,6 +132,7 @@ export class AntigravityDriver implements Driver {
 
   async start(): Promise<StartResult> {
     this.closed = false;
+    this.losing = false;
     const command = this.deps.command();
     if (!command) {
       this.deps.onStatus?.("not_installed");
@@ -131,7 +148,7 @@ export class AntigravityDriver implements Driver {
     try {
       await this.openSession(agy);
     } catch (err) {
-      agy.close();
+      void agy.close();
       if (this.agy === agy) this.agy = null;
       throw this.startError(err as Error);
     } finally {
@@ -241,43 +258,89 @@ export class AntigravityDriver implements Driver {
 
   // ---- turns ----
 
+  /**
+   * A message for a running turn steers it (agy's own: a session/prompt while a turn runs joins that
+   * turn, as Claude's priority input and Codex's turn/steer); a later one, or one for a compaction, an
+   * interrupted turn or an agy being restarted, waits for the turn's end.
+   */
   async push(msg: OutgoingMessage): Promise<{ turn_id?: string }> {
     if (!this.agy || this.closed) throw new Error("agy session is not running");
-    if (this.turn) {
-      // One prompt at a time: a message for a running turn waits for its end, ordered by priority.
-      const at = this.queue.findIndex((m) => PRIORITY_RANK[m.priority] > PRIORITY_RANK[msg.priority]);
-      if (at < 0) this.queue.push(msg);
-      else this.queue.splice(at, 0, msg);
-      return this.turn.compact ? {} : { turn_id: this.turn.id };
+    const turn = this.turn;
+    if (turn && !turn.compact && !turn.interrupted && !this.losing && msg.priority !== "later") {
+      this.send(turn, msg, true);
+      return { turn_id: turn.id };
+    }
+    if (turn || this.losing) {
+      this.enqueue(msg);
+      return !turn || turn.compact ? {} : { turn_id: turn.id };
     }
     return { turn_id: this.startTurn(msg) };
   }
 
+  private enqueue(msg: OutgoingMessage): void {
+    const at = this.queue.findIndex((m) => PRIORITY_RANK[m.priority] > PRIORITY_RANK[msg.priority]);
+    if (at < 0) this.queue.push(msg);
+    else this.queue.splice(at, 0, msg);
+  }
+
   private startTurn(msg: OutgoingMessage, compact?: (r: CompactResult) => void): string {
-    const turn: Turn = { id: newId("t_"), segment: "", thought: "", startedAt: Date.now(), denied: [], followUps: 0, ...(compact ? { compact } : {}) };
+    const turn: Turn = { id: newId("t_"), segment: "", thought: "", startedAt: Date.now(), denied: [], followUps: 0, prompts: 0, ...(compact ? { compact } : {}) };
     this.turn = turn;
     this.calls.clear();
     if (!compact) {
       this.ctx.sink.turn(true);
       this.emit({ kind: "turn_started", trigger_msg_ids: [msg.msg_id], tools: this.platformNames.map((t) => `mcp__platform__${t}`) });
     }
-    // After push() has returned the turn id: a failure (reading an image) ends the turn as an error.
-    queueMicrotask(() => this.send(turn, msg));
+    this.send(turn, msg);
     return turn.id;
   }
 
-  private send(turn: Turn, msg: OutgoingMessage): void {
-    if (this.turn !== turn || !this.agy || !this.sessionId) return;
-    let prompt: acp.ContentBlock[];
-    try {
-      prompt = promptBlocks(msg.text, msg.images);
-    } catch (err) {
-      return this.finishTurn(turn, null, (err as Error).message);
-    }
-    this.agy.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt }).then(
-      (r) => this.finishTurn(turn, r),
-      (err: unknown) => this.finishTurn(turn, null, isLoginError(err) ? AGY_NOT_LOGGED_IN : (err as Error).message, isLoginError(err)),
+  /** One session/prompt of the turn (steer: into it while it runs; when that fails the message waits for the turn's end). */
+  private send(turn: Turn, msg: OutgoingMessage, steer = false): void {
+    const { agy, sessionId } = this;
+    if (this.turn !== turn || !agy || !sessionId) return;
+    turn.prompts++;
+    // A failure building the prompt (reading an image) fails the request: the turn ends as an error.
+    Promise.resolve().then(() => agy.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: this.prompt(msg) })).then(
+      (r) => this.answered(turn, agy, r),
+      (err: unknown) => this.answered(turn, agy, null, err, steer ? msg : undefined),
     );
+  }
+
+  /** The message as prompt content; one too long for agy's single-prompt limit is saved whole to a file the prompt names. */
+  private prompt(msg: OutgoingMessage): acp.ContentBlock[] {
+    const dir = this.brainDirs()[0] ?? join(this.ctx.absCwd, ATTACH_DIR);
+    const path = join(dir, `message-${msg.msg_id.replace(/[^\w-]/g, "_")}.md`);
+    const text = oversizedPrompt(msg.text, path);
+    if (text === null) return promptBlocks(msg.text, msg.images);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path, msg.text);
+    this.ctx.log.info({ session: this.ctx.spec.session_id, bytes: Buffer.byteLength(msg.text), path }, "agy prompt above the single-prompt limit: saved to a file");
+    return promptBlocks(text, msg.images);
+  }
+
+  /**
+   * A prompt's answer. agy going away (its output ended, the session's worker died) is a crash; a
+   * steer agy refused waits for the turn's end; the turn ends with the last prompt's answer.
+   */
+  private answered(turn: Turn, agy: AgyAcp, r: acp.PromptResponse | null, err?: unknown, steered?: OutgoingMessage): void {
+    if (this.turn !== turn || this.closed || turn.escalated) return;
+    const message = String((err as Error | undefined)?.message ?? err);
+    if (!r && agy.disconnected) return this.lose(agy);
+    if (!r && sessionGone(errorCode(err), message)) return this.lose(agy, `会话进程意外退出（${message}）`);
+    turn.prompts--;
+    if (steered) {
+      this.ctx.log.info({ session: this.ctx.spec.session_id, err: message }, "agy did not take a steer: it waits for the turn's end");
+      this.enqueue(steered);
+    } else if (r && turn.prompts > 0) {
+      // An earlier prompt of a steered turn: agy ends it at once (end_turn, no usage), the last one ends the turn.
+      turn.usage = addUsage(turn.usage, r.usage);
+      turn.stop = r.stopReason;
+    } else if (turn.prompts > 0) this.ctx.log.warn({ session: this.ctx.spec.session_id, err: message }, "agy prompt of a steered turn failed");
+    if (turn.prompts > 0) return;
+    const last = r ?? (steered && turn.stop ? { stopReason: turn.stop } : null);
+    if (last) return this.finishTurn(turn, last);
+    this.finishTurn(turn, null, isLoginError(err) ? AGY_NOT_LOGGED_IN : message, isLoginError(err));
   }
 
   private onUpdate(n: acp.SessionNotification): void {
@@ -331,24 +394,28 @@ export class AntigravityDriver implements Driver {
 
   /** The prompt's answer (or its failure) ends the turn: the text, a refusal notice, an error, turn_ended. */
   private finishTurn(turn: Turn, r: acp.PromptResponse | null, error?: string, loggedOut = false): void {
-    if (this.turn !== turn || this.closed) return;
-    // agy died mid-turn (the prompt failed as its connection ended): onExit reports the crash; no error,
-    // no turn_ended, no sink.turn(false) (it would reset the crash count), no queued message to a dead connection.
-    if (r === null && this.agy?.disconnected) return;
     // No context in the result: agy's usage_update after /compact still counts the old context (measured with 1.5.20; the next turn shows the smaller one).
     if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
     if (this.followUpRefusal(turn, r)) return;
-    this.flushThought(turn);
-    if (turn.segment) this.emit(textEvent(turn.segment, true));
-    const denied = turn.segment ? null : deniedNotice(turn.denied.map((d) => d.tool));
-    if (denied) this.emit(denied);
-    if (loggedOut) this.noteLoggedOut();
-    else if (error ?? (r && stopError(r.stopReason))) this.emit(resultError(error ?? stopError(r!.stopReason)!));
-    const model = currentValue(this.config, "model") ?? this.model;
-    this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: addUsage(turn.usage, r?.usage), durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
-    this.turn = null;
+    this.endTurn(turn, r, error, loggedOut);
     this.next();
     if (!this.turn) this.ctx.sink.turn(false);
+  }
+
+  /** A turn's last events: the text (agy's error text as an error instead), a refusal notice, an error, turn_ended. */
+  private endTurn(turn: Turn, r: acp.PromptResponse | null, error?: string, loggedOut = false): void {
+    clearTimeout(turn.grace);
+    this.flushThought(turn);
+    const failed = r ? agyErrorText(r, turn.segment) : null;
+    if (turn.segment && !failed) this.emit(textEvent(turn.segment, true));
+    const denied = turn.segment ? null : deniedNotice(turn.denied.map((d) => d.tool));
+    if (denied) this.emit(denied);
+    const why = failed ?? error ?? (r && stopError(r.stopReason));
+    if (loggedOut) this.noteLoggedOut();
+    else if (why) this.emit(resultError(why));
+    const model = currentValue(this.config, "model") ?? this.model;
+    this.emit(turnEnded({ stopReason: failed ? null : (r?.stopReason ?? null), usage: addUsage(turn.usage, r?.usage), durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
+    this.turn = null;
   }
 
   /**
@@ -373,14 +440,41 @@ export class AntigravityDriver implements Driver {
     if (next) void this.push(next).catch((err: Error) => this.ctx.log.warn({ err: err.message }, "queued agy message failed"));
   }
 
-  /** session/cancel: agy ends the prompt with stopReason cancelled and keeps running. */
+  /**
+   * session/cancel: agy ends the prompt with stopReason cancelled and keeps running. A second stop of
+   * the turn, or no end STOP_GRACE_MS after the first (a timer this stop starts, no watchdog), stops it for good (escalate).
+   */
   async interrupt(): Promise<string[]> {
-    if (this.turn && !this.turn.compact && this.agy && this.sessionId) {
-      this.turn.interrupted = true;
-      this.abortPending("interrupted");
-      await this.agy.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
+    const turn = this.turn;
+    if (turn && !turn.compact && this.agy && this.sessionId) {
+      if (turn.interrupted) void this.escalate(turn);
+      else {
+        turn.interrupted = true;
+        this.abortPending("interrupted");
+        turn.grace = setTimeout(() => void this.escalate(turn), STOP_GRACE_MS);
+        turn.grace.unref();
+        await this.agy.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
+      }
     }
     return this.queue.map((m) => m.msg_id);
+  }
+
+  /**
+   * agy did not end a cancelled turn: session/close (agy 1.5.20 stops the session's worker at once and
+   * keeps the conversation; the prompt then fails with -32603, measured #168: answers no longer count),
+   * the turn ends here as cancelled and agy is started again at once (an intended exit: the manager
+   * restarts it without counting a crash or waiting, session/resume).
+   */
+  private async escalate(turn: Turn): Promise<void> {
+    const { agy, sessionId } = this;
+    if (this.turn !== turn || turn.escalated || !agy || !sessionId) return;
+    turn.escalated = true;
+    clearTimeout(turn.grace);
+    this.ctx.log.warn({ session: this.ctx.spec.session_id }, "agy did not end a cancelled turn: closing its session and process");
+    await withTimeout(agy.agent.request(acp.methods.agent.session.close, { sessionId }), CLOSE_WAIT_MS, "agy did not answer session/close").catch(() => undefined);
+    if (this.turn !== turn || this.agy !== agy) return;
+    this.endTurn(turn, { stopReason: "cancelled" });
+    this.lose(agy, undefined, true);
   }
 
   /**
@@ -437,8 +531,9 @@ export class AntigravityDriver implements Driver {
     if (this.turn?.compact) this.endCompact({ ok: false, error: "session closed" });
     const agy = this.agy;
     this.agy = null;
-    agy?.close();
+    void agy?.close();
     this.deps.toolhost.remove(this.ctx.spec.session_id);
+    clearTimeout(this.turn?.grace);
     if (this.turn) this.ctx.sink.turn(false);
     this.turn = null;
   }
@@ -453,14 +548,30 @@ export class AntigravityDriver implements Driver {
     return new Set();
   }
 
-  /** agy went away on its own: the manager handles the crash. */
-  private onExit(agy: AgyAcp, err: Error): void {
+  /**
+   * agy can no longer serve the session (its output ended, the session's worker died, a stop it did
+   * not answer): its process is stopped and, once gone, handed to the manager as a crash (why: the error a running turn ends on).
+   */
+  private lose(agy: AgyAcp, why?: string, intended = false): void {
+    this.losing = true;
+    void agy.close().then((err) => this.onExit(agy, err, why, intended));
+  }
+
+  /**
+   * agy went away: a running turn ends on an error (no turn_ended, no sink.turn(false): it would reset
+   * the crash count and drop the pushed messages), the manager restarts it, session/resume, and sends
+   * the pushed messages again.
+   */
+  private onExit(agy: AgyAcp, err: Error, why = `进程退出（${err.message}）`, intended = false): void {
     if (this.agy !== agy || this.closed) return;
     this.agy = null;
+    this.losing = false;
     this.abortPending("exited");
+    clearTimeout(this.turn?.grace);
     if (this.turn?.compact) this.endCompact({ ok: false, error: err.message });
+    else if (this.turn) this.emit(unresponsive(why));
     this.turn = null;
-    this.ctx.sink.exited(err);
+    this.ctx.sink.exited(err, intended);
   }
 
   // ---- permissions (session/request_permission) ----

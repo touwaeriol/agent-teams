@@ -29,6 +29,20 @@ var defaultWindows = map[string]int{
 	runtimes.Antigravity: 1_000_000,
 }
 
+// firstBytes caps the first message of a switched session by runtime (else maxFirstBytes):
+// agy keeps only about the first 192 KB of one prompt (measured on 1.5.20) and drops the rest.
+var firstBytes = map[string]int{
+	runtimes.Antigravity: 180_000,
+}
+
+// firstMessageBytes is the most the first message of a switched session to runtime may take.
+func firstMessageBytes(runtime string) int {
+	if b, ok := firstBytes[runtimes.Of(runtime).ID]; ok {
+		return b
+	}
+	return maxFirstBytes
+}
+
 // budgetShare is the part of the window the transcript may fill: the rest is left for the system
 // prompt, the tools and the replies.
 const budgetShare = 0.75
@@ -121,14 +135,15 @@ func joinEntries(list []renderedEntry) string {
 }
 
 // transcriptLimit is what a rendered transcript must fit: the new model's token budget and the
-// bytes the first message may take (maxFirstBytes).
+// bytes the first message may take (firstMessageBytes).
 type transcriptLimit struct{ tokens, bytes int }
 
 func (l transcriptLimit) fits(s string) bool { return estTokens(s) <= l.tokens && len(s) <= l.bytes }
 
 // transcriptText is intro followed by the entries within the limit: all of them when they fit,
 // else without the thinking summaries, else the latest that fit after the platform's recap of the
-// rest (older).
+// rest (older), itself cut to half of what the limit leaves after intro. Only an intro over the limit
+// alone (it carries the held messages, which are never cut) makes the text longer.
 func transcriptText(intro string, entries []protocol.TranscriptEntry, limit transcriptLimit, older func() (string, error)) (string, error) {
 	list := renderEntries(entries)
 	whole := intro + "\n\n" + joinEntries(list)
@@ -148,7 +163,10 @@ func transcriptText(intro string, entries []protocol.TranscriptEntry, limit tran
 	if err != nil {
 		return "", err
 	}
-	head := intro + "\n\n〔更早的记录太长，换成了平台整理的摘要〕\n" + strings.TrimSpace(recap) + "\n\n〔下面是最近的记录〕"
+	head := intro + "\n\n〔更早的记录太长，换成了平台整理的摘要〕\n"
+	// the recap takes at most half of what is left, the latest entries the rest; bytes no more than
+	// the tokens keep the token estimate (at most half a token per byte) in too
+	head += fitBytes(strings.TrimSpace(recap), (min(limit.bytes, limit.tokens)-len(head)-len(recentMark))/2) + recentMark
 	tokens, bytes := limit.tokens-estTokens(head), limit.bytes-len(head)
 	start := len(plain)
 	for start > 0 {
@@ -160,6 +178,19 @@ func transcriptText(intro string, entries []protocol.TranscriptEntry, limit tran
 		tokens, bytes = tokens-t, bytes-b
 	}
 	return head + "\n\n" + joinEntries(plain[start:]), nil
+}
+
+// recentMark separates the recap from the latest entries that follow it.
+const recentMark = "\n\n〔下面是最近的记录〕"
+
+// heldText puts the messages held while the switch read the transcript right after the intro,
+// where no cut of the transcript reaches them ("" when there are none).
+func heldText(held string) string {
+	if held == "" {
+		return ""
+	}
+	return "\n\n〔切换期间发来的新消息：先读完下面的记录接上工作，然后优先回应这些消息〕\n" + held +
+		"\n\n〔新消息到此为止，下面是此前会话的记录〕"
 }
 
 // parseTranscript reads the uploaded JSONL (lines that do not parse are skipped).
@@ -221,6 +252,18 @@ func fitOpen(open *protocol.SessionOpen) {
 		first.Text = cutMiddle(first.Text, over+1024) // every byte cut shrinks the JSON by one or more
 		open.FirstMessage = &first
 	}
+}
+
+// fitBytes cuts the middle of s to at most n bytes, keeping its start and its latest part ("" when
+// n leaves no room for that).
+func fitBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	if cut := cutMiddle(s, len(s)-n+len(openCut)); len(cut) <= n {
+		return cut
+	}
+	return ""
 }
 
 // openCut marks where fitOpen cut a first message.
