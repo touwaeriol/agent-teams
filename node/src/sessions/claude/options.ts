@@ -50,6 +50,7 @@ export function buildClaudeOptions(i: OptionInputs): Options {
     strictMcpConfig: true,
     mcpServers: { ...(sdkMcpServers(i.plugins ?? []) as Options["mcpServers"]), platform: i.server },
     includeHookEvents: true,
+    includePartialMessages: true, // text_delta: live text of the reply
     ...(i.resume ? { resume: i.sessionId } : { sessionId: i.sessionId }),
     ...(c.max_turns ? { maxTurns: c.max_turns } : {}),
     ...(c.max_budget_usd ? { maxBudgetUsd: c.max_budget_usd } : {}),

@@ -353,6 +353,13 @@
       "type": "string",
       "pattern": "^tr_[0-9A-Za-z]{10,40}$"
     },
+    "SegmentId": {
+      "title": "SegmentId",
+      "description": "A text segment of a session (unique in it), named by the daemon: session.event text and session.text_delta of the same text share it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
     "TurnId": {
       "title": "TurnId",
       "description": "Turn id inside a session.",
@@ -2653,6 +2660,10 @@
           "description": "text.",
           "type": "boolean"
         },
+        "segment_id": {
+          "description": "text: the segment this text completes (session.text_delta frames of it carry the same id); a final text repeating a segment carries that segment's id.",
+          "$ref": "#/$defs/SegmentId"
+        },
         "truncated": {
           "type": "boolean"
         },
@@ -4303,6 +4314,40 @@
           "minimum": 0
         }
       }
+    },
+    "SessionTextDelta": {
+      "title": "SessionTextDelta",
+      "description": "Live text of a segment while the runtime writes it, best effort: not in the outbox, never acknowledged or replayed, frames lost on a reconnect stay lost (the segment's session.event text with the same segment_id carries the whole text). Coalesced per segment (a frame at most every 100 ms or every 200 characters). Sent only when welcome.features contains text_delta; subagent run sessions send none.",
+      "type": "object",
+      "required": [
+        "session_id",
+        "segment_id",
+        "seq",
+        "text",
+        "at"
+      ],
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "segment_id": {
+          "$ref": "#/$defs/SegmentId"
+        },
+        "seq": {
+          "description": "Frame number inside the segment, from 0.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "description": "Text appended since the segment's previous frame.",
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "additionalProperties": false
     },
     "TranscriptEntry": {
       "title": "TranscriptEntry",

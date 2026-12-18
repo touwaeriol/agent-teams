@@ -1019,6 +1019,7 @@
       "kind": "text",
       "text": "Tests pass.",
       "final": true,
+      "segment_id": "t_1:0",
       "at": "2026-11-14T12:00:11Z"
     }
   },
@@ -1188,6 +1189,19 @@
       "session_id": "s_01JD",
       "turn_id": "t_1",
       "text": "Run"
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.text_delta",
+    "id": "n_01JD3V000000000000000000T",
+    "ts": "2026-11-14T12:00:15Z",
+    "body": {
+      "session_id": "s_01JD",
+      "segment_id": "t_1:0",
+      "seq": 0,
+      "text": "Running the tests",
+      "at": "2026-11-14T12:00:15Z"
     }
   },
   {

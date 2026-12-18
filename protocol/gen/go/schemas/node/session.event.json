@@ -75,6 +75,10 @@
       "description": "text.",
       "type": "boolean"
     },
+    "segment_id": {
+      "description": "text: the segment this text completes (session.text_delta frames of it carry the same id); a final text repeating a segment carries that segment's id.",
+      "$ref": "common.json#/$defs/SegmentId"
+    },
     "truncated": {
       "type": "boolean"
     },

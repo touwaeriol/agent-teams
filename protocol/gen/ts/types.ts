@@ -83,6 +83,13 @@ export type ExportId = string;
  */
 export type TranscriptId = string;
 /**
+ * A text segment of a session (unique in it), named by the daemon: session.event text and session.text_delta of the same text share it.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SegmentId".
+ */
+export type SegmentId = string;
+/**
  * Turn id inside a session.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -158,6 +165,10 @@ export type Timestamp1 = string;
  * RFC 3339 timestamp (UTC).
  */
 export type Timestamp2 = string;
+/**
+ * text: the segment this text completes (session.text_delta frames of it carry the same id); a final text repeating a segment carries that segment's id.
+ */
+export type SegmentId1 = string;
 /**
  * RFC 3339 timestamp (UTC).
  */
@@ -1880,6 +1891,7 @@ export interface SessionEvent {
    * text.
    */
   final?: boolean;
+  segment_id?: SegmentId1;
   truncated?: boolean;
   /**
    * tool_started.
@@ -3391,6 +3403,25 @@ export interface SessionState {
    * Background tasks of the runtime still running (Claude run_in_background shells and agents, ambient watchers excluded); absent = 0. The session does not park while any runs, and the runtime opens a turn itself when one ends. A change is reported with another session.state in the same state.
    */
   background_tasks?: number;
+}
+/**
+ * Live text of a segment while the runtime writes it, best effort: not in the outbox, never acknowledged or replayed, frames lost on a reconnect stay lost (the segment's session.event text with the same segment_id carries the whole text). Coalesced per segment (a frame at most every 100 ms or every 200 characters). Sent only when welcome.features contains text_delta; subagent run sessions send none.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SessionTextDelta".
+ */
+export interface SessionTextDelta {
+  session_id: SessionId;
+  segment_id: SegmentId;
+  /**
+   * Frame number inside the segment, from 0.
+   */
+  seq: number;
+  /**
+   * Text appended since the segment's previous frame.
+   */
+  text: string;
+  at: Timestamp;
 }
 /**
  * One line of an uploaded transcript (JSONL, oldest first). No signatures or encrypted reasoning; a tool call and its result are one tool entry.

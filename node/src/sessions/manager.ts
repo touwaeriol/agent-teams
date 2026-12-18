@@ -50,6 +50,8 @@ export interface ManagerDeps {
   contextDetail?: () => boolean;
   /** The console takes session.entries (welcome.features has run_entries). */
   runEntries?: () => boolean;
+  /** The console takes session.text_delta (welcome.features has text_delta). */
+  textDelta?: () => boolean;
   /** Git jobs running now (a drain waits for them). */
   gitRunning?: () => number;
   /** Called whenever a session's driver stops (closed, parked, crashed): per-driver secrets such as the SSH key are dropped. */
@@ -666,6 +668,10 @@ export class SessionManager implements SessionHost {
 
   runEntriesOn(): boolean {
     return this.d.runEntries?.() ?? false;
+  }
+
+  textDeltaOn(): boolean {
+    return this.d.textDelta?.() ?? false;
   }
 
   watch(body: SessionWatch): Reply[] {
