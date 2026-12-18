@@ -12,7 +12,8 @@ import (
 // TestSessionTitles (#83): a session starts with the first line of its message (truncated) or, with
 // attachments only, 附件会话（…） (fallback); the first # heading of an employee's reply then names it
 // (generated), from whichever reply has one first. A generated or typed (manual) title stays; a
-// taken name gets (2). Projects keep their typed names, and the title model's routes are gone.
+// taken name gets (2); a mid-turn paragraph names it only as the turn's final text. Projects
+// keep their typed names, and the title model's routes are gone.
 func TestSessionTitles(t *testing.T) {
 	_, ghSrv := newFakeGitHub(t)
 	w := newWorld(t, ghSrv)
@@ -98,6 +99,18 @@ func TestSessionTitles(t *testing.T) {
 	}
 	reply(emp4, "截图是登录页的报错。\n# 截图里的报错排查")
 	waitTitle(only.ID, "截图里的报错排查", "generated")
+
+	// A paragraph said mid-turn (#169) is shown but has a reply's effects only once the turn's
+	// final text repeats it.
+	seg, emp5 := start(map[string]any{"message": "分段会话"})
+	say(emp5, "# 中途段落的标题", false)
+	settle(seg.ID, emp5)
+	if v := project(seg.ID); v.Name != "分段会话" || v.TitleSource != "truncated" {
+		t.Fatalf("named by a segment %+v", v)
+	}
+	say(emp5, "# 最后一段", false)
+	say(emp5, "# 最后一段", true)
+	waitTitle(seg.ID, "最后一段", "generated")
 
 	b.must(422, "POST", "/api/sessions", map[string]any{"message": " ", "role": "dev", "repos": []any{}}, nil)
 	b.must(422, "POST", "/api/sessions", map[string]any{"message": "", "role": "dev", "repos": []any{}, "attachments": []string{"", " "}}, nil) // blank ids are no attachment

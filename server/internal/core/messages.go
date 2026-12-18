@@ -98,6 +98,19 @@ func InsertMessage(ctx context.Context, tx *Tx, n NewMessage) (Message, error) {
 	return m, err
 }
 
+// SegmentMeta marks a paragraph a coordinator or lead said mid-turn (a non-final text); the turn's
+// final text that repeats it clears the mark (PromoteSegment).
+const SegmentMeta = "segment"
+
+// PromoteSegment turns the author's newest reply in the conversation into the turn's reply when
+// it is a mid-turn segment with this text (false: none, or another text).
+func PromoteSegment(ctx context.Context, tx *Tx, conversationID, author, text string) (bool, error) {
+	n, err := store.Exec(ctx, tx, `UPDATE at_messages SET meta = meta - $4::text WHERE id = (SELECT id FROM at_messages
+		WHERE conversation_id = $1 AND role = 'leader' AND author = $2 ORDER BY id DESC LIMIT 1)
+		AND jsonb_exists(meta, $4) AND content = $3`, conversationID, author, text, SegmentMeta)
+	return n.RowsAffected() > 0, err
+}
+
 // MessageByMsgID finds the message delivered with a session.send msg_id.
 func MessageByMsgID(ctx context.Context, q DB, msgID string) (Message, error) {
 	return take[Message](q.Gorm(ctx).Where("meta->>'msg_id' = ?", msgID))

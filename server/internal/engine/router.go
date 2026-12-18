@@ -506,14 +506,22 @@ func num(m map[string]any, key string) *int64 {
 	return &n
 }
 
-// text: final replies of the coordinator and leads become conversation messages; members' are activity.
+// text: the coordinator's and leads' words become conversation messages, each paragraph as it is
+// finished and the turn's final text as the reply; members' final texts are activity.
 func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
-	if ev.Final == nil || !*ev.Final || ev.Text == nil {
+	if ev.Text == nil {
 		return nil
 	}
+	final := ev.Final != nil && *ev.Final
 	e := sc.Employee
 	if e.Tier == "coordinator" || e.Tier == "lead" {
-		return r.e.Orch.RecordReply(ctx, tx, e, *ev.Text)
+		if final {
+			return r.e.Orch.RecordTurnReply(ctx, tx, e, *ev.Text)
+		}
+		return r.e.Orch.RecordSegment(ctx, tx, e, *ev.Text)
+	}
+	if !final {
+		return nil
 	}
 	if e.IsRun() {
 		r.e.Runs.Reply(ctx, *e.Run, *ev.Text)
