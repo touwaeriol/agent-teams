@@ -47,6 +47,13 @@ describe("chat progress", () => {
     expect(chatProgress(messages, e)).toEqual(want);
   });
 
+  it("gives way to a streaming draft while thinking, not while a tool runs", () => {
+    expect(chatProgress([delivered], emp({ state: "thinking" }), true)).toBeNull();
+    expect(chatProgress([delivered, segment], emp({ state: "thinking" }), true)).toBeNull();
+    expect(chatProgress([delivered], emp({ state: "running", cause: "tool_started:Bash" }), true)).toEqual({ text: "正在调用工具：Bash", spin: true });
+    expect(chatProgress([sent], emp({ state: "idle" }), true)).toEqual({ text: "已发送，等待送达…", spin: true });
+  });
+
   it("finds the unanswered user message and the tool name", () => {
     expect(unanswered([sent, reply, delivered])).toBe(delivered);
     expect(unanswered([delivered, segment])).toBeNull();

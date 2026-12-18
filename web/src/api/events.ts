@@ -3,6 +3,8 @@
 import type { QueryClient, QueryKey } from "@tanstack/vue-query";
 import type { Notice } from "@/lib/inAppToasts";
 import { liveWrite, streamReset } from "@/lib/liveCache";
+import { isWorking } from "@/lib/live";
+import { dropDraftsOf, settleDraft, takeDelta, type MessageDelta } from "@/lib/liveDeltas";
 import { withMessage } from "@/lib/turns";
 import { fetchThread, keys, type MessagePages } from "./queries";
 import type {
@@ -27,6 +29,7 @@ import type {
 
 export const PROJECT_EVENTS = [
   "message",
+  "message_delta",
   "thread",
   "main_task",
   "task",
@@ -109,8 +112,15 @@ export function patchThread(qc: QueryClient, pid: string, tid: string, patch: (t
 }
 
 function onMessage(qc: QueryClient, _pid: string, d: { conversation_id: string; message: MessageView }) {
+  settleDraft(d.conversation_id, d.message.meta?.segment_id);
   liveWrite<MessagePages>(qc, keys.messages(d.conversation_id), (data) => appendMessage(data, d.message));
   liveWrite<TurnView[]>(qc, keys.turns(d.conversation_id), (list) => withMessage(list, d.message));
+}
+
+/** A coordinator's or lead's words as they are written: a draft at the end of its chat (lib/liveDeltas.ts). */
+function onMessageDelta(qc: QueryClient, pid: string, d: MessageDelta) {
+  const cid = d.thread_id ?? conversationOf(qc, pid, null);
+  if (cid) takeDelta(cid, d);
 }
 
 /** A deleted thread leaves every list; its own queries are dropped. */
@@ -247,6 +257,7 @@ export function memberAfter(m: EmployeeBrief, d: StatusFrame, no: number): Emplo
 
 function onStatus(qc: QueryClient, pid: string, d: StatusFrame) {
   const id = employeeId(d);
+  if (!isWorking(d)) dropDraftsOf(id);
   for (const t of qc.getQueryData<ThreadView[]>(keys.threads(pid)) ?? []) {
     if (!t.members.some((m) => m.id === id)) continue;
     const after = (m: EmployeeBrief) => memberAfter(m, d, t.no);
@@ -414,6 +425,7 @@ type Handler = (qc: QueryClient, pid: string, data: any) => void;
 
 const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   message: onMessage,
+  message_delta: onMessageDelta,
   thread: onThread,
   main_task: onMainTask,
   task: onTask,
