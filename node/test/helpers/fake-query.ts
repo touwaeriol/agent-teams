@@ -181,9 +181,21 @@ class FakeQuery {
         continue;
       }
       const reply = await this.respond(text);
+      this.stream(reply);
       this.push({ type: "assistant", message: { model: this.model ?? this.options.model, content: [{ type: "text", text: reply }] }, parent_tool_use_id: null, user_message_uuids: [msg.uuid], session_id: this.sid });
       this.push({ type: "result", subtype: "success", result: reply, is_error: false, num_turns: 1, duration_ms: 5, total_cost_usd: 0, usage: {}, session_id: this.sid });
     }
+  }
+
+  /** includePartialMessages: the reply's stream events, in two deltas. */
+  private stream(reply: string): void {
+    if (!this.options.includePartialMessages) return;
+    const half = Math.ceil(reply.length / 2);
+    const ev = (event: object) => this.push({ type: "stream_event", event, parent_tool_use_id: null, session_id: this.sid });
+    ev({ type: "message_start", message: {} });
+    ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    for (const text of [reply.slice(0, half), reply.slice(half)]) ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+    ev({ type: "content_block_stop", index: 0 });
   }
 
   /** The message sequence of a background task (bg-exp-bash.log / bg-exp-agent.log, thread 155). */

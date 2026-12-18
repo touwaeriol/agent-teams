@@ -15,7 +15,8 @@ export interface IntendedExit {
 /** What a driver reports back to the session manager. */
 export interface SessionSink {
   event(fields: EventFields): void;
-  delta(text: string, turnId?: string): void;
+  /** Live text: stream.delta while watched; with segmentId also session.text_delta (the segment's text event carries the same id). */
+  delta(text: string, turnId?: string, segmentId?: string): void;
   turn(running: boolean): void;
   requestApproval(ask: ApprovalAsk): Promise<ApprovalResolve>;
   cancelApproval(approvalId: string, reason: ApprovalCancel["reason"]): void;

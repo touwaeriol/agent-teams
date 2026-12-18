@@ -20,6 +20,7 @@ import { findTranscript, transcriptUserUuids } from "./transcript.js";
 import { ASK_TOOL, askHookOutput, askUserArgs, planEvent, todosEvent } from "./special.js";
 import { qualifySlash, sessionCommands } from "./commands.js";
 import { contextDetailOf, contextUsageOf, type ContextReply } from "./context.js";
+import { ClaudeSegments } from "./segments.js";
 
 /** How long an AskUserQuestion may wait for the user (seconds; the hook's timeout). */
 const ASK_TIMEOUT_S = 7 * 24 * 3600;
@@ -76,6 +77,7 @@ export class ClaudeDriver implements Driver {
   private compacting: { done: Deferred<CompactResult>; boundary: boolean } | null = null;
   /** Live background tasks of the CLI process (background_tasks_changed; per process, so reset on start/close). */
   private bgTasks = 0;
+  private readonly segments = new ClaudeSegments();
 
   constructor(private readonly ctx: DriverContext, private readonly deps: ClaudeDriverDeps) {
     this.claude = ctx.spec.claude!;
@@ -239,17 +241,18 @@ export class ClaudeDriver implements Driver {
   }
 
   private async onMessage(msg: SDKMessage): Promise<void> {
+    if (msg.type === "stream_event") return this.onStream(msg);
     if (msg.type === "system" && msg.subtype === "init") return this.onInit(msg.tools);
     if (msg.type === "system" && TASK_SUBTYPES.has(msg.subtype)) return this.onTask(msg);
     if (msg.type === "assistant" && msg.parent_tool_use_id !== null) return; // a subagent's reply (a background one comes after the turn's result): not the turn's text
     if (msg.type === "system" && msg.subtype === "commands_changed") this.commandNames = sessionCommands(msg.commands).map((c) => c.name);
     if (msg.type === "system" && msg.subtype === "compact_boundary" && msg.compact_metadata.trigger === "manual" && this.compacting) this.compacting.boundary = true;
     if (msg.type === "system" && msg.subtype === "compact_boundary") this.ctx.sink.compacted?.();
-    if (msg.type === "assistant") this.onAssistant(msg.user_message_uuids, msg.message.content);
+    if (msg.type === "assistant") this.onAssistant(msg.user_message_uuids);
     if (msg.type === "assistant" && msg.parent_tool_use_id === null && msg.message.model) this.turnModel = msg.message.model;
     const reply = msg.type === "result" ? await this.readContext("summary") : undefined;
     const context = reply ? contextUsageOf(reply) : undefined;
-    for (const ev of mapClaudeMessage(msg)) this.emit(this.turnEnded(ev, context));
+    for (const ev of mapClaudeMessage(msg)) this.emit(this.segments.name(this.turnEnded(ev, context)));
     if (reply) this.ctx.sink.context?.(contextDetailOf(reply, "summary", reply.sampledAt));
     if (msg.type === "result") this.onResult(context);
   }
@@ -285,6 +288,7 @@ export class ClaudeDriver implements Driver {
 
   private onInit(tools: string[]): void {
     this.turnId = newId("t_");
+    this.segments.begin(this.turnId);
     this.turnModel = undefined;
     const triggers = [...this.waitingUuids.values()];
     this.waitingUuids.clear();
@@ -302,12 +306,15 @@ export class ClaudeDriver implements Driver {
     this.ctx.sink.tasks?.();
   }
 
-  private onAssistant(uuids: string[] | undefined, content: unknown): void {
+  private onAssistant(uuids: string[] | undefined): void {
     for (const u of uuids ?? []) this.waitingUuids.delete(u);
-    if (!this.ctx.sink || !Array.isArray(content)) return;
-    for (const block of content as Array<{ type: string; text?: string }>) {
-      if (block.type === "text" && block.text) this.ctx.sink.delta(block.text, this.turnId);
-    }
+  }
+
+  /** includePartialMessages: the main agent's text as it streams (a subagent's is not the turn's text). */
+  private onStream(msg: Extract<SDKMessage, { type: "stream_event" }>): void {
+    if (msg.parent_tool_use_id !== null) return;
+    const d = this.segments.delta(msg.event);
+    if (d) this.ctx.sink.delta(d.text, this.turnId, d.segmentId);
   }
 
   private onResult(context: ContextUsage | undefined): void {

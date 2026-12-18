@@ -5,6 +5,7 @@ import type { ToolBroker } from "../toolhost/broker.js";
 import type { ApprovalAsk, Driver, EventFields, IntendedExit, SessionSink } from "./types.js";
 import { MAX_FRAME } from "../link/client.js";
 import { newestWithin, RunEntries, slimEvent } from "./entries.js";
+import { TextStream } from "./textStream.js";
 
 export type State = SessionState["state"];
 export type Cut = NonNullable<SessionState["cut"]>;
@@ -70,6 +71,8 @@ export interface SessionHost {
   persist?(s: Session): void;
   /** The console takes session.entries (welcome.features has run_entries): session.event goes out slim. */
   runEntriesOn?(): boolean;
+  /** The console takes session.text_delta (welcome.features has text_delta). */
+  textDeltaOn?(): boolean;
 }
 
 /** One logical session: protocol state, event numbering and the SessionSink for its driver. */
@@ -122,6 +125,8 @@ export class Session implements SessionSink {
   private lastEventNo = 0;
   /** background_tasks as last sent in session.state. */
   private sentBackground = 0;
+  private readonly stream = new TextStream((segment_id, seq, text) =>
+    this.host.send("session.text_delta", { session_id: this.id, segment_id, seq, text, at: new Date().toISOString() }));
 
   constructor(public spec: SessionOpen, private readonly host: SessionHost) {
     this.entries = spec.run ? new RunEntries() : null;
@@ -190,6 +195,7 @@ export class Session implements SessionSink {
   // SessionSink
 
   event(fields: EventFields): void {
+    this.stream.flush(); // a segment's live text goes out before its text event
     this.lastActivity = Date.now();
     this.lastEventNo = Math.max(this.lastEventNo + 1, Date.now() * 1000);
     this.entry(this.entries?.event(fields, this.spec.employee.name));
@@ -217,11 +223,15 @@ export class Session implements SessionSink {
     this.host.send("session.entries", { session_id: this.id, open_gen: this.gen, snapshot, entries });
   }
 
-  delta(text: string, turnId?: string): void {
-    if (this.watching && text) this.host.send("stream.delta", { session_id: this.id, ...(turnId ? { turn_id: turnId } : {}), text });
+  /** session.text_delta is for the conversations people read live: a subagent run's goes to session.entries. */
+  delta(text: string, turnId?: string, segmentId?: string): void {
+    if (!text) return;
+    if (this.watching) this.host.send("stream.delta", { session_id: this.id, ...(turnId ? { turn_id: turnId } : {}), text });
+    if (segmentId && !this.spec.run && this.host.textDeltaOn?.()) this.stream.push(segmentId, text);
   }
 
   turn(running: boolean): void {
+    if (!running) this.stream.reset();
     this.running = running;
     this.lastActivity = Date.now();
     if (!running && this.cut && this.driver) this.forgetCut();

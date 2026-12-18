@@ -469,8 +469,33 @@ describe("daemon with a fake console", () => {
     h.console.command("session.set_mode", { session_id: "s_M", permission_mode: "acceptEdits" });
     h.console.command("session.watch", { session_id: "s_M", on: true });
     h.console.command("session.send", { session_id: "s_M", msg_id: "m_w", text: "watch me" });
-    expect((await h.console.waitType("stream.delta")).body).toMatchObject({ session_id: "s_M", text: "echo: watch me" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_M" && b.kind === "turn_ended");
+    expect(h.console.ofType("stream.delta").map((f) => f.body.text).join("")).toBe("echo: watch me");
     expect(h.log.modes).toEqual(["acceptEdits"]);
+  });
+
+  it("streams the reply as session.text_delta under the segment_id of its text events", async () => {
+    h = await startHarness();
+    await openAndRelease("s_TD");
+    h.console.command("session.send", { session_id: "s_TD", msg_id: "m_td", text: "stream me" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_TD" && b.kind === "turn_ended");
+    const deltas = h.console.ofType("session.text_delta").map((f) => f.body);
+    const texts = h.console.ofType("session.event").map((f) => f.body).filter((b) => b.session_id === "s_TD" && b.kind === "text");
+    expect(deltas.map((d) => d.text).join("")).toBe("echo: stream me");
+    expect(deltas.map((d) => d.seq)).toEqual(deltas.map((_, i) => i));
+    expect(texts.map((t) => [t.final, t.segment_id])).toEqual([[false, deltas[0].segment_id], [true, deltas[0].segment_id]]);
+    expect(deltas[0].segment_id).toMatch(/^t_.+:0$/);
+  });
+
+  it("sends no session.text_delta to a console without text_delta", async () => {
+    h = await startHarness();
+    h.console.welcomeDrop.push("text_delta");
+    await h.restart();
+    await h.console.waitFor(() => h.console.ofType("sessions.report").length >= 2, 5000, "reconnect");
+    await openAndRelease("s_TX");
+    h.console.command("session.send", { session_id: "s_TX", msg_id: "m_tx", text: "quiet" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_TX" && b.kind === "turn_ended");
+    expect(h.console.ofType("session.text_delta")).toEqual([]);
   });
 
   it("switches the model of a running session (Query.setModel) and reports it with turn_ended", async () => {
