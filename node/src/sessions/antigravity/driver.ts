@@ -460,9 +460,9 @@ export class AntigravityDriver implements Driver {
   }
 
   /**
-   * agy did not end a cancelled turn: session/close (agy ends the session's prompt and keeps the
-   * conversation), then the turn ends here as cancelled and agy is started again (the manager's crash
-   * restart, session/resume); its process goes either way, as one that ignored a cancel cannot be trusted with the next turn.
+   * agy did not end a cancelled turn: session/close (agy 1.5.20 stops the session's worker at once and
+   * keeps the conversation; the prompt then fails with -32603, measured #168: answers no longer count),
+   * the turn ends here as cancelled and agy is started again (the manager's crash restart, session/resume).
    */
   private async escalate(turn: Turn): Promise<void> {
     const { agy, sessionId } = this;
