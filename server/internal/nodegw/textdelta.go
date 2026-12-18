@@ -11,7 +11,7 @@ import (
 )
 
 // FeatureTextDelta: the daemon sends session.text_delta, the live text of a segment
-// (protocol.md §4.6).
+// (protocol.md §4.8).
 const FeatureTextDelta = "text_delta"
 
 // Speaker is the coordinator or lead a session.text_delta comes from, and where its chat is.
