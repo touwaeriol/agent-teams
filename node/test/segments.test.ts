@@ -1,63 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FLUSH_CHARS, FLUSH_MS, SegmentIds, TextStream } from "../src/sessions/textStream.js";
+import { describe, expect, it } from "vitest";
+import { SegmentIds } from "../src/sessions/segmentIds.js";
 import { ClaudeSegments } from "../src/sessions/claude/segments.js";
 import type { SDKPartialAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
-
-type Frame = [string, number, string];
-
-function stream() {
-  const frames: Frame[] = [];
-  return { frames, s: new TextStream((id, seq, text) => frames.push([id, seq, text])) };
-}
-
-describe("TextStream", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
-  it("coalesces a segment's deltas into one frame per FLUSH_MS, seq from 0", () => {
-    const { frames, s } = stream();
-    s.push("t_1:0", "Hel");
-    s.push("t_1:0", "lo");
-    expect(frames).toEqual([]);
-    vi.advanceTimersByTime(FLUSH_MS);
-    expect(frames).toEqual([["t_1:0", 0, "Hello"]]);
-    s.push("t_1:0", " world");
-    vi.advanceTimersByTime(FLUSH_MS);
-    expect(frames).toEqual([["t_1:0", 0, "Hello"], ["t_1:0", 1, " world"]]);
-  });
-
-  it("sends at once when FLUSH_CHARS are waiting", () => {
-    const { frames, s } = stream();
-    s.push("t_1:0", "a".repeat(FLUSH_CHARS - 1));
-    expect(frames).toEqual([]);
-    s.push("t_1:0", "b");
-    expect(frames).toEqual([["t_1:0", 0, `${"a".repeat(FLUSH_CHARS - 1)}b`]]);
-    vi.advanceTimersByTime(FLUSH_MS);
-    expect(frames).toHaveLength(1);
-  });
-
-  it("flushes the previous segment when another one starts; each counts its own seq", () => {
-    const { frames, s } = stream();
-    s.push("t_1:0", "one");
-    s.push("t_1:1", "two");
-    expect(frames).toEqual([["t_1:0", 0, "one"]]);
-    s.flush();
-    expect(frames).toEqual([["t_1:0", 0, "one"], ["t_1:1", 0, "two"]]);
-  });
-
-  it("flush and reset send what is buffered; reset forgets the seqs and nothing is left on the timer", () => {
-    const { frames, s } = stream();
-    s.push("t_1:0", "a");
-    s.flush();
-    s.flush();
-    s.push("t_1:0", "b");
-    s.reset();
-    s.push("t_1:0", "c");
-    s.reset();
-    vi.advanceTimersByTime(FLUSH_MS * 2);
-    expect(frames).toEqual([["t_1:0", 0, "a"], ["t_1:0", 1, "b"], ["t_1:0", 0, "c"]]);
-  });
-});
 
 describe("SegmentIds", () => {
   it("names a turn's segments <turn>:<n>, an item keeps its id, a new turn starts at 0", () => {

@@ -11643,9 +11643,8 @@ func (j *SessionState) UnmarshalJSON(value []byte) error {
 // Live text of a segment while the runtime writes it, best effort: not in the
 // outbox, never acknowledged or replayed, frames lost on a reconnect stay lost
 // (the segment's session.event text with the same segment_id carries the whole
-// text). Coalesced per segment (a frame at most every 100 ms or every 200
-// characters). Sent only when welcome.features contains text_delta; subagent run
-// sessions send none.
+// text). One frame per delta of the runtime, as it comes. Sent only when
+// welcome.features contains text_delta; subagent run sessions send none.
 type SessionTextDelta struct {
 	// At corresponds to the JSON schema field "at".
 	At time.Time `json:"at"`

@@ -5,7 +5,6 @@ import type { ToolBroker } from "../toolhost/broker.js";
 import type { ApprovalAsk, Driver, EventFields, IntendedExit, SessionSink } from "./types.js";
 import { MAX_FRAME } from "../link/client.js";
 import { newestWithin, RunEntries, slimEvent } from "./entries.js";
-import { TextStream } from "./textStream.js";
 
 export type State = SessionState["state"];
 export type Cut = NonNullable<SessionState["cut"]>;
@@ -125,8 +124,8 @@ export class Session implements SessionSink {
   private lastEventNo = 0;
   /** background_tasks as last sent in session.state. */
   private sentBackground = 0;
-  private readonly stream = new TextStream((segment_id, seq, text) =>
-    this.host.send("session.text_delta", { session_id: this.id, segment_id, seq, text, at: new Date().toISOString() }));
+  /** session.text_delta frames sent per segment of the running turn (the next frame's seq). */
+  private readonly deltaSeqs = new Map<string, number>();
 
   constructor(public spec: SessionOpen, private readonly host: SessionHost) {
     this.entries = spec.run ? new RunEntries() : null;
@@ -195,7 +194,6 @@ export class Session implements SessionSink {
   // SessionSink
 
   event(fields: EventFields): void {
-    this.stream.flush(); // a segment's live text goes out before its text event
     this.lastActivity = Date.now();
     this.lastEventNo = Math.max(this.lastEventNo + 1, Date.now() * 1000);
     this.entry(this.entries?.event(fields, this.spec.employee.name));
@@ -227,11 +225,18 @@ export class Session implements SessionSink {
   delta(text: string, turnId?: string, segmentId?: string): void {
     if (!text) return;
     if (this.watching) this.host.send("stream.delta", { session_id: this.id, ...(turnId ? { turn_id: turnId } : {}), text });
-    if (segmentId && !this.spec.run && this.host.textDeltaOn?.()) this.stream.push(segmentId, text);
+    if (segmentId && !this.spec.run && this.host.textDeltaOn?.()) this.textDelta(segmentId, text);
+  }
+
+  /** Each delta of the runtime goes out at once as one frame. */
+  private textDelta(segment_id: string, text: string): void {
+    const seq = this.deltaSeqs.get(segment_id) ?? 0;
+    this.deltaSeqs.set(segment_id, seq + 1);
+    this.host.send("session.text_delta", { session_id: this.id, segment_id, seq, text, at: new Date().toISOString() });
   }
 
   turn(running: boolean): void {
-    if (!running) this.stream.reset();
+    if (!running) this.deltaSeqs.clear();
     this.running = running;
     this.lastActivity = Date.now();
     if (!running && this.cut && this.driver) this.forgetCut();
