@@ -14,6 +14,7 @@ import { addUsage, agyErrorText, approvalInput, approvalToolName, configChanges,
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
 import { ATTACH_DIR } from "../attachments.js";
+import { SegmentIds } from "../segmentIds.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -58,6 +59,8 @@ interface Turn {
   id: string;
   /** Assistant text since the last tool call (a "text" event when a tool starts or the turn ends). */
   segment: string;
+  /** The segment_id of segment (its text_delta frames and its text event, the final one too). */
+  segmentId: string;
   /** Thought chunks since the last switch (a "thinking" event when text or a tool follows, or the turn ends). */
   thought: string;
   startedAt: number;
@@ -96,6 +99,7 @@ export class AntigravityDriver implements Driver {
   private turn: Turn | null = null;
   private readonly queue: OutgoingMessage[] = [];
   private readonly calls = new Map<string, CallState>();
+  private readonly segments = new SegmentIds();
   /** Permission requests waiting for a card. */
   private readonly pending = new Set<AbortController>();
   private starting: AbortController | null = null;
@@ -286,8 +290,9 @@ export class AntigravityDriver implements Driver {
   }
 
   private startTurn(msg: OutgoingMessage, compact?: (r: CompactResult) => void): string {
-    const turn: Turn = { id: newId("t_"), segment: "", thought: "", startedAt: Date.now(), denied: [], followUps: 0, prompts: 0, ...(compact ? { compact } : {}) };
+    const turn: Turn = { id: newId("t_"), segment: "", segmentId: "", thought: "", startedAt: Date.now(), denied: [], followUps: 0, prompts: 0, ...(compact ? { compact } : {}) };
     this.turn = turn;
+    this.segments.begin(turn.id);
     this.calls.clear();
     if (!compact) {
       this.ctx.sink.turn(true);
@@ -356,8 +361,9 @@ export class AntigravityDriver implements Driver {
     if (u.sessionUpdate === "agent_thought_chunk" && u.content.type === "text") turn.thought += u.content.text;
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text" && u.content.text) {
       this.flushThought(turn);
+      if (!turn.segment) turn.segmentId = this.segments.next();
       turn.segment += u.content.text;
-      this.ctx.sink.delta(u.content.text, turn.id);
+      this.ctx.sink.delta(u.content.text, turn.id, turn.segmentId);
     }
     if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") this.onToolUpdate(turn, u);
   }
@@ -391,7 +397,7 @@ export class AntigravityDriver implements Driver {
   }
 
   private flushText(turn: Turn): void {
-    if (turn.segment) this.emit(textEvent(turn.segment, false));
+    if (turn.segment) this.emit(textEvent(turn.segment, false, turn.segmentId));
     turn.segment = "";
   }
 
@@ -410,7 +416,7 @@ export class AntigravityDriver implements Driver {
     clearTimeout(turn.grace);
     this.flushThought(turn);
     const failed = r ? agyErrorText(r, turn.segment) : null;
-    if (turn.segment && !failed) this.emit(textEvent(turn.segment, true));
+    if (turn.segment && !failed) this.emit(textEvent(turn.segment, true, turn.segmentId));
     const denied = turn.segment ? null : deniedNotice(turn.denied.map((d) => d.tool));
     if (denied) this.emit(denied);
     const why = failed ?? error ?? (r && stopError(r.stopReason));

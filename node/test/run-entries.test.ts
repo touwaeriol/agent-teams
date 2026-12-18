@@ -209,6 +209,7 @@ describe("run entries in the daemon", () => {
     await turnEnded("s_O");
     const started = h.console.ofType("session.event").find((f) => f.body.session_id === "s_O" && f.body.kind === "tool_started")!;
     expect(started.body.input).toContain("needle");
+    expect(h.console.ofType("session.text_delta").filter((f) => f.body.session_id === "s_O")).toEqual([]); // a run's live text is session.entries
 
     h.console.welcomeDrop = [];
     await h.restart();

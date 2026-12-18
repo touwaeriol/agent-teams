@@ -16,6 +16,7 @@ import Loading from "@/components/common/Loading.vue";
 import { chatQuestions } from "@/lib/ask";
 import { chatProgress } from "@/lib/chatProgress";
 import { coordinatorShows } from "@/lib/chat";
+import { isStreaming } from "@/lib/liveDeltas";
 import { projectMessagePath } from "@/lib/contextAttrs";
 import { isSelecting, selection, startSelecting, toggle } from "@/lib/forward";
 import { useJumpQuery } from "@/lib/jump";
@@ -28,7 +29,10 @@ const inserts = computed(() => (cid.value ? chatQuestions(questions.data.value).
 const selecting = computed(() => isSelecting(cid.value));
 // Same query as the chat's (shared cache): what happens to the user's last message until the reply shows.
 const messages = useMessages(cid);
-const progress = computed(() => chatProgress(flattenMessages(messages.data.value), props.coordinator?.employee));
+const progress = computed(() => {
+  const list = flattenMessages(messages.data.value);
+  return chatProgress(list, props.coordinator?.employee, isStreaming(cid.value, list));
+});
 
 // ?msg=<id> and ?card=<id>: scroll there once the chat is loaded, then drop the query. With a
 // thread open beside it (/threads/:no) ?msg= is the thread's message, so ThreadChat takes it.

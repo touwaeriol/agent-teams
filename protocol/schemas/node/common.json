@@ -138,6 +138,13 @@
       "type": "string",
       "pattern": "^tr_[0-9A-Za-z]{10,40}$"
     },
+    "SegmentId": {
+      "title": "SegmentId",
+      "description": "A text segment of a session (unique in it), named by the daemon: session.event text and session.text_delta of the same text share it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
     "TurnId": {
       "title": "TurnId",
       "description": "Turn id inside a session.",

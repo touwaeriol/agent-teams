@@ -70,6 +70,8 @@ export interface SessionHost {
   persist?(s: Session): void;
   /** The console takes session.entries (welcome.features has run_entries): session.event goes out slim. */
   runEntriesOn?(): boolean;
+  /** The console takes session.text_delta (welcome.features has text_delta). */
+  textDeltaOn?(): boolean;
 }
 
 /** One logical session: protocol state, event numbering and the SessionSink for its driver. */
@@ -122,6 +124,8 @@ export class Session implements SessionSink {
   private lastEventNo = 0;
   /** background_tasks as last sent in session.state. */
   private sentBackground = 0;
+  /** session.text_delta frames sent per segment of the running turn (the next frame's seq). */
+  private readonly deltaSeqs = new Map<string, number>();
 
   constructor(public spec: SessionOpen, private readonly host: SessionHost) {
     this.entries = spec.run ? new RunEntries() : null;
@@ -217,11 +221,22 @@ export class Session implements SessionSink {
     this.host.send("session.entries", { session_id: this.id, open_gen: this.gen, snapshot, entries });
   }
 
-  delta(text: string, turnId?: string): void {
-    if (this.watching && text) this.host.send("stream.delta", { session_id: this.id, ...(turnId ? { turn_id: turnId } : {}), text });
+  /** session.text_delta is for the conversations people read live: a subagent run's goes to session.entries. */
+  delta(text: string, turnId?: string, segmentId?: string): void {
+    if (!text) return;
+    if (this.watching) this.host.send("stream.delta", { session_id: this.id, ...(turnId ? { turn_id: turnId } : {}), text });
+    if (segmentId && !this.spec.run && this.host.textDeltaOn?.()) this.textDelta(segmentId, text);
+  }
+
+  /** Each delta of the runtime goes out at once as one frame. */
+  private textDelta(segment_id: string, text: string): void {
+    const seq = this.deltaSeqs.get(segment_id) ?? 0;
+    this.deltaSeqs.set(segment_id, seq + 1);
+    this.host.send("session.text_delta", { session_id: this.id, segment_id, seq, text, at: new Date().toISOString() });
   }
 
   turn(running: boolean): void {
+    if (!running) this.deltaSeqs.clear();
     this.running = running;
     this.lastActivity = Date.now();
     if (!running && this.cut && this.driver) this.forgetCut();

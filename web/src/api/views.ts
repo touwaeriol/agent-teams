@@ -387,6 +387,10 @@ export interface MessageView {
     stalled?: boolean;
     /** The lead's finish(summary), written by the platform as a lead chat message when the thread finishes. */
     final_report?: boolean;
+    /** A paragraph the lead / coordinator finished mid-turn (the turn went on); the turn's final text that repeats it clears it. */
+    segment?: boolean;
+    /** The node's id of that paragraph (session.event segment_id), also on the turn's reply it became: a streamed draft is replaced by the message with its id. */
+    segment_id?: string;
     attachments?: AttachmentRef[];
     /** @ references the user put in the message (resolved into context for the employee). */
     refs?: MessageRefChip[];

@@ -135,7 +135,7 @@ export interface DaemonOptions {
   sharedFs?: Partial<Pick<SharedFsOptions, "run" | "fetchFn" | "fuse" | "platform" | "checkMs" | "mountWaitMs" | "mounted" | "procs" | "exitWaitMs">>;
 }
 
-const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript", "run_entries"];
+const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript", "run_entries", "text_delta"];
 
 /** Wires the link, command handlers, sessions, tools, git and credentials together. */
 export class Daemon {
@@ -264,6 +264,7 @@ export class Daemon {
       onDriverGone: (id) => this.ssh.drop(id),
       contextDetail: () => this.welcomeFeatures.has("context_detail"),
       runEntries: () => this.welcomeFeatures.has("run_entries"),
+      textDelta: () => this.welcomeFeatures.has("text_delta"),
       fetchImage: consoleImageFetcher(o.url, o.token),
       http: this.http,
       ...(o.attachments ? { attachments: o.attachments } : {}),

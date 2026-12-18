@@ -7,6 +7,7 @@ import type { AppServer } from "./appserver.js";
 import type { CodexHub, ThreadListener } from "./hub.js";
 import { errorNotification, itemCompleted, itemStarted, itemTool, turnCompleted } from "./mapper.js";
 import { codexFileNote, codexImages } from "../images.js";
+import { SegmentIds } from "../segmentIds.js";
 import { askForApproval, codexMode, modeTurnParams } from "./mode.js";
 
 export interface CodexDriverDeps {
@@ -30,7 +31,9 @@ export class CodexDriver implements Driver, ThreadListener {
   private threadId: string | null;
   private activeTurn: string | null = null;
   private turnStartedAt: number | undefined;
-  private lastText: string | undefined;
+  /** The turn's last agentMessage: the final text. */
+  private lastText: { text: string; segmentId: string } | undefined;
+  private readonly segments = new SegmentIds();
   private readonly later: OutgoingMessage[] = [];
   private triggers: string[] = [];
   private readonly itemStarts = new Map<string, number>();
@@ -171,6 +174,7 @@ export class CodexDriver implements Driver, ThreadListener {
     this.activeTurn = turnId;
     this.turnStartedAt = Date.now();
     this.lastText = undefined;
+    this.segments.begin(turnRef(turnId));
     this.ctx.sink.turn(true);
     this.emit({ kind: "turn_started", trigger_msg_ids: this.triggers.splice(0), tools: this.ctx.spec.platform_tools.map((t) => `mcp__platform__${t.name}`) });
   }
@@ -256,7 +260,7 @@ export class CodexDriver implements Driver, ThreadListener {
     "turn/completed": (p) => this.onTurnCompleted(p.turn as { id: string; status: string }),
     "item/started": (p) => this.onItemStarted(p.item as { type: string; id: string }),
     "item/completed": (p) => this.onItemCompleted(p.item as { type: string; id: string }),
-    "item/agentMessage/delta": (p) => this.ctx.sink.delta(String(p.delta ?? ""), this.activeTurn ? turnRef(this.activeTurn) : undefined),
+    "item/agentMessage/delta": (p) => this.ctx.sink.delta(String(p.delta ?? ""), this.activeTurn ? turnRef(this.activeTurn) : undefined, this.segments.of(String(p.itemId))),
     "serverRequest/resolved": (p) => this.onResolved(String(p.requestId)),
     "thread/tokenUsage/updated": (p) => this.onTokenUsage(p.tokenUsage as TokenUsage),
     "thread/compacted": (p) => this.onCompacted(String(p.turnId ?? "")),
@@ -337,9 +341,10 @@ export class CodexDriver implements Driver, ThreadListener {
   }
 
   private onItemCompleted(item: { type: string; id: string; [k: string]: unknown }): void {
-    if (item.type === "agentMessage" && typeof item.text === "string") this.lastText = item.text;
+    const segmentId = item.type === "agentMessage" ? this.segments.of(item.id) : undefined;
+    if (segmentId && typeof item.text === "string") this.lastText = { text: item.text, segmentId };
     if (item.type === "contextCompaction") this.onCompacted(this.activeTurn ?? "");
-    for (const ev of itemCompleted(item, this.itemStarts.get(item.id))) this.emit(ev);
+    for (const ev of itemCompleted(item, this.itemStarts.get(item.id), segmentId)) this.emit(ev);
     this.itemStarts.delete(item.id);
   }
 

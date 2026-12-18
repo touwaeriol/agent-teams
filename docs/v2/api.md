@@ -24,6 +24,7 @@
 | `event:` | `data` | 发生于 |
 | --- | --- | --- |
 | `message` | `{conversation_id, thread_no?, message: MessageView}` | 用户、统筹、组长、平台说话 |
+| `message_delta` | `{project_id, thread_id, thread_no, employee_id, author, segment_id, seq, text, at}` | 统筹（`thread_id`、`thread_no` 为 null）或组长正在写的一段回复（#169，来自节点的 `session.text_delta`，protocol.md §4.8）：每帧是该段（`segment_id`）第 `seq` 帧新增的文字。**不落库、没有 `id:`、不补发**（不改变 `Last-Event-ID`，重连或刷新后从下一帧开始），经 Valkey 发给各副本上打开的项目流，照样按 `topics`/`thread` 过滤。网页按 `seq` 拼成草稿画在对话末尾（`lib/liveDeltas.ts`），同 `segment_id` 的 `message`（`meta.segment_id`）到了或员工状态不再工作时去掉 |
 | `thread` | `{thread: ThreadView}`，删除时 `{deleted: {id, no}}` | 讨论串新建 / 状态 / PR / 计数变化 / 删除 |
 | `main_task` | `{thread_no, main_tasks: MainTaskView[]}` | 计划变化、自动打勾 |
 | `agent_run` | `{thread_id, handle, status, run_id}` | 子代理 run 状态变化（#119，[subagents.md](subagents.md) §5）：网页据此失效 run 列表和详情查询；结果消息本身走 `message` |

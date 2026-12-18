@@ -11,6 +11,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/events"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
@@ -84,6 +85,9 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 		return nil
 	case *protocol.SessionEntries:
 		e.Events.Entries(string(m.SessionID), m.Snapshot, m.Entries)
+		return nil
+	case *nodegw.TextDelta:
+		r.textDelta(ctx, m)
 		return nil
 	case *protocol.FsStatus:
 		return e.fsStatus(ctx, node, m)
@@ -341,7 +345,7 @@ func (r *router) applyEvent(ctx context.Context, tx *core.Tx, sc core.SessionCon
 	return []status.Observation{{Kind: status.Touch, Cause: cause}}, nil
 }
 
-func val(p *string) string {
+func val[T ~string](p *T) T {
 	if p == nil {
 		return ""
 	}
@@ -506,19 +510,41 @@ func num(m map[string]any, key string) *int64 {
 	return &n
 }
 
-// text: final replies of the coordinator and leads become conversation messages; members' are activity.
+// text: the coordinator's and leads' words become conversation messages, each paragraph as it is
+// finished and the turn's final text as the reply; members' final texts are activity.
 func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
-	if ev.Final == nil || !*ev.Final || ev.Text == nil {
+	if ev.Text == nil {
 		return nil
 	}
+	final := ev.Final != nil && *ev.Final
 	e := sc.Employee
 	if e.Tier == "coordinator" || e.Tier == "lead" {
-		return r.e.Orch.RecordReply(ctx, tx, e, *ev.Text)
+		if final {
+			return r.e.Orch.RecordTurnReply(ctx, tx, e, *ev.Text, segmentID(ev))
+		}
+		return r.e.Orch.RecordSegment(ctx, tx, e, *ev.Text, segmentID(ev))
+	}
+	if !final {
+		return nil
 	}
 	if e.IsRun() {
 		r.e.Runs.Reply(ctx, *e.Run, *ev.Text)
 	}
 	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})
+}
+
+// segmentID is the node's id of a text event's paragraph (session.event segment_id, for streamed
+// drafts); "" when the node sent none.
+func segmentID(ev *protocol.SessionEvent) string { return string(val(ev.SegmentID)) }
+
+// textDelta passes a coordinator's or lead's live text on to the project's open streams as
+// message_delta (not stored): the chat draws it as a draft until the paragraph's message
+// (meta.segment_id) arrives.
+func (r *router) textDelta(ctx context.Context, d *nodegw.TextDelta) {
+	s := d.Speaker
+	r.e.Events.Live(ctx, s.ProjectID, s.ThreadNo, events.EvMessageDelta, map[string]any{
+		"project_id": s.ProjectID, "thread_id": s.ThreadID, "thread_no": s.ThreadNo, "employee_id": s.EmployeeID,
+		"author": s.Name, "segment_id": d.SegmentID, "seq": d.Seq, "text": d.Text, "at": d.At})
 }
 
 func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {

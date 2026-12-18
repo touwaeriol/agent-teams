@@ -9277,6 +9277,27 @@ func (j *ScheduleUpdateInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A text segment of a session (unique in it), named by the daemon: session.event
+// text and session.text_delta of the same text share it.
+type SegmentID string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SegmentID) UnmarshalJSON(value []byte) error {
+	type Plain SegmentID
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "", 1)
+	}
+	if utf8.RuneCountInString(string(plain)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 64)
+	}
+	*j = SegmentID(plain)
+	return nil
+}
+
 // Leave a message for a teammate (instance name) or for the lead ("lead"). Busy
 // recipients get it after their current turn.
 type SendMessageInput struct {
@@ -10126,6 +10147,10 @@ type SessionEvent struct {
 
 	// rate_limited.
 	RetryAt *time.Time `json:"retry_at,omitempty,omitzero"`
+
+	// text: the segment this text completes (session.text_delta frames of it carry
+	// the same id); a final text repeating a segment carries that segment's id.
+	SegmentID *SegmentID `json:"segment_id,omitempty,omitzero"`
 
 	// SessionID corresponds to the JSON schema field "session_id".
 	SessionID SessionID `json:"session_id"`
@@ -11612,6 +11637,64 @@ func (j *SessionState) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "background_tasks", 0)
 	}
 	*j = SessionState(plain)
+	return nil
+}
+
+// Live text of a segment while the runtime writes it, best effort: not in the
+// outbox, never acknowledged or replayed, frames lost on a reconnect stay lost
+// (the segment's session.event text with the same segment_id carries the whole
+// text). One frame per delta of the runtime, as it comes. Sent only when
+// welcome.features contains text_delta; subagent run sessions send none.
+type SessionTextDelta struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// SegmentID corresponds to the JSON schema field "segment_id".
+	SegmentID SegmentID `json:"segment_id"`
+
+	// Frame number inside the segment, from 0.
+	Seq int `json:"seq"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// Text appended since the segment's previous frame.
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionTextDelta) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in SessionTextDelta: required")
+	}
+	if _, ok := raw["segment_id"]; raw != nil && !ok {
+		return fmt.Errorf("field segment_id in SessionTextDelta: required")
+	}
+	if _, ok := raw["seq"]; raw != nil && !ok {
+		return fmt.Errorf("field seq in SessionTextDelta: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in SessionTextDelta: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in SessionTextDelta: required")
+	}
+	type Plain SessionTextDelta
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 0 > plain.Seq {
+		return fmt.Errorf("field %s: must be >= %v", "seq", 0)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
+	}
+	*j = SessionTextDelta(plain)
 	return nil
 }
 

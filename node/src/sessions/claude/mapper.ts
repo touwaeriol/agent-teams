@@ -48,9 +48,9 @@ function errorEvent(error: string): EventFields {
   return { kind: "error", code: ERROR_CODES[error] ?? "protocol", message: error, fatal: false };
 }
 
-export function textEvent(text: string, final: boolean): EventFields {
+export function textEvent(text: string, final: boolean, segmentId?: string): EventFields {
   const t = truncate(text, TEXT_MAX);
-  return { kind: "text", text: t.text, final, ...(t.truncated ? { truncated: true } : {}) };
+  return { kind: "text", text: t.text, final, ...(t.truncated ? { truncated: true } : {}), ...(segmentId ? { segment_id: segmentId } : {}) };
 }
 
 function resultEvents(m: Msg): EventFields[] {

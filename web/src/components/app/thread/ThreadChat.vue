@@ -12,6 +12,7 @@ import type { QuestionView, ThreadView } from "@/api/views";
 import { chatQuestions } from "@/lib/ask";
 import { chatProgress } from "@/lib/chatProgress";
 import { useJumpQuery } from "@/lib/jump";
+import { isStreaming } from "@/lib/liveDeltas";
 import { sessionChat, threadChat } from "@/lib/chat";
 import { leadOf, showReviewCard } from "@/lib/present";
 import Chat from "../Chat.vue";
@@ -37,11 +38,14 @@ const inserts = computed(() => chatQuestions(questions.data.value).map((q: Quest
 // Same query as the chat's (shared cache): has the lead said anything yet?
 const messages = useMessages(() => props.thread.id);
 // The user's last message not answered yet: how far it got, in place of the thread's phase line.
-const progress = computed(() => chatProgress(flattenMessages(messages.data.value), leadOf(props.thread)));
+// A draft of the lead's reply being written (lib/liveDeltas.ts) shows the progress by itself.
+const streaming = computed(() => isStreaming(props.thread.id, flattenMessages(messages.data.value)));
+const progress = computed(() => chatProgress(flattenMessages(messages.data.value), leadOf(props.thread), streaming.value));
 // Only while the thread is queued or running, before the lead's first message or question card.
 const reading = computed(
   () =>
     !progress.value &&
+    !streaming.value &&
     (props.thread.status === "queued" || props.thread.status === "running") &&
     !messages.isLoading.value &&
     inserts.value.length === 0 &&

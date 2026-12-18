@@ -26,7 +26,7 @@ const EXPECTED_TYPES = {
     "session.event", "session.state", "stream.delta", "approval.request", "approval.ack", "approval.cancel",
     "tool.call", "tool.cancel", "file.chunk", "git.result", "cred.request", "node.stats", "node.usage", "node.runtimes", "node.upgrade_result", "log",
     "ssh.cert_request", "session.exported", "session.transcribed", "session.digest", "session.context", "fs.status",
-    "session.entries", "session.archived",
+    "session.entries", "session.archived", "session.text_delta",
   ],
   both: ["ack", "error"],
 };
@@ -80,7 +80,7 @@ test("message types and directions match protocol.md", () => {
 
 test("reliability matches protocol.md 2.1", () => {
   const unreliable = ["hello", "welcome", "ack", "error", "stream.delta", "log", "node.stats", "node.usage", "node.usage_refresh", "node.runtimes", "node.runtimes_refresh", "cred.request", "cred.response",
-    "ssh.cert_request", "ssh.cert_response", "session.digest", "session.context", "session.context_refresh", "session.entries",
+    "ssh.cert_request", "ssh.cert_response", "session.digest", "session.context", "session.context_refresh", "session.entries", "session.text_delta",
     "fs.mount", "fs.unmount", "fs.status"];
   for (const m of messageSchemas()) assert.equal(m.schema["x-reliable"], !unreliable.includes(m.type), m.type);
 });

@@ -454,6 +454,13 @@
       "key": []
     },
     {
+      "type": "session.text_delta",
+      "name": "SessionTextDelta",
+      "direction": "node_to_console",
+      "reliable": false,
+      "key": []
+    },
+    {
       "type": "session.transcribed",
       "name": "SessionTranscribed",
       "direction": "node_to_console",

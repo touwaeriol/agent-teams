@@ -331,12 +331,12 @@ func userWords(g *gorm.DB, conversationID string) *gorm.DB {
 }
 
 // LatestUserMessageID is the user's message a coordinator turn acts on: the newest of the user's
-// own messages delivered to the coordinator after its previous reply (nil: none, e.g. the turn
-// was started by a thread report or a scheduled task).
+// own messages delivered to the coordinator after its previous reply, not counting what it said so
+// far in this turn (nil: none, e.g. the turn was started by a thread report or a scheduled task).
 func LatestUserMessageID(ctx context.Context, q DB, conversationID string) (*int64, error) {
 	var after int64
 	if err := q.Gorm(ctx).Table("at_messages").Select("COALESCE(max(id), 0)").
-		Where("conversation_id = ? AND role = 'leader'", conversationID).Row().Scan(&after); err != nil {
+		Where("conversation_id = ? AND role = 'leader' AND NOT jsonb_exists(meta, ?)", conversationID, SegmentMeta).Row().Scan(&after); err != nil {
 		return nil, err
 	}
 	m, err := take[Message](userWords(q.Gorm(ctx).Model(&Message{}), conversationID).
