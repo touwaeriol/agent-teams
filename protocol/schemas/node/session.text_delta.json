@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/node/session.text_delta.json",
   "title": "SessionTextDelta",
-  "description": "Live text of a segment while the runtime writes it, best effort: not in the outbox, never acknowledged or replayed, frames lost on a reconnect stay lost (the segment's session.event text with the same segment_id carries the whole text). Coalesced per segment (a frame at most every 100 ms or every 200 characters). Sent only when welcome.features contains text_delta; subagent run sessions send none.",
+  "description": "Live text of a segment while the runtime writes it, best effort: not in the outbox, never acknowledged or replayed, frames lost on a reconnect stay lost (the segment's session.event text with the same segment_id carries the whole text). One frame per delta of the runtime, as it comes. Sent only when welcome.features contains text_delta; subagent run sessions send none.",
   "x-direction": "node_to_console",
   "x-reliable": false,
   "type": "object",

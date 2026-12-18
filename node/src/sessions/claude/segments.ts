@@ -1,5 +1,5 @@
 import type { SDKPartialAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
-import { SegmentIds } from "../textStream.js";
+import { SegmentIds } from "../segmentIds.js";
 import type { EventFields } from "../types.js";
 
 type StreamEvent = SDKPartialAssistantMessage["event"];

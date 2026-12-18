@@ -7,7 +7,7 @@ import type { AppServer } from "./appserver.js";
 import type { CodexHub, ThreadListener } from "./hub.js";
 import { errorNotification, itemCompleted, itemStarted, itemTool, turnCompleted } from "./mapper.js";
 import { codexFileNote, codexImages } from "../images.js";
-import { SegmentIds } from "../textStream.js";
+import { SegmentIds } from "../segmentIds.js";
 import { askForApproval, codexMode, modeTurnParams } from "./mode.js";
 
 export interface CodexDriverDeps {

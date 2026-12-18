@@ -481,10 +481,19 @@ describe("daemon with a fake console", () => {
     await h.console.waitType("session.event", (b) => b.session_id === "s_TD" && b.kind === "turn_ended");
     const deltas = h.console.ofType("session.text_delta").map((f) => f.body);
     const texts = h.console.ofType("session.event").map((f) => f.body).filter((b) => b.session_id === "s_TD" && b.kind === "text");
-    expect(deltas.map((d) => d.text).join("")).toBe("echo: stream me");
-    expect(deltas.map((d) => d.seq)).toEqual(deltas.map((_, i) => i));
+    // each runtime delta goes out at once as its own frame, before the segment's text event
+    expect(deltas.map((d) => [d.seq, d.text])).toEqual([[0, "echo: st"], [1, "ream me"]]);
     expect(texts.map((t) => [t.final, t.segment_id])).toEqual([[false, deltas[0].segment_id], [true, deltas[0].segment_id]]);
     expect(deltas[0].segment_id).toMatch(/^t_.+:0$/);
+    const frames = h.console.frames;
+    const firstText = frames.findIndex((f) => f.type === "session.event" && f.body.session_id === "s_TD" && f.body.kind === "text");
+    expect(frames.findLastIndex((f) => f.type === "session.text_delta")).toBeLessThan(firstText);
+    // the next turn: a new segment, seq from 0 again
+    h.console.command("session.send", { session_id: "s_TD", msg_id: "m_td2", text: "again" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_TD" && b.kind === "turn_ended" && h!.console.ofType("session.text_delta").length > 2);
+    const next = h.console.ofType("session.text_delta").slice(2).map((f) => f.body);
+    expect(next.map((d) => d.seq)).toEqual([0, 1]);
+    expect(next[0].segment_id).not.toBe(deltas[0].segment_id);
   });
 
   it("sends no session.text_delta to a console without text_delta", async () => {

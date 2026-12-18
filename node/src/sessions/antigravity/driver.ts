@@ -14,7 +14,7 @@ import { addUsage, agyErrorText, approvalInput, approvalToolName, configChanges,
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
 import { ATTACH_DIR } from "../attachments.js";
-import { SegmentIds } from "../textStream.js";
+import { SegmentIds } from "../segmentIds.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 

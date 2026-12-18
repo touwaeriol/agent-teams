@@ -80,7 +80,7 @@ describe("codex sessions over app-server", () => {
     expect(text.body.text).toBe("echo: hello codex");
     // the agentMessage streams as session.text_delta; its text event and the final text name the same segment
     const deltas = h!.console.ofType("session.text_delta").map((f) => f.body);
-    expect(deltas.map((b) => b.text).join("")).toBe("echo: hello codex");
+    expect(deltas.map((b) => [b.seq, b.text])).toEqual([[0, "echo: hel"], [1, "lo codex"]]); // one frame per agentMessage/delta
     const segment = `${d.body.turn_id}:0`;
     expect(deltas.every((b) => b.segment_id === segment)).toBe(true);
     const texts = h!.console.ofType("session.event").filter((f) => f.body.kind === "text").map((f) => [f.body.final, f.body.segment_id]);
