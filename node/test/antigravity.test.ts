@@ -689,6 +689,10 @@ describe("antigravity driver: withdrawn cards and model changes", () => {
 
 describe("antigravity driver: an agy that stops answering", () => {
   const prompts = (t: { calls: () => Call[] }) => of(t.calls(), "session/prompt").map((c) => c.params.prompt[0].text as string);
+  // waits (real time, timers faked) until fake agy has logged method: its log lags behind the pipe on a busy machine
+  const logged = async (t: { calls: () => Call[] }, method: string) => {
+    for (const end = Date.now() + 5_000; !of(t.calls(), method).length && Date.now() < end; ) await new Promise((r) => setImmediate(r));
+  };
 
   it("escalates a stop agy ignores after the grace period: session/close, SIGTERM, SIGKILL, the turn ended cancelled", async () => {
     const t = await driver("s_H1", { FAKE_AGY_CLOSE: "hang", FAKE_AGY_IGNORE_TERM: "1" });
@@ -698,15 +702,15 @@ describe("antigravity driver: an agy that stops answering", () => {
     const pid = of(t.calls(), "__start")[0]!.pid!;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await t.d.interrupt();
-    for (let i = 0; i < 200 && !of(t.calls(), "session/cancel").length; i++) await new Promise((r) => setImmediate(r));
+    await logged(t, "session/cancel");
     expect(of(t.calls(), "session/cancel")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(STOP_GRACE_MS - 100);
     expect(of(t.calls(), "session/close")).toEqual([]);
     await vi.advanceTimersByTimeAsync(100);
-    for (let i = 0; i < 200 && !of(t.calls(), "session/close").length; i++) await new Promise((r) => setImmediate(r));
+    await logged(t, "session/close");
     expect(of(t.calls(), "session/close")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(5_000); // session/close not answered
-    for (let i = 0; i < 200 && !of(t.calls(), "__sigterm").length; i++) await new Promise((r) => setImmediate(r));
+    await logged(t, "__sigterm");
     expect(t.evs.find((e) => e.kind === "turn_ended")).toMatchObject({ result_subtype: "cancelled" });
     expect(of(t.calls(), "__sigterm")).toHaveLength(1);
     expect(alive(pid)).toBe(true);
