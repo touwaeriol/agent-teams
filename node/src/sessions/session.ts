@@ -45,11 +45,11 @@ export interface SessionRecord {
   compacting?: string[];
   /** Claude: PDF base64 handed to this SDK conversation as document blocks (attachments.ts DIRECT_LIMITS). */
   pdf_budget?: { sdk_session_id: string; used: number };
-  /** Opened while the node was draining: not started yet (manager.defer), with the messages held for it. */
+  /** Opened while the node was held for maintenance: not started yet (manager.defer), with the messages held for it. */
   deferred?: { held: SessionSend[] };
   /**
-   * Messages held for a released session while the node drained (manager.deliver), delivered after the
-   * drain or restart; first the ones pushed into a running turn and not yet consumed (Session.pushed).
+   * Messages held for a released session (a maintenance hold, manager.deliver), delivered after the
+   * restart; first the ones pushed into a running turn and not yet consumed (Session.pushed).
    */
   held?: SessionSend[];
   /** The last tool call of a turn that was running and whose cut was not reported yet (a SIGKILL'd daemon reports it on load). */

@@ -307,7 +307,7 @@ export class Daemon {
     if (this.o.prefetchGh ?? this.o.probeRuntimes !== false) this.prefetchGh();
     this.cancelOrphans();
     this.dispatcher.resumeUnfinished();
-    this.sessions.openDeferred(); // opened during the drain before this (update) restart
+    this.sessions.openDeferred(); // opened or held during a maintenance hold, or pushed into a turn the restart cut
     this.sessions.startTimers();
     if (this.monitorOn) this.runtimeMonitor.start();
     this.link.start();
@@ -455,7 +455,7 @@ export class Daemon {
       "git.cleanup": { run: (b) => this.gitReply(this.git.cleanup(b as unknown as GitCleanup)) },
       "git.purge": { run: (b) => this.gitReply(this.git.purge(b as unknown as GitPurge, (abs) => this.sessions.busyUnder(abs))) },
       "node.config": { run: async (b) => this.nodeConfig(b as NodeConfig) },
-      "node.drain": { run: async () => (this.sessions.drain(), []) },
+      "node.drain": { run: async () => (this.sessions.hold(), []) },
       "node.upgrade": { run: async (b) => (this.updater.handle(b as unknown as NodeUpgrade), []) },
       "node.runtimes_refresh": { run: async (b, f) => [{ type: "node.runtimes", body: await this.runtimeMonitor.refresh((b as NodeRuntimesRefresh).runtimes, f.id) }] },
       "node.usage_refresh": { run: async (b) => [{ type: "node.usage", body: await this.usage.refresh((b as NodeUsageRefresh).runtimes) }] },
