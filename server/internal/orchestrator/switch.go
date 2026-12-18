@@ -644,25 +644,22 @@ func keepMore(ctx context.Context, tx *core.Tx, employeeID string, more []string
 }
 
 // finishSwitch opens the switch's new session on the pinned agent: the transcript (or the recap
-// when there is none), then the messages that were still on their way (pending). The session is
+// when there is none) with the messages that were still on their way (pending). The session is
 // the zero value when it was held (no node can take it yet).
 func (o *Orchestrator) finishSwitch(ctx context.Context, tx *core.Tx, e core.Employee, pending *protocol.FirstMessage,
 	entries []protocol.TranscriptEntry) (core.AgentSession, error) {
-	rest := ""
+	held := ""
 	if pending != nil {
-		rest = strings.TrimPrefix(pending.Text, "\n\n---\n")
+		held = strings.TrimPrefix(pending.Text, "\n\n---\n")
 	}
-	head, err := o.switchHead(ctx, tx, e, entries, maxFirstBytes-len(rest))
+	text, err := o.switchHead(ctx, tx, e, entries, held)
 	if err != nil {
 		return core.AgentSession{}, err
 	}
-	first := &protocol.FirstMessage{MsgID: protocol.MsgID(core.NewID("m")), Text: head}
+	first := &protocol.FirstMessage{MsgID: protocol.MsgID(core.NewID("m")), Text: text}
 	if pending != nil {
 		first = pending
-		first.Text = head
-		if rest != "" {
-			first.Text = head + "\n\n---\n" + rest
-		}
+		first.Text = text
 	}
 	if err := setSubjectNode(ctx, tx, e, nil); err != nil {
 		return core.AgentSession{}, err
@@ -677,11 +674,11 @@ func (o *Orchestrator) finishSwitch(ctx context.Context, tx *core.Tx, e core.Emp
 	return o.openSession(ctx, tx, e, first, nil)
 }
 
-// switchHead is the first part of a switched session's first message: the old session's
-// transcript within the new model's budget, else the platform's recap in the switch's words.
-//
-// room is the bytes the head may take (H3: the session.open frame must stay under the node's limit).
-func (o *Orchestrator) switchHead(ctx context.Context, tx *core.Tx, e core.Employee, entries []protocol.TranscriptEntry, room int) (string, error) {
+// switchHead is a switched session's first message within the new runtime's bytes
+// (firstMessageBytes) and model's budget: the old session's transcript with the held messages
+// right after its intro, else the platform's recap in the switch's words followed by them. The
+// held messages are never cut.
+func (o *Orchestrator) switchHead(ctx context.Context, tx *core.Tx, e core.Employee, entries []protocol.TranscriptEntry, held string) (string, error) {
 	p, err := o.project(ctx, tx, e.ProjectID)
 	if err != nil {
 		return "", err
@@ -693,14 +690,22 @@ func (o *Orchestrator) switchHead(ctx context.Context, tx *core.Tx, e core.Emplo
 	if pin.From != nil {
 		from = *pin.From
 	}
+	room := firstMessageBytes(to.Runtime)
 	if len(entries) == 0 {
-		return o.recap(ctx, tx, e, switchRecapIntro(e, from, to))
+		recap, err := o.recap(ctx, tx, e, switchRecapIntro(e, from, to))
+		if err != nil {
+			return "", err
+		}
+		if held != "" {
+			held = "\n\n---\n" + held
+		}
+		return fitBytes(recap, room-len(held)) + held, nil
 	}
 	window, err := core.ModelContextWindow(ctx, tx, p.UserID, to.Runtime, to.Model)
 	if err != nil {
 		return "", err
 	}
-	return transcriptText(transcriptIntro(from, to), entries, transcriptLimit{tokens: transcriptBudget(to.Runtime, window), bytes: room},
+	return transcriptText(transcriptIntro(from, to)+heldText(held), entries, transcriptLimit{tokens: transcriptBudget(to.Runtime, window), bytes: room},
 		func() (string, error) { return o.recap(ctx, tx, e, "") })
 }
 
