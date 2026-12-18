@@ -36,7 +36,7 @@ function makeTgz(code: string, lock?: string): { id: string; tgz: Buffer; sha256
 }
 
 function fakeSessions(turns = 0) {
-  return { turns, drained: 0, undrained: 0, drain() { this.drained++; }, undrain() { this.undrained++; }, drainBlockers() { return this.turns; } };
+  return { turns, drained: 0, drain() { this.drained++; }, drainBlockers() { return this.turns; } };
 }
 
 function setup(opts: { turns?: number; tgz?: Buffer } = {}) {
@@ -110,7 +110,20 @@ describe("Updater", () => {
     expect(t.layout.target("current")).toBe(rel.id);
   });
 
-  it("gives the update up after deadline_s: undrains, clears the job, reports failed (drain_timeout) and never switches", async () => {
+  it("keeps waiting for turns that messages start during the drain, then switches", async () => {
+    const rel = makeTgz("new();");
+    const t = setup({ tgz: rel.tgz });
+    t.sessions.drain = function () { this.drained++; this.turns = 1; }; // a user's message started a turn while draining
+    t.u.handle({ version: rel.id, sha256: rel.sha256 });
+    await until(() => t.sent.some((s) => s.phase === "draining"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(t.exits).toEqual([]);
+    t.sessions.turns = 0;
+    await until(() => t.exits.length > 0);
+    expect(t.layout.target("current")).toBe(rel.id);
+  });
+
+  it("gives the update up after deadline_s: clears the job, reports failed (drain_timeout) and never switches", async () => {
     const rel = makeTgz("new();");
     const t = setup({ tgz: rel.tgz, turns: 1 });
     t.u.handle({ version: rel.id, sha256: rel.sha256, deadline_s: 1 });
@@ -118,7 +131,6 @@ describe("Updater", () => {
     const failed = t.sent.find((s) => s.phase === "failed")!;
     expect(failed).toMatchObject({ ok: false, version: rel.id, active_turns: 1 });
     expect(failed.error).toMatch(/^drain_timeout: 1 秒后仍有 1 项工作在进行/);
-    expect(t.sessions.undrained).toBe(1);
     expect(t.u.busy).toBe(false);
     await new Promise((r) => setTimeout(r, 30));
     expect(t.exits).toEqual([]);
@@ -137,18 +149,16 @@ describe("Updater", () => {
     await until(() => t.exits.length > 0, 3000);
     expect(t.exits).toEqual([75]);
     expect(t.layout.target("current")).toBe(rel.id);
-    expect(t.sessions.undrained).toBe(0);
     expect(t.sent.map((s) => s.phase)).toEqual(["staging", "draining", "restarting"]);
   });
 
-  it("cancel during the drain undrains and keeps the running release", async () => {
+  it("cancel during the drain keeps the running release", async () => {
     const rel = makeTgz("new();");
     const t = setup({ tgz: rel.tgz, turns: 1 });
     t.u.handle({ version: rel.id, sha256: rel.sha256 });
     await until(() => t.sent.some((s) => s.phase === "draining"));
     t.u.handle({ version: rel.id, sha256: rel.sha256, mode: "cancel" });
     await until(() => t.sent.some((s) => s.phase === "cancelled"));
-    expect(t.sessions.undrained).toBe(1);
     expect(t.layout.target("current")).toBe(t.self);
     expect(t.u.busy).toBe(false);
   });
