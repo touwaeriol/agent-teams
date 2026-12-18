@@ -387,6 +387,8 @@ export interface MessageView {
     stalled?: boolean;
     /** The lead's finish(summary), written by the platform as a lead chat message when the thread finishes. */
     final_report?: boolean;
+    /** A paragraph the lead / coordinator finished mid-turn (the turn went on); the turn's final text that repeats it clears it. */
+    segment?: boolean;
     attachments?: AttachmentRef[];
     /** @ references the user put in the message (resolved into context for the employee). */
     refs?: MessageRefChip[];
