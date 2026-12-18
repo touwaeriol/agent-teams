@@ -185,6 +185,30 @@ export function resultError(message: string): EventFields {
   return { kind: "error", code: "protocol", message: text, fatal: false };
 }
 
+const AGY_ERROR_TEXT = /^\s*⚠\s*(agent executor error|[\s\S]*\b(403|429|quota|RESOURCE_EXHAUSTED|Terms of Service)\b)/i;
+
+/**
+ * agy 1.5.20 reports a failed generation (403, quota, safety filter…) as text ("⚠ agent executor
+ * error: …") and ends the turn with end_turn and no output tokens (measured, #168): that text, else null.
+ */
+export function agyErrorText(r: acp.PromptResponse, segment: string): string | null {
+  return r.stopReason === "end_turn" && r.usage?.outputTokens === 0 && AGY_ERROR_TEXT.test(segment) ? segment.trim() : null;
+}
+
+/**
+ * The session's agy worker is gone while agy itself runs (--process-per-session, measured #168): the
+ * prompt fails with -32603 "…process serving this session exited unexpectedly", later ones with Session not found.
+ */
+export function sessionGone(code: number | undefined, message: string): boolean {
+  if (code === -32603) return /process serving this session exited unexpectedly/i.test(message);
+  return (code === -32602 || code === -32002) && /session not found/i.test(message);
+}
+
+/** The error a turn ends on when agy stopped answering (its process or the session's worker went away). */
+export function unresponsive(why: string): EventFields {
+  return { kind: "error", code: "protocol", message: summarize(`Antigravity 无响应：${why}`, 500), fatal: false };
+}
+
 /** Why a turn stopped other than end_turn / cancelled, as an error message. */
 export function stopError(stopReason: acp.StopReason): string | null {
   return stopReason === "end_turn" || stopReason === "cancelled" ? null : `agy stopped the turn: ${stopReason}`;
@@ -289,6 +313,24 @@ export function configChanges(model: string | undefined, effort: string | undefi
 }
 
 // ---- prompt ----
+
+/** agy keeps the first ~192 KB of one prompt and drops the rest (measured with 1.5.20, #168): above this the text goes to a file. */
+export const AGY_PROMPT_BYTES = 180_000;
+/** How much of an oversized message's end (the newest part) the prompt keeps. */
+export const AGY_PROMPT_TAIL_BYTES = 150_000;
+
+/**
+ * A message above AGY_PROMPT_BYTES as the prompt that stands for it: where its whole text was saved
+ * (path) and its last AGY_PROMPT_TAIL_BYTES from a line start; null when it fits.
+ */
+export function oversizedPrompt(text: string, path: string): string | null {
+  const buf = Buffer.from(text);
+  if (buf.length <= AGY_PROMPT_BYTES) return null;
+  const tail = buf.subarray(buf.length - AGY_PROMPT_TAIL_BYTES);
+  const line = tail.indexOf(10);
+  const kept = (line >= 0 && line < 4096 ? tail.subarray(line + 1) : tail).toString("utf8").replace(/^\uFFFD+/, "");
+  return `（平台）这条消息有 ${buf.length} 字节，超过 Antigravity 单条输入的上限。完整内容已保存在 ${path}，需要前面的部分时用 read_file 分段读。下面是消息的最后 ${Buffer.byteLength(kept)} 字节（最新的部分）：\n\n${kept}`;
+}
 
 const PDF = "application/pdf";
 

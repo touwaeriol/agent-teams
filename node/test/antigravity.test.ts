@@ -283,42 +283,55 @@ describe("antigravity sessions over agy acp", () => {
     expect((await finalText("s_AI")).body.text).toBe("1\n2\n");
   });
 
-  it("queues a message sent during a turn and runs it after", async () => {
-    await startAgy();
+  it("steers a running turn with a message sent during it (agy's session/prompt mid-turn): one turn, the last prompt's usage", async () => {
+    const calls = await startAgy();
     await openAndRelease("s_A9");
     const first = await say("s_A9", "m_1", "hold on");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_A9" && b.kind === "turn_started");
     const second = await say("s_A9", "m_2", "second");
     expect(second.body.turn_id).toBe(first.body.turn_id);
-    h!.console.command("session.interrupt", { session_id: "s_A9", reason: "user_stop" });
-    expect((await finalText("s_A9", "echo: second")).body.text).toBe("echo: second");
+    const ended = await turnEnd("s_A9");
+    expect(ended.body).toMatchObject({ turn_id: first.body.turn_id, result_subtype: "success", usage: { input_tokens: 100, total_tokens: 107 } });
+    expect((await finalText("s_A9")).body.text).toBe("1\n2\necho: second");
+    expect(events("s_A9").filter((e) => e.kind === "turn_started" || e.kind === "turn_ended")).toHaveLength(2);
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["hold on", "second"]);
+    await h!.console.waitType("session.state", (b) => b.session_id === "s_A9" && b.state === "active");
+    expect(sessionRecord(h!, "s_A9").held).toBeUndefined();
   });
 
-  it("queues priority=next while busy (ahead of later, FIFO) and sends session/prompt only after the turn ends", async () => {
+  it("queues a message sent after a stop until the cancelled turn has ended", async () => {
+    const calls = await startAgy();
+    await openAndRelease("s_AQ");
+    await say("s_AQ", "m_1", "hold on");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_AQ" && b.kind === "turn_started");
+    h!.console.command("session.send", { session_id: "s_AQ", msg_id: "m_2", text: "second", interrupt_first: true, priority: "now" });
+    expect((await finalText("s_AQ", "echo: second")).body.text).toBe("echo: second");
+    expect(events("s_AQ").filter((e) => e.kind === "turn_ended").map((e) => e.result_subtype)).toEqual(["cancelled", "success"]);
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["hold on", "second"]);
+  });
+
+  it("steers priority=next into the running turn, holds priority=later until it ends", async () => {
     const calls = await startAgy();
     await openAndRelease("s_AN");
-    const first = await say("s_AN", "m_0", "use the tool");
-    const call = await h!.console.waitType("tool.call", (b) => b.session_id === "s_AN");
+    const first = await say("s_AN", "m_0", "hold on");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_AN" && b.kind === "turn_started");
 
     h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_later", text: "later note", priority: "later", kind: "system" });
-    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_next1", text: "[Agent a1 · completed] one", priority: "next", kind: "system" });
-    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_next2", text: "[Agent a2 · completed] two", priority: "next", kind: "system" });
+    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_next1", text: "[Agent a1 · completed] one, hold on", priority: "next", kind: "system" });
+    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_next2", text: "[Agent a2 · completed] two, hold on", priority: "next", kind: "system" });
     for (const id of ["m_later", "m_next1", "m_next2"]) {
       const d = await h!.console.waitType("session.delivered", (b) => b.msg_id === id);
       expect(d.body.turn_id).toBe(first.body.turn_id);
     }
-    // No mid-turn session/prompt while the first turn is still running.
-    expect(of(calls(), "session/prompt")).toHaveLength(1);
+    // the next ones went to agy mid-turn, the later one waits
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["hold on", "[Agent a1 · completed] one, hold on", "[Agent a2 · completed] two, hold on"]);
     const held = (sessionRecord(h!, "s_AN").held ?? []) as Array<{ msg_id: string }>;
     expect(held.map((m) => m.msg_id)).toEqual(["m_later", "m_next1", "m_next2"]);
 
-    h!.console.command("tool.result", { session_id: "s_AN", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "done" }] });
-    await turnEnd("s_AN", 4);
-    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual([
-      "use the tool",
-      "[Agent a1 · completed] one",
-      "[Agent a2 · completed] two",
-      "later note",
-    ]);
+    h!.console.command("session.interrupt", { session_id: "s_AN", reason: "user_stop" });
+    await turnEnd("s_AN", 2);
+    expect(events("s_AN").filter((e) => e.kind === "turn_ended").map((e) => e.result_subtype)).toEqual(["cancelled", "success"]);
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text).at(-1)).toBe("later note");
     await h!.console.waitType("session.state", (b) => b.session_id === "s_AN" && b.state === "active");
     expect(sessionRecord(h!, "s_AN").held).toBeUndefined();
   });
@@ -569,7 +582,7 @@ describe("antigravity driver: withdrawn cards and model changes", () => {
     await t.d.start();
     await t.d.push({ msg_id: "m1", text: "please write", priority: "next" });
     await t.until(() => t.cards.length > 0);
-    await t.d.push({ msg_id: "m2", text: "queued", priority: "next" });
+    await t.d.push({ msg_id: "m2", text: "queued", priority: "later" });
     process.kill(of(t.calls(), "__start")[0]!.pid!, "SIGKILL");
     await t.until(() => t.exits.length > 0);
     await new Promise((r) => setTimeout(r, 50));
@@ -577,8 +590,10 @@ describe("antigravity driver: withdrawn cards and model changes", () => {
     expect(t.exits).toHaveLength(1);
     expect(t.exits[0]!.message).toMatch(/agy exited/);
     expect(t.d.busy).toBe(false);
-    // the crash is onExit's alone: no error or turn_ended, no turn(false) resetting the crash count, the queued message not sent
-    expect(t.evs.filter((e) => e.kind === "error" || e.kind === "turn_ended")).toEqual([]);
+    // the turn ends on an error naming the exit; the crash is the manager's: no turn_ended, no turn(false) resetting the crash count, the queued message not sent
+    expect(t.evs.filter((e) => e.kind === "error" || e.kind === "turn_ended")).toEqual([
+      { turn_id: expect.any(String), kind: "error", code: "protocol", message: expect.stringMatching(/^Antigravity 无响应：进程退出（agy exited \(SIGKILL\)/), fatal: false },
+    ]);
     expect(t.turns).toEqual([true]);
     expect(of(t.calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["please write"]);
     await t.close();

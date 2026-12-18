@@ -6,6 +6,11 @@
 // MCP client). Records the start (argv, cwd, a few env names) and every request in $FAKE_AGY_LOG.
 // $FAKE_AGY_AUTH=none: not logged in; $FAKE_AGY_USAGE_ERROR: /usage fails with that error;
 // $FAKE_AGY_STUBBORN: the prompt the platform's "(platform) refused" follow-ups are answered as.
+// Measured agy 1.5.20 behaviors (#168): a prompt while one runs steers it (the earlier one answers
+// end_turn at once; $FAKE_AGY_NO_STEER: refused instead); "worker dies": the session's worker is gone
+// (-32603, then Session not found); "hang forever": never answers, ignores session/cancel
+// ($FAKE_AGY_CLOSE=hang: session/close too; $FAKE_AGY_IGNORE_TERM: SIGTERM too); "fail as text: <why>":
+// agy's error text with end_turn and no output tokens.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -52,6 +57,7 @@ function serve() {
   const env = {};
   for (const k of ["HOME", "AGY_CLI_DISABLE_AUTO_UPDATE", "GEMINI_API_KEY", "AT_CRED_SOCK", "AT_SSH_CONFIG", "GIT_AUTHOR_NAME"]) if (process.env[k] !== undefined) env[k] = process.env[k];
   log({ method: "__start", pid: process.pid, argv, cwd: process.cwd(), env });
+  if (process.env.FAKE_AGY_IGNORE_TERM) process.on("SIGTERM", () => log({ method: "__sigterm" }));
   const initMs = Number(process.env.FAKE_AGY_INIT_MS ?? 0);
   const sessions = new Map(); // id -> { mcpServers, model, level, cancel }
   const options = (s) => [
@@ -69,7 +75,7 @@ function serve() {
     .onRequest(acp.methods.agent.initialize, async ({ params }) => {
       log({ method: "initialize", params });
       if (initMs) await new Promise((r) => setTimeout(r, initMs));
-      return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, embeddedContext: true }, sessionCapabilities: { resume: {}, additionalDirectories: {} } }, agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" }, authMethods: [] };
+      return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, embeddedContext: true }, sessionCapabilities: { resume: {}, close: {}, additionalDirectories: {} } }, agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" }, authMethods: [] };
     })
     .onRequest(acp.methods.agent.session.new, async ({ params }) => {
       log({ method: "session/new", params });
@@ -103,9 +109,32 @@ function serve() {
       log({ method: "session/cancel", params });
       sessions.get(params.sessionId)?.cancel?.();
     })
+    .onRequest(acp.methods.agent.session.close, async ({ params }) => {
+      log({ method: "session/close", params });
+      if (process.env.FAKE_AGY_CLOSE === "hang") await new Promise(() => undefined);
+      sessions.get(params.sessionId)?.cancel?.();
+      sessions.delete(params.sessionId);
+      return {};
+    })
     .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
       log({ method: "session/prompt", params: { sessionId: params.sessionId, prompt: params.prompt.map((b) => (b.type === "text" ? b : { type: b.type, mimeType: b.mimeType ?? b.resource?.mimeType, bytes: (b.data ?? b.resource?.blob ?? "").length })) } });
       const s = sessions.get(params.sessionId);
+      if (!s || s.dead) throw new acp.RequestError(-32602, `Session not found: ${params.sessionId}`);
+      if (s.inflight) {
+        if (process.env.FAKE_AGY_NO_STEER) throw new acp.RequestError(-32603, "a turn is already running");
+        s.inflight({ stopReason: "end_turn" });
+      }
+      let mine;
+      const steered = new Promise((r) => (mine = r));
+      s.inflight = mine;
+      return Promise.race([turn(params, client, s), steered]).finally(() => {
+        if (s.inflight === mine) s.inflight = null;
+      });
+    })
+    .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
+  process.stdin.on("end", () => process.exit(0));
+
+  async function turn(params, client, s) {
       const cancelled = new Promise((r) => (s.cancel = r));
       const update = (u) => client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: u });
       const say = async (text) => {
@@ -144,6 +173,19 @@ function serve() {
         for (const t of ["Let me ", "consider sk-abcdefghijkl."]) await update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: t } });
         await say("thought it through");
         return done();
+      }
+      if (text.includes("worker dies")) {
+        s.dead = true;
+        throw new acp.RequestError(-32603, "The Antigravity process serving this session exited unexpectedly");
+      }
+      if (text.includes("hang forever")) {
+        await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+        return new Promise(() => undefined);
+      }
+      const failed = /^fail as text: (.+)$/.exec(text);
+      if (failed) {
+        await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `\n⚠ agent executor error: ${failed[1]}\nOutput retries exhausted after 4 attempts\n` } });
+        return { stopReason: "end_turn", usage: { ...USAGE, outputTokens: 0, thoughtTokens: 0, totalTokens: 100 } };
       }
       if (text.includes("quota")) throw new acp.RequestError(-32603, "RESOURCE_EXHAUSTED: quota exceeded for model");
       if (text.includes("refuse")) return { stopReason: "refusal" };
@@ -187,7 +229,5 @@ function serve() {
       }
       await say(`echo: ${text}`);
       return done();
-    })
-    .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
-  process.stdin.on("end", () => process.exit(0));
+  }
 }
