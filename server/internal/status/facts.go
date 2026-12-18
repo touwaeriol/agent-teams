@@ -16,6 +16,9 @@ func (e *Engine) facts(ctx context.Context, tx *core.Tx, emp core.Employee, a ac
 	case err == nil:
 		f.Broken = sess.State == "crashed"
 		f.Queued = sess.State == "queued"
+		if f.Queued {
+			f.QueueNote = a.queueNote
+		}
 		f.Turn = f.Turn || sess.State == "turn_running"
 		f.Waking = f.Waking || sess.State == "opening"
 		f.NodeOffline = sess.NodeID != nil && !e.online(*sess.NodeID)

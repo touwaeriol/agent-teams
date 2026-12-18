@@ -125,7 +125,7 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 		if err := setBackground(ctx, tx, s.ID, state, m.BackgroundTasks); err != nil {
 			return err
 		}
-		o.touch(tx, s.EmployeeID, "session.state:"+state)
+		o.observeState(tx, s.EmployeeID, state, m.Detail)
 		if state == "crashed" {
 			return o.crashed(ctx, tx, s, m)
 		}

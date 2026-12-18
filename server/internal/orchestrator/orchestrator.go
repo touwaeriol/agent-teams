@@ -141,6 +141,17 @@ func (o *Orchestrator) touch(tx *core.Tx, employeeID, cause string) {
 	})
 }
 
+// observeState tells the status engine a session's new state and, while queued, why it waits.
+func (o *Orchestrator) observeState(tx *core.Tx, employeeID, state string, detail *string) {
+	note := ""
+	if state == "queued" && detail != nil {
+		note = *detail
+	}
+	tx.AfterCommit(func(ctx context.Context) {
+		o.status.Observe(ctx, employeeID, status.Observation{Kind: status.SessionState, Cause: "session.state:" + state, Text: note})
+	})
+}
+
 // Touch exposes touch to the other engines.
 func (o *Orchestrator) Touch(tx *core.Tx, employeeID, cause string) { o.touch(tx, employeeID, cause) }
 
