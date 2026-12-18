@@ -516,9 +516,9 @@ func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, 
 	e := sc.Employee
 	if e.Tier == "coordinator" || e.Tier == "lead" {
 		if final {
-			return r.e.Orch.RecordTurnReply(ctx, tx, e, *ev.Text)
+			return r.e.Orch.RecordTurnReply(ctx, tx, e, *ev.Text, segmentID(ev))
 		}
-		return r.e.Orch.RecordSegment(ctx, tx, e, *ev.Text)
+		return r.e.Orch.RecordSegment(ctx, tx, e, *ev.Text, segmentID(ev))
 	}
 	if !final {
 		return nil
@@ -528,6 +528,10 @@ func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, 
 	}
 	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})
 }
+
+// segmentID is the node's id of a text event's paragraph (session.event segment_id, for streamed
+// drafts); "" until the generated protocol type carries the field.
+func segmentID(*protocol.SessionEvent) string { return "" }
 
 func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	if ev.Fatal == nil || !*ev.Fatal {

@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -102,4 +103,39 @@ func TestReplySegments(t *testing.T) {
 	}
 	say(coord, "已开 #2。", true)
 	waitLines(t, tm, conv, "coordinator", "~好的，我开个讨论串。", "已开 #2。")
+
+	// With the node's segment ids (streamed drafts) the final text of the same id is the reply,
+	// whatever its text, and the id stays in meta.segment_id.
+	byID := func(f func(ctx context.Context, tx *core.Tx, lead core.Employee) error) {
+		t.Helper()
+		err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+			lead, err := core.EmployeeByName(tm.w.ctx, tx, tm.projectID, &thread, "lead-1")
+			if err != nil {
+				return err
+			}
+			return f(tm.w.ctx, tx, lead)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	byID(func(ctx context.Context, tx *core.Tx, lead core.Employee) error {
+		return tm.w.e.Orch.RecordSegment(ctx, tx, lead, "草稿", "s1")
+	})
+	byID(func(ctx context.Context, tx *core.Tx, lead core.Employee) error {
+		return tm.w.e.Orch.RecordTurnReply(ctx, tx, lead, "草稿补全", "s1")
+	})
+	byID(func(ctx context.Context, tx *core.Tx, lead core.Employee) error {
+		return tm.w.e.Orch.RecordTurnReply(ctx, tx, lead, "草稿补全", "s2")
+	})
+	var ids []string
+	for _, m := range threadMessages(t, tm, thread) {
+		if m.Author == "lead-1" && m.Content == "草稿补全" && m.Meta[core.SegmentMeta] == nil {
+			id, _ := m.Meta[core.SegmentIDMeta].(string)
+			ids = append(ids, id)
+		}
+	}
+	if !equalLines(ids, []string{"s1", "s2"}) {
+		t.Fatalf("replies by segment id %v", ids)
+	}
 }

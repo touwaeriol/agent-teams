@@ -310,28 +310,42 @@ func (o *Orchestrator) RecordReply(ctx context.Context, tx *core.Tx, e core.Empl
 
 // RecordSegment stores a paragraph the coordinator/lead finished mid-turn (a non-final text) so
 // the chat shows it right away; the reply's other effects wait for the turn's final text.
-func (o *Orchestrator) RecordSegment(ctx context.Context, tx *core.Tx, e core.Employee, text string) error {
-	_, err := o.postLeader(ctx, tx, e, text, map[string]any{core.SegmentMeta: true})
+// segmentID is the node's id of the paragraph ("" when it sent none), kept in meta.segment_id.
+func (o *Orchestrator) RecordSegment(ctx context.Context, tx *core.Tx, e core.Employee, text, segmentID string) error {
+	_, err := o.postLeader(ctx, tx, e, text, withSegmentID(map[string]any{core.SegmentMeta: true}, segmentID))
 	return err
 }
 
 // RecordTurnReply stores a turn's final text. It usually repeats the turn's last paragraph, already
-// shown as a segment: that message becomes the reply instead of a second copy.
-func (o *Orchestrator) RecordTurnReply(ctx context.Context, tx *core.Tx, e core.Employee, text string) error {
+// shown as a segment (the same segment id, or else the same text): that message becomes the reply
+// instead of a second copy.
+func (o *Orchestrator) RecordTurnReply(ctx context.Context, tx *core.Tx, e core.Employee, text, segmentID string) error {
 	text = strings.TrimSpace(text)
 	conv, err := o.conversationOf(ctx, tx, e)
 	if err != nil || text == "" {
 		return err
 	}
-	promoted, err := core.PromoteSegment(ctx, tx, conv, e.Name, text)
+	promoted, err := core.PromoteSegment(ctx, tx, conv, e.Name, text, segmentID)
 	if err != nil {
 		return err
 	}
 	if promoted {
 		return o.replied(ctx, tx, e, text)
 	}
-	_, err = o.recordReply(ctx, tx, e, text, nil)
+	_, err = o.recordReply(ctx, tx, e, text, withSegmentID(nil, segmentID))
 	return err
+}
+
+// withSegmentID adds meta.segment_id when the node named the paragraph.
+func withSegmentID(meta map[string]any, segmentID string) map[string]any {
+	if segmentID == "" {
+		return meta
+	}
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[core.SegmentIDMeta] = segmentID
+	return meta
 }
 
 // PostReply is RecordReply returning the stored message (zero ID for an empty text): notify_user
