@@ -85,7 +85,8 @@ export class SessionManager implements SessionHost {
   private readonly slotWaiters: Array<{ session: Session; ready: Deferred<void> }> = [];
   private parkAfterMs: number;
   private maxActive: number;
-  private draining = false;
+  /** node.drain (maintenance): new work waits until the daemon restarts (defer, holds). An update's drain never sets it. */
+  private holding = false;
   private timer: NodeJS.Timeout | null = null;
   private sweepTimer: NodeJS.Timeout | null = null;
   private readonly dir: string;
@@ -179,7 +180,7 @@ export class SessionManager implements SessionHost {
     const session = new Session(structuredClone(spec), this);
     if (existing) session.continueFrom(existing);
     session.taskAnchor = spec.anchor ?? ""; // the task the employee holds; a first_message anchor replaces it
-    if (this.draining) return this.defer(session);
+    if (this.holding) return this.defer(session);
     return this.start(session);
   }
 
@@ -193,10 +194,9 @@ export class SessionManager implements SessionHost {
   }
 
   /**
-   * session.open while the node drains for an update: the session is registered and persisted but
-   * not started (a new turn would hold the drain up), and messages sent to it are held. It opens
-   * when the drain ends (undrain) or after the update's restart (openDeferred), so nothing sent
-   * meanwhile is lost and the console never hears "busy" for an open.
+   * session.open while the node is held for maintenance (node.drain): the session is registered and
+   * persisted but not started, and messages sent to it are held. It opens after the daemon's restart
+   * (openDeferred), so nothing sent meanwhile is lost and the console never hears "busy" for an open.
    */
   private defer(session: Session): Reply[] {
     try {
@@ -205,14 +205,14 @@ export class SessionManager implements SessionHost {
       return this.openFailed(session, (err as Error).message);
     }
     session.deferred = true;
-    session.setState("queued", "node is draining for an update");
+    session.setState("queued", "node is held for maintenance");
     this.persist(session);
     return [];
   }
 
   /**
-   * After a drain (undrain, or loaded after the update's restart): opens the deferred sessions (the
-   * replies go out as messages), then delivers the messages held for released ones, in order.
+   * At start: opens the sessions deferred before the restart (the replies go out as messages), then
+   * delivers the messages held for released ones (a maintenance hold, a cut turn's pushed ones), in order.
    */
   openDeferred(): void {
     const all = [...this.sessions.values()];
@@ -365,7 +365,7 @@ export class SessionManager implements SessionHost {
     this.checkCurrent(s);
     if (this.holds(s)) {
       s.held.push(body);
-      if (s.deferred || s.released) this.persist(s); // held for a drain: survives the update's restart
+      if (s.deferred || s.released) this.persist(s); // held for maintenance: survives the restart
       return [];
     }
     s.delivering++;
@@ -377,13 +377,13 @@ export class SessionManager implements SessionHost {
   }
 
   /**
-   * Messages wait in held until release, and while the node drains unless the session's turn holds
-   * the drain up (it takes the message, after any held before it). An idle session would start a
-   * turn; a turn the drain may cut (waiting on an approval or a resumable tool) would lose it.
+   * Messages wait in held until release, and while the node is held for maintenance unless the
+   * session's turn is running work (it takes the message, after any held before it). An update's drain
+   * holds nothing: users are answered at once and the new turns simply hold the switch up.
    */
   private holds(s: Session): boolean {
     if (!s.released) return true;
-    return this.draining && (s.held.length > 0 || !this.turnBlocksDrain(s));
+    return this.holding && (s.held.length > 0 || !this.turnBlocksDrain(s));
   }
 
   /** Downloads the message's files and hands it to the runtime (started or resumed for it). */
@@ -684,15 +684,18 @@ export class SessionManager implements SessionHost {
     return { entries: s?.entries?.all() ?? [], partial: !s?.entries || s.entries.partial, spec };
   }
 
+  /**
+   * An update's drain: idle processes park so the switch comes sooner. Nothing is held: a message
+   * starts (or resumes) its session at once, and that turn counts in drainBlockers like any other.
+   */
   drain(): void {
-    this.draining = true;
     void this.parkIdle(true);
   }
 
-  /** Ends a drain (a cancelled, failed or timed-out update): sessions open again, the deferred ones now. */
-  undrain(): void {
-    this.draining = false;
-    this.openDeferred();
+  /** node.drain (maintenance): besides the drain, new opens and messages for idle sessions wait for the restart. */
+  hold(): void {
+    this.holding = true;
+    this.drain();
   }
 
   /**
@@ -854,7 +857,7 @@ export class SessionManager implements SessionHost {
     s.cancelPending("process_restarted", "process_restarted");
     this.freeSlot(s);
     this.reclaimPushed(s);
-    if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them while draining)
+    if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them for maintenance)
     void this.restartAfterCrash(s, err, !!intended);
   }
 

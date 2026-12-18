@@ -3256,5 +3256,15 @@
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
   "；浏览器也会连这个地址": "; browsers connect to this address too",
-  "完整过程记录不可用或已过期，仅显示指令、工具摘要和结果": "The full run record is unavailable or has expired; only the instruction, tool summaries and result are shown."
+  "完整过程记录不可用或已过期，仅显示指令、工具摘要和结果": "The full run record is unavailable or has expired; only the instruction, tool summaries and result are shown.",
+  "会话出错了，平台会尝试恢复": "The session hit an error; the platform will try to recover it",
+  "会话排队中": "session queued",
+  "已发送，等待送达…": "Sent, waiting for delivery…",
+  "已发送，等待送达（{reason}）": "Sent, waiting for delivery ({reason})",
+  "已发送，节点离线，恢复后送达": "Sent; the node is offline, it will be delivered once it is back",
+  "正在启动…": "Starting…",
+  "正在调用工具：{tool}": "Calling tool: {tool}",
+  "节点离线，恢复后继续": "The node is offline; it continues once it is back",
+  "节点维护中，结束后就送达": "Node under maintenance; delivered when it is done",
+  "正在思考…": "Thinking…"
 }

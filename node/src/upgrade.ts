@@ -11,7 +11,6 @@ export class UpgradeError extends Error {}
 /** What the updater needs from the session manager. */
 export interface DrainTarget {
   drain(): void;
-  undrain(): void;
   /** What the drain still waits for (running turns, deliveries, git jobs). */
   drainBlockers(): number;
 }
@@ -66,7 +65,6 @@ export class Updater {
     const job = { version: msg.version, now: mode === "now", cancelled: false };
     this.job = job;
     void this.run(msg, job).catch((err: Error) => {
-      this.o.sessions.undrain();
       this.o.log.warn({ err: err.message, version: msg.version }, "update failed");
       this.o.send({ ok: false, phase: "failed", version: msg.version, error: err.message.slice(0, 1000) });
       if (this.job === job) this.job = null;
@@ -101,7 +99,6 @@ export class Updater {
   }
 
   private cancelled(job: { version: string }): void {
-    this.o.sessions.undrain();
     this.job = null;
     this.o.send({ ok: true, phase: "cancelled", version: job.version });
   }
@@ -113,7 +110,6 @@ export class Updater {
    */
   private timedOut(job: { version: string }, deadlineS: number): void {
     const turns = this.o.sessions.drainBlockers();
-    this.o.sessions.undrain();
     this.job = null;
     this.o.log.warn({ version: job.version, active_turns: turns }, "drain timed out; update abandoned");
     this.o.send({ ok: false, phase: "failed", version: job.version, active_turns: turns, error: `drain_timeout: ${deadlineS} 秒后仍有 ${turns} 项工作在进行（回合、后台任务、消息投递或 git 任务），已放弃本次更新，节点照常接收会话；可稍后重试，或用 mode=now 立即更新（会中断这些回合和后台任务）` });

@@ -10,10 +10,12 @@ import { computed } from "vue";
 import { flattenMessages, useMessages, useQuestions } from "@/api/queries";
 import type { QuestionView, ThreadView } from "@/api/views";
 import { chatQuestions } from "@/lib/ask";
+import { chatProgress } from "@/lib/chatProgress";
 import { useJumpQuery } from "@/lib/jump";
 import { sessionChat, threadChat } from "@/lib/chat";
 import { leadOf, showReviewCard } from "@/lib/present";
 import Chat from "../Chat.vue";
+import ProgressLine from "../ProgressLine.vue";
 import ReviewCard from "../cards/ReviewCard.vue";
 import WaitingCard from "../cards/WaitingCard.vue";
 import Spin from "../Spin.vue";
@@ -34,9 +36,12 @@ const lead = computed(() => leadOf(props.thread)?.name);
 const inserts = computed(() => chatQuestions(questions.data.value).map((q: QuestionView) => ({ key: q.id, at: q.created_at, question: q })));
 // Same query as the chat's (shared cache): has the lead said anything yet?
 const messages = useMessages(() => props.thread.id);
+// The user's last message not answered yet: how far it got, in place of the thread's phase line.
+const progress = computed(() => chatProgress(flattenMessages(messages.data.value), leadOf(props.thread)));
 // Only while the thread is queued or running, before the lead's first message or question card.
 const reading = computed(
   () =>
+    !progress.value &&
     (props.thread.status === "queued" || props.thread.status === "running") &&
     !messages.isLoading.value &&
     inserts.value.length === 0 &&
@@ -63,7 +68,8 @@ const dispatched = computed(() => (props.thread.dispatch && props.thread.brief.t
       </p>
       <ThreadDeliverables v-if="ended && !session" :pid="pid" :thread="thread" />
       <ReviewCard v-if="showReviewCard(thread)" :thread="thread" variant="soft" />
-      <TypingLine v-if="typing" :thread="thread" :session="session" />
+      <ProgressLine v-if="progress" :line="progress" />
+      <TypingLine v-else-if="typing" :thread="thread" :session="session" />
     </template>
   </Chat>
 </template>

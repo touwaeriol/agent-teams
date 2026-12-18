@@ -6,7 +6,7 @@ import { isWrite, readCookie, toApiError } from "@/api/client";
 import { appendMessage, applyProjectEvent, applyUserEvent, OFFICE_REFRESH_MS, statusLogKey, upsert, type StatusFrame } from "@/api/events";
 import { flattenMessages, keys, type MessagePages } from "@/api/queries";
 import { backoff, streamUrl } from "@/api/sse";
-import type { OfficeSnapshot, QuestionView, TaskView, ThreadView } from "@/api/views";
+import type { CoordinatorView, OfficeSnapshot, QuestionView, TaskView, ThreadView } from "@/api/views";
 import { typingLine } from "@/components/app/thread/detail";
 import { runningText, summarizeNodes } from "@/components/shell/nodes";
 import { matchesProject } from "@/components/shell/projects";
@@ -45,7 +45,7 @@ describe("sse helpers", () => {
 function seeded() {
   const qc = new QueryClient();
   qc.setQueryData(keys.threads("p1"), [thread(12, { members: [{ id: "e1", name: "dev-1", tier: "member", role: "dev", title: "", runtime: "claude", node: null, look: { color: "", outfit: "", accessory: "", hair: null }, status: null }] })]);
-  qc.setQueryData(keys.coordinator("p1"), { conversation_id: "c0" });
+  qc.setQueryData(keys.coordinator("p1"), { conversation_id: "c0", employee: { id: "co", name: "coordinator", status: { state: "idle" } }, session_state: "active" });
   return qc;
 }
 
@@ -60,6 +60,11 @@ describe("events → cache", () => {
     expect(flattenMessages(next).map((m) => m.id)).toEqual(["0", "1", "2"]);
     expect(appendMessage(next, message("2"))).toBe(next);
     expect(appendMessage(undefined, message("3"))).toBeUndefined();
+    // Delivery stamps delivered_at on the same message: it is replaced, not skipped.
+    const sent = appendMessage(data, message("2", { role: "user", meta: { msg_id: "m2" } }))!;
+    const delivered = appendMessage(sent, message("2", { role: "user", meta: { msg_id: "m2" }, delivered_at: "2026-11-14T10:00:01Z" }))!;
+    expect(delivered).not.toBe(sent);
+    expect(flattenMessages(delivered).map((m) => [m.id, m.delivered_at])).toEqual([["0", undefined], ["1", undefined], ["2", "2026-11-14T10:00:01Z"]]);
   });
   it("thread events upsert the list sorted by number", () => {
     const qc = seeded();
@@ -129,6 +134,15 @@ describe("events → cache", () => {
     applyProjectEvent(qc, "p1", "status", { ...frame, seq: 8, employee: { id: "e1", thread_no: 12 }, status: { state: "typing", task_id: "t2" } });
     expect(member().busy_elsewhere).toBe(false);
     applyProjectEvent(qc, "p1", "unknown", {});
+  });
+  it("status frames of the coordinator update the coordinator view (progress line, stop button)", () => {
+    const qc = seeded();
+    const coord = () => qc.getQueryData<CoordinatorView>(keys.coordinator("p1"))!;
+    applyProjectEvent(qc, "p1", "status", { seq: 9, at: "", employee: { id: "co" }, status: { state: "thinking", cause: "tool_started:mcp__platform__open_thread" } } satisfies StatusFrame);
+    expect(coord().employee.status).toEqual({ state: "thinking", cause: "tool_started:mcp__platform__open_thread" });
+    const before = coord();
+    applyProjectEvent(qc, "p1", "status", { seq: 10, at: "", employee: { id: "e1" }, status: { state: "typing" } } satisfies StatusFrame);
+    expect(coord()).toBe(before);
   });
   it("live frames move a thread between list groups without a refetch (list item and open thread alike)", () => {
     const qc = new QueryClient();

@@ -103,14 +103,32 @@ func MessageByMsgID(ctx context.Context, q DB, msgID string) (Message, error) {
 	return take[Message](q.Gorm(ctx).Where("meta->>'msg_id' = ?", msgID))
 }
 
-// MarkDelivered stamps delivered_at; false when it was already set or unknown.
+// MarkDelivered stamps delivered_at and emits the message again so the chat sees it arrive;
+// false when it was already set or unknown.
 func MarkDelivered(ctx context.Context, tx *Tx, msgID string) (Message, bool, error) {
 	m, err := rawOne[Message](ctx, tx, `UPDATE at_messages SET delivered_at = now()
 		WHERE meta->>'msg_id' = $1 AND delivered_at IS NULL RETURNING `+messageCols, msgID)
 	if err == ErrNotFound {
 		return m, false, nil
 	}
-	return m, err == nil, err
+	if err != nil {
+		return m, false, err
+	}
+	return m, true, tx.emitInConversation(ctx, m)
+}
+
+// emitInConversation emits a message event where its conversation lives: a thread's
+// conversation shares the thread's id, the coordinator's has none.
+func (tx *Tx) emitInConversation(ctx context.Context, m Message) error {
+	c, err := take[Conversation](conversations(ctx, tx).Where("id = ?", m.ConversationID))
+	if err != nil || c.ProjectID == nil {
+		return err
+	}
+	var thread *string
+	if c.Kind == "thread" {
+		thread = &c.ID
+	}
+	return tx.EmitMessage(ctx, *c.ProjectID, thread, m)
 }
 
 // Messages pages a conversation's messages: newest limit before the id cursor (0 = newest), returned oldest first.

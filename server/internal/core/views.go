@@ -224,19 +224,20 @@ func QuestionViewOf(q Question, threadNo *int) QuestionView {
 
 // MessageView is a conversation message.
 type MessageView struct {
-	ID        int64          `json:"id"`
-	Role      string         `json:"role"`
-	Author    string         `json:"author"`
-	Kind      string         `json:"kind" doc:"chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay)."`
-	Content   string         `json:"content"`
-	Meta      map[string]any `json:"meta" doc:"Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text."`
-	CreatedAt time.Time      `json:"created_at"`
+	ID          int64          `json:"id"`
+	Role        string         `json:"role"`
+	Author      string         `json:"author"`
+	Kind        string         `json:"kind" doc:"chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay)."`
+	Content     string         `json:"content"`
+	Meta        map[string]any `json:"meta" doc:"Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text."`
+	CreatedAt   time.Time      `json:"created_at"`
+	DeliveredAt *time.Time     `json:"delivered_at,omitempty" doc:"A user message: when the employee's session took it (absent while it waits for delivery)."`
 }
 
 // MessageViewOf renders a message.
 func MessageViewOf(m Message) MessageView {
 	return MessageView{ID: m.ID, Role: m.Role, Author: m.Author, Kind: m.Kind, Content: m.Content, Meta: m.Meta,
-		CreatedAt: m.CreatedAt}
+		CreatedAt: m.CreatedAt, DeliveredAt: m.DeliveredAt}
 }
 
 // MailView is an employee-to-employee message.
