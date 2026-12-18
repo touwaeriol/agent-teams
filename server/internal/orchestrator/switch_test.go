@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -106,6 +107,44 @@ func TestTranscriptText(t *testing.T) {
 	}
 	if !strings.HasPrefix(cut, "[切换模型] x") {
 		t.Errorf("the intro stays first:\n%s", cut)
+	}
+}
+
+// TestTranscriptTextAntigravity: a switch to Antigravity fits its first message in agy's prompt
+// bytes (firstMessageBytes) whatever the transcript and the recap weigh: the latest entries stay,
+// and the messages held meanwhile follow the intro whole, before the transcript.
+func TestTranscriptTextAntigravity(t *testing.T) {
+	if firstMessageBytes(runtimes.Claude) != maxFirstBytes || firstMessageBytes(runtimes.Codex) != maxFirstBytes {
+		t.Fatalf("other runtimes keep maxFirstBytes")
+	}
+	room := firstMessageBytes(runtimes.Antigravity)
+	if room >= 192_000 {
+		t.Fatalf("Antigravity bytes %d reach agy's prompt cut", room)
+	}
+	var entries []protocol.TranscriptEntry
+	for i := range 400 { // about 1.2 MB
+		entries = append(entries, entry(protocol.TranscriptEntryRoleAssistant, fmt.Sprintf("第 %d 步 %s", i, strings.Repeat("长", 1000))))
+	}
+	entries = append(entries, entry(protocol.TranscriptEntryRoleUser, "最新的要求"))
+	held := "切换期间的消息 " + strings.Repeat("急", 2000)
+	limit := transcriptLimit{tokens: transcriptBudget(runtimes.Antigravity, nil), bytes: room}
+	for name, recap := range map[string]string{"small recap": "平台摘要", "huge recap": "平台摘要" + strings.Repeat("摘", 200_000) + "摘要末尾"} {
+		text, err := transcriptText("[切换模型] x"+heldText(held), entries, limit, func() (string, error) { return recap, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(text) > room || !strings.HasPrefix(text, "[切换模型] x") || !strings.Contains(text, "平台摘要") || !strings.HasSuffix(text, "【用户】最新的要求") {
+			t.Errorf("%s: %d bytes, want ≤ %d, the intro first and the latest last", name, len(text), room)
+		}
+		if i := strings.Index(text, held); i < 0 || i > strings.Index(text, "【你】") {
+			t.Errorf("%s: the held messages go whole before the transcript", name)
+		}
+	}
+	// held messages over the bytes alone still go whole, the transcript gives way
+	big := strings.Repeat("贴", room)
+	text, _ := transcriptText("[切换模型] x"+heldText(big), entries, limit, func() (string, error) { return "平台摘要", nil })
+	if !strings.Contains(text, big) || strings.Contains(text, "第 0 步") {
+		t.Errorf("huge held messages are never cut (%d bytes)", len(text))
 	}
 }
 
