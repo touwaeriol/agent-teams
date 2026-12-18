@@ -71,6 +71,8 @@ interface Turn {
   prompts: number;
   /** Why the earlier prompts of a steered turn ended. */
   stop?: acp.StopReason;
+  /** The last prompt sent joined a running one (agy 1.5.20 never ends such a prompt after a refused tool: refuseSteered). */
+  steered?: boolean;
   /** The platform interrupted it: a refusal is not followed up, a message waits for its end. */
   interrupted?: boolean;
   /** Ends a stop agy did not answer (STOP_GRACE_MS after the cancel). */
@@ -300,6 +302,7 @@ export class AntigravityDriver implements Driver {
     const { agy, sessionId } = this;
     if (this.turn !== turn || !agy || !sessionId) return;
     turn.prompts++;
+    turn.steered = steer;
     // A failure building the prompt (reading an image) fails the request: the turn ends as an error.
     Promise.resolve().then(() => agy.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: this.prompt(msg) })).then(
       (r) => this.answered(turn, agy, r),
@@ -560,7 +563,8 @@ export class AntigravityDriver implements Driver {
   /**
    * agy went away: a running turn ends on an error (no turn_ended, no sink.turn(false): it would reset
    * the crash count and drop the pushed messages), the manager restarts it, session/resume, and sends
-   * the pushed messages again.
+   * the pushed messages again. intended (escalate): the turn already ended here, only the messages
+   * still waiting in the queue go round again.
    */
   private onExit(agy: AgyAcp, err: Error, why = `进程退出（${err.message}）`, intended = false): void {
     if (this.agy !== agy || this.closed) return;
@@ -571,7 +575,7 @@ export class AntigravityDriver implements Driver {
     if (this.turn?.compact) this.endCompact({ ok: false, error: err.message });
     else if (this.turn) this.emit(unresponsive(why));
     this.turn = null;
-    this.ctx.sink.exited(err, intended);
+    this.ctx.sink.exited(err, intended ? { waiting: this.queue.map((m) => m.msg_id) } : undefined);
   }
 
   // ---- permissions (session/request_permission) ----
@@ -585,8 +589,23 @@ export class AntigravityDriver implements Driver {
     if (d.note) this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call) }, d.note);
     if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call), reason: d.reason }, "agy tool refused");
     const allowed = d.action === "ask" ? await this.ask(call, signal) : d.action === "allow";
-    if (allowed === false) this.turn?.denied.push({ tool: nameOf(call), reason: d.action === "deny" ? d.reason : "the user did not allow it" });
+    const turn = this.turn;
+    if (allowed === false && turn) {
+      turn.denied.push({ tool: nameOf(call), reason: d.action === "deny" ? d.reason : "the user did not allow it" });
+      if (turn.steered) setImmediate(() => this.refuseSteered(turn));
+    }
     return permissionOutcome(req.options, allowed);
+  }
+
+  /**
+   * agy 1.5.20 answers a prompt that steered a running one never after refusing one of its tools
+   * (without a steer it ends the turn at once; measured #168: still open minutes later). session/cancel,
+   * sent after the refusal, ends it as cancelled within seconds; the refusal follow-up then goes on.
+   */
+  private refuseSteered(turn: Turn): void {
+    if (this.turn !== turn || turn.interrupted || turn.escalated || !this.agy || !this.sessionId) return;
+    this.ctx.log.info({ session: this.ctx.spec.session_id }, "agy refused a tool of a steered prompt: session/cancel ends the prompt");
+    void this.agy.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
   }
 
   /**
