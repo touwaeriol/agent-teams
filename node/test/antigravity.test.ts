@@ -158,6 +158,11 @@ describe("antigravity sessions over agy acp", () => {
       context: { used_tokens: 5000, max_tokens: 1048576 },
     });
     expect(events("s_A2").map((e) => e.kind)).toEqual(["turn_started", "text", "turn_ended"]);
+    // the chunks stream as session.text_delta of the segment the final text names
+    const deltas = h!.console.ofType("session.text_delta").map((f) => f.body);
+    expect(deltas.map((b) => b.text).join("")).toBe("echo: hello there");
+    expect(new Set(deltas.map((b) => b.segment_id))).toEqual(new Set([`${d.body.turn_id}:0`]));
+    expect(events("s_A2").find((e) => e.kind === "text")!.segment_id).toBe(`${d.body.turn_id}:0`);
     expect(of(calls(), "session/prompt").map((c) => c.params)).toEqual([{ sessionId: "agy-conv-1", prompt: [{ type: "text", text: "hello there" }] }]);
   });
 

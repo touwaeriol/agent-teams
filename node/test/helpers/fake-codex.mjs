@@ -55,6 +55,8 @@ async function runTurn(threadId, turnId, text) {
     await Promise.race([steer, new Promise((r) => setTimeout(r, 5000))]);
     steered = () => {};
   }
+  const half = Math.ceil(reply.length / 2);
+  for (const delta of [reply.slice(0, half), reply.slice(half)]) note("item/agentMessage/delta", { itemId: "msg_1", delta });
   note("item/completed", { item: { type: "agentMessage", id: "msg_1", text: reply }, completedAtMs: Date.now() });
   usage(threadId, turnId, 12000);
   note("turn/completed", { turn: { id: turnId, status: "completed", items: [], error: null } });

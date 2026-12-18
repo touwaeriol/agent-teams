@@ -43,9 +43,9 @@ export function itemTool(item: Item): { tool: string; input: unknown } | null {
   return t ? { tool: t.tool(item), input: item.arguments ?? t.summary(item) } : null;
 }
 
-/** item/completed → event fields. */
-export function itemCompleted(item: Item, startedAt: number | undefined): EventFields[] {
-  if (item.type === "agentMessage") return typeof item.text === "string" && item.text ? [textEvent(item.text, false)] : [];
+/** item/completed → event fields; an agentMessage's text names its segment. */
+export function itemCompleted(item: Item, startedAt: number | undefined, segmentId?: string): EventFields[] {
+  if (item.type === "agentMessage") return typeof item.text === "string" && item.text ? [textEvent(item.text, false, segmentId)] : [];
   if (item.type === "contextCompaction") return [{ kind: "compacting", on: false }];
   if (item.type === "reasoning") {
     const text = reasoningText(item);
@@ -59,8 +59,8 @@ export function itemCompleted(item: Item, startedAt: number | undefined): EventF
 }
 
 /** turn/completed → turn_ended. */
-export function turnCompleted(turn: { status: string; error?: { message?: string } | null; durationMs?: number | null }, startedAt: number | undefined, lastText: string | undefined): EventFields[] {
-  const final = lastText ? [textEvent(lastText, true)] : [];
+export function turnCompleted(turn: { status: string; error?: { message?: string } | null; durationMs?: number | null }, startedAt: number | undefined, last: { text: string; segmentId: string } | undefined): EventFields[] {
+  const final = last?.text ? [textEvent(last.text, true, last.segmentId)] : [];
   return [...final, {
     kind: "turn_ended",
     result_subtype: turn.status === "completed" ? "success" : turn.status,
