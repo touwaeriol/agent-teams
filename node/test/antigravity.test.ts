@@ -388,6 +388,26 @@ describe("antigravity sessions over agy acp", () => {
     await finalText("s_X3", "echo: again");
   });
 
+  it("restarts at once after each escalated stop, never as a crash: 4 in a row and the session still works", async () => {
+    // a crash restart would wait a minute here: only the intended restart can pass
+    const calls = await startAgy({ crashDelaysMs: [60_000, 60_000, 60_000] });
+    await openAndRelease("s_X4");
+    for (let n = 1; n <= 4; n++) {
+      await say("s_X4", `m_${n}`, "hang forever");
+      await h!.console.waitFor(() => of(calls(), "session/prompt").length === n, 15_000);
+      h!.console.command("session.interrupt", { session_id: "s_X4", reason: "user_stop" });
+      h!.console.command("session.interrupt", { session_id: "s_X4", reason: "user_stop" });
+      const ended = await turnEnd("s_X4", n);
+      expect(ended.body.result_subtype).toBe("cancelled");
+      await h!.console.waitFor(() => of(calls(), "session/resume").length === n, 15_000);
+    }
+    expect(of(calls(), "__start")).toHaveLength(5);
+    await say("s_X4", "m_5", "again");
+    await finalText("s_X4", "echo: again");
+    expect(h!.console.ofType("session.state").some((f) => f.body.session_id === "s_X4" && f.body.state === "crashed")).toBe(false);
+    expect(events("s_X4").some((e) => e.kind === "error")).toBe(false);
+  });
+
   it("resumes a stored session with session/resume, the system prompt and MCP servers again", async () => {
     process.env.FAKE_AGY_CONV = "never-used";
     const calls = await startAgy();
@@ -533,10 +553,11 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   const cancels: Array<[string, string]> = [];
   const exits: Error[] = [];
   const turns: boolean[] = [];
+  const intended: boolean[] = [];
   const sink = {
     event: (e: EventFields) => evs.push(e), delta: () => undefined, turn: (on: boolean) => turns.push(on),
     requestApproval: async (a: { approval_id: string }) => (cards.push(a.approval_id), (o.approve ?? (async () => ({ decision: "deny" })))()),
-    cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error) => exits.push(e), anchor: () => "",
+    cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error, i?: boolean) => (exits.push(e), intended.push(!!i)), anchor: () => "",
   };
   const ctx = { spec: agyOpen(sessionId, o.opts), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log, ...env } as Record<string, string>, policy: policy(o.policy), sink, log: silentLogger } as unknown as DriverContext;
   const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home: o.home ?? scratch() });
@@ -551,7 +572,7 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   const until = async (f: () => boolean) => {
     for (let i = 0; i < 500 && !f(); i++) await new Promise((r) => setTimeout(r, 10));
   };
-  return { d, evs, cards, cancels, exits, turns, ended, until, calls: () => readLog(log), close, opts: () => (ctx.spec as SessionOpen).antigravity! };
+  return { d, evs, cards, cancels, exits, intended, turns, ended, until, calls: () => readLog(log), close, opts: () => (ctx.spec as SessionOpen).antigravity! };
 }
 
 describe("antigravity driver: refused tools", () => {
@@ -693,6 +714,7 @@ describe("antigravity driver: an agy that stops answering", () => {
     vi.useRealTimers();
     await t.until(() => t.exits.length > 0);
     expect(alive(pid)).toBe(false);
+    expect(t.intended).toEqual([true]);
     expect(t.turns).toEqual([true]);
     expect(t.evs.some((e) => e.kind === "error")).toBe(false);
     expect(t.d.busy).toBe(false);
@@ -720,6 +742,7 @@ describe("antigravity driver: an agy that stops answering", () => {
     await t.d.push({ msg_id: "m1", text: "drop output", priority: "next" });
     await t.until(() => t.exits.length > 0);
     expect(t.exits[0]!.message).toMatch(/agy exited/);
+    expect(t.intended).toEqual([false]);
     expect(t.evs.filter((e) => e.kind === "error").map((e) => e.message)).toEqual([expect.stringMatching(/^Antigravity 无响应：进程退出/)]);
     expect(alive(of(t.calls(), "__start")[0]!.pid!)).toBe(false);
     expect(t.turns).toEqual([true]);

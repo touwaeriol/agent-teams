@@ -15,8 +15,8 @@ export interface SessionSink {
   requestApproval(ask: ApprovalAsk): Promise<ApprovalResolve>;
   cancelApproval(approvalId: string, reason: ApprovalCancel["reason"]): void;
   callTool(tool: string, args: Record<string, unknown>, toolUseId?: string): Promise<McpToolResult>;
-  /** The runtime process went away without close(). */
-  exited(err: Error): void;
+  /** The runtime process went away without close(); intended: the driver stopped it to start it again (not a crash). */
+  exited(err: Error, intended?: boolean): void;
   /** The current task anchor (session.send anchor; "" = none), re-injected after the runtime compacts. */
   anchor(): string;
   /** The context breakdown after a turn (session.context reason turn; Claude only). */

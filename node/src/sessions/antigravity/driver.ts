@@ -462,7 +462,8 @@ export class AntigravityDriver implements Driver {
   /**
    * agy did not end a cancelled turn: session/close (agy 1.5.20 stops the session's worker at once and
    * keeps the conversation; the prompt then fails with -32603, measured #168: answers no longer count),
-   * the turn ends here as cancelled and agy is started again (the manager's crash restart, session/resume).
+   * the turn ends here as cancelled and agy is started again at once (an intended exit: the manager
+   * restarts it without counting a crash or waiting, session/resume).
    */
   private async escalate(turn: Turn): Promise<void> {
     const { agy, sessionId } = this;
@@ -473,7 +474,7 @@ export class AntigravityDriver implements Driver {
     await withTimeout(agy.agent.request(acp.methods.agent.session.close, { sessionId }), CLOSE_WAIT_MS, "agy did not answer session/close").catch(() => undefined);
     if (this.turn !== turn || this.agy !== agy) return;
     this.endTurn(turn, { stopReason: "cancelled" });
-    this.lose(agy);
+    this.lose(agy, undefined, true);
   }
 
   /**
@@ -551,9 +552,9 @@ export class AntigravityDriver implements Driver {
    * agy can no longer serve the session (its output ended, the session's worker died, a stop it did
    * not answer): its process is stopped and, once gone, handed to the manager as a crash (why: the error a running turn ends on).
    */
-  private lose(agy: AgyAcp, why?: string): void {
+  private lose(agy: AgyAcp, why?: string, intended = false): void {
     this.losing = true;
-    void agy.close().then((err) => this.onExit(agy, err, why));
+    void agy.close().then((err) => this.onExit(agy, err, why, intended));
   }
 
   /**
@@ -561,7 +562,7 @@ export class AntigravityDriver implements Driver {
    * the crash count and drop the pushed messages), the manager restarts it, session/resume, and sends
    * the pushed messages again.
    */
-  private onExit(agy: AgyAcp, err: Error, why = `进程退出（${err.message}）`): void {
+  private onExit(agy: AgyAcp, err: Error, why = `进程退出（${err.message}）`, intended = false): void {
     if (this.agy !== agy || this.closed) return;
     this.agy = null;
     this.losing = false;
@@ -570,7 +571,7 @@ export class AntigravityDriver implements Driver {
     if (this.turn?.compact) this.endCompact({ ok: false, error: err.message });
     else if (this.turn) this.emit(unresponsive(why));
     this.turn = null;
-    this.ctx.sink.exited(err);
+    this.ctx.sink.exited(err, intended);
   }
 
   // ---- permissions (session/request_permission) ----
