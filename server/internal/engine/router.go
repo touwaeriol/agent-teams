@@ -506,20 +506,32 @@ func num(m map[string]any, key string) *int64 {
 	return &n
 }
 
-// text: final replies of the coordinator and leads become conversation messages; members' are activity.
+// text: the coordinator's and leads' words become conversation messages, each paragraph as it is
+// finished and the turn's final text as the reply; members' final texts are activity.
 func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
-	if ev.Final == nil || !*ev.Final || ev.Text == nil {
+	if ev.Text == nil {
 		return nil
 	}
+	final := ev.Final != nil && *ev.Final
 	e := sc.Employee
 	if e.Tier == "coordinator" || e.Tier == "lead" {
-		return r.e.Orch.RecordReply(ctx, tx, e, *ev.Text)
+		if final {
+			return r.e.Orch.RecordTurnReply(ctx, tx, e, *ev.Text, segmentID(ev))
+		}
+		return r.e.Orch.RecordSegment(ctx, tx, e, *ev.Text, segmentID(ev))
+	}
+	if !final {
+		return nil
 	}
 	if e.IsRun() {
 		r.e.Runs.Reply(ctx, *e.Run, *ev.Text)
 	}
 	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})
 }
+
+// segmentID is the node's id of a text event's paragraph (session.event segment_id, for streamed
+// drafts); "" until the generated protocol type carries the field.
+func segmentID(*protocol.SessionEvent) string { return "" }
 
 func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	if ev.Fatal == nil || !*ev.Fatal {

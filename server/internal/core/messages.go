@@ -98,6 +98,31 @@ func InsertMessage(ctx context.Context, tx *Tx, n NewMessage) (Message, error) {
 	return m, err
 }
 
+// SegmentMeta marks a paragraph a coordinator or lead said mid-turn (a non-final text); the turn's
+// final text that repeats it clears the mark (PromoteSegment). SegmentIDMeta is the node's id of
+// the paragraph, when it sent one (the chat replaces a streamed draft with the message by it).
+const (
+	SegmentMeta   = "segment"
+	SegmentIDMeta = "segment_id"
+)
+
+// PromoteSegment turns the author's newest reply in the conversation into the turn's reply when it
+// is a mid-turn segment with this segment id, or without one this text, and emits it again (the
+// reply keeps the final text); false: none, or another.
+func PromoteSegment(ctx context.Context, tx *Tx, conversationID, author, text, segmentID string) (bool, error) {
+	m, err := rawOne[Message](ctx, tx, `UPDATE at_messages SET meta = meta - $4::text, content = $3 WHERE id = (SELECT id
+		FROM at_messages WHERE conversation_id = $1 AND role = 'leader' AND author = $2 ORDER BY id DESC LIMIT 1)
+		AND jsonb_exists(meta, $4) AND CASE WHEN $5 = '' THEN content = $3 ELSE meta->>$6 = $5 END RETURNING `+messageCols,
+		conversationID, author, text, SegmentMeta, segmentID, SegmentIDMeta)
+	if err == ErrNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, tx.emitInConversation(ctx, m)
+}
+
 // MessageByMsgID finds the message delivered with a session.send msg_id.
 func MessageByMsgID(ctx context.Context, q DB, msgID string) (Message, error) {
 	return take[Message](q.Gorm(ctx).Where("meta->>'msg_id' = ?", msgID))
