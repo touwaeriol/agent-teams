@@ -2,10 +2,10 @@ import type { SessionOpen } from "../src/protocol.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { AGY_NOT_INSTALLED, AntigravityDriver } from "../src/sessions/antigravity/driver.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AGY_NOT_INSTALLED, AntigravityDriver, STOP_GRACE_MS } from "../src/sessions/antigravity/driver.js";
 import { AGY_MIN_VERSION, agyOutdated, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
-import { addUsage, configChanges, contextOf, deniedNotice, mergeCall, modelOptions, platformToolOf, promptBlocks, resultError, splitModel, stopError, toolName, toolStarted, turnEnded, usageOf, type AgyToolCall } from "../src/sessions/antigravity/mapper.js";
+import { addUsage, AGY_PROMPT_BYTES, AGY_PROMPT_TAIL_BYTES, agyErrorText, configChanges, contextOf, deniedNotice, mergeCall, modelOptions, platformToolOf, oversizedPrompt, promptBlocks, resultError, sessionGone, splitModel, stopError, toolName, toolStarted, turnEnded, usageOf, type AgyToolCall } from "../src/sessions/antigravity/mapper.js";
 import { decidePermission, permissionOutcome, readOnlyVerdict, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
 import type { acp } from "../src/sessions/antigravity/acp.js";
 import { agyMcpServers } from "../src/sessions/plugins.js";
@@ -24,6 +24,7 @@ let h: Harness | undefined;
 let logFile = "";
 const tmp: string[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_LOG", "FAKE_AGY_BROKEN"]) delete process.env[k];
   for (const d of tmp.splice(0)) rmSync(d, { recursive: true, force: true });
   if (!h) return;
@@ -59,10 +60,10 @@ function readLog(file: string): Call[] {
   return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call) : [];
 }
 
-async function startAgy() {
+async function startAgy(o: { crashDelaysMs?: number[] } = {}) {
   logFile = join(process.env.TMPDIR ?? tmpdir(), `fake-agy-${process.pid}-${Date.now()}.jsonl`);
   process.env.FAKE_AGY_LOG = logFile;
-  h = await startHarness({ agyCommand: AGY, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_BROKEN"] });
+  h = await startHarness({ agyCommand: AGY, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_BROKEN"], ...o });
   return () => readLog(logFile);
 }
 
@@ -324,6 +325,7 @@ describe("antigravity sessions over agy acp", () => {
       expect(d.body.turn_id).toBe(first.body.turn_id);
     }
     // the next ones went to agy mid-turn, the later one waits
+    await h!.console.waitFor(() => of(calls(), "session/prompt").length >= 3);
     expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["hold on", "[Agent a1 · completed] one, hold on", "[Agent a2 · completed] two, hold on"]);
     const held = (sessionRecord(h!, "s_AN").held ?? []) as Array<{ msg_id: string }>;
     expect(held.map((m) => m.msg_id)).toEqual(["m_later", "m_next1", "m_next2"]);
@@ -334,6 +336,56 @@ describe("antigravity sessions over agy acp", () => {
     expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text).at(-1)).toBe("later note");
     await h!.console.waitType("session.state", (b) => b.session_id === "s_AN" && b.state === "active");
     expect(sessionRecord(h!, "s_AN").held).toBeUndefined();
+  });
+
+  it("takes a dead session worker for a crash: the turn ends on an error, agy restarts, resumes and gets the pushed message again", async () => {
+    const calls = await startAgy({ crashDelaysMs: [50, 50, 50] });
+    await openAndRelease("s_X1");
+    await say("s_X1", "m_1", "hold on");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_X1" && b.kind === "turn_started");
+    h!.console.command("session.send", { session_id: "s_X1", msg_id: "m_2", text: "worker dies" });
+    const err = await h!.console.waitType("session.event", (b) => b.session_id === "s_X1" && b.kind === "error");
+    expect(err.body).toMatchObject({ code: "protocol", fatal: false, message: "Antigravity 无响应：会话进程意外退出（The Antigravity process serving this session exited unexpectedly）" });
+    // restarted with session/resume, the pushed (steered) message sent again in a new turn
+    await finalText("s_X1", "echo: worker dies");
+    expect(of(calls(), "__start")).toHaveLength(2);
+    expect(of(calls(), "session/resume")[0]!.params.sessionId).toBe("agy-conv-1");
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["hold on", "worker dies", "worker dies"]);
+  });
+
+  it("restarts agy whose process exits mid-turn after reporting it, and a later message runs on the new one", async () => {
+    const calls = await startAgy({ crashDelaysMs: [50, 50, 50] });
+    await openAndRelease("s_X2");
+    await say("s_X2", "m_1", "hold on");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_X2" && b.kind === "turn_started");
+    process.kill(of(calls(), "__start")[0]!.pid!, "SIGKILL");
+    const err = await h!.console.waitType("session.event", (b) => b.session_id === "s_X2" && b.kind === "error");
+    expect(err.body.message).toMatch(/^Antigravity 无响应：进程退出（agy exited \(SIGKILL\)/);
+    await h!.console.waitFor(() => of(calls(), "session/resume").length === 1, 15_000);
+    await say("s_X2", "m_2", "again");
+    await finalText("s_X2", "echo: again");
+  });
+
+  it("stops a turn agy does not end: a second stop closes the session, stops agy, ends the turn cancelled, and resumes", async () => {
+    const calls = await startAgy({ crashDelaysMs: [50, 50, 50] });
+    await openAndRelease("s_X3");
+    const first = await say("s_X3", "m_1", "hang forever");
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_X3" && b.kind === "turn_started");
+    h!.console.command("session.interrupt", { session_id: "s_X3", reason: "user_stop" });
+    await h!.console.waitType("session.interrupted");
+    await h!.console.waitFor(() => of(calls(), "session/cancel").length === 1);
+    expect(of(calls(), "session/close")).toEqual([]);
+    h!.console.command("session.interrupt", { session_id: "s_X3", reason: "user_stop" });
+    const ended = await turnEnd("s_X3");
+    expect(ended.body).toMatchObject({ turn_id: first.body.turn_id, result_subtype: "cancelled", is_error: false });
+    expect((await finalText("s_X3")).body.text).toBe("working");
+    expect(of(calls(), "session/close")[0]!.params).toEqual({ sessionId: "agy-conv-1" });
+    await h!.console.waitFor(() => of(calls(), "session/resume").length === 1, 15_000);
+    expect(alive(of(calls(), "__start")[0]!.pid!)).toBe(false);
+    expect(of(calls(), "session/resume")[0]!.params.sessionId).toBe("agy-conv-1");
+    expect(events("s_X3").some((e) => e.kind === "error")).toBe(false);
+    await say("s_X3", "m_2", "again");
+    await finalText("s_X3", "echo: again");
   });
 
   it("resumes a stored session with session/resume, the system prompt and MCP servers again", async () => {
@@ -614,6 +666,114 @@ describe("antigravity driver: withdrawn cards and model changes", () => {
   });
 });
 
+describe("antigravity driver: an agy that stops answering", () => {
+  const prompts = (t: { calls: () => Call[] }) => of(t.calls(), "session/prompt").map((c) => c.params.prompt[0].text as string);
+
+  it("escalates a stop agy ignores after the grace period: session/close, SIGTERM, SIGKILL, the turn ended cancelled", async () => {
+    const t = await driver("s_H1", { FAKE_AGY_CLOSE: "hang", FAKE_AGY_IGNORE_TERM: "1" });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "hang forever", priority: "next" });
+    await t.until(() => prompts(t).length === 1);
+    const pid = of(t.calls(), "__start")[0]!.pid!;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await t.d.interrupt();
+    for (let i = 0; i < 200 && !of(t.calls(), "session/cancel").length; i++) await new Promise((r) => setImmediate(r));
+    expect(of(t.calls(), "session/cancel")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(STOP_GRACE_MS - 100);
+    expect(of(t.calls(), "session/close")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    for (let i = 0; i < 200 && !of(t.calls(), "session/close").length; i++) await new Promise((r) => setImmediate(r));
+    expect(of(t.calls(), "session/close")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5_000); // session/close not answered
+    for (let i = 0; i < 200 && !of(t.calls(), "__sigterm").length; i++) await new Promise((r) => setImmediate(r));
+    expect(t.evs.find((e) => e.kind === "turn_ended")).toMatchObject({ result_subtype: "cancelled" });
+    expect(of(t.calls(), "__sigterm")).toHaveLength(1);
+    expect(alive(pid)).toBe(true);
+    await vi.advanceTimersByTimeAsync(3_000); // SIGTERM ignored: SIGKILL
+    vi.useRealTimers();
+    await t.until(() => t.exits.length > 0);
+    expect(alive(pid)).toBe(false);
+    expect(t.turns).toEqual([true]);
+    expect(t.evs.some((e) => e.kind === "error")).toBe(false);
+    expect(t.d.busy).toBe(false);
+    await t.close();
+  });
+
+  it("holds messages while agy is being stopped for a restart (the manager sends them again)", async () => {
+    const t = await driver("s_H2", { FAKE_AGY_IGNORE_TERM: "1" });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "hang forever", priority: "next" });
+    await t.until(() => prompts(t).length === 1);
+    await t.d.interrupt();
+    void t.d.interrupt(); // the second stop: session/close, then agy goes (SIGTERM ignored: SIGKILL 3 s later)
+    await t.until(() => t.evs.some((e) => e.kind === "turn_ended"));
+    expect(t.d.busy).toBe(true);
+    expect(await t.d.push({ msg_id: "m2", text: "meanwhile", priority: "now" })).toEqual({});
+    await t.until(() => t.exits.length > 0);
+    expect(prompts(t)).toEqual(["hang forever"]);
+    await t.close();
+  });
+
+  it("stops an agy whose output ended though its process stays, and reports it as a crash", async () => {
+    const t = await driver("s_H3");
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "drop output", priority: "next" });
+    await t.until(() => t.exits.length > 0);
+    expect(t.exits[0]!.message).toMatch(/agy exited/);
+    expect(t.evs.filter((e) => e.kind === "error").map((e) => e.message)).toEqual([expect.stringMatching(/^Antigravity 无响应：进程退出/)]);
+    expect(alive(of(t.calls(), "__start")[0]!.pid!)).toBe(false);
+    expect(t.turns).toEqual([true]);
+    await t.close();
+  });
+
+  it("takes agy's error text (end_turn, no output tokens) for an error: rate_limited or auth_failed, never the answer", async () => {
+    const t = await driver("s_H4");
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "fail as text: RESOURCE_EXHAUSTED: quota exceeded", priority: "next" });
+    await t.d.push({ msg_id: "m2", text: "fail as text: generating: 403 authentication failed", priority: "later" });
+    const ended = await t.ended(2);
+    expect(ended.map((e) => [e.result_subtype, e.is_error])).toEqual([["error", true], ["error", true]]);
+    expect(t.evs.filter((e) => e.kind === "text")).toEqual([]);
+    expect(t.evs.filter((e) => e.kind === "rate_limited" || e.kind === "error").map((e) => e.kind === "error" ? e.code : e.kind)).toEqual(["rate_limited", "auth_failed"]);
+    await t.close();
+  });
+
+  it("queues a message agy would not take mid-turn and sends it after the turn", async () => {
+    const t = await driver("s_H5", { FAKE_AGY_NO_STEER: "1" });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "hold on", priority: "next" });
+    await t.until(() => prompts(t).length === 1);
+    await t.d.push({ msg_id: "m2", text: "second", priority: "now" });
+    await t.until(() => prompts(t).length === 2);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.evs.filter((e) => e.kind === "turn_ended")).toEqual([]);
+    await t.d.interrupt();
+    const ended = await t.ended(2);
+    expect(ended.map((e) => e.result_subtype)).toEqual(["cancelled", "success"]);
+    expect(prompts(t)).toEqual(["hold on", "second", "second"]);
+    expect(t.evs.find((e) => e.kind === "text" && e.final && e.turn_id === ended[1]!.turn_id)).toMatchObject({ text: "echo: second" });
+    await t.close();
+  });
+
+  it("saves a message above agy's single-prompt limit to a file in the session's brain directory and sends its end", async () => {
+    const home = scratch();
+    const t = await driver("s_H6", {}, { home });
+    await t.d.start();
+    const line = (i: number) => `line ${String(i).padStart(6, "0")} ${"x".repeat(80)}\n`;
+    const text = `HEAD\n${Array.from({ length: 4000 }, (_, i) => line(i)).join("")}TAIL`;
+    await t.d.push({ msg_id: "m_big", text, priority: "next" });
+    await t.ended(1);
+    const sent = prompts(t)[0]!;
+    const path = join(home, ".gemini", "antigravity-cli", "brain", "agy-conv-1", "message-m_big.md");
+    expect(readFileSync(path, "utf8")).toBe(text);
+    expect(Buffer.byteLength(sent)).toBeLessThan(AGY_PROMPT_BYTES);
+    expect(sent).toContain(path);
+    expect(sent).not.toContain("HEAD");
+    expect(sent.endsWith("TAIL")).toBe(true);
+    await t.close();
+  });
+});
+
 describe("antigravity driver: the thought level in the open spec", () => {
   it("keeps a set_mode thought level in the spec, and the previous one when agy refuses it", async () => {
     const t = await driver("s_W4", {}, { opts: { model: "gemini-4-neon", effort: "high" } });
@@ -835,6 +995,50 @@ describe("antigravity mapping", () => {
     expect(configChanges("b-x-low", "max", opts)).toEqual({ set: [{ configId: "model", value: "b-x" }, { configId: "thought_level", value: "low" }], skipped: ["thought_level max"] });
     expect(configChanges("b-x", "max", opts)).toEqual({ set: [{ configId: "model", value: "b-x" }], skipped: ["thought_level max"] });
     expect(configChanges("b-x-high", "low", opts)).toEqual({ set: [{ configId: "model", value: "b-x" }, { configId: "thought_level", value: "low" }], skipped: [] });
+  });
+
+  it("tells agy's error text from an answer", () => {
+    const usage = (outputTokens: number) => ({ inputTokens: 10, outputTokens, totalTokens: 10 + outputTokens });
+    const cases: Array<[acp.StopReason, number, string, boolean]> = [
+      ["end_turn", 0, "\n⚠ agent executor error: generating and executing: blocked by content safety filters\nOutput retries exhausted after 4 attempts\n", true],
+      ["end_turn", 0, "⚠ RESOURCE_EXHAUSTED: quota exceeded", true],
+      ["end_turn", 0, "⚠ Request failed: 403 Forbidden", true],
+      ["end_turn", 0, "⚠ please accept the Terms of Service", true],
+      ["end_turn", 5, "⚠ agent executor error: x", false], // the model wrote it
+      ["cancelled", 0, "⚠ agent executor error: x", false],
+      ["end_turn", 0, "the build failed with 403", false], // no warning sign first
+      ["end_turn", 0, "⚠ careful: this deletes files", false],
+    ];
+    for (const [stopReason, out, text, err] of cases) expect(agyErrorText({ stopReason, usage: usage(out) }, text) !== null, text).toBe(err);
+    expect(agyErrorText({ stopReason: "end_turn" }, "⚠ agent executor error: x")).toBeNull(); // no usage: not known to be empty
+    expect(resultError(agyErrorText({ stopReason: "end_turn", usage: usage(0) }, "⚠ agent executor error: 429 Too Many Requests")!)).toMatchObject({ kind: "rate_limited" });
+  });
+
+  it("knows the errors of a session whose agy worker is gone", () => {
+    const cases: Array<[number | undefined, string, boolean]> = [
+      [-32603, "The Antigravity process serving this session exited unexpectedly", true],
+      [-32602, "Session not found: agy-conv-1", true],
+      [-32002, "Session not found: agy-conv-1", true],
+      [-32603, "RESOURCE_EXHAUSTED: quota exceeded", false],
+      [-32602, "Unknown model ID: x", false],
+      [undefined, "Session not found", false],
+    ];
+    for (const [code, message, gone] of cases) expect(sessionGone(code, message), message).toBe(gone);
+  });
+
+  it("keeps a message within agy's single-prompt limit, else names the file and keeps its end from a line start", () => {
+    expect(oversizedPrompt("short", "/b/m.md")).toBeNull();
+    expect(oversizedPrompt("x".repeat(AGY_PROMPT_BYTES), "/b/m.md")).toBeNull();
+    const text = "开头\n" + "中文内容一行\n".repeat(20_000) + "结尾";
+    const p = oversizedPrompt(text, "/b/m.md")!;
+    expect(p).toContain("/b/m.md");
+    expect(p).toContain("read_file");
+    expect(p.endsWith("中文内容一行\n结尾")).toBe(true);
+    expect(p).not.toContain("开头");
+    expect(p).not.toContain("\uFFFD");
+    const kept = p.slice(p.indexOf("\n\n") + 2);
+    expect(kept.startsWith("中文内容一行\n")).toBe(true);
+    expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(AGY_PROMPT_TAIL_BYTES);
   });
 
   it("makes prompt content of the text and the attachments", () => {

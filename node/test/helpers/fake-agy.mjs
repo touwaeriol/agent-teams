@@ -7,10 +7,10 @@
 // $FAKE_AGY_AUTH=none: not logged in; $FAKE_AGY_USAGE_ERROR: /usage fails with that error;
 // $FAKE_AGY_STUBBORN: the prompt the platform's "(platform) refused" follow-ups are answered as.
 // Measured agy 1.5.20 behaviors (#168): a prompt while one runs steers it (the earlier one answers
-// end_turn at once; $FAKE_AGY_NO_STEER: refused instead); "worker dies": the session's worker is gone
+// end_turn at once; $FAKE_AGY_NO_STEER: refused instead); "worker dies": the session's worker is gone (not in a resumed session)
 // (-32603, then Session not found); "hang forever": never answers, ignores session/cancel
-// ($FAKE_AGY_CLOSE=hang: session/close too; $FAKE_AGY_IGNORE_TERM: SIGTERM too); "fail as text: <why>":
-// agy's error text with end_turn and no output tokens.
+// ($FAKE_AGY_CLOSE=hang: session/close too; $FAKE_AGY_IGNORE_TERM: SIGTERM and the end of its stdin too); "fail as text: <why>":
+// agy's error text with end_turn and no output tokens; "drop output": stdout ends, the process stays.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -57,15 +57,18 @@ function serve() {
   const env = {};
   for (const k of ["HOME", "AGY_CLI_DISABLE_AUTO_UPDATE", "GEMINI_API_KEY", "AT_CRED_SOCK", "AT_SSH_CONFIG", "GIT_AUTHOR_NAME"]) if (process.env[k] !== undefined) env[k] = process.env[k];
   log({ method: "__start", pid: process.pid, argv, cwd: process.cwd(), env });
-  if (process.env.FAKE_AGY_IGNORE_TERM) process.on("SIGTERM", () => log({ method: "__sigterm" }));
+  if (process.env.FAKE_AGY_IGNORE_TERM) {
+    process.on("SIGTERM", () => log({ method: "__sigterm" }));
+    setInterval(() => undefined, 1 << 30);
+  }
   const initMs = Number(process.env.FAKE_AGY_INIT_MS ?? 0);
   const sessions = new Map(); // id -> { mcpServers, model, level, cancel }
   const options = (s) => [
     { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }, { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" }, ...(process.env.FAKE_AGY_BROKEN ? [{ value: "claude-broken", name: "Offered but failing" }] : [])] },
     { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: s.level, options: ["low", "high"].map((v) => ({ value: v, name: v })) },
   ];
-  const open = (id, params) => {
-    const s = { mcpServers: params.mcpServers ?? [], model: "gemini-4-neon", level: "high", cancel: null };
+  const open = (id, params, resumed = false) => {
+    const s = { mcpServers: params.mcpServers ?? [], model: "gemini-4-neon", level: "high", cancel: null, resumed };
     sessions.set(id, s);
     return { sessionId: id, configOptions: options(s) };
   };
@@ -86,7 +89,7 @@ function serve() {
       log({ method: "session/resume", params });
       if (params.sessionId === "agy-err32000") throw new acp.RequestError(-32000, "Internal error: storage busy");
       if (params.sessionId.startsWith("agy-missing") || params.sessionId === "agy-loadonly") throw new acp.RequestError(-32603, `Failed to read session ${params.sessionId}; retry, or load it with session/load`);
-      return open(params.sessionId, params);
+      return open(params.sessionId, params, true);
     })
     .onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
       log({ method: "session/load", params });
@@ -132,7 +135,7 @@ function serve() {
       });
     })
     .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
-  process.stdin.on("end", () => process.exit(0));
+  if (!process.env.FAKE_AGY_IGNORE_TERM) process.stdin.on("end", () => process.exit(0));
 
   async function turn(params, client, s) {
       const cancelled = new Promise((r) => (s.cancel = r));
@@ -174,9 +177,13 @@ function serve() {
         await say("thought it through");
         return done();
       }
-      if (text.includes("worker dies")) {
+      if (text.includes("worker dies") && !s.resumed) {
         s.dead = true;
         throw new acp.RequestError(-32603, "The Antigravity process serving this session exited unexpectedly");
+      }
+      if (text.includes("drop output")) {
+        process.stdout.end(); // its output ends, the process stays (until its stdin ends)
+        return new Promise(() => undefined);
       }
       if (text.includes("hang forever")) {
         await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
