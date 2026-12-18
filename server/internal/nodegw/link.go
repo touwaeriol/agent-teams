@@ -277,6 +277,8 @@ func (l *link) handleUnreliable(ctx context.Context, env *protocol.Envelope, bod
 		return nil
 	case *protocol.Log:
 		return l.storeLog(ctx, b)
+	case *protocol.SessionTextDelta:
+		return l.textDelta(ctx, b)
 	case *protocol.ProtocolError:
 		l.g.log.Warn("node reported a protocol error", "node_id", l.node.ID, "code", b.Code, "ref", b.RefID, "message", b.Message)
 		if err := l.g.commandRejected(ctx, l.node, b); err != nil {

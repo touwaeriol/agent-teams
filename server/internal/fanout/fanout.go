@@ -51,10 +51,32 @@ func (h *Hub) Publish(ctx context.Context, channel, msg string) {
 	}
 }
 
+// Broadcast delivers msg once to every subscriber of channel in every replica: through Valkey
+// when there is one (its relay delivers here too, so a local copy would be a duplicate), else
+// here. For live data that is not stored (message_delta): a frame lost on the way stays lost.
+func (h *Hub) Broadcast(ctx context.Context, channel, msg string) {
+	if h.valkey == nil {
+		h.deliver(channel, msg)
+		return
+	}
+	cmd := h.valkey.B().Publish().Channel(channel).Message(msg).Build()
+	if err := h.valkey.Do(ctx, cmd).Error(); err != nil {
+		h.log.Warn("valkey broadcast failed", "channel", channel, "err", err)
+	}
+}
+
 // Subscribe returns a channel that receives hints for one channel name; call cancel to stop.
 // Hints coalesce: a slow reader sees at least one wake-up after the latest publish.
-func (h *Hub) Subscribe(channel string) (<-chan string, func()) {
-	ch := make(chan string, 1)
+func (h *Hub) Subscribe(channel string) (<-chan string, func()) { return h.subscribe(channel, 1) }
+
+// SubscribeStream is Subscribe for messages that carry data (Broadcast): up to 256 pending
+// messages are kept in order instead of coalesced; a reader that far behind misses the newest.
+func (h *Hub) SubscribeStream(channel string) (<-chan string, func()) {
+	return h.subscribe(channel, 256)
+}
+
+func (h *Hub) subscribe(channel string, size int) (<-chan string, func()) {
+	ch := make(chan string, size)
 	h.mu.Lock()
 	if h.subs[channel] == nil {
 		h.subs[channel] = map[chan string]struct{}{}

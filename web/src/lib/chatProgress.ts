@@ -52,15 +52,18 @@ function undelivered(e: Pick<EmployeeBrief, "status">): ProgressLine {
   return line($t("已发送，等待送达…"));
 }
 
-function working(e: Pick<EmployeeBrief, "status">): ProgressLine | null {
+function working(e: Pick<EmployeeBrief, "status">, streaming: boolean): ProgressLine | null {
   const tool = toolName(e.status?.cause);
   if (tool && isWorking(e)) return line($t("正在调用工具：{tool}", { tool }));
   if (e.status?.state === "queued") return line($t("排队中：{reason}", { reason: queueReason(e) || $t("会话排队中") }));
-  return isWorking(e) ? line($t("正在思考…")) : null;
+  return isWorking(e) && !streaming ? line($t("正在思考…")) : null;
 }
 
-/** The line for the chat with employee e (the coordinator or a thread's lead), given the chat's messages oldest first. */
-export function chatProgress(messages: ProgressMessage[], e: Pick<EmployeeBrief, "status" | "node"> | undefined): ProgressLine | null {
+/**
+ * The line for the chat with employee e (the coordinator or a thread's lead), given the chat's messages oldest first.
+ * streaming: a draft of its reply is being written (lib/liveDeltas.ts), which shows the progress by itself: no 正在思考….
+ */
+export function chatProgress(messages: ProgressMessage[], e: Pick<EmployeeBrief, "status" | "node"> | undefined, streaming = false): ProgressLine | null {
   const last = latest(messages);
   if (!last || !e) return null;
   const mid = last.role !== "user";
@@ -68,5 +71,5 @@ export function chatProgress(messages: ProgressMessage[], e: Pick<EmployeeBrief,
   const sent = !mid && waiting(last);
   if (e.status?.state === "offline" || e.node?.online === false) return line(sent ? $t("已发送，节点离线，恢复后送达") : $t("节点离线，恢复后继续"), false);
   if (e.status?.state === "broken") return line($t("会话出错了，平台会尝试恢复"), false);
-  return sent ? undelivered(e) : working(e);
+  return sent ? undelivered(e) : working(e, streaming);
 }

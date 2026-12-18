@@ -11,6 +11,7 @@ import type { MessageView, ThreadView } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
 import { chatBlocks, interleave } from "@/lib/chat";
 import { loadingOlder, questionAnchor } from "@/lib/jump";
+import { draftsOf, withDrafts } from "@/lib/liveDeltas";
 import { cn } from "@/lib/utils";
 import ChatBlockView from "./ChatBlockView.vue";
 import Spin from "./Spin.vue";
@@ -50,7 +51,9 @@ const messages = computed(() => {
   // The user's own messages show at once, before the server confirms them (api/pending.ts).
   const all = withPending(flattenMessages(query.data.value), pendingOf(props.cid));
   const shown = props.filter ? all.filter(props.filter) : all;
-  return props.select ? props.select(shown) : shown;
+  const selected = props.select ? props.select(shown) : shown;
+  // The coordinator's / lead's words still being written, drawn last until their message arrives (lib/liveDeltas.ts).
+  return withDrafts(selected, draftsOf(props.cid));
 });
 // A send delivered before the messages had loaded is drawn from api/pending.ts until they hold it.
 watch(
@@ -68,7 +71,9 @@ const items = computed(() => interleave(chatBlocks(messages.value), inserts.valu
 const end = ref<HTMLElement | null>(null);
 /** A jump loading older pages (lib/jump.ts): shown instead of 更早的消息. */
 const older = computed(() => loadingOlder(props.cid));
-useChatScroll(() => props.cid, end, () => messages.value.length + props.inserts.length, () => !query.isLoading.value);
+// A growing draft (its last message's length) scrolls on like a new message.
+const tail = computed(() => messages.value.at(-1)?.content.length ?? 0);
+useChatScroll(() => props.cid, end, () => messages.value.length + props.inserts.length + tail.value, () => !query.isLoading.value);
 </script>
 
 <template>

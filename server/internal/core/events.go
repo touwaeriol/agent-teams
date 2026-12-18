@@ -47,6 +47,10 @@ func EmitSchedule(ctx context.Context, tx *Tx, projectID string, threadID *strin
 // ProjectChannel is the pub/sub channel of a project's events.
 func ProjectChannel(projectID string) string { return "project:" + projectID }
 
+// ProjectLiveChannel carries a project's live frames that are not stored (message_delta); the
+// "project:*" relay pattern covers it.
+func ProjectLiveChannel(projectID string) string { return "project:" + projectID + ":live" }
+
 // UserChannel is the pub/sub channel of a user's events.
 func UserChannel(userID string) string { return "user:" + userID }
 
