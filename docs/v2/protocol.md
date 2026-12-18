@@ -32,7 +32,7 @@
 | 方向 | 可靠（有 `seq`，需 ACK，可重放） | 不可靠（无 `seq`，丢了无所谓） |
 | --- | --- | --- |
 | 控制台 → 守护进程 | 所有命令（`session.*`、`approval.resolve`、`tool.result`、`git.*`、`node.*`（`node.usage_refresh`、`node.runtimes_refresh` 除外）、`run.*`） | `ack`、`pong` 类、`node.usage_refresh`、`node.runtimes_refresh`、`session.context_refresh`（§4.10）、`cred.response`（§8：带令牌，不进发件箱，靠 `req_id` 配对，丢了守护进程会重试 `cred.request`） |
-| 守护进程 → 控制台 | 会话事件、命令结果、审批请求/取消、工具调用、git 结果 | `ack`、`stream.delta`（逐字输出，可选）、`session.entries`（子代理条目，§4.13）、`session.digest`（§4.11）、`session.context`（§4.10）、`log`、`node.stats`、`node.usage`、`node.runtimes`、`cred.request`（§8） |
+| 守护进程 → 控制台 | 会话事件、命令结果、审批请求/取消、工具调用、git 结果 | `ack`、`stream.delta`（逐字输出，可选）、`session.text_delta`（统筹/组长回复的逐字草稿，§4.8）、`session.entries`（子代理条目，§4.13）、`session.digest`（§4.11）、`session.context`（§4.10）、`log`、`node.stats`、`node.usage`、`node.runtimes`、`cred.request`（§8） |
 
 - **ACK**：`{type:"ack", body:{seq: N}}` 表示“seq ≤ N 的可靠消息我已持久处理”。接收方至少每 200 ms 或每 50 条发一次累计 ACK。
 - **守护进程发件箱**：可靠消息先追加写入 `state/outbox/<epoch>.jsonl` 再发送；收到 ACK 后推进游标，游标之前的文件可删除。守护进程重启后 `seq` 从文件里的最大值继续（`epoch` 只在状态目录被清空时变化）。
@@ -103,6 +103,8 @@
 `features` 含 `agent_runs` 表示守护进程接受子代理 run 的分支 `refs/heads/thread/<no>/agent/a<n>`（§7.3 `git.push`）；写分支的 run 只调度到带这个特性的节点（[subagents.md](subagents.md) §3.1）。
 
 `features` 含 `run_entries` 表示守护进程认得 `session.open` 的 `run`，为子代理 run 的会话保留对话条目缓冲，会发 `session.entries`、能处理 `session.archive`（§4.13）；控制台在 `welcome.features` 里也带它时，守护进程不再在 `session.event` 里带 `input`、`output` 和思考文本。
+
+`features` 含 `text_delta` 表示守护进程能发 `session.text_delta`（§4.8）；只有控制台在 `welcome.features` 里也带它时才发。
 
 `features` 含 `runtime_status` 表示守护进程会持续检测各 CLI 的安装和登录状态并发 `node.runtimes`，也能处理 `node.runtimes_refresh`（§9.2）；控制台以 `node.runtimes` 为准，`hello.runtimes` 只作为没有这个特性的旧守护进程的兜底。
 
@@ -300,6 +302,8 @@
 `summary` 由守护进程生成且不含秘密（Bash 命令截断 200 字符、按正则抹掉 `ghs_…`/`ghp_…`/`sk-…` 形式的串）。
 
 另有不可靠的 `stream.delta {session_id, turn_id, text}`：只在网页有人打开“实时输出”时由控制台发 `session.watch {session_id, on}` 开启，用于逐字显示，不落库。
+
+`session.text_delta {session_id, segment_id, seq, text, at}`（守护进程 → 控制台，不可靠，#169）：统筹和组长回复的逐字草稿。`welcome.features` 含 `text_delta` 时，守护进程把运行时吐出的每个文本增量即到即发一帧（不节流、不合并；子代理 run 的会话不发）：`segment_id` = `<turn_id>:<n>`，是这一段文字的 id，这段写完后的 `text` 事件（中途段落或回合最终文本）带同一个 `segment_id`；`seq` 是段内帧号（从 0 起），`text` 是比上一帧新增的文字。不进发件箱、没有信封 `seq`、不确认不重放，断线丢的帧就丢了（整段以 `text` 事件为准）。控制台只转发统筹和组长会话的帧：按「节点 + 会话」查出员工（存在内存里 15 秒，避免每帧查库），会话不属于这个节点、已关闭、不是统筹/组长（成员、子代理 run）的帧静默丢弃，不报错也不断链；转发成项目事件流的 `message_delta`（api.md §1.1），不落库、不占事件序号。
 
 控制台的 `welcome.features` 含 `run_entries` 时，新守护进程发的 `session.event` 不再带 `input`、`output`、`thinking` 的 `text`（结构不变，这些字段本来就可选）：子代理 run 的过程条目改走 `session.entries`（§4.13），控制台不再把它们写进数据库。`text` 事件的助手文本、工具的 `summary` 等照旧，状态和活动不受影响。
 
