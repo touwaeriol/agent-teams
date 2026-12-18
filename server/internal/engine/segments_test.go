@@ -139,3 +139,22 @@ func TestReplySegments(t *testing.T) {
 		t.Fatalf("replies by segment id %v", ids)
 	}
 }
+
+// TestSegmentIDFromNode (#169): the segment_id of the node's text events goes through the router
+// into meta.segment_id; the final text with the paragraph's id becomes that message.
+func TestSegmentIDFromNode(t *testing.T) {
+	tm := startTeam(t)
+	seg := protocol.SegmentID("turn9:0")
+	text := func(s string, final bool) {
+		tm.lead.event("text", func(ev *protocol.SessionEvent) { ev.Text, ev.Final, ev.SegmentID = &s, &final, &seg })
+	}
+	text("草稿", false)
+	waitLines(t, tm, tm.thread.ID, "lead-1", "~草稿")
+	text("草稿写完了", true)
+	waitLines(t, tm, tm.thread.ID, "lead-1", "草稿写完了")
+	for _, m := range threadMessages(t, tm, tm.thread.ID) {
+		if m.Author == "lead-1" && m.Meta[core.SegmentIDMeta] != "turn9:0" {
+			t.Fatalf("meta %v", m.Meta)
+		}
+	}
+}

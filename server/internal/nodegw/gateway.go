@@ -46,7 +46,7 @@ const MaxFrame = 4 << 20
 const FeatureRunEntries = "run_entries"
 
 // Features the console supports (welcome.features is the intersection with hello.features).
-var Features = []string{"sessions", "codex_app_server", "git_worktree", "git_sync", "cred_helper", "upgrade", "file_download", "usage", "ssh_gateway", "self_update", FeatureRuntimeStatus, FeatureContextDetail, "fs_s3_mount", "fs_external", FeatureRunEntries}
+var Features = []string{"sessions", "codex_app_server", "git_worktree", "git_sync", "cred_helper", "upgrade", "file_download", "usage", "ssh_gateway", "self_update", FeatureRuntimeStatus, FeatureContextDetail, "fs_s3_mount", "fs_external", FeatureRunEntries, FeatureTextDelta}
 
 // Handler receives the messages of authenticated links, one at a time per link.
 type Handler interface {
@@ -93,6 +93,7 @@ type Gateway struct {
 	upgradesLoaded bool                                  // upgrades holds every node's saved state
 	takeovers      map[string]*takeoverState             // displacements by another daemon instance (takeover.go)
 	authFails      *authLimiter                          // rejected tokens per client address
+	speakers       speakers                              // session → coordinator/lead for session.text_delta (textdelta.go)
 
 	// Now is the clock shared by the usage cache and the takeover alert window (tests); nil = time.Now.
 	Now func() time.Time

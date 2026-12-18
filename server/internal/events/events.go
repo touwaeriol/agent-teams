@@ -2,7 +2,8 @@
 // (at_events ∪ at_status_events by seq, Last-Event-ID replay from PostgreSQL,
 // topic/thread filters, skip frames, reset), the user stream (at_user_events)
 // and the live output of one session (stream.delta, not stored). Valkey/local
-// hints only wake the streams; what is sent is always re-read from the database.
+// hints only wake the streams; what is sent is always re-read from the database,
+// except a project's live frames (message_delta, live.go), which are not stored.
 package events
 
 import (
@@ -68,6 +69,8 @@ func (h *Hub) User(ctx context.Context, userID, typ string, payload any) {
 // Source is one stream: where hints arrive and how to read events after a seq.
 type Source struct {
 	Channel string
+	// Live is the channel of frames that are not stored (Hub.Live); "" for none.
+	Live    string
 	Window  time.Duration
 	After   func(ctx context.Context, after int64, since time.Time, limit int) ([]core.Event, error)
 	Current func(ctx context.Context) (int64, error)
@@ -79,7 +82,7 @@ type Source struct {
 
 // ProjectSource is a project's stream with optional topic and thread filters.
 func (h *Hub) ProjectSource(projectID string, topics []string, threadNo *int) Source {
-	return Source{Channel: core.ProjectChannel(projectID), Window: ProjectReplayWindow,
+	return Source{Channel: core.ProjectChannel(projectID), Live: core.ProjectLiveChannel(projectID), Window: ProjectReplayWindow,
 		After: func(ctx context.Context, after int64, since time.Time, limit int) ([]core.Event, error) {
 			return core.EventsAfter(ctx, h.core.Pool, projectID, after, since, limit)
 		},
@@ -121,6 +124,12 @@ type Writer struct {
 func (h *Hub) Serve(ctx context.Context, w Writer, src Source, last int64) error {
 	hints, cancel := h.fan.Subscribe(src.Channel)
 	defer cancel()
+	var live <-chan string // nil: no live frames
+	if src.Live != "" {
+		ch, stop := h.fan.SubscribeStream(src.Live)
+		defer stop()
+		live = ch
+	}
 	s := &session{h: h, w: w, src: src}
 	if err := s.start(ctx, last); err != nil {
 		return err
@@ -133,6 +142,10 @@ func (h *Hub) Serve(ctx context.Context, w Writer, src Source, last int64) error
 			return nil
 		case <-hints:
 			if err := s.pump(ctx); err != nil {
+				return err
+			}
+		case msg := <-live:
+			if err := s.live(msg); err != nil {
 				return err
 			}
 		case <-ping.C:
