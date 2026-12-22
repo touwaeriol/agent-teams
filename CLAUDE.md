@@ -50,4 +50,4 @@ Real-Claude end-to-end runs: `deploy/e2e/README.md` (`up.sh <scratch>` then `run
 - Scheduled work is a built-in `jobs.Job` registered in `server/internal/engine/jobs.go` (name, title, description, default interval, optional wake channel and timeout, a one-round `Run` returning a summary), never a bare goroutine with a ticker: every job runs on River (a periodic job per task, one run at a time under its advisory lock), the registry records every run, and 设置 → 管理 → 后台任务 (/admin/jobs) lists, pauses, reschedules (interval or cron) and runs it. Other River jobs add their workers through `jobs.Registry.Workers()` and share its client.
 - Every user query is scoped by user id; tool failures go back to the model as `isError` results, never as exceptions.
 - Add a test for every behavior change (Go tests run against real PostgreSQL/Valkey; node and web use vitest with fakes).
-- Default model is `claude-opus-5-5`; don't hardcode other model IDs.
+- Default model is `claude-opus-5-6`; don't hardcode other model IDs.

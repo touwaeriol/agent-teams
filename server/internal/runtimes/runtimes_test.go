@@ -15,6 +15,9 @@ func TestRegistry(t *testing.T) {
 	if c := Of(Codex); c.SlashCommands || !c.NeedsIsolation || c.DefaultModel != "" {
 		t.Fatalf("codex capabilities: %+v", c)
 	}
+	if c := Of(Claude); c.DefaultModel != "claude-opus-5-6" {
+		t.Fatalf("claude built-in model (CLAUDE.md): %q", c.DefaultModel)
+	}
 	if c := Of(Claude); !c.SlashCommands || c.NeedsIsolation || !c.LiveModeSwitch || !c.ModeSwitchNow {
 		t.Fatalf("claude capabilities: %+v", c)
 	}

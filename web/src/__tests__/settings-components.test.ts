@@ -377,7 +377,7 @@ describe("Team · role model field", () => {
 
   it("gives every tier an editable model box with the built-in default as placeholder", async () => {
     const { w } = await mountTeam();
-    for (const i of [0, 1, 2]) expect(modelInput(await card(w, i)).attributes("placeholder")).toBe("留空 = claude-opus-5-5");
+    for (const i of [0, 1, 2]) expect(modelInput(await card(w, i)).attributes("placeholder")).toBe("留空 = claude-opus-5-6");
     expect(modelInput(await card(w, 3)).attributes("placeholder")).toBe("留空 = 默认");
     expect(modelInput(await card(w, 0)).element.value).toBe("");
     expect(modelInput(await card(w, 1)).element.value).toBe("claude-lead-x");

@@ -80,11 +80,11 @@ func TestSessionControls(t *testing.T) {
 		tools = append(tools, "mcp__platform__"+p.Name)
 	}
 	tools = append(tools, open.Claude.Tools...)
-	yes, auto, opus := true, "auto", "claude-opus-5-5"
+	yes, auto, opus := true, "auto", "claude-opus-5-6"
 	sdk := "sdk-1"
 	a.send(protocol.TypeSessionOpened, protocol.SessionOpened{SessionID: open.SessionID, OpenGen: open.OpenGen, SDKSessionID: &sdk,
 		Init: &protocol.SessionInit{Tools: tools, PermissionMode: &auto, Model: &opus, Models: []protocol.ModelOption{
-			{ID: "claude-opus-5-5", Efforts: []string{"low", "medium", "high", "max"}, SupportsAuto: &yes, Default: &yes},
+			{ID: "claude-opus-5-6", Efforts: []string{"low", "medium", "high", "max"}, SupportsAuto: &yes, Default: &yes},
 			{ID: "claude-haiku-4-5", Efforts: []string{}}}}})
 	ctx, cancel = w.waitCtx()
 	if _, err := n.Wait(ctx, protocol.TypeSessionRelease, a.mine); err != nil {
@@ -94,7 +94,7 @@ func TestSessionControls(t *testing.T) {
 
 	var c controlsView
 	b.must(200, "GET", base, nil, &c)
-	if !c.Live || c.Runtime != "claude" || c.PermissionMode != "auto" || c.Model != "claude-opus-5-5" || c.Pending != nil ||
+	if !c.Live || c.Runtime != "claude" || c.PermissionMode != "auto" || c.Model != "claude-opus-5-6" || c.Pending != nil ||
 		c.modeIDs() != "auto,default,acceptEdits,plan,bypassPermissions" || len(c.Models) != 2 || strings.Join(c.Efforts, ",") != "low,medium,high,max" {
 		t.Fatalf("controls after open %+v", c)
 	}
@@ -114,7 +114,7 @@ func TestSessionControls(t *testing.T) {
 	if set.RequestID == nil || set.PermissionMode == nil || *set.PermissionMode != "plan" || set.Effort == nil || *set.Effort != "low" || set.Model != nil {
 		t.Fatalf("set_mode %+v", set)
 	}
-	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-5", "low", "")
+	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-6", "low", "")
 	eventually(t, "switch applied", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
@@ -134,14 +134,14 @@ func TestSessionControls(t *testing.T) {
 	if set.Model == nil || *set.Model != "claude-haiku-4-5" {
 		t.Fatalf("model switch %+v", set)
 	}
-	modeSet(a, *set.RequestID, false, "plan", "claude-opus-5-5", "low", "model not available")
+	modeSet(a, *set.RequestID, false, "plan", "claude-opus-5-6", "low", "model not available")
 	eventually(t, "failure shown", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
-		return c.Pending == nil && c.Error == "model not available" && c.Model == "claude-opus-5-5"
+		return c.Pending == nil && c.Error == "model not available" && c.Model == "claude-opus-5-6"
 	})
 	if err := w.db.Pool.Gorm(w.ctx).Table("at_employees").Select("session_mode, session_effort, model").Where("project_id = ?", pid).Scan(&pick).Error; err != nil ||
-		pick.Model != "claude-opus-5-5" || pick.SessionEffort != "low" || pick.SessionMode != "plan" {
+		pick.Model != "claude-opus-5-6" || pick.SessionEffort != "low" || pick.SessionMode != "plan" {
 		t.Fatalf("the picks the failed switch changed go back (model, the dropped effort), the rest stays: %+v %v", pick, err)
 	}
 	b.must(200, "PUT", base, map[string]any{"model": "claude-haiku-4-5"}, &c)
@@ -163,13 +163,13 @@ func TestSessionControls(t *testing.T) {
 	}
 	// A switch the node never answers (t33): from "no effort" to high, then the 2 minutes run out.
 	// The view does not fall back to the unapplied pick; it says so and the employee's pick goes back.
-	b.must(200, "PUT", base, map[string]any{"model": "claude-opus-5-5"}, &c)
+	b.must(200, "PUT", base, map[string]any{"model": "claude-opus-5-6"}, &c)
 	set = expectSetModeBody(t, a)
-	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-5", "", "")
+	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-6", "", "")
 	eventually(t, "opus without effort", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
-		return c.Pending == nil && c.Model == "claude-opus-5-5" && c.Effort == ""
+		return c.Pending == nil && c.Model == "claude-opus-5-6" && c.Effort == ""
 	})
 	b.must(200, "PUT", base, map[string]any{"effort": "high"}, &c)
 	if c.Pending == nil || c.Pending.Effort != "high" {
@@ -186,12 +186,12 @@ func TestSessionControls(t *testing.T) {
 		t.Fatalf("an unanswered switch shows what still runs and says so: %+v", c)
 	}
 	if err := w.db.Pool.Gorm(w.ctx).Table("at_employees").Select("session_mode, session_effort, model").
-		Where("project_id = ?", pid).Scan(&pick).Error; err != nil || pick.SessionEffort != "" || pick.SessionMode != "plan" || pick.Model != "claude-opus-5-5" {
+		Where("project_id = ?", pid).Scan(&pick).Error; err != nil || pick.SessionEffort != "" || pick.SessionMode != "plan" || pick.Model != "claude-opus-5-6" {
 		t.Fatalf("the unanswered pick goes back on the employee, the rest stays: %+v %v", pick, err)
 	}
 	b.must(200, "PUT", base, map[string]any{"effort": "medium"}, &c) // not switch_pending any more
 	set = expectSetModeBody(t, a)
-	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-5", "medium", "")
+	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-6", "medium", "")
 	eventually(t, "medium in force", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
@@ -223,7 +223,7 @@ func TestSessionControls(t *testing.T) {
 	// opus + 高 → haiku (which drops the effort at once), no answer: model and effort come back.
 	b.must(200, "PUT", base, map[string]any{"effort": "high"}, &c)
 	set = expectSetModeBody(t, a)
-	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-5", "high", "")
+	modeSet(a, *set.RequestID, true, "plan", "claude-opus-5-6", "high", "")
 	eventually(t, "high in force", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
@@ -233,8 +233,8 @@ func TestSessionControls(t *testing.T) {
 	late := expectSetModeBody(t, a)
 	expire()
 	readPick()
-	if c.Pending != nil || c.Model != "claude-opus-5-5" || c.Effort != "high" || c.Error != "节点没有回应，切换未生效" ||
-		pick.Model != "claude-opus-5-5" || pick.SessionEffort != "high" || pick.SessionMode != "plan" {
+	if c.Pending != nil || c.Model != "claude-opus-5-6" || c.Effort != "high" || c.Error != "节点没有回应，切换未生效" ||
+		pick.Model != "claude-opus-5-6" || pick.SessionEffort != "high" || pick.SessionMode != "plan" {
 		t.Fatalf("unanswered model switch: model and the dropped effort come back: %+v %+v", c, pick)
 	}
 	// The node answers after all: the session runs haiku, and the employee's picks follow it.
@@ -248,7 +248,7 @@ func TestSessionControls(t *testing.T) {
 	// A late answer while a newer switch waits (t40 review): haiku → opus times out, then the user
 	// picks default mode; the node answers the opus switch late, then the new one. The late answer
 	// must not overwrite the newer pick; the matched answer settles the employee on what runs.
-	b.must(200, "PUT", base, map[string]any{"model": "claude-opus-5-5"}, &c)
+	b.must(200, "PUT", base, map[string]any{"model": "claude-opus-5-6"}, &c)
 	older := expectSetModeBody(t, a)
 	expire()
 	if c.Model != "claude-haiku-4-5" || c.Pending != nil {
@@ -256,23 +256,23 @@ func TestSessionControls(t *testing.T) {
 	}
 	b.must(200, "PUT", base, map[string]any{"permission_mode": "default"}, &c)
 	newer := expectSetModeBody(t, a)
-	modeSet(a, *older.RequestID, true, "plan", "claude-opus-5-5", "medium", "")
+	modeSet(a, *older.RequestID, true, "plan", "claude-opus-5-6", "medium", "")
 	eventually(t, "late answer applied to the session", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
-		return c.Model == "claude-opus-5-5" && c.Pending != nil
+		return c.Model == "claude-opus-5-6" && c.Pending != nil
 	})
 	readPick()
 	if pick.SessionMode != "default" || pick.Model != "claude-haiku-4-5" || pick.SessionEffort != "" {
 		t.Fatalf("a late answer leaves the newer pick alone: %+v", pick)
 	}
-	modeSet(a, *newer.RequestID, true, "default", "claude-opus-5-5", "medium", "")
+	modeSet(a, *newer.RequestID, true, "default", "claude-opus-5-6", "medium", "")
 	eventually(t, "newer switch applied", func() bool {
 		c = controlsView{}
 		b.must(200, "GET", base, nil, &c)
 		readPick()
-		return c.Pending == nil && c.PermissionMode == "default" && c.Model == "claude-opus-5-5" &&
-			pick.SessionMode == "default" && pick.Model == "claude-opus-5-5"
+		return c.Pending == nil && c.PermissionMode == "default" && c.Model == "claude-opus-5-6" &&
+			pick.SessionMode == "default" && pick.Model == "claude-opus-5-6"
 	})
 	if pick.SessionEffort != "" {
 		t.Fatalf("a mode switch leaves an effort that follows the default alone: %+v", pick)
