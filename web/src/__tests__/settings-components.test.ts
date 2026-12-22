@@ -393,7 +393,7 @@ describe("Team · role model field", () => {
     await new Promise((r) => setTimeout(r, 400)); // el-autocomplete debounces the fetch
     await flushPromises();
     const items = [...document.querySelectorAll<HTMLElement>(".at-model-picker li .truncate")].map((el) => el.textContent!.trim());
-    expect(items).toEqual(["claude-lead-x", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"]);
+    expect(items).toEqual(["claude-lead-x", "claude-sonnet-5-5", "claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-6"]);
     expect(items.some((t) => t.startsWith("gpt"))).toBe(false);
   }, 15000);
 
