@@ -25,7 +25,7 @@ import (
 )
 
 // DefaultModel is the last resort of a Claude session when neither the employee, the project,
-// nor the role names a model (CLAUDE.md: claude-opus-5-5).
+// nor the role names a model (CLAUDE.md: claude-opus-5-6).
 const DefaultModel = runtimes.ClaudeDefaultModel
 
 // DefaultCodexModel is the last resort of a Codex session: empty, i.e. the Codex CLI picks its

@@ -28,7 +28,7 @@ const ROLES: RoleView[] = [
   { ...base, id: "ro_d", role: "dev", title: "工程师", agents: [claude("claude-opus-5-5"), { id: "codex", runtime: "codex", model: "gpt-5.5", node_ids: [], enabled: true }], read_only: false, sort: 2, effort: "xhigh", compact_at_tokens: 256000 },
   strip({ ...base, id: "ro_r", role: "reviewer", title: "审查员", agents: [claude("claude-sonnet-5-5"), { id: "agy", runtime: "antigravity", model: "", node_ids: [], enabled: true }], read_only: true, sort: 3 }),
 ];
-const WINDOWS = { "claude-opus-5-5": 1_000_000, "claude-sonnet-5-5": 200_000, "gpt-5.5": 400_000 };
+const WINDOWS = { "claude-opus-5-6": 1_000_000, "claude-opus-5-5": 1_000_000, "claude-sonnet-5-5": 200_000, "gpt-5.5": 400_000 };
 
 type Body = { roles: RoleView[]; defaults: RoleDefaults };
 type Call = { method: string; path: string; body?: Body };

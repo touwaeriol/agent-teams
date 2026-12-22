@@ -10,7 +10,7 @@ import (
 )
 
 // ClaudeDefaultModel is the built-in model of Claude sessions (CLAUDE.md).
-const ClaudeDefaultModel = "claude-opus-5-5"
+const ClaudeDefaultModel = "claude-opus-5-6"
 
 // Runtime ids (protocol Runtime, at_roles.runtime, at_employees.runtime).
 const (

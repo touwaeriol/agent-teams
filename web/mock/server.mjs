@@ -38,7 +38,7 @@ const threadOut = (t) => {
 /** Threads whose merge already failed once in the mock (the next accept merges). */
 const mergeTried = new Set();
 /** The built-in last resort per runtime (orchestrator.DefaultModel / DefaultCodexModel). */
-const builtinModel = (runtime) => (runtime === "codex" ? "" : "claude-opus-5-5");
+const builtinModel = (runtime) => (runtime === "codex" ? "" : "claude-opus-5-6");
 const roleOf = (tier, roleKey) => state.roles.find((r) => (roleKey ? r.role === roleKey : r.tier === tier));
 /** orchestrator.Model: member /model → role → built in; lead lead_pick → role → built in; coordinator coordinator_pick → role → built in (#151). */
 function effectiveModel(m, p) {
