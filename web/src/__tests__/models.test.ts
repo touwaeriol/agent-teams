@@ -13,9 +13,9 @@ describe("models (no list: typed ids)", () => {
       { tier: "member", runtime: "claude", model: "claude-sonnet-5-5" },
       { tier: "member", runtime: "codex", model: "gpt-x" },
     ];
-    expect(modelSuggestions(roles, "claude")).toEqual(["claude-coord-x", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"]);
+    expect(modelSuggestions(roles, "claude")).toEqual(["claude-coord-x", "claude-sonnet-5-5", "claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-6"]);
     expect(modelSuggestions(roles, "codex")).toEqual(["gpt-x"]);
-    expect(modelSuggestions([], "claude")).toEqual(["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"]);
+    expect(modelSuggestions([], "claude")).toEqual(["claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-6", "claude-sonnet-5-5"]);
     expect(modelSuggestions([], "codex", "gpt-typed")).toEqual(["gpt-typed"]);
   });
 
@@ -29,6 +29,8 @@ describe("models (no list: typed ids)", () => {
   });
 
   it("names common ids, keeps others as typed, and explains an empty role model", () => {
+    expect(modelName("claude-opus-5-6")).toBe("Opus 5.6");
+    expect(modelName("claude-sonnet-5-6")).toBe("Sonnet 5.6");
     expect(modelName("claude-opus-5-5")).toBe("Opus 5.5");
     expect(modelName("claude-fable-5-2")).toBe("Fable 5.2");
     expect(modelName("gpt-x")).toBe("gpt-x");

@@ -195,7 +195,7 @@ CREATE TABLE at_roles (
   node_ids         TEXT[] NOT NULL DEFAULT '{}',        -- 候选节点（存 id，不存名字，节点改名不失效）
   description      TEXT NOT NULL DEFAULT '',
   instructions     TEXT NOT NULL DEFAULT '',
-  model            TEXT NOT NULL DEFAULT '',            -- 手填的模型 ID（所有岗位，含统筹和组长），空 = 跟随项目指定，再落到内置默认 claude-opus-5-5，见 §2.12
+  model            TEXT NOT NULL DEFAULT '',            -- 手填的模型 ID（所有岗位，含统筹和组长），空 = 跟随项目指定，再落到内置默认 claude-opus-5-6，见 §2.12
   effort           TEXT NOT NULL DEFAULT '',
   permission_mode  TEXT NOT NULL DEFAULT 'bypass',      -- bypass | ask（00096 取代 skip_permissions；00097 去掉 auto，auto → bypass，
                                                         -- at_employees.spec 的副本同样改写）；任何层级都按配置（#125）
@@ -908,7 +908,7 @@ ALTER TABLE at_employees ADD COLUMN model TEXT NOT NULL DEFAULT '';            -
 
 员工开会话用的是自己的岗位快照（`at_employees.spec`）。成员不再有员工行（run 在 spawn 时快照岗位模板）；统筹和组长的快照创建后不再刷新，只有 `model` 一项会跟着模板走：保存岗位（`PUT /api/roles`、`/api/roles/yaml`）时，`orchestrator.RolesSaved` 把统筹模板和组长模板的 `model` 写进该用户所有统筹、以及未结束讨论串（状态不是 done/failed/archived）的组长的 `spec.model`，再把算出来的模型发给它们的活会话（`session.set_mode`）。
 
-内置兜底：Claude 为 `claude-opus-5-5`（Opus 5.5）；Codex 为空字符串，节点不传 `model`，由 Codex CLI 用自己的默认（Codex 员工不会落到 Claude 模型名）。平台内置命令存在 `at_settings.composer_commands = {commands: [...]}`。`at_usage.model` 记每一轮实际回答的模型（`session.event turn_ended.model`）。
+内置兜底：Claude 为 `claude-opus-5-6`（Opus 5.6，2.1.21 起；之前为 `claude-opus-5-5`）；Codex 为空字符串，节点不传 `model`，由 Codex CLI 用自己的默认（Codex 员工不会落到 Claude 模型名）。平台内置命令存在 `at_settings.composer_commands = {commands: [...]}`。`at_usage.model` 记每一轮实际回答的模型（`session.event turn_ended.model`）。
 
 ### 2.13 共享文件（00312，只用于导入）
 

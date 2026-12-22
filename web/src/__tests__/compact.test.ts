@@ -73,11 +73,11 @@ describe("effectiveThreshold", () => {
 });
 
 describe("agentCompact / overWindow", () => {
-  const windows = { "claude-opus-5-5": 1_000_000, "claude-sonnet-5-5": 200_000, "gpt-5.5": 400_000 };
+  const windows = { "claude-opus-5-6": 1_000_000, "claude-sonnet-5-5": 200_000, "gpt-5.5": 400_000 };
   const r = role({ agents: [agent("claude"), agent("codex", "gpt-5.5"), agent("antigravity", "gemini-x"), agent("claude", "claude-sonnet-5-5", false)] });
 
   it("looks up the agent's model (the runtime's built-in one when empty)", () => {
-    expect(agentModel(agent("claude"))).toBe("claude-opus-5-5");
+    expect(agentModel(agent("claude"))).toBe("claude-opus-5-6");
     expect(agentModel(agent("codex"))).toBe("");
   });
 

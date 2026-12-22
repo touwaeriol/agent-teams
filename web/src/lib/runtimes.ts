@@ -33,7 +33,7 @@ export interface RuntimeSpec {
 }
 
 export const RUNTIME_SPECS: RuntimeSpec[] = [
-  { id: "claude", label: "Claude Code", slashCommands: true, builtinModel: "claude-opus-5-5", subscriptionAuth: "subscription", installHint: $t("安装后登录"), needsIsolation: false, loginHint: $t("未登录"), readOnlyCaveat: "", coordinatorCaveat: "",
+  { id: "claude", label: "Claude Code", slashCommands: true, builtinModel: "claude-opus-5-6", subscriptionAuth: "subscription", installHint: $t("安装后登录"), needsIsolation: false, loginHint: $t("未登录"), readOnlyCaveat: "", coordinatorCaveat: "",
     roleEfforts: ["low", "medium", "high", "xhigh", "max"], compacts: true },
   { id: "codex", label: "Codex", slashCommands: false, builtinModel: "", subscriptionAuth: "chatgpt", installHint: $t("安装后登录或设置 CODEX_API_KEY"), needsIsolation: true, loginHint: $t("未登录"), readOnlyCaveat: "", roleEfforts: [], compacts: true,
     coordinatorCaveat: $t("Codex 当统筹时靠只读沙箱和关掉命令、网页搜索、子代理等功能开关，只剩平台工具；Codex 没有工具白名单，以后版本新增的内置工具关不掉") },

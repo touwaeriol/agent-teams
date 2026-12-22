@@ -351,11 +351,11 @@ export const roles = [
     platform_only: true,
   }),
   role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列主要任务、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     runtimes: ["claude", "codex", "antigravity"],
     models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" },
     agents: [
-      { id: "claude", runtime: "claude", model: "claude-opus-5-5", node_ids: ["n1"], enabled: true },
+      { id: "claude", runtime: "claude", model: "claude-opus-5-6", node_ids: ["n1"], enabled: true },
       { id: "codex", runtime: "codex", model: "gpt-5.5-codex", node_ids: ["n2"], enabled: true },
       { id: "antigravity", runtime: "antigravity", model: "gemini-4-neon-high", node_ids: ["n2"], enabled: true },
     ],
@@ -370,7 +370,7 @@ export const roles = [
 
 // GET/PUT /api/roles → defaults (the team's compaction threshold) and context_windows (observed, by model; #157).
 export const roleDefaults = { compact_at_tokens: 500000 };
-export const contextWindows = { "claude-opus-5-5": 1000000, "claude-fable-5-2": 1000000, "claude-sonnet-5-5": 200000, "gpt-5.5-codex": 400000, "gemini-4-neon-high": 1000000 };
+export const contextWindows = { "claude-opus-5-6": 1000000, "claude-sonnet-5-6": 1000000, "claude-opus-5-5": 1000000, "claude-fable-5-2": 1000000, "claude-sonnet-5-5": 200000, "gpt-5.5-codex": 400000, "gemini-4-neon-high": 1000000 };
 
 // GET /api/roles/presets (roles.Presets): 从预设添加.
 // What each runtime supports (server runtimes.Info, #96): GET/PUT /api/roles → runtimes.
@@ -487,8 +487,10 @@ export const sessionRuntimes = {
   claude: {
     modes: [modeOpt("auto", "自动", HINT.auto), modeOpt("default", "手动", HINT.default), modeOpt("acceptEdits", "接受编辑", HINT.acceptEdits), modeOpt("plan", "计划", HINT.plan), modeOpt("bypassPermissions", "跳过权限确认", HINT.bypassPermissions)],
     models: [
-      { id: "claude-opus-5-5", name: "Opus 5.5", description: "复杂任务", efforts: CLAUDE_EFFORTS, supports_auto: true, default: true },
+      { id: "claude-opus-5-6", name: "Opus 5.6", description: "复杂任务", efforts: CLAUDE_EFFORTS, supports_auto: true, default: true },
+      { id: "claude-opus-5-5", name: "Opus 5.5", efforts: CLAUDE_EFFORTS, supports_auto: true },
       { id: "claude-fable-5-2", name: "Fable 5.2", efforts: CLAUDE_EFFORTS, supports_auto: true },
+      { id: "claude-sonnet-5-6", name: "Sonnet 5.6", efforts: CLAUDE_EFFORTS, supports_auto: true },
       { id: "claude-sonnet-5-5", name: "Sonnet 5.5", description: "日常任务", efforts: CLAUDE_EFFORTS, supports_auto: true },
       { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", description: "最快", efforts: [], supports_auto: false },
     ],

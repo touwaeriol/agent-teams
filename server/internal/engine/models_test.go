@@ -60,16 +60,16 @@ func TestModelFallback(t *testing.T) {
 	coordConv := "/api/conversations/" + coord.ConversationID + "/model"
 	var cm, cc orchapi.ConversationModel
 	b.must(200, "GET", conv, nil, &cm)
-	if cm.Model != "claude-opus-5-5" || cm.Inherited != "claude-opus-5-5" || cm.Override != "" {
+	if cm.Model != "claude-opus-5-6" || cm.Inherited != "claude-opus-5-6" || cm.Override != "" {
 		t.Fatalf("nothing configured: %+v", cm)
 	}
 	for _, m := range cm.Members {
-		if m.Model != "claude-opus-5-5" {
+		if m.Model != "claude-opus-5-6" {
 			t.Fatalf("members built in: %+v", cm.Members)
 		}
 	}
 	b.must(200, "GET", coordConv, nil, &cc)
-	if cc.Model != "claude-opus-5-5" {
+	if cc.Model != "claude-opus-5-6" {
 		t.Fatalf("coordinator built in: %+v", cc)
 	}
 
@@ -96,7 +96,7 @@ func TestModelFallback(t *testing.T) {
 	}
 	b.must(200, "GET", conv, nil, &cm)
 	b.must(200, "GET", coordConv, nil, &cc)
-	if cm.Model != "claude-opus-5-5" || cc.Model != "claude-opus-5-5" {
+	if cm.Model != "claude-opus-5-6" || cc.Model != "claude-opus-5-6" {
 		t.Fatalf("nothing set falls back to Opus 5.5: %+v %+v", cm, cc)
 	}
 }
@@ -148,15 +148,15 @@ func TestRoleModelReachesFixed(t *testing.T) {
 	}
 	b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"coordinator_model": ""}, nil)
 	setModels("", "")
-	if got := tm.lead.expectSetMode(); got != "claude-opus-5-5" {
+	if got := tm.lead.expectSetMode(); got != "claude-opus-5-6" {
 		t.Fatalf("lead cleared set_mode %q", got)
 	}
 	b.must(200, "GET", conv, nil, &cm)
-	if cm.Model != "claude-opus-5-5" {
+	if cm.Model != "claude-opus-5-6" {
 		t.Fatalf("lead cleared: %+v", cm)
 	}
 	b.must(200, "GET", coordConv, nil, &cm)
-	if cm.Model != "claude-opus-5-5" {
+	if cm.Model != "claude-opus-5-6" {
 		t.Fatalf("coordinator cleared: %+v", cm)
 	}
 }
@@ -211,8 +211,8 @@ func TestModelCommand(t *testing.T) {
 	}
 	var cm orchapi.ConversationModel
 	b.must(200, "GET", conv, nil, &cm)
-	if cm.Scope != "thread" || cm.Model != "claude-opus-5-5" || cm.Override != "" || cm.Inherited != "claude-opus-5-5" || !cm.Live || len(cm.Members) != 1 ||
-		cm.Members[0].Name != "lead-1" || cm.Members[0].Model != "claude-opus-5-5" || cm.Members[0].Override != "" {
+	if cm.Scope != "thread" || cm.Model != "claude-opus-5-6" || cm.Override != "" || cm.Inherited != "claude-opus-5-6" || !cm.Live || len(cm.Members) != 1 ||
+		cm.Members[0].Name != "lead-1" || cm.Members[0].Model != "claude-opus-5-6" || cm.Members[0].Override != "" {
 		t.Fatalf("thread model: %+v", cm)
 	}
 	b.must(422, "PUT", conv, map[string]any{"model": "bad model", "scope": "thread"}, nil)
@@ -239,7 +239,7 @@ func TestModelCommand(t *testing.T) {
 	coordConv := "/api/conversations/" + coord.ConversationID + "/model"
 	b.must(422, "PUT", coordConv, map[string]any{"model": "claude-sonnet-x", "scope": "thread"}, nil)
 	b.must(200, "GET", coordConv, nil, &cm)
-	if cm.Scope != "coordinator" || cm.Model != "claude-opus-5-5" || cm.Override != "" || cm.Inherited != "claude-opus-5-5" || len(cm.Members) != 0 {
+	if cm.Scope != "coordinator" || cm.Model != "claude-opus-5-6" || cm.Override != "" || cm.Inherited != "claude-opus-5-6" || len(cm.Members) != 0 {
 		t.Fatalf("coordinator model: %+v", cm)
 	}
 	other := tm.w.signUp("other-model@example.com")
