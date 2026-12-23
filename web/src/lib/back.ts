@@ -4,15 +4,38 @@ import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { useRouter, type RouteLocationRaw, type Router } from "vue-router";
 
 /** The entry before this one is a page of this app: vue-router records its path as history.state.back. */
-export const cameFromApp = (state: unknown): boolean => typeof (state as { back?: unknown } | null)?.back === "string";
+export const cameFromApp = (state: unknown): state is { back: string } => typeof (state as { back?: unknown } | null)?.back === "string";
+
+type AppRouter = Pick<Router, "back" | "replace" | "resolve" | "options">;
+/** The part of the Navigation API used here (not in TypeScript's DOM types yet). */
+type NavigationApi = { canGoBack: boolean; back: () => { committed: Promise<unknown>; finished: Promise<unknown> } };
+
+/**
+ * Back to `from`, the page of this app before this one. An embedded prototype's own navigations sit in the window's
+ * history too, so history.back() would only step inside its iframe; the Navigation API walks this page's entries alone.
+ * Without it (older Safari and WKWebView) and with such an iframe on screen, this entry is replaced by `from` instead,
+ * with no `back`: vue-router would keep this entry's, `from` itself, and the next back would end up on the same page.
+ */
+function leave(router: AppRouter, from: string): void {
+  const navigation = (window as { navigation?: NavigationApi }).navigation;
+  if (navigation?.canGoBack) {
+    const { committed, finished } = navigation.back();
+    // Both reject when another navigation overtakes this one.
+    void Promise.allSettled([committed, finished]);
+  } else if (document.querySelector("iframe:not([aria-hidden])")) {
+    const { path, query, hash } = router.resolve(from);
+    void router.replace({ path, query, hash, state: { back: null } });
+  } else router.back();
+}
 
 /**
  * Back one entry when the user came from a page of this app (restoring its URL: open thread, tab, panel), else to
  * `fallback`, replacing this entry: as if the page had been opened from its parent, so browser back afterwards does not
  * bounce here again.
  */
-export function goBack(router: Pick<Router, "back" | "replace" | "options">, fallback: RouteLocationRaw): void {
-  if (cameFromApp(router.options.history.state)) router.back();
+export function goBack(router: AppRouter, fallback: RouteLocationRaw): void {
+  const { state } = router.options.history;
+  if (cameFromApp(state)) leave(router, state.back);
   else void router.replace(fallback);
 }
 
@@ -21,12 +44,12 @@ export function goBack(router: Pick<Router, "back" | "replace" | "options">, fal
  * parent board rather than another project before a lastBoard restore or a sibling thread); else replaces with `fallback`.
  */
 export function goBackIf(
-  router: Pick<Router, "back" | "replace" | "resolve" | "options">,
+  router: AppRouter,
   fallback: RouteLocationRaw,
   accept: (back: ReturnType<Router["resolve"]>) => boolean,
 ): void {
-  const raw = (router.options.history.state as { back?: unknown } | null)?.back;
-  if (typeof raw === "string" && accept(router.resolve(raw))) router.back();
+  const { state } = router.options.history;
+  if (cameFromApp(state) && accept(router.resolve(state.back))) leave(router, state.back);
   else void router.replace(fallback);
 }
 
