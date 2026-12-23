@@ -2,10 +2,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { killLeftovers, trackRuntime } from "../src/sessions/leftovers.js";
 import { silentLogger } from "../src/util/log.js";
-import { procStart } from "../src/util/proc.js";
+import { procComm, procStart } from "../src/util/proc.js";
 
 let dir: string;
 const children: ChildProcess[] = [];
@@ -29,6 +29,7 @@ describe.skipIf(process.platform !== "linux")("leftover runtimes of a killed dae
   it("kills a recorded runtime that still runs, with what runs below it", async () => {
     const rt = start("sleep 300 & echo $!; wait");
     const tool = Number(await firstLine(rt));
+    await vi.waitFor(() => expect(procComm(tool)).toBe("sleep"), { timeout: 2000 }); // sh prints the pid right after fork, maybe before the child execs sleep
     record([{ pid: rt.pid!, start: procStart(rt.pid!)! }]);
     const killed: unknown[] = [];
     killLeftovers(dir, { info: (o: unknown) => void killed.push(o) } as unknown as typeof silentLogger);

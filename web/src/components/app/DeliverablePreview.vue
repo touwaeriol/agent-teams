@@ -38,6 +38,7 @@ const entry = computed(() => (live.value ? files.data.value?.entry_url : undefin
       <img v-if="entry && files.data.value?.render === 'image'" :src="entry" alt="" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover object-top" />
       <iframe
         v-else-if="entry && files.data.value?.render === 'html'"
+        :key="entry"
         :src="entry"
         :title="item.title"
         :sandbox="frameSandbox(files.data.value.isolated)"
