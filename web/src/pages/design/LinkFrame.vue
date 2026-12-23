@@ -12,5 +12,6 @@ const src = computed(() => embeddableUrl(props.item.url, window.location.origin)
 
 <template>
   <EmptyState v-if="!src" :title="$t('这个链接不能嵌入预览')" :description="$t('用右上角“新窗口打开”查看。')" />
-  <iframe v-else :title="item.title" :src="src" sandbox="allow-scripts allow-same-origin allow-popups" :class="FRAME_CLASS" />
+  <!-- key: a new src on a live iframe would add a history entry -->
+  <iframe v-else :key="src" :title="item.title" :src="src" sandbox="allow-scripts allow-same-origin allow-popups" :class="FRAME_CLASS" />
 </template>
