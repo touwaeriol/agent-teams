@@ -40,6 +40,13 @@ func LiveMemberSessions(ctx context.Context, q DB) ([]AgentSession, error) {
 		AND employee_id IN (SELECT id FROM at_employees WHERE tier = 'member')`))
 }
 
+// RunWorkedOn reports whether a session of the run ever opened on the node: its worktree is there.
+// init is '{}' until session.opened (RecordOpened).
+func RunWorkedOn(ctx context.Context, q DB, runID, nodeID string) (bool, error) {
+	n, err := count(sessions(ctx, q).Where("run_id = ? AND node_id = ? AND init <> '{}'", runID, nodeID))
+	return n > 0, err
+}
+
 // NodeLiveSessions lists the sessions that are not closed on a node.
 func NodeLiveSessions(ctx context.Context, q DB, nodeID string) ([]AgentSession, error) {
 	return find[AgentSession](sessions(ctx, q).Where("node_id = ? AND state <> 'closed'", nodeID))

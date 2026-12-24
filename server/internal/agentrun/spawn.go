@@ -144,7 +144,8 @@ func (e *Engine) newRun(ctx context.Context, tx *core.Tx, t core.Thread, lead co
 	return n, nil
 }
 
-var handleRe = regexp.MustCompile(`^a[0-9]+$`)
+// handleRe matches a run handle; shorter than an abbreviated sha (7 digits), which may look alike.
+var handleRe = regexp.MustCompile(`^a[0-9]{1,5}$`)
 
 // runRepos are the repositories a run checks out: the ones asked for (in the project's spelling;
 // one the project does not bind is refused), else every repository of the project, based on the

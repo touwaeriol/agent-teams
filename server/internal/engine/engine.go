@@ -185,7 +185,7 @@ func (e *Engine) wireRuns() {
 	e.Orch.EndRuns = e.Runs.ThreadEnded
 	e.Orch.PauseRuns, e.Orch.ResumeRuns = e.Runs.Pause, e.Runs.Resume
 	e.Orch.RunOpened = e.Runs.Opened
-	e.Orch.RunLost = e.Runs.SessionLost
+	e.Orch.RunLost, e.Orch.RunUnprepared = e.Runs.SessionLost, e.Runs.PrepareFailed
 	e.Tools.Runs = e.Runs
 	e.Timers.WakeRun = e.Runs.Wake
 }
