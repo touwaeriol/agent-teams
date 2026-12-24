@@ -531,7 +531,7 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
  "branch": "thread/12/dev-2", "base": "thread/12-employee-comms", "fetch": true}
 ```
 
-一个作业只管一个仓库：项目有几个仓库，员工开会话前就有几个 `git.prepare`（每个仓库一个共享克隆、员工目录下每个仓库一个 worktree）。`base` 是讨论串分支（已在该仓库创建时）或本讨论串在该仓库的基准分支。
+一个作业只管一个仓库：项目有几个仓库，员工开会话前就有几个 `git.prepare`（每个仓库一个共享克隆、员工目录下每个仓库一个 worktree）。`base` 是讨论串分支（已在该仓库创建时）或本讨论串在该仓库的基准分支；子代理 run 也可以是提交 sha（7～40 位十六进制）。起点依次取 `origin/<branch>`、`origin/<base>`、克隆里的提交 `base`，都没有就失败，`error_code: base_missing`。
 
 **开工前同步**（`hello.features` 含 `git_sync` 的守护进程）：`git.prepare` 带 `sync: {mode, ref}` 时，worktree 已存在也会更新：先 fetch；`member` —— 有未提交的改动（只看已跟踪文件）回 `dirty` 不动；成员分支没有 `origin/<ref>` 以外的提交就 `reset --hard origin/<ref>`（`reset`），有就 `merge origin/<ref>`（`merged`；冲突则 `merge --abort` 回 `conflict` 和冲突文件）；已经包含则 `current`。`review` —— 只读检出 `origin/<ref>`（detached，`checkout`）；worktree 还不存在时先按 `branch`/`base` 新建再检出（审查员在这个讨论串的第一次审查）。`review` 带 `expect_sha`（被审提交的完整 sha，守护进程 feature `git_review_sha`；旧守护进程的 schema 不认这个字段，控制台只发给声明了它的节点）时：共享克隆里还没有这个提交、或 `origin/<ref>` 不指向它，就重新 fetch（有限次数、逐次加长等待，不超过 `deadline`）；拿到后 `checkout --detach <expect_sha>` 并核对 `HEAD`；一直拿不到或核对不上，作业失败，`error_code: sha_mismatch`，`head_sha` 是实际的 HEAD。分支在任务完成后又有新提交时照样检出 `expect_sha`。`origin/<ref>` 还不存在时回 `current`。结果在 `git.result.sync {action, head_sha, conflicts?}`。merge 用平台身份（Agent Teams）提交。
 

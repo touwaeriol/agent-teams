@@ -21,6 +21,10 @@ func TestPrepareError(t *testing.T) {
 	if got := prepareError("dev-1", map[string]any{"repo": "o/r", "base": ""}, code("base_missing")).String(); !strings.Contains(got, "没有配置起点分支") {
 		t.Fatalf("no base: %s", got)
 	}
+	got = prepareError("a2", map[string]any{"run_id": "ar_1", "repo": "o/r", "base": "0123abc"}, code("base_missing")).String()
+	if !strings.Contains(got, "起点 0123abc 在仓库 o/r 的远端找不到") || !strings.Contains(got, "spawn_agent") || strings.Contains(got, "项目设置") {
+		t.Fatalf("missing base of a run: %s", got)
+	}
 	if got := prepareError("dev-1", nil, code("dirty_conflict")).String(); !strings.Contains(got, "dirty_conflict") || !strings.Contains(got, "git said no") {
 		t.Fatalf("other: %s", got)
 	}

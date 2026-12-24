@@ -70,6 +70,7 @@ var runStops = map[string]runStop{
 	string(protocol.AgentErrorKindCancelledByUser): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved, true},
 	string(protocol.AgentErrorKindThreadEnded):     {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonThreadDone, true},
 	string(protocol.AgentErrorKindTimeout):         {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonEmployeeRemoved, true},
+	string(protocol.AgentErrorKindAgentFailed):     {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonEmployeeRemoved, true},
 }
 
 // stopOf maps a run engine reason (an error kind: cancelled_by_*, thread_ended, timeout…).
@@ -81,7 +82,7 @@ func stopOf(reason string) runStop {
 }
 
 // CloseRunSession interrupts the run's turn, then closes its session (cancel, timeout, thread
-// end; reason is the run's error kind, mapped by stopOf): the daemon stops the runtime gracefully
+// end, no worktree; reason is the run's error kind, mapped by stopOf): the daemon stops the runtime gracefully
 // before it kills anything (§4.1).
 func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error {
 	s, err := core.LiveSession(ctx, tx, run.ID)
@@ -296,11 +297,8 @@ func (o *Orchestrator) runLost(ctx context.Context, tx *core.Tx, run core.AgentR
 	return o.RunLost(ctx, tx, run, RunLostNoNode)
 }
 
-// Kinds RunLost is called with.
-const (
-	RunLostNoNode  = "node_lost"      // no node can (re)open its session
-	RunLostPrepare = "prepare_failed" // its worktree could not be prepared
-)
+// RunLostNoNode is the kind RunLost is called with: no node can (re)open the run's session.
+const RunLostNoNode = "node_lost"
 
 // loadRunEnv is loadEnv for a run: its thread, and the repositories it checks out (all of the
 // project's unless the spawn named some).
@@ -401,21 +399,12 @@ func PushOwner(e core.Employee) string {
 	return e.Name
 }
 
-// RunPrepareFailed reports a run whose worktree could not be prepared: in its thread, and to the
-// run engine (RunLostPrepare), which decides about the run.
-func (o *Orchestrator) RunPrepareFailed(ctx context.Context, tx *core.Tx, runID string, text func(name string) msg.Text) error {
+// RunPrepareFailed hands a run whose worktree could not be prepared on a node to the run engine
+// (RunUnprepared); text says why, given the run's name.
+func (o *Orchestrator) RunPrepareFailed(ctx context.Context, tx *core.Tx, runID, nodeID string, text func(name string) msg.Text) error {
 	r, err := core.SubjectOf(ctx, tx, core.AgentSession{RunID: &runID})
-	if errors.Is(err, core.ErrNotFound) {
-		return nil
+	if err != nil || o.RunUnprepared == nil {
+		return ignoreMissing(err)
 	}
-	if err != nil {
-		return err
-	}
-	if err := o.postError(ctx, tx, r, text(r.Name)); err != nil {
-		return err
-	}
-	if o.RunLost == nil {
-		return nil
-	}
-	return o.RunLost(ctx, tx, *r.Run, RunLostPrepare)
+	return o.RunUnprepared(ctx, tx, *r.Run, nodeID, text(r.Name))
 }

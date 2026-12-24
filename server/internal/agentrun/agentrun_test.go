@@ -15,7 +15,7 @@ import (
 
 func TestLostKind(t *testing.T) {
 	for kind, want := range map[string]protocol.AgentErrorKind{
-		"quota": protocol.AgentErrorKindQuota, "prepare_failed": protocol.AgentErrorKindAgentFailed,
+		"quota":   protocol.AgentErrorKindQuota,
 		"crashed": protocol.AgentErrorKindNodeLost, "node_lost": protocol.AgentErrorKindNodeLost, "": protocol.AgentErrorKindNodeLost,
 	} {
 		if got := lostKind(kind); got != want {
@@ -162,6 +162,15 @@ func TestLegacyRolePrefix(t *testing.T) {
 		role, ok := legacyRolePrefix(c.in)
 		if ok != c.ok || (ok && role != c.role) {
 			t.Errorf("legacyRolePrefix(%q) = (%q, %v), want (%q, %v)", c.in, role, ok, c.role, c.ok)
+		}
+	}
+}
+
+// TestHandleRe: a base that looks like a handle but is as long as an abbreviated sha is a commit.
+func TestHandleRe(t *testing.T) {
+	for base, want := range map[string]bool{"a1": true, "a120": true, "a12345": true, "a123456": false, "a1234567": false, "develop": false, "a": false} {
+		if got := handleRe.MatchString(base); got != want {
+			t.Errorf("handleRe %q = %v", base, got)
 		}
 	}
 }

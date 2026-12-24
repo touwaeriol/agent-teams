@@ -108,6 +108,51 @@ describe("git jobs", () => {
     expect(existsSync(join(h.opts.root, "projects/p1/threads/12/dev-3"))).toBe(false);
   });
 
+  it.each(["worktree", "clone"])("starts from a commit when base is a sha (%s)", async (mode) => {
+    h = await startHarness();
+    makeRemote(h.dir);
+    const seed = join(h.dir, "seed-app");
+    const old = git(seed, "rev-parse", "HEAD");
+    git(seed, "commit", "--allow-empty", "-m", "newer");
+    git(seed, "push", "origin", "HEAD:refs/heads/develop");
+    const tip = git(seed, "rev-parse", "HEAD");
+    git(seed, "checkout", "-b", "local-only");
+    git(seed, "commit", "--allow-empty", "-m", "not pushed");
+    const unpushed = git(seed, "rev-parse", "HEAD");
+    let jobs = 0;
+    const start = async (name: string, base: string) => {
+      const job = `g_c${++jobs}`;
+      h.console.command("git.prepare", { ...prepare(job, name), mode, base });
+      const { body } = await h.console.waitType("git.result", (b) => b.job_id === job);
+      return { body, dir: join(h.opts.root, "projects/p1/threads/12", name) };
+    };
+    for (const [name, base, want] of [["tip", tip, tip], ["old", old, old], ["short", old.slice(0, 8), old], ["branch", "develop", tip]] as const) {
+      const { body, dir } = await start(name, base);
+      expect(body, name).toMatchObject({ ok: true, created: true, head_sha: want });
+      expect(git(dir, "rev-parse", "HEAD"), name).toBe(want);
+      expect(git(dir, "rev-parse", "--abbrev-ref", "HEAD"), name).toBe(`thread/12/${name}`);
+    }
+    // Asked twice: what the first failure left must not pass for a prepared checkout.
+    for (const name of ["gone", "gone"]) {
+      const { body, dir } = await start(name, unpushed);
+      expect(body).toMatchObject({ ok: false, error_code: "base_missing" });
+      expect(body.error).toContain(unpushed);
+      expect(existsSync(dir)).toBe(false);
+    }
+  });
+
+  it("prefers a branch named like a short sha over the commit", async () => {
+    h = await startHarness();
+    makeRemote(h.dir);
+    const seed = join(h.dir, "seed-app");
+    const name = git(seed, "rev-parse", "HEAD").slice(0, 7);
+    git(seed, "commit", "--allow-empty", "-m", "on the branch");
+    git(seed, "push", "origin", `HEAD:refs/heads/${name}`);
+    h.console.command("git.prepare", { ...prepare("g_n", "dev-9"), base: name });
+    const res = await h.console.waitType("git.result", (b) => b.job_id === "g_n");
+    expect(res.body).toMatchObject({ ok: true, head_sha: git(seed, "rev-parse", "HEAD") });
+  });
+
   it("takes over a directory holding only the platform's links and notes; refuses one with other files", async () => {
     h = await startHarness();
     makeRemote(h.dir);
