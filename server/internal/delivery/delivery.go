@@ -244,7 +244,7 @@ func (e *Engine) continueJob(ctx context.Context, tx *core.Tx, node store.Node, 
 	case protocol.TypeGitPush:
 		return e.PushDone(ctx, tx, meta, r)
 	case protocol.TypeGitPrepare:
-		return e.prepared(ctx, tx, meta, r)
+		return e.prepared(ctx, tx, node, meta, r)
 	case protocol.TypeGitCleanup:
 		return e.cleaned(ctx, tx, node, meta, r)
 	}
@@ -253,12 +253,12 @@ func (e *Engine) continueJob(ctx context.Context, tx *core.Tx, node store.Node, 
 
 // prepared reports a failed worktree preparation (a run: to the run engine; an employee: in its
 // conversation).
-func (e *Engine) prepared(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
+func (e *Engine) prepared(ctx context.Context, tx *core.Tx, node store.Node, meta map[string]any, r *protocol.GitResult) error {
 	if r.Ok {
 		return nil
 	}
 	if run := str(meta["run_id"]); run != "" {
-		return e.orch.RunPrepareFailed(ctx, tx, run, func(name string) msg.Text { return prepareError(name, meta, r) })
+		return e.orch.RunPrepareFailed(ctx, tx, run, node.ID, func(name string) msg.Text { return prepareError(name, meta, r) })
 	}
 	emp, err := core.EmployeeByID(ctx, tx, str(meta["employee_id"]))
 	if err != nil {
@@ -268,7 +268,8 @@ func (e *Engine) prepared(ctx context.Context, tx *core.Tx, meta map[string]any,
 }
 
 // prepareError explains a failed worktree preparation. A start branch that does not exist is
-// the user's to fix (project settings), so it says how instead of showing git's output.
+// the user's to fix (project settings), so it says how instead of showing git's output; a run's
+// is the lead's (spawn_agent base).
 func prepareError(name string, meta map[string]any, r *protocol.GitResult) msg.Text {
 	if code(r) != "base_missing" {
 		return msg.T("准备 {name} 的工作目录失败（{code}）：{detail}", "name", name, "code", code(r), "detail", tail(r))
@@ -277,6 +278,10 @@ func prepareError(name string, meta map[string]any, r *protocol.GitResult) msg.T
 	if base == "" {
 		return msg.T("准备 {name} 的工作目录失败：仓库 {repo} 没有配置起点分支，讨论串不知道从哪个分支开始。"+
 			"请到项目设置的仓库里填上起点分支（例如 develop），再点继续。", "name", name, "repo", repo)
+	}
+	if str(meta["run_id"]) != "" {
+		return msg.T("准备 {name} 的工作目录失败：起点 {base} 在仓库 {repo} 的远端找不到（分支可能被删除或改名了，或者提交还没推送）。"+
+			"请组长先推送它，或者换一个 base，再重新 spawn_agent。", "name", name, "base", base, "repo", repo)
 	}
 	return msg.T("准备 {name} 的工作目录失败：起点分支 {base} 在仓库 {repo} 里不存在（可能被删除或改名了）。"+
 		"请到项目设置的仓库里把起点分支改成一个存在的分支，再点继续；如果是统筹给这个讨论串指定的分支，请让统筹换一个。",

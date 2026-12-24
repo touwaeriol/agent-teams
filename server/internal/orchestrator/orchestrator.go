@@ -85,9 +85,12 @@ type Orchestrator struct {
 	// SharedFolder is session.open fs for a session of the user's project on a node (nil or a nil
 	// result: no shared folder; set by the engine when the console has AGENT_TEAMS_FS_*).
 	SharedFolder func(ctx context.Context, q core.DB, userID, nodeID, projectID string) (*protocol.SessionOpenFs, error)
-	// RunLost hands a sub-agent run whose session cannot be (re)opened or prepared to the run
-	// engine (kind RunLostNoNode / RunLostPrepare; set by the engine, nil = nothing).
+	// RunLost hands a sub-agent run whose session cannot be (re)opened to the run engine (kind
+	// RunLostNoNode; set by the engine, nil = nothing).
 	RunLost func(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error
+	// RunUnprepared tells the run engine a run's worktree could not be prepared on a node, and
+	// why (set by the engine, nil = nothing).
+	RunUnprepared func(ctx context.Context, tx *core.Tx, run core.AgentRun, nodeID string, why msg.Text) error
 	// RunOpened tells the run engine a run's session opened (session.opened without a failed
 	// resume; set by the engine, nil = nothing).
 	RunOpened func(ctx context.Context, tx *core.Tx, run core.AgentRun) error

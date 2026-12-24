@@ -12,6 +12,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
@@ -168,6 +169,33 @@ func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun
 	return e.resume(ctx, tx, run, core.RunChange{})
 }
 
+// PrepareFailed ends a run whose worktree could not be prepared on its node: failed(agent_failed)
+// with why at once (another try would fail the same way), its session closed first so that what
+// the node still reports about it is ignored. A result from a node the run has left, or about a
+// run that has ended, changes nothing.
+func (e *Engine) PrepareFailed(ctx context.Context, tx *core.Tx, run core.AgentRun, nodeID string, why msg.Text) error {
+	run, err := core.LockAgentRun(ctx, tx, run.UserID, run.ID)
+	if err != nil || !working(run.Status) || deref(run.NodeID) != nodeID {
+		return ignoreMissing(err)
+	}
+	if err := e.orch.PostError(ctx, tx, run.Subject(), why); err != nil {
+		return err
+	}
+	worked, err := core.RunWorkedOn(ctx, tx, run.ID, nodeID)
+	if err != nil {
+		return err
+	}
+	if err := e.sessions.CloseRunSession(ctx, tx, run, string(protocol.AgentErrorKindAgentFailed)); err != nil {
+		return err
+	}
+	res := failure(run, protocol.AgentErrorKindAgentFailed, why.String())
+	if worked { // a reopen failed: the worktree of its earlier turns is still there
+		e.salvage(ctx, tx, run, &res)
+	}
+	_, err = e.finish(ctx, tx, run, core.RunFailed, res)
+	return err
+}
+
 // resume sends the resume note (the session layer reopens a lost session) and restarts the run's
 // timeout; with no node for it now the run is queued and starts again with the handoff brief.
 func (e *Engine) resume(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange) error {
@@ -250,11 +278,8 @@ func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch
 
 // lostKind maps SessionLost's kind to the error a failed run reports (subagents.md §4 point 10).
 func lostKind(kind string) protocol.AgentErrorKind {
-	switch kind {
-	case "quota":
+	if kind == "quota" {
 		return protocol.AgentErrorKindQuota
-	case "prepare_failed":
-		return protocol.AgentErrorKindAgentFailed
 	}
 	return protocol.AgentErrorKindNodeLost // crashed, node_lost
 }
@@ -411,13 +436,19 @@ func pendingResult(run core.AgentRun) protocol.AgentResult {
 
 // fail ends a run as failed with why and the text it had (a failed turn's reply).
 func (e *Engine) fail(ctx context.Context, tx *core.Tx, run core.AgentRun, kind protocol.AgentErrorKind, text string) (core.AgentRun, error) {
+	res := failure(run, kind, text)
+	e.salvage(ctx, tx, run, &res)
+	return e.finish(ctx, tx, run, core.RunFailed, res)
+}
+
+// failure is a failed run's result: why and the text it had ("" keeps the summary it reported).
+func failure(run core.AgentRun, kind protocol.AgentErrorKind, text string) protocol.AgentResult {
 	res := pendingResult(run)
 	res.ErrorKind, res.Branch = &kind, optional(run.Branch)
 	if text != "" {
 		res.Summary = optional(clip(text, summaryLimit))
 	}
-	e.salvage(ctx, tx, run, &res)
-	return e.finish(ctx, tx, run, core.RunFailed, res)
+	return res
 }
 
 func noNode(err error) bool {

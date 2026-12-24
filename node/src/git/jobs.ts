@@ -56,6 +56,9 @@ class JobError extends Error {
 
 const LOG_TAIL = 4096;
 
+/** A base that may name a commit: a full or abbreviated sha. */
+const COMMIT_BASE = /^[0-9a-f]{7,40}$/i;
+
 /**
  * A standalone repository's remote_url (set by the console) must be https://, ssh:// or the scp
  * form user@host:path: nothing starting with "-" (an option such as --upload-pack=…), no ext::,
@@ -212,7 +215,6 @@ export class GitJobs {
     const refetch = () => this.fetch(b.job_id, b.repo, shared);
     if (isGitDir(cwd)) return { created: false, ...(b.sync ? await this.syncWorktree(cwd, b.branch, b.sync, refetch) : { head_sha: await this.head(cwd) }) };
     const start = await this.startPoint(shared, b.branch, b.base);
-    await this.requireStart(shared, start, b.base);
     const restore = existsSync(cwd) && readdirSync(cwd).length > 0 ? setAsidePlatformEntries(cwd) : () => {};
     if (!restore) throw new JobError("dirty_conflict", `${b.cwd} exists and is not a worktree`);
     const add = await this.git(shared, ["worktree", "add", "-B", b.branch, "--", cwd, start]).finally(restore);
@@ -327,8 +329,8 @@ export class GitJobs {
     return this.syncDone(cwd, "checkout");
   }
 
-  private async hasCommit(cwd: string, sha: string): Promise<boolean> {
-    return (await this.git(cwd, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+  private async hasCommit(cwd: string, rev: string): Promise<boolean> {
+    return (await this.git(cwd, ["cat-file", "-e", `${rev}^{commit}`])).code === 0;
   }
 
   /** A worktree last used for a review sits on a detached HEAD: back to the member's own branch. */
@@ -373,7 +375,7 @@ export class GitJobs {
     if (!cloned && b.fetch !== false) await this.fetch(b.job_id, b.repo, cwd);
     await this.git(cwd, ["config", "core.hooksPath", this.o.platform.hooksDir]);
     await this.excludeNotes(cwd);
-    if (cloned) await this.checkoutBranch(cwd, b.branch, b.base);
+    if (cloned) await this.checkoutNew(cwd, b.branch, b.base);
     return { created: cloned, head_sha: await this.head(cwd) };
   }
 
@@ -391,30 +393,34 @@ export class GitJobs {
     appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}${NOTES_DIR}\n`);
   }
 
+  /** First checkout of a fresh clone; one that fails is removed, or the next prepare would take it for a prepared one. */
+  private async checkoutNew(cwd: string, branch: string, base?: string): Promise<void> {
+    try {
+      await this.checkoutBranch(cwd, branch, base);
+    } catch (err) {
+      rmSync(cwd, { recursive: true, force: true });
+      throw err;
+    }
+  }
+
   private async checkoutBranch(cwd: string, branch: string, base?: string): Promise<void> {
     const start = await this.startPoint(cwd, branch, base);
-    await this.requireStart(cwd, start, base);
     const r = await this.git(cwd, ["checkout", "-B", branch, start, "--"]);
     if (r.code !== 0) throw new JobError("dirty_conflict", `cannot check out ${branch}`, r.stderr);
   }
 
   /**
-   * The start point must exist on the remote: a missing base branch (renamed, deleted, or never
-   * there) is its own error, so the console tells the user to fix the project's start branch
-   * instead of retrying a checkout that cannot work.
+   * Where a new checkout starts: origin/<branch> when the branch already exists remotely, else
+   * origin/<base>, else the commit base names. None of them (a branch renamed, deleted or never
+   * there, a commit not pushed) is its own error, so the console says what to fix instead of
+   * retrying a checkout that cannot work.
    */
-  private async requireStart(repo: string, start: string, base?: string): Promise<void> {
-    const ok = await this.git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/${start}^{commit}`]);
-    if (ok.code === 0) return;
-    if (!base) throw new JobError("base_missing", "no start branch is configured for this repository", ok.stderr);
-    throw new JobError("base_missing", `start branch ${base} does not exist on the remote`, ok.stderr);
-  }
-
-  /** origin/<branch> when the branch already exists remotely, else origin/<base>. */
   private async startPoint(repo: string, branch: string, base?: string): Promise<string> {
-    const exists = await this.git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]);
-    if (exists.code === 0 || !base) return `origin/${branch}`;
-    return `origin/${base}`;
+    if (await this.hasCommit(repo, `refs/remotes/origin/${branch}`)) return `origin/${branch}`;
+    if (!base) throw new JobError("base_missing", "no start branch is configured for this repository");
+    if (await this.hasCommit(repo, `refs/remotes/origin/${base}`)) return `origin/${base}`;
+    if (COMMIT_BASE.test(base) && (await this.hasCommit(repo, base))) return base;
+    throw new JobError("base_missing", `start point ${base} is neither a branch on the remote nor a commit on one of its branches (deleted, renamed or not pushed)`);
   }
 
   /** Clones from the mirror (no token), then points origin at the real remote for employees' own fetches. */

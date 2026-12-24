@@ -187,7 +187,7 @@ func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reas
 | `approvals/restart.go` | Subject 可用，无需改 | — |
 | `delivery/cred.go:231` sessionScope | 无需改（SessionContextOf 已认 run，ProjectID 来自 Subject，ScopeEmployee）；**不按 read_only 收窄令牌**（#55 F9 的既有约定） | — |
 | `delivery/delivery.go:136` Push / pushRepo | Subject 可用（PathsOf、CheckoutCwd 已支持）；`GitPush.Employee = "agent/"+handle`（node 侧放行 §3.1），节点用 run.NodeID | 块 1 |
-| `delivery/delivery.go:259` prepared 失败 | meta 有 `run_id` 时调 `Runs.SessionLost(run, "prepare_failed")` | 块 1（调用块 2 的函数） |
+| `delivery/delivery.go:259` prepared 失败 | meta 有 `run_id` 时经 `RunPrepareFailed` 调 `Runs.PrepareFailed` | 块 1（调用块 2 的函数） |
 | `delivery/cleanup.go:186` | 讨论串结束删 `thread/<no>/agent/*` 分支和 `threads/<no>/agent/*` 目录 | 块 2 |
 | `toolsvc/service.go:274` prepare / `:306` callThread | 无需改（Subject 不是 ProjectMember，WorkThreadID = run 的讨论串） | — |
 | `toolsvc/service.go:317` unavailable | 加 `requires` 判断：`agent_run`（`c.emp().IsRun()`）；run 不在 `runTools` 白名单的工具拒绝 | 块 3 |
@@ -208,13 +208,15 @@ func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reas
 - `FlushRun(ctx, tx, run) (sent bool, err)`：发出最早一条被扣住的消息。块 2 的 TurnEnded 要先调它：`sent = true` 表示 run 又开始干活，这次**不交付**。
 - `CloseRunSession(ctx, tx, run, reason)`：先 interrupt，再 session.close。reason 传 run 的 error kind，按表映射成协议原因：`cancelled_by_lead/user` → interrupt `user_stop` + close `employee_removed`；`thread_ended` → `superseded` + `thread_done`；其他（`timeout` 等）→ `superseded` + `employee_removed`。
 - `Orchestrator.RunOpened func(ctx, tx, run)`：run 的会话 session.opened（非 resume 失败）后调用，块 2 接到 `Runs.Opened`（starting → running）。
-- `Orchestrator.RunLost func(ctx, tx, run, kind)`：由块 2 在 engine.go 里接到 `Runs.SessionLost`。kind 有两种：`node_lost`（重开或交接时没有可用节点）、`prepare_failed`（worktree 准备失败，平台已在讨论串里报错）。
+- `Orchestrator.RunLost func(ctx, tx, run, kind)`：由块 2 在 engine.go 里接到 `Runs.SessionLost`。kind 是 `node_lost`（重开或交接时没有可用节点）。
+- `Orchestrator.RunUnprepared func(ctx, tx, run, nodeID, why)`：worktree 准备失败，接到 `Runs.PrepareFailed`：在讨论串里报一次错，关闭会话，run 立即 `failed(agent_failed)`，原因写进 `result.summary`，不重试；会话在该节点从没打开过就没有工作区，不做保底推送。之后节点再报这个会话的错误或崩溃一律忽略。
+- 节点重连对账（`reconcileOne`）不重开已结束 run 的 crashed 会话；已完成的 run 收到 message_agent 时再由 `deliverRun` 重开。
 - 交接（resume_failed，或重开时找不到原节点）：首条消息是 `runRecap`（原指令 + "上次做到一半：先检查分支和工作区"），后面接在途消息。重开时选到的节点或 runtime 和上一个会话不同，直接不带 resume，首条消息换成 `runRecap` + 新消息（`moveResume`，和员工同一条路），不等 resume_failed。
 - `MoveOnLimit` 对 run 返回 false：额度问题交给块 2 的 SessionLost(quota)。
 - `orchestrator.RunTools` 是 run 的工具白名单；`PushOwner(e)` 给 run 返回 `agent/a<n>`；推送/准备的 job meta 里用 `run_id`（`SubjectKey`）。
 - `core.SubjectOf(ctx, q, session)`、`core.IsEmployeeID`（status 引擎跳过 run）；`CurrentTaskOf` 对 run 一律返回 ErrNotFound。
 - `run.Subject().NodeID` = run 当前所在节点（`at_agent_runs.node_id`），pickNode 用它判断就地续接；`RunSpec` 没有节点字段，员工定义不再"优先回到该员工的节点"，节点约束只看 `Spec.NodeIDs`（组长已确认）。`Subject().Bound` = spawn 指定的 agent 和模型。
-- 只读 run 也会在 worktree 里检出本地分支 `thread/<no>/agent/a<n>`（git.prepare 要求有分支名），但从不推送：run.branch 为空，toolsvc 的 `push_branch` 对只读 run 返回 isError。`repos[].base` 必须是远端分支名（讨论串分支或另一个 run 的分支），**暂不支持 sha**（节点的 git.prepare 只能从 `origin/<base>` 建分支）。
+- 只读 run 也会在 worktree 里检出本地分支 `thread/<no>/agent/a<n>`（git.prepare 要求有分支名），但从不推送：run.branch 为空，toolsvc 的 `push_branch` 对只读 run 返回 isError。`repos[].base` 是远端分支名（讨论串分支或另一个 run 的分支）或已推送的提交 sha（7～40 位十六进制，同名分支优先）。
 
 ## 4. agentrun 引擎（块 2）
 
@@ -232,7 +234,7 @@ func (e *Engine) Wait(ctx, tx, t core.Thread, in protocol.WaitAgentsInput) (prot
 func (e *Engine) Report(ctx, tx, run core.AgentRun, in protocol.ReportResultInput) (protocol.ReportResultResult, error)
 func (e *Engine) Progress(ctx, tx, run core.AgentRun, text string) error
 func (e *Engine) TurnEnded(ctx, tx, sc core.SessionContext, verdict string) error   // TurnDone | TurnFailed | TurnCut
-func (e *Engine) SessionLost(ctx, tx, run core.AgentRun, kind string) error         // crashed | node_lost | quota | prepare_failed（见第 10 点映射）
+func (e *Engine) SessionLost(ctx, tx, run core.AgentRun, kind string) error         // crashed | node_lost | quota（见第 10 点映射）
 func (e *Engine) ThreadEnded(ctx, tx, t core.Thread) error
 func (e *Engine) Blocker(ctx, q core.DB, t core.Thread) (string, error)
 func (e *Engine) Kick(ctx context.Context, projectID string)
@@ -249,7 +251,7 @@ func (e *Engine) Kick(ctx context.Context, projectID string)
 7. **Kick**：按 created_at 依次取 queued 的 run，只要项目和讨论串的占名额数（`RunBusy`）都没满就放到 starting。控制面启动时、run 进入终态后、节点上线时（`engine/router.go:97` NodeOnline 里和现有的调度踢一下并列，块 2 加这一行）各调一次，不周期轮询。
 8. River：超时和合批任务的 worker 通过 `jobs.Registry.Workers()` 注册；`engine/jobs.go` 只在需要列进 /admin/jobs 时在**末尾**加行（块 5 同时删 meetings 那一行，不冲突）。
 9. 需要新表或新列（例如 wait_agents 的等待集合）用迁移 00810 之后的号：块 2 = 00810，块 3 = 00820（at_merge_queue.handle），块 6 = 00830，块 5 = 00840（如需要）。
-10. **SessionLost 的 kind → `AgentErrorKind`**（`agents.json` 的枚举不加值）：`crashed` → `node_lost`，`prepare_failed` → `agent_failed`，`node_lost` → `node_lost`，`quota` → `quota`。只有恢复失败、最终落 `failed` 时才写 error_kind；能续接的先进 interrupted 按 §4.1 处理。
+10. **SessionLost 的 kind → `AgentErrorKind`**（`agents.json` 的枚举不加值）：`crashed` → `node_lost`，`node_lost` → `node_lost`，`quota` → `quota`。只有恢复失败、最终落 `failed` 时才写 error_kind；能续接的先进 interrupted 按 §4.1 处理。
 
 ### 4.1 run 的中断恢复（续接实测结论）
 

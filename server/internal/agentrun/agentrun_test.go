@@ -15,7 +15,7 @@ import (
 
 func TestLostKind(t *testing.T) {
 	for kind, want := range map[string]protocol.AgentErrorKind{
-		"quota": protocol.AgentErrorKindQuota, "prepare_failed": protocol.AgentErrorKindAgentFailed,
+		"quota": protocol.AgentErrorKindQuota,
 		"crashed": protocol.AgentErrorKindNodeLost, "node_lost": protocol.AgentErrorKindNodeLost, "": protocol.AgentErrorKindNodeLost,
 	} {
 		if got := lostKind(kind); got != want {

@@ -547,8 +547,9 @@ func (r *router) textDelta(ctx context.Context, d *nodegw.TextDelta) {
 		"author": s.Name, "segment_id": d.SegmentID, "seq": d.Seq, "text": d.Text, "at": d.At})
 }
 
+// sessionError posts a fatal session error; one of a session the platform closed is no news.
 func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
-	if ev.Fatal == nil || !*ev.Fatal {
+	if ev.Fatal == nil || !*ev.Fatal || sc.Session.State == "closed" {
 		return nil
 	}
 	code := ""
