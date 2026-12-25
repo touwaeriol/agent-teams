@@ -10,7 +10,7 @@ defineProps<{ pid: string; overview: OverviewView }>();
 <template>
   <section class="flex flex-col gap-2 rounded-xl border bg-panel p-4">
     <h2 class="text-sm font-semibold">{{ $t("项目记忆") }}</h2>
-    <p class="text-[13px] leading-[22px] text-[#4A4843]">{{ $t("统筹和组长边做边记：MEMORY.md 是索引，每个新会话都会读到；细节在各个记忆文件里。") }}</p>
+    <p class="text-[13px] leading-[22px] text-muted-foreground">{{ $t("统筹和组长边做边记：MEMORY.md 是索引，每个新会话都会读到；细节在各个记忆文件里。") }}</p>
     <ul v-if="overview.memory.length > 0" class="flex flex-col gap-1 text-[13px] leading-[22px]">
       <li v-for="m in overview.memory" :key="m.name" class="flex gap-2">
         <span class="shrink-0 font-mono">{{ m.name }}</span>

@@ -1,17 +1,18 @@
 <script setup lang="ts">
 // The 项目 tab in the one-column layout (#107 design §2, §5): a search field, 已置顶 / 会话 / 其他项目 as grouped lists
-// in the stable project order (#88), then 最近讨论串 (the sidebar's list, t6), three rows until 查看全部 (#116). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
-// for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
-// NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
+// in the stable project order (#88) with milestone progress and current milestone, then 最近讨论串, three rows until 查看全部 (#116).
+// Pull to refresh; swipe a row to pin or archive it (with 撤销); long press for its menu (ActionSheet, with 项目设置),
+// or long press and move to reorder within its group (not while searching).
 import { useQueryClient } from "@tanstack/vue-query";
-import { Archive, ArchiveRestore, CodeXml, FolderPlus, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
+import { Archive, ArchiveRestore, CodeXml, FolderPlus, Pencil, Pin, PinOff, Search, Settings, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { useRouter } from "vue-router";
 import { usePrefetchProjects } from "@/api/prefetch";
 import { currentUserId, keys } from "@/api/queries";
 import type { ProjectView, ThreadView } from "@/api/views";
-import ThreadMark from "@/components/app/ThreadMark.vue";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import { isSession } from "@/components/app/session/session";
+import ThreadMark from "@/components/app/ThreadMark.vue";
 import ActionSheet, { type SheetAction } from "@/components/common/ActionSheet.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -26,17 +27,19 @@ import NewMenu from "@/components/shell/NewMenu.vue";
 import { useProjectActions, type ProjectPatch } from "@/components/shell/projectActions";
 import { saveProjectOrder } from "@/components/shell/projectOrder";
 import { sidebarThreads } from "@/components/shell/projects";
-import { recentThreads, visitedAt } from "@/lib/recentNav";
-import { threadMark } from "@/lib/threadList";
+import { projectMilestoneSummary } from "@/design/home/state";
 import { $t } from "@/i18n";
 import { useDragSort } from "@/lib/dragSort";
 import { usePlatform } from "@/lib/platform";
+import { recentThreads, visitedAt } from "@/lib/recentNav";
+import { threadMark } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
 import { cn, timeAgo } from "@/lib/utils";
 import { projectGroups, recentPreview } from "@/pages/projects";
 
 const props = defineProps<{ projects: ProjectView[] }>();
 const qc = useQueryClient();
+const router = useRouter();
 const android = usePlatform().platform === "android";
 const linkOf = useBoardLink();
 const prefetchOf = usePrefetchProjects();
@@ -81,18 +84,22 @@ const sorter = useDragSort({
 const menuActions = computed<SheetAction[]>(() => {
   const p = menuFor.value;
   if (!p) return [];
-  return [
+  const actions: SheetAction[] = [];
+  if (!isSession(p)) actions.push({ key: "settings", label: $t("项目设置"), icon: Settings });
+  actions.push(
     { key: "pin", label: p.pinned ? $t("取消置顶") : $t("置顶"), icon: p.pinned ? PinOff : Pin },
     { key: "rename", label: $t("重命名"), icon: Pencil },
     { key: "archive", label: p.archived ? $t("恢复") : $t("归档"), icon: p.archived ? ArchiveRestore : Archive },
     { key: "delete", label: $t("删除"), icon: Trash2, danger: true },
-  ];
+  );
+  return actions;
 });
 const target = ref<ProjectView | null>(null);
 const renaming = ref(false);
 const deleting = ref(false);
 const name = ref("");
 const MENU: Record<string, (p: ProjectView) => void> = {
+  settings: (p) => void router.push(`/projects/${p.id}/settings`),
   pin,
   archive,
   rename: (p) => ((target.value = p), (name.value = p.name), (renaming.value = true)),
@@ -102,6 +109,9 @@ const onMenu = (key: string) => menuFor.value && MENU[key]?.(menuFor.value);
 const rename = () => target.value && update.mutate({ id: target.value.id, body: { name: name.value.trim() } }, { onSuccess: () => (renaming.value = false) });
 
 const subtitle = (p: ProjectView) => [timeAgo(p.updated_at), p.archived ? $t("已归档") : null].filter(Boolean).join(" · ");
+const rowLink = (p: ProjectView) => (isSession(p) ? linkOf(p) : `/projects/${p.id}/overview`);
+const milestoneOf = (pid: string) => projectMilestoneSummary(pid);
+
 /** Where 新建 is on this platform: the NavBar's + (iOS) or the FAB (Android). */
 const emptyHint = computed(() =>
   android
@@ -126,9 +136,8 @@ const dragging = computed(() => sorter.dragging.value !== null);
       <div :data-drag-group="g.id">
         <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" :trailing="swipes(p)" :disabled="dragging" @action="(k) => SWIPE[k]?.(p)">
           <ListRow
-            :to="linkOf(p)"
+            :to="rowLink(p)"
             :title="p.name"
-            :subtitle="subtitle(p)"
             :dim="p.archived"
             :inset="68"
             :data-drag-id="p.id"
@@ -140,6 +149,23 @@ const dragging = computed(() => sorter.dragging.value !== null);
             <template #leading>
               <span v-if="isSession(p)" class="flex size-10 shrink-0 items-center justify-center at-icon-tile bg-raised text-muted-foreground"><CodeXml class="size-5" /></span>
               <ProjectIcon v-else :project="p" :size="40" />
+            </template>
+            <template #subtitle>
+              <span v-if="isSession(p) || p.archived">{{ subtitle(p) }}</span>
+              <span v-else-if="milestoneOf(p.id).segments.length > 0" class="mt-0.5 flex flex-col gap-1 whitespace-normal">
+                <span class="truncate text-[13px] leading-[17px] text-muted-foreground">{{ milestoneOf(p.id).line }}</span>
+                <span class="flex items-center gap-2">
+                  <span class="flex w-14 shrink-0 items-center gap-0.5" aria-hidden="true">
+                    <span
+                      v-for="(seg, idx) in milestoneOf(p.id).segments"
+                      :key="idx"
+                      :class="cn('h-[3px] flex-1 rounded-full', seg === 'done' ? 'bg-[#2E7D4F]' : seg === 'active' ? 'bg-[#2F6FDB]' : 'bg-border')"
+                    />
+                  </span>
+                  <span class="truncate text-xs leading-4 text-muted-foreground/80">{{ subtitle(p) }}</span>
+                </span>
+              </span>
+              <span v-else>{{ milestoneOf(p.id).line }} · {{ subtitle(p) }}</span>
             </template>
             <template v-if="p.waiting > 0" #trailing>
               <span class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C2570C] px-1.5 text-xs font-semibold text-white" :aria-label="$t('{n} 件等你处理', { n: p.waiting })">{{ p.waiting }}</span>
