@@ -68,9 +68,10 @@
     all("[data-width]").forEach(function (b) { b.setAttribute("aria-pressed", String(Number(b.dataset.width) === state.width)); });
     all("[data-dark]").forEach(function (b) { b.setAttribute("aria-pressed", String(Boolean(b.dataset.dark) === state.dark)); });
     $("tools").hidden = state.tab !== "app" && !phone.matches;
-    var known = PAGES.some(function (p) { return p[1] === state.path; });
+    var at = state.path.split("?")[0].replace(/\/settings$/, "/settings/general").replace(/(\/projects\/p1\/threads)\/.+$/, "$1/12");
+    var known = PAGES.some(function (p) { return p[1] === at; });
     jump.options[0].hidden = known;
-    jump.value = known ? state.path : "";
+    jump.value = known ? at : "";
     fit();
   }
   function menu(open) {

@@ -41,8 +41,9 @@ const { mounted, zIndex, layer, panel, close, onLeft } = useModalLayer(iosOpen);
 
 function pick(key: string) {
   if (props.actions.find((a) => a.key === key)?.danger) haptic("warning");
-  open.value = false;
+  // First the choice: the caller may forget what the sheet was about once it is closed.
   emit("select", key);
+  open.value = false;
 }
 </script>
 

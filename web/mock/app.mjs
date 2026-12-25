@@ -981,7 +981,7 @@ const routes = [
 
 // Reads the other pages make that have nothing special to show (they would answer 404 otherwise).
 const zero = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
-const reminders = { settings: { enabled: true, types: { question: true, approval: true, acceptance: true, ai_request: true }, dnd: { enabled: true, start: "23:00", end: "08:00", timezone: "Asia/Shanghai" }, muted_projects: [] }, push: { vapid_public_key: "", apns_configured: true } };
+const reminders = { settings: { enabled: true, types: { question: true, approval: true, acceptance: true, ai_request: true }, dnd: { enabled: true, start: "23:00", end: "08:00", timezone: "Asia/Shanghai" }, muted_projects: [] }, push: { vapid_public_key: "BDemo", apns_configured: true } };
 const notificationSettings = () => ({ ...reminders, unread_total: waitingCount() });
 const commandsBody = () => (state.commands ??= { commands: [], platform: ["stop", "compact", "model"] });
 const flowOut = (b) => ({ description: "", steps: [], edges: [], enabled_by_default: true, ...b, updated_at: now() });
@@ -992,7 +992,7 @@ function addFlow(b) {
 }
 const fixed = (path, body) => ["GET", path, (req, res) => json(res, 200, typeof body === "function" ? body() : body)];
 routes.push(
-  fixed(/^\/api\/workflows$/, () => ({ workflows: [...state.workflows].sort((x, y) => x.name.localeCompare(y.name, "zh-CN")) })),
+  fixed(/^\/api\/workflows$/, () => ({ workflows: state.workflows })),
   ["POST", /^\/api\/workflows$/, async (req, res) => json(res, 201, addFlow(await body(req)))],
   ["POST", /^\/api\/workflows\/batch$/, async (req, res) => json(res, 201, { workflows: ((await body(req)).workflows ?? []).map(addFlow) })],
   ["PUT", /^\/api\/workflows\/([^/]+)$/, async (req, res, [id]) => {

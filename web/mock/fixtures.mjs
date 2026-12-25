@@ -14,10 +14,10 @@ const delivery = {
 };
 
 const project = (id, name, extra = {}) => ({
-  repos: extra.repo ? [{ repo: extra.repo, branch: extra.branch ?? "main", git_connection_id: extra.git_connection_id ?? null }] : [], workflows_enabled: [], workflows_disabled: [],
+  repos: extra.repo ? [{ repo: extra.repo, branch: extra.branch ?? "main", git_connection_id: extra.git_connection_id ?? null }] : [], workflows_enabled: [], workflows_disabled: [], agent_runs_per_thread: 4,
   id, name, description: "", context: "", repo: null, branch: "main", git_connection_id: null, pinned: false, archived: false,
   work_mode: "worktree", auto_approve: false, merge_policy: "pr", delivery, waiting: 0,
-  icon: "", coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
+  icon: "", coordinator_pick: { agent: "claude", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
   threads_active: 0, created_at: ago(60 * 24 * 3), updated_at: ago(30), ...extra,
 });
 
@@ -175,11 +175,6 @@ const chain = (...ids) => ids.slice(1).map((to, i) => ({ from: ids[i], to, kind:
 const flow = (id, name, description, min, steps, edges) => ({ id, name, description, enabled_by_default: true, steps, edges, created_at: ago(60 * 24 * 20), updated_at: ago(min) });
 /** GET /api/workflows; taskFlow in src/design/plan.ts names them. */
 export const workflows = [
-  flow("wf_bugfix", "缺陷修复", "修一个已知的缺陷：先复现，再改，补上回归测试。", 60 * 24 * 2, [
-    flowStep("repro", "复现并定位", "dev", 0, 0, "写出能稳定复现的步骤或失败的测试，说明根因在哪一行。"),
-    flowStep("fix", "修复", "dev", 1, 0, "改根因，不绕过；改动尽量小。"),
-    flowStep("test", "回归测试", "qa", 2, 0, "先前失败的测试通过，再跑一遍相关的全部测试。", { kind: "review" }),
-  ], [...chain("repro", "fix", "test"), { from: "test", to: "fix", kind: "reject" }]),
   flow("wf_feature", "功能开发", "做一个新功能或较大的改动：先定方案，前后端并行，审查和测试都过了再交付。", 60 * 20, [
     flowStep("plan", "定方案", "lead", 0, 1, "写清目标、改哪些地方、接口怎么约定、怎么算做完。"),
     flowStep("back", "后端开发", "dev", 1, 0, "按约定的接口实现，带测试。"),
@@ -187,6 +182,11 @@ export const workflows = [
     flowStep("review", "审查", "review", 2, 1, "对照方案看改动，有问题退回。", { kind: "review" }),
     flowStep("test", "测试", "qa", 3, 1, "跑全量测试，走一遍主要流程。", { kind: "review" }),
   ], [{ from: "plan", to: "back", kind: "next" }, { from: "plan", to: "front", kind: "next" }, { from: "back", to: "review", kind: "next" }, { from: "front", to: "review", kind: "next" }, { from: "review", to: "test", kind: "next" }, { from: "review", to: "plan", kind: "reject" }]),
+  flow("wf_bugfix", "缺陷修复", "修一个已知的缺陷：先复现，再改，补上回归测试。", 60 * 24 * 2, [
+    flowStep("repro", "复现并定位", "dev", 0, 0, "写出能稳定复现的步骤或失败的测试，说明根因在哪一行。"),
+    flowStep("fix", "修复", "dev", 1, 0, "改根因，不绕过；改动尽量小。"),
+    flowStep("test", "回归测试", "qa", 2, 0, "先前失败的测试通过，再跑一遍相关的全部测试。", { kind: "review" }),
+  ], [...chain("repro", "fix", "test"), { from: "test", to: "fix", kind: "reject" }]),
   flow("wf_research", "调研排查", "弄清一个问题或比较几个选项：只读代码和资料，给出结论，不改代码。", 60 * 24 * 6, [
     flowStep("scope", "说清问题", "lead", 0, 0, "列出要回答的问题和判断标准。"),
     flowStep("look", "分头调查", "research", 1, 0, "每个结论写明依据。", { multi: { count: 2, agents: ["claude", "antigravity"] } }),
@@ -195,7 +195,7 @@ export const workflows = [
 ];
 
 const q = (id, thread_no, asker, kind, text, extra = {}) => ({
-  id, thread_no, asker, task_id: null, audience: "user", kind, text, options: [], detail: {}, blocking: true, answer: null, status: "open",
+  id, conversation_id: thread_no ? `t${thread_no}` : "c0", thread_no, asker, task_id: null, audience: "user", kind, text, options: [], detail: {}, blocking: true, answer: null, status: "open",
   decided_by: null, created_at: ago(5), answered_at: null, ...extra,
 });
 

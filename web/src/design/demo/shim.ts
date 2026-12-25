@@ -34,6 +34,15 @@ define(navigator, "languages", { value: ["zh-CN"] });
 define(document, "cookie", { get: () => "agent_teams_csrf=csrf-mock", set: () => {} });
 // No push in the demo: the settings page then says this browser cannot, instead of failing on a service worker.
 delete (window as { PushManager?: unknown }).PushManager;
+class QuietNotification extends EventTarget {
+  static permission = "granted";
+  static requestPermission = async () => "granted";
+  close() {}
+}
+define(window, "Notification", { value: QuietNotification });
+// Chromium's tab crashes when a view transition leaves a page with an embedded prototype inside these nested, scaled
+// frames; without it the incoming page slides in alone (lib/transitions.ts slideIn).
+define(Document.prototype, "startViewTransition", { value: undefined });
 define(globalThis, "Buffer", { value: NodeBuffer, writable: true });
 
 localStorage.setItem("locale", "zh-CN");
