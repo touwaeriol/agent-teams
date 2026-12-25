@@ -6,6 +6,8 @@
 // Inside a bundled client shell `initClientRuntime()` loads the saved server origin, Bearer
 // session token and short-lived media ticket from `window.agentTeamsHost` before Vue mounts.
 
+import "@/design/demo/env";
+
 export interface ClientAuth {
   token: string | null;
   ticket?: string | null;
@@ -104,6 +106,8 @@ export function apiUrl(path: string): string {
 
 /** Resolves a GET media/download URL and attaches `?ticket=` when running in Bearer mode. */
 export function mediaUrl(path: string): string {
+  const inPage = typeof window === "undefined" ? null : window.__DESIGN_MEDIA__?.(path);
+  if (inPage) return inPage;
   const base = apiUrl(path);
   if (!nativeMode || !mediaTok || !base) return base;
   const sep = base.includes("?") ? "&" : "?";

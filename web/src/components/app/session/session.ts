@@ -42,7 +42,7 @@ export function sessionText(text: string): string {
 // Per language: the words for lead / thread and their session counterparts (employee / session),
 // matching the translations in i18n/locales.
 const SESSION_WORDS: Partial<Record<Locale, [RegExp, string][]>> = {
-  "zh-CN": [[/组长/g, "员工"], [/讨论串/g, "会话"]],
+  "zh-CN": [[/组长/g, "员工"], [/讨论串|(?<!定时|后台|小)任务/g, "会话"]],
   en: [[/\blead\b/g, "employee"], [/\bLead\b/g, "Employee"], [/\bthreads\b/g, "sessions"], [/\bThreads\b/g, "Sessions"], [/\bthread\b/g, "session"], [/\bThread\b/g, "Session"]],
   ko: [[/리더/g, "직원"], [/스레드/g, "세션"]],
   ja: [[/リーダー/g, "スタッフ"], [/スレッド/g, "セッション"]],

@@ -15,6 +15,8 @@ import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
 
+// 观察员 (#175): the page comes with the home page's work; until it is there its address says so.
+const observer = Object.values(import.meta.glob("./design/home/ObserverPage.vue"))[0] ?? (() => import("@/design/demo/Unchanged.vue"));
 // The project board (Main, with a thread or the settings over it): one component for all its addresses, so moving
 // between them reuses the mounted board (vue-router keeps the instance when the matched component is the same).
 const board = () => import("@/pages/ThreadRoute.vue");
@@ -30,6 +32,7 @@ export const projectRoutes: RouteRecordRaw[] = [
   { path: "/projects/new", component: () => import("@/pages/NewProject.vue") },
   { path: "/projects/:pid", component: board, meta: chat },
   { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue") },
+  { path: "/projects/:pid/observer", component: observer },
   { path: "/projects/:pid/threads/:no", component: board, meta: chat },
   { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue"), meta: chat },
   { path: "/projects/:pid/threads/:no/:tab", component: board, meta: chat },

@@ -4,6 +4,7 @@
 // labels in plain .ts files) are always in the current language.
 import { createI18n } from "vue-i18n";
 import zhCN from "./locales/zh-CN.json";
+import { newWords } from "./words";
 
 export const LOCALES = ["zh-CN", "en", "ko", "ja"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -61,12 +62,16 @@ function storeChoice(choice: string) {
 /** The language for a choice: the chosen one, or the browser's. */
 export const resolveLocale = (choice: string): Locale => (isLocale(choice) ? choice : detectLocale());
 
+const zhMessages = Object.fromEntries(Object.entries(zhCN).map(([k, v]) => [k, newWords(v)])) as Messages;
+
 const i18n = createI18n({
   legacy: false,
   locale: "zh-CN",
   fallbackLocale: "zh-CN",
-  messages: { "zh-CN": zhCN } as Record<Locale, Messages>,
+  messages: { "zh-CN": zhMessages } as Record<Locale, Messages>,
   missingWarn: false,
+  // A text not in the language files yet is its own message, placeholders and all.
+  fallbackFormat: true,
   fallbackWarn: false,
   // Messages are plain text rendered with {{ }} / text bindings (escaped), never v-html; "<container name>" is not HTML.
   warnHtmlMessage: false,
@@ -101,7 +106,7 @@ export function serverText(m: ServerText | null | undefined, fallback = ""): str
   const params: Record<string, string> = { ...(m.params ?? {}) };
   for (const [k, inner] of Object.entries(m.nested ?? {})) params[k] = serverText(inner, params[k] ?? "");
   if (i18n.global.te(m.key, "zh-CN")) return $t(m.key as keyof Messages, params);
-  return Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), m.key);
+  return newWords(Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), m.key));
 }
 
 /** The current language. */
