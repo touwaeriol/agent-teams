@@ -250,7 +250,7 @@ function cancel() {
               <CardTitle>项目默认交付方式</CardTitle>
               <p class="text-[13px] text-muted-foreground">流程图里写了交付方式的按流程图；没选流程或流程图写着“跟随项目默认”时用这里。</p>
             </div>
-            <div class="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="项目默认交付方式">
+            <div class="grid gap-2 lg:grid-cols-3" role="radiogroup" aria-label="项目默认交付方式">
               <button
                 v-for="m in MERGE_POLICY_CHOICES"
                 :key="m.value"

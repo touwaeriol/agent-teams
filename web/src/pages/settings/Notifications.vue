@@ -118,16 +118,14 @@ const webNoVapid = computed(() => kind === "web" && mineView.value && !mineView.
       <template v-else>
         <!-- 1. 马上推 -->
         <Card class="gap-3">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-col gap-0.5">
-              <CardTitle>马上推</CardTitle>
-              <span class="text-xs text-muted-foreground">需要你拍板或重要进展，立即发系统通知；右侧是接收系统通知总开关。</span>
-            </div>
-            <label class="flex items-center gap-2 text-[13px]">
-              <span class="text-muted-foreground">{{ $t("接收系统通知") }}</span>
+          <div class="flex items-center justify-between gap-3">
+            <CardTitle>马上推</CardTitle>
+            <label class="flex shrink-0 items-center gap-2 text-[13px]">
+              <span class="text-xs text-muted-foreground">{{ $t("接收系统通知") }}</span>
               <el-switch v-model="form.enabled" :aria-label="$t('接收系统通知')" data-notify-enabled @change="persist" />
             </label>
           </div>
+          <p class="-mt-1.5 text-[13px] text-muted-foreground">需要你拍板或重要进展，立即发系统通知；右上角是接收系统通知总开关。</p>
 
           <div v-for="t in types" :key="t.key" class="flex items-center gap-3 rounded-lg bg-background px-3 py-2.5 text-[13px]">
             <span class="min-w-0 flex-1">
@@ -279,7 +277,6 @@ const webNoVapid = computed(() => kind === "web" && mineView.value && !mineView.
             <span class="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
               安卓客户端暂不支持系统推送；打开 App 时可在收件箱和项目首页看到所有待处理事项。
             </span>
-            <span class="shrink-0 text-xs text-muted-foreground">暂不支持系统推送</span>
           </div>
         </Card>
       </template>

@@ -36,7 +36,7 @@ const adding = ref(false);
         <el-button v-if="canAdd" size="small" text :aria-expanded="adding" @click="adding = !adding"><Plus />{{ $t("添加") }}</el-button>
       </span>
     </div>
-    <ol v-if="draft.length > 0" class="flex flex-col divide-y border-t">
+    <ol v-if="draft.length > 0" class="flex flex-col divide-y border-t [&_li]:max-sm:flex-wrap [&_li>span:nth-child(2)]:max-sm:basis-[calc(100%-2.5rem)]">
       <RepoRow
         v-for="(r, i) in draft"
         :key="r.repo"

@@ -151,7 +151,7 @@ const close = (o: boolean) => !o && emit("close");
         </template>
       </nav>
 
-      <div class="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-8 pt-4 [overflow-wrap:anywhere]">
+      <div data-settings-content class="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-8 pt-4 [overflow-wrap:anywhere]">
         <EnvironmentSection v-if="section === 'environment'" :project="project" />
         <DeliverySection v-else-if="section === 'delivery'" :project="project" />
         <NotifySection v-else-if="section === 'notifications'" :project="project" />

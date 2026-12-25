@@ -261,7 +261,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             </div>
             <p class="text-[13px] text-muted-foreground">开：所有项目自动启用这个流程。关：项目不会自动带上，要到“项目设置 → 流程和交付”里手动开启。</p>
           </div>
-          <div class="grid gap-3 sm:grid-cols-[minmax(0,280px)_minmax(0,1fr)] sm:items-end">
+          <div class="grid gap-3 xl:grid-cols-[minmax(0,260px)_minmax(0,1fr)] xl:items-end">
             <Field v-slot="{ id }" :label="$t('流程名称')">
               <el-input :id="id" :model-value="current.draft.name" maxlength="40" @update:model-value="(v: string) => edit({ ...current!.draft, name: v })" />
             </Field>

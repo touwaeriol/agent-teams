@@ -147,6 +147,9 @@ const flowEdges = computed<Edge[]>(() => {
       markerEnd: { type: MarkerType.ArrowClosed, color },
       style: { stroke: color, strokeWidth: on ? 2.6 : 1.6, ...(reject ? { strokeDasharray: "6 4" } : {}) },
       labelStyle: { fill: color, fontSize: "12px" },
+      labelBgStyle: { fill: "hsl(var(--panel))", fillOpacity: 0.92 },
+      labelBgPadding: [6, 3],
+      labelBgBorderRadius: 4,
     };
   });
   const endArrows: Edge[] = terminalStepIds(steps.value, edges.value).map((from) => ({
@@ -165,6 +168,10 @@ const flowEdges = computed<Edge[]>(() => {
 const isDeliverySelected = computed(() => selected.value?.kind === "delivery");
 const step = computed(() => (selected.value?.kind === "step" ? steps.value.find((s) => s.id === (selected.value as { id: string }).id) : undefined));
 const edge = computed(() => (selected.value?.kind === "edge" ? edges.value.find((e) => edgeKey(e) === (selected.value as { key: string }).key) : undefined));
+const hasInspector = computed(() => Boolean(isDeliverySelected.value || step.value || edge.value));
+watch(hasInspector, () => {
+  setTimeout(fit, 40);
+});
 
 function put(patch: Partial<FlowDraft>) {
   emit("update:modelValue", { ...props.modelValue, ...patch });
@@ -255,63 +262,67 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
 </script>
 
 <template>
-  <div class="relative h-[max(560px,calc(100vh-340px))] supports-[height:100dvh]:h-[max(560px,calc(100dvh-340px))] overflow-hidden rounded-xl border bg-background">
-    <div class="absolute inset-x-3 top-3 z-10 flex flex-wrap items-center gap-2">
-      <el-button size="small" @click="addStep"><Plus class="mr-1 size-3.5" />{{ $t("添加步骤") }}</el-button>
-      <el-button size="small" @click="tidy"><Wand2 class="mr-1 size-3.5" />{{ $t("自动排列") }}</el-button>
-      <el-radio-group :model-value="dir" size="small" :aria-label="$t('布局方向')" @update:model-value="(v) => turn(v as FlowDirection)">
-        <el-radio-button value="LR">{{ $t("横向") }}</el-radio-button>
-        <el-radio-button value="TB">{{ $t("纵向") }}</el-radio-button>
-      </el-radio-group>
-      <el-button size="small" @click="fit"><Maximize class="mr-1 size-3.5" />{{ $t("适配视图") }}</el-button>
-      <el-button size="small" @click="picking = true"><Users class="mr-1 size-3.5" />{{ $t("插入多人会审") }}</el-button>
-      <el-popover trigger="click" placement="bottom-start" :width="340">
-        <template #reference>
-          <el-button size="small" text><CircleHelp class="mr-1 size-3.5" />{{ $t("怎么画") }}</el-button>
-        </template>
-        <div class="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
-          <span>{{ $t("点“添加步骤”加一个方框，给它选类型，岗位可以不指定。") }}</span>
-          <span>{{ $t("从方框的出口圆点（横向在右边，纵向在下边）拖到另一个方框，就连上一条“然后”的箭头；点箭头可以改成“不通过退回”。") }}</span>
-          <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步时，方框旁的汇合徽标说明它要等哪些，悬停可看各种情况。") }}</span>
-          <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
-          <span>每个流程最后固定有一个“交付”步骤，点它可设置任务做完后怎么交付（由平台执行，不能删除）。</span>
+  <div data-flow-editor class="flex flex-col overflow-hidden rounded-xl border bg-background xl:h-[max(540px,calc(100dvh-340px))] xl:flex-row">
+    <div class="flex w-full shrink-0 flex-col xl:relative xl:h-full xl:min-w-0 xl:flex-1">
+      <div class="flex flex-wrap items-center gap-1.5 border-b bg-panel/70 px-3 py-2 sm:gap-2 xl:absolute xl:inset-x-3 xl:top-3 xl:z-10 xl:border-b-0 xl:bg-transparent xl:p-0">
+        <el-button size="small" @click="addStep"><Plus class="mr-1 size-3.5" />{{ $t("添加步骤") }}</el-button>
+        <el-button size="small" @click="tidy"><Wand2 class="mr-1 size-3.5" />{{ $t("自动排列") }}</el-button>
+        <el-radio-group :model-value="dir" size="small" :aria-label="$t('布局方向')" @update:model-value="(v) => turn(v as FlowDirection)">
+          <el-radio-button value="LR">{{ $t("横向") }}</el-radio-button>
+          <el-radio-button value="TB">{{ $t("纵向") }}</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" @click="fit"><Maximize class="mr-1 size-3.5" />{{ $t("适配视图") }}</el-button>
+        <el-button size="small" @click="picking = true"><Users class="mr-1 size-3.5" />{{ $t("插入多人会审") }}</el-button>
+        <el-popover trigger="click" placement="bottom-start" :width="340">
+          <template #reference>
+            <el-button size="small" text><CircleHelp class="mr-1 size-3.5" />{{ $t("怎么画") }}</el-button>
+          </template>
+          <div class="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
+            <span>{{ $t("点“添加步骤”加一个方框，给它选类型，岗位可以不指定。") }}</span>
+            <span>{{ $t("从方框的出口圆点（横向在右边，纵向在下边）拖到另一个方框，就连上一条“然后”的箭头；点箭头可以改成“不通过退回”。") }}</span>
+            <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步时，方框旁的汇合徽标说明它要等哪些，悬停可看各种情况。") }}</span>
+            <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
+            <span>每个流程最后固定有一个“交付”步骤，点它可设置任务做完后怎么交付（由平台执行，不能删除）。</span>
+          </div>
+        </el-popover>
+        <div class="ml-auto hidden items-center gap-1 rounded-lg border bg-panel/90 px-2 py-1 text-[11px] backdrop-blur 2xl:flex" aria-label="步骤类型图例">
+          <span v-for="k in STEP_KINDS" :key="k.value" :class="cn('rounded px-1.5 leading-[18px]', STEP_TONE[k.value])">{{ k.label }}</span>
+          <button
+            type="button"
+            :class="cn('rounded px-1.5 font-medium leading-[18px] transition-opacity hover:opacity-80', STEP_TONE.delivery, isDeliverySelected && 'ring-1 ring-teal-600')"
+            @click="selected = { kind: 'delivery' }"
+          >
+            交付：{{ deliveryText }}
+          </button>
         </div>
-      </el-popover>
-      <div class="ml-auto hidden items-center gap-1 rounded-lg border bg-panel/90 px-2 py-1 text-[11px] backdrop-blur sm:flex" aria-label="步骤类型图例">
-        <span v-for="k in STEP_KINDS" :key="k.value" :class="cn('rounded px-1.5 leading-[18px]', STEP_TONE[k.value])">{{ k.label }}</span>
-        <button
-          type="button"
-          :class="cn('rounded px-1.5 font-medium leading-[18px] transition-opacity hover:opacity-80', STEP_TONE.delivery, isDeliverySelected && 'ring-1 ring-teal-600')"
-          @click="selected = { kind: 'delivery' }"
+      </div>
+
+      <div class="relative h-[280px] w-full sm:h-[340px] xl:h-full">
+        <VueFlow
+          :id="flowId"
+          :nodes="nodes"
+          :edges="flowEdges"
+          :min-zoom="0.2"
+          :max-zoom="1.6"
+          :delete-key-code="null"
+          @nodes-initialized="fit"
+          @connect="onConnect"
+          @node-drag-stop="onDragStop"
+          @node-click="(e) => onNodeClick(e.node.id)"
+          @edge-click="(e) => onEdgeClick(e.edge.id)"
+          @pane-click="selected = null"
         >
-          交付：{{ deliveryText }}
-        </button>
+          <template #node-step="p"><StepNode :data="p.data" :selected="p.selected" /></template>
+          <Background :gap="18" />
+          <Controls :show-interactive="false" :show-fit-view="false" position="bottom-left" />
+        </VueFlow>
       </div>
     </div>
 
-    <VueFlow
-      :id="flowId"
-      :nodes="nodes"
-      :edges="flowEdges"
-      :min-zoom="0.2"
-      :max-zoom="1.6"
-      :delete-key-code="null"
-      @nodes-initialized="fit"
-      @connect="onConnect"
-      @node-drag-stop="onDragStop"
-      @node-click="(e) => onNodeClick(e.node.id)"
-      @edge-click="(e) => onEdgeClick(e.edge.id)"
-      @pane-click="selected = null"
-    >
-      <template #node-step="p"><StepNode :data="p.data" :selected="p.selected" /></template>
-      <Background :gap="18" />
-      <Controls :show-interactive="false" :show-fit-view="false" position="bottom-left" />
-    </VueFlow>
-
     <aside
-      v-if="isDeliverySelected || step || edge"
+      v-if="hasInspector"
       data-flow-inspector
-      class="scroll-thin absolute inset-y-3 right-3 z-20 flex w-[min(324px,calc(100%-1.5rem))] flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-y-contain rounded-xl border bg-panel p-4 shadow-lg"
+      class="scroll-thin flex w-full shrink-0 flex-col gap-3 border-t bg-panel p-4 xl:h-full xl:w-[332px] xl:overflow-y-auto xl:overflow-x-hidden xl:overscroll-y-contain xl:border-l xl:border-t-0"
     >
       <template v-if="isDeliverySelected">
         <div class="flex items-center justify-between gap-2">
