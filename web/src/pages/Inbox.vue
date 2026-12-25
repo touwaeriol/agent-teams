@@ -12,6 +12,7 @@ import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import EnableNotificationsButton from "@/components/app/notifications/EnableNotificationsButton.vue";
 import ActivityFeed from "@/design/work/ActivityFeed.vue";
 import { conversationOf, provideAnswered } from "@/design/work/waiting";
+import { useMergeWatch } from "@/design/work/useMergeWatch";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
@@ -39,6 +40,7 @@ const tabs = computed<{ id: InboxTab; label: string }[]>(() => [
   { id: "activity", label: "动态" },
 ]);
 provideAnswered();
+useMergeWatch(() => items.value);
 const mode = useNavMode();
 const qc = useQueryClient();
 /** Pull to refresh: the project list (counts) and every project's waiting items. */

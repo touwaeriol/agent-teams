@@ -154,7 +154,7 @@ export function demoThread(t: ThreadView, state: unknown): ThreadView {
     failed: { status: "failed", summary: "前端依赖和现有构建冲突，重试两次都没通过。", ...steps("failed") },
     stalled: { status: "running", stalled_at: new Date().toISOString() },
     review: { status: "review", merge_policy: "manual", ...pr, pr_state: "open", summary: "提问和权限请求都能在网页上直接点了。检查 248 项全部通过。", ...steps("done") },
-    merge_failed: { status: "review", merge_policy: "manual", ...pr, pr_state: "open", merge_error: "和主分支有冲突：web/src/cards.tsx", ...steps("done") },
+    merge_failed: { status: "review", merge_policy: "manual", ...pr, pr_state: "open", merge_error: "和主分支有冲突：web/src/cards.tsx", summary: "提问和权限请求都能在网页上直接点了。", ...steps("done") },
     paused: { status: "paused", pause_reason: "user" },
     archived: { status: "archived", summary: "网页卡片已上线，剩下的联调并到了别的任务。" },
     queued: { status: "queued", queue_position: 2, main_tasks: [], counts: { ...base.counts, main_total: 0, main_done: 0 } },

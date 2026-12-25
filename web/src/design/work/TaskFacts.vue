@@ -35,12 +35,12 @@ const ROW = "grid grid-cols-[52px_minmax(0,1fr)] gap-x-3 text-sm leading-6";
 
 <template>
   <dl class="flex flex-col gap-2" data-task-facts :data-phase="state.phase">
-    <div :class="ROW">
+    <div :class="[ROW, 'items-center']">
       <dt class="text-muted-foreground">状态</dt>
       <dd class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <TaskPill :state="state" />
         <span class="text-xs text-muted-foreground">{{ timeAgo(thread.last_activity_at ?? thread.updated_at) }}更新</span>
-        <el-button v-if="state.action" size="small" class="!ml-0" :loading="resume.isPending.value" :disabled="life.pending.value" data-task-action @click="ACT[state.action.id]()">{{ state.action.label }}</el-button>
+        <el-button v-if="state.action" size="small" class="!-my-1 !ml-0 !h-7" :loading="resume.isPending.value" :disabled="life.pending.value" data-task-action @click="ACT[state.action.id]()">{{ state.action.label }}</el-button>
       </dd>
     </div>
     <div v-if="goal" :class="ROW">

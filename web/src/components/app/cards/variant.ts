@@ -6,17 +6,17 @@ import type { QuestionView } from "@/api/views";
 export type CardVariant = "soft" | "plain" | "mobile";
 
 /** A light warm tint over the panel colour (opaque, so it reads the same on every ground, light and dark). */
-const TINT = "bg-panel [background-image:linear-gradient(hsl(var(--warn)/0.05),hsl(var(--warn)/0.05))]";
+const TINT = "bg-panel [background-image:linear-gradient(hsl(var(--brand)/0.06),hsl(var(--brand)/0.06))]";
 
 export const FRAME: Record<CardVariant, string> = {
-  soft: `border-warn/35 ${TINT} px-3.5 py-3`,
-  plain: "border-warn/35 bg-panel px-4 py-3.5",
-  mobile: `border-warn/35 ${TINT} p-3`,
+  soft: `border-brand/35 ${TINT} px-3.5 py-3`,
+  plain: "border-brand/35 bg-panel px-4 py-3.5",
+  mobile: `border-brand/35 ${TINT} p-3`,
 };
 
 export const CODE: Record<CardVariant, string> = {
-  soft: "bg-panel border border-warn/20",
-  plain: "bg-warn/[0.06] border border-warn/20",
+  soft: "bg-panel border border-brand/20",
+  plain: "bg-warn/[0.06] border border-brand/20",
   mobile: "bg-panel",
 };
 

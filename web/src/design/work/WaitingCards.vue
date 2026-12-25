@@ -57,7 +57,8 @@ const toggle = (key: string) => (opened.value = opened.value === key ? null : ke
         <button type="button" class="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-raised/50" :aria-expanded="opened === i.key" data-waiting-row @click="toggle(i.key)">
           <component :is="ICON[i.kind][0]" :class="['size-[18px] shrink-0', ICON[i.kind][1]]" :stroke-width="1.8" aria-hidden="true" />
           <span class="min-w-0 flex-1">
-            <span :class="['block text-sm font-medium leading-5', opened === i.key ? '' : 'truncate']">{{ i.title }}</span>
+            <!-- Opened, the card below says the question itself; the row only keeps where it comes from. -->
+            <span v-if="opened !== i.key" class="block truncate text-sm font-medium leading-5">{{ i.title }}</span>
             <span class="block truncate text-xs leading-5 text-muted-foreground"><span :class="ICON[i.kind][1]">{{ i.what }}</span> · {{ titleOf(i.no) }} · {{ timeAgo(i.at) }}</span>
           </span>
           <ChevronDown :class="['size-4 shrink-0 text-muted-foreground transition-transform', opened === i.key || '-rotate-90']" :stroke-width="1.8" aria-hidden="true" />

@@ -35,7 +35,7 @@ export function reviewItem(t: ThreadView): WaitingItem {
 export function useWaitingItems(pid: MaybeRefOrGetter<string>) {
   const waiting = useWaiting(() => toValue(pid));
   const threads = useThreads(() => toValue(pid));
-  const list = computed(() => threads.data.value ?? []);
+  const list = computed<ThreadView[]>(() => (Array.isArray(threads.data.value) ? threads.data.value : []));
   const items = computed<WaitingItem[]>(() => {
     const questions = (waiting.data.value?.questions ?? []).filter((q) => q.audience === "user" && q.status === "open");
     const live = new Map(list.value.map((t) => [t.id, t]));

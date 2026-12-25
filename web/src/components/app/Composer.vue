@@ -127,7 +127,7 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <form v-if="variant === 'inline'" :class="cn('relative flex flex-col gap-2 rounded-xl border border-[#E2DFD8] bg-panel py-1.5 pr-1.5', assist.enabled.value || attachments ? 'pl-1.5' : 'pl-3', ring, props.class)" v-on="drop" @submit.prevent="send">
+  <form v-if="variant === 'inline'" :class="cn('relative flex flex-col gap-2 rounded-xl border border-input bg-panel py-1.5 pr-1.5', assist.enabled.value || attachments ? 'pl-1.5' : 'pl-3', ring, props.class)" v-on="drop" @submit.prevent="send">
     <AssistPopup v-if="assist.enabled.value" :assist="assist" />
     <CommandPanel v-if="assist.panel.value && props.assist" :assist="assist" :panel="assist.panel.value" :pid="props.assist.pid" :cid="props.assist.cid" class="!mx-0 !mt-1.5 mr-1.5" />
     <AttachmentStrip v-if="attachments" :a="attachments" class="pl-1.5 pt-1" />
@@ -154,7 +154,7 @@ function onKey(e: KeyboardEvent) {
       <SendButton :label="label" :busy="uploading" :disabled="empty" :size="30" />
     </span>
   </form>
-  <form v-else :class="cn('relative rounded-2xl border border-[#E2DFD8] bg-panel shadow-[0_2px_12px_-4px_rgba(0,0,0,0.08)]', ring, props.class)" v-on="drop" @submit.prevent="send">
+  <form v-else :class="cn('relative rounded-2xl border border-input bg-panel shadow-[0_2px_12px_-4px_rgba(0,0,0,0.08)]', ring, props.class)" v-on="drop" @submit.prevent="send">
     <AssistPopup v-if="assist.enabled.value" :assist="assist" />
     <CommandPanel v-if="assist.panel.value && props.assist" :assist="assist" :panel="assist.panel.value" :pid="props.assist.pid" :cid="props.assist.cid" />
     <AttachmentStrip v-if="attachments" :a="attachments" class="px-4 pt-3" />

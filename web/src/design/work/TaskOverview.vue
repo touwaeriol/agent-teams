@@ -35,7 +35,7 @@ const planning = computed(() => ["queued", "running", "waiting", "paused"].inclu
       <section v-if="thread.main_tasks.length || progress || planning" class="flex flex-col gap-2" data-task-steps>
         <h2 class="flex items-baseline gap-2 text-[13px] font-medium text-muted-foreground">步骤<span v-if="progress" class="text-xs font-normal tabular-nums">{{ progress.label }}</span></h2>
         <PlanChecklist v-if="thread.main_tasks.length" v-model:show-all="showAll" :steps="thread.main_tasks" :collapsible="false" />
-        <p v-else class="rounded-xl border bg-panel px-3.5 py-3 text-[13px] text-muted-foreground">{{ progress ? `完成 ${progress.label} 步` : "组长读完任务后会把步骤列在这里" }}</p>
+        <p v-else class="rounded-xl border bg-panel px-3.5 py-3 text-[13px] text-muted-foreground">{{ progress ? "这个任务没有留下步骤明细" : "组长读完任务后会把步骤列在这里" }}</p>
       </section>
       <TaskResults :pid="pid" :thread="thread" @all="emit('view', 'deliverables')" />
       <TaskRuns :pid="pid" :thread="thread" @view="(v) => emit('view', v)" />
