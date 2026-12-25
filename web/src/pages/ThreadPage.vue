@@ -47,12 +47,12 @@ onDeactivated(() => {
 const { thread, isLoading } = useThreadByNo(pid, no);
 const wide = useIsWide();
 const home = () => void router.push(`/projects/${pid.value}`);
-/** ‹ goes back only when the previous entry is this project's board/list, else replaces with the thread list. */
+/** ‹ goes back only when the previous entry is this project's board/list or its 首页, else replaces with the thread list. */
 const toList = () =>
   goBackIf(
     router,
     wide.value ? `/projects/${pid.value}` : `/projects/${pid.value}?sheet=threads`,
-    (back) => back.path === `/projects/${pid.value}`,
+    (back) => [`/projects/${pid.value}`, `/projects/${pid.value}/overview`].includes(back.path),
   );
 const threads = useThreads(pid);
 const waiting = useWaiting(pid);

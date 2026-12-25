@@ -70,7 +70,7 @@ section { position: absolute; inset: 0; overflow: auto; }
 
 /* A comparison picture, opened large. */
 .pair img { cursor: zoom-in; }
-#zoom { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: rgb(12 13 19 / .94); color: #fff; }
+#zoom { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: #0c0d13; color: #fff; }
 #zoom .top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
 #zoom .top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #zoom .seg { background: rgb(255 255 255 / .14); }
