@@ -1,23 +1,28 @@
 <script setup lang="ts">
-// One thread, chat only (like Claude Code's thread panel): the capsule header, the
-// conversation between you and the lead — question cards (answered ones collapsed to your
-// choice), the lead's checklist, plans, published files and the acceptance card sit where they
-// happened — and the message box (the wake-ups waiting to fire are the header's timer pill). 子代理 / 交付物 / 成员 open in a dialog over the chat; the sub-agents pill (header, or above the message box on phones) counts the running runs.
-import { computed, provide, ref, watch } from "vue";
+// One thread (任务), progress first: the header, then TaskOverview (status, goal, blocker, delivery, waiting cards,
+// steps, deliverables, runs) with 和组长直接说 folded at the bottom. Unfolded (remembered, design/work/chatOpen.ts) the
+// chat with the lead takes the page and the progress shrinks to a few lines on top (TaskBrief). 子代理 / 交付物 / 成员
+// open in a dialog over either.
+import { computed, nextTick, provide, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
+import { useChatOpen } from "@/design/work/chatOpen";
+import { demoThread } from "@/design/work/task";
+import TaskBrief from "@/design/work/TaskBrief.vue";
+import TaskChatBar from "@/design/work/TaskChatBar.vue";
+import TaskOverview from "@/design/work/TaskOverview.vue";
 import { useSubtreeActive } from "@/lib/active";
-import { usePane } from "@/lib/layout";
+import { questionAnchor, reveal } from "@/lib/jump";
+import { matches } from "@/lib/media";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { leadOf } from "@/lib/present";
 import { cn } from "@/lib/utils";
 import { OPEN_AGENT } from "../agents/agents";
 import ChatViewport from "../outline/ChatViewport.vue";
 import ComposerTop from "../outline/ComposerTop.vue";
-import { planOpenKey, planOpenOf, planOpenValue } from "../plan/fold";
-import PlanChecklist from "../plan/PlanChecklist.vue";
 import type { ThreadViewId } from "../threadMenu";
 import ThreadViewDialog from "../threadviews/ThreadViewDialog.vue";
 import DetailHeader from "./DetailHeader.vue";
@@ -65,18 +70,14 @@ watch(
   { immediate: true },
 );
 
-// The plan card above the message box: folded or not is remembered per thread; without a choice
-// phones start folded and wider windows open (fold.ts).
-const pane = usePane();
-const planStored = ref<string | null>(null);
-const planOpen = computed(() => planOpenOf(planStored.value, pane.value.pane === "compact"));
 // Long plans show 7 steps; 查看更多 (show all) is remembered per thread too (off by default).
+const planOpen = ref(false);
 const planAllKey = (tid: string) => `at:plan-all:${tid}`;
 const planAll = ref(false);
 watch(
   () => props.thread.id,
   (tid) => {
-    planStored.value = readLocal(planOpenKey(tid));
+    planOpen.value = false;
     planAll.value = readLocal(planAllKey(tid)) === "1";
   },
   { immediate: true },
@@ -85,24 +86,54 @@ function setPlanAll(all: boolean) {
   planAll.value = all;
   writeLocal(planAllKey(props.thread.id), all ? "1" : null);
 }
-function setPlanOpen(open: boolean) {
-  planStored.value = planOpenValue(open);
-  writeLocal(planOpenKey(props.thread.id), planStored.value);
+
+// ?state=… (design demo) shows this thread as done, failed, stalled, waiting for acceptance, paused, archived…
+const route = useRoute();
+const router = useRouter();
+const task = computed(() => demoThread(props.thread, route.query.state));
+const renaming = ref(false);
+const chat = useChatOpen(() => props.thread.id, () => active.value && Number(route.params.no) === props.thread.no);
+function openChat() {
+  chat.set(true);
+  // Straight to typing with a mouse; on touch screens the keyboard would cover the chat just opened.
+  if (matches("(hover: hover) and (pointer: fine)")) void nextTick(() => document.querySelector<HTMLElement>(`#lead-${CSS.escape(props.thread.id)}`)?.focus());
 }
+// ?card=<id> with the chat folded: the card is in the overview. One that is not (answered, gone) is the chat's to explain.
+watch(
+  () => [active.value, chat.open.value, route.query.card, Number(route.params.no) === props.thread.no] as const,
+  async ([on, open, card, mine]) => {
+    if (!on || !mine || open || typeof card !== "string") return;
+    for (let i = 0; i < 20 && route.query.card === card; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      const el = document.getElementById(questionAnchor(card));
+      if (!el) continue;
+      const query = { ...route.query };
+      delete query.card;
+      await router.replace({ query });
+      return void reveal(el);
+    }
+    if (route.query.card === card) chat.set(true, false);
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
-  <DetailHeader :thread="thread" :compact="layout !== 'page'" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
-  <SubthreadStrip :pid="pid" :thread="thread" />
-  <ChatViewport :cid="thread.id" :lead="leadOf(thread)?.name">
-    <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'page-sm:px-6 page-sm:pt-8')">
-      <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
-    </div>
-  </ChatViewport>
-  <div v-if="thread.main_tasks.length" :class="cn('hide-on-short-keyboard at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" data-plan-dock>
-    <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
-  </div>
-  <ComposerTop :cid="thread.id" :wakeups="wakeups" :agents="agents" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
-  <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 page-sm:px-6 page-sm:pb-5' : 'px-4 pb-4')" />
-  <ThreadViewDialog :pid="pid" :thread="thread" :view="view" :focus-agent="focusAgent" @view="(v) => emit('view', v)" @focused="focusAgent = null" />
+  <DetailHeader v-model:renaming="renaming" :thread="task" :compact="layout !== 'page'" :short="!chat.open.value" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" @outline="chat.open.value || chat.set(true, false)" />
+  <SubthreadStrip :pid="pid" :thread="task" />
+  <template v-if="!chat.open.value">
+    <TaskOverview v-model:renaming="renaming" :show-all="planAll" :pid="pid" :thread="task" :page="layout === 'page'" @update:show-all="setPlanAll" @view="(v) => emit('view', v)" @chat="openChat" />
+    <TaskChatBar :thread="task" :page="layout === 'page'" @open="openChat" />
+  </template>
+  <template v-else>
+    <TaskBrief v-model:renaming="renaming" v-model:open="planOpen" :show-all="planAll" :thread="task" :page="layout === 'page'" @update:show-all="setPlanAll" @progress="chat.set(false)" />
+    <ChatViewport :cid="thread.id" :lead="leadOf(thread)?.name">
+      <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'page-sm:px-6 page-sm:pt-8')">
+        <ThreadChat :pid="pid" :thread="task" :compact="layout !== 'page'" />
+      </div>
+    </ChatViewport>
+    <ComposerTop :cid="thread.id" :wakeups="wakeups" :agents="agents" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
+    <LeadComposer :pid="pid" :thread="task" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 page-sm:px-6 page-sm:pb-5' : 'px-4 pb-4')" />
+  </template>
+  <ThreadViewDialog :pid="pid" :thread="task" :view="view" :focus-agent="focusAgent" @view="(v) => emit('view', v)" @focused="focusAgent = null" />
 </template>

@@ -20,9 +20,9 @@ const plan = computed(() => (typeof props.question.detail.input?.plan === "strin
 <template>
   <CardFrame :variant="variant" :label="$t('{asker} 的计划', { asker: question.asker })">
     <template #head>
-      <span><span class="font-mono">{{ question.asker }}</span> {{ $t("的计划等你批准 ·") }} <span class="text-[#B4530B]">{{ $t("等你处理") }}</span></span>
+      <span><span class="font-mono">{{ question.asker }}</span> {{ $t("的计划等你批准 ·") }} <span class="text-warn">{{ $t("等你处理") }}</span></span>
     </template>
-    <Markdown v-if="plan" :source="plan" class="rounded-lg border border-[#F3E2D3] bg-white px-3 py-2 text-[13px] leading-6" />
+    <Markdown v-if="plan" :source="plan" class="rounded-lg border border-warn/20 bg-panel px-3 py-2 text-[13px] leading-6" />
     <p v-else class="text-xs text-muted-foreground">{{ $t("计划内容见上面的计划卡片。") }}</p>
     <ReasonBox
       v-if="rejecting"

@@ -11,11 +11,14 @@ export function waitingIndex(questions: QuestionView[] | undefined): Map<number,
   return map;
 }
 
-/** What the right-hand side shows: the thread panel (default), the library, or nothing. */
-export type SidePanel = "threads" | "library" | "none";
+/**
+ * What the right-hand side shows: the threads by milestone or as the full list (`threads`), the library, or nothing
+ * (default: the chat has the page; the floating 里程碑 capsule opens the panel).
+ */
+export type SidePanel = "milestones" | "threads" | "library" | "none";
 
 export function sidePanelOf(value: unknown): SidePanel {
-  return value === "library" || value === "none" ? value : "threads";
+  return value === "milestones" || value === "threads" || value === "library" ? value : "none";
 }
 
 /** Where a thread opens: /projects/:pid/threads/:no, plus /tasks, /deliverables or /members when that view is open over the chat. */
