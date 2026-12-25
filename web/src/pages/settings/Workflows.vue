@@ -1,52 +1,83 @@
 <script setup lang="ts">
-// 工作流程: the user's flow charts (先开发、再测试、再审查…), new ones from the built-in templates. A step may
-// suggest a role (else the lead picks who does it);
-// a project's thread leads get the project's flow in their prompt and split tasks by it (a
-// reference: the platform does not expand or block tasks). A flow 默认启用 applies to every project
-// that does not turn it off; the others only where a project ticks them (project settings → 高级).
+// 工作流程: the user's flow charts, new ones from the built-in templates, and each flow's fixed final「交付」step.
+// Opening from 项目设置 → 流程和交付 (?flow=<id>&from=/projects/<pid>/settings/delivery) jumps to that flow, pre-selects
+// its「交付」step, and returns back to the exact same project settings section.
 import { $t } from "@/i18n";
-import { Workflow as FlowIcon } from "lucide-vue-next";
+import { ArrowLeft, Workflow as FlowIcon } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { workflows as flowActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useRoles, useWorkflows } from "@/api/queries";
+import { keys, useProjects, useRoles, useWorkflows } from "@/api/queries";
 import type { FlowDraft, FlowView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
+import { DELIVERY, type Delivery } from "@/design/plan";
+import { fallbackFlows, getFlowDelivery, mergePolicyLabel, safeSettingsReturn, setFlowDelivery, syncFlowDeliveries } from "@/design/settings/state";
+import { goBackIf } from "@/lib/back";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import FlowEditor from "./workflows/FlowEditor.vue";
 import TemplateDialog from "./workflows/TemplateDialog.vue";
-import { blankDraft, draftOf, freeName, looseSteps, roleChoices, unlabeledBranches } from "./workflows/flow";
+import { STEP_TONE, blankDraft, draftOf, freeName, looseSteps, roleChoices, unlabeledBranches } from "./workflows/flow";
 
+const route = useRoute();
+const router = useRouter();
 const list = useWorkflows();
 const roles = useRoles();
-const flows = computed(() => list.data.value?.workflows ?? []);
+const projectsQuery = useProjects();
+const usingFallback = computed(() => list.isError.value);
+const flows = computed(() => (usingFallback.value ? fallbackFlows : (list.data.value?.workflows ?? [])));
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
 const picking = ref(false);
+
+const returnTo = computed(() => safeSettingsReturn(route.query.from));
+const originProject = computed(() => {
+  const m = returnTo.value?.match(/^\/projects\/([^/]+)\/settings/);
+  if (!m) return undefined;
+  return (projectsQuery.data.value ?? []).find((p) => p.id === m[1]);
+});
+const projectDefaultLabel = computed(() => (originProject.value ? mergePolicyLabel(originProject.value.merge_policy) : ""));
+const selectDeliveryOnOpen = computed(() => Boolean(returnTo.value || route.query.select === "delivery"));
+
+function backToSettings() {
+  if (!returnTo.value) return;
+  goBackIf(router, returnTo.value, (back) => back.path === returnTo.value);
+}
 
 /** The flow being edited: a saved one (id) or a new one (id null). */
 const current = ref<{ id: string | null; draft: FlowDraft } | null>(null);
 const dirty = ref(false);
+const draftDelivery = ref<Delivery>("follow");
 
 watch(
-  flows,
-  (fs) => {
-    if (current.value || fs.length === 0) return;
-    open(fs[0]!);
+  [flows, () => route.query.flow] as const,
+  ([fs, q]) => {
+    syncFlowDeliveries(fs);
+    if (fs.length === 0) return;
+    const requested = typeof q === "string" && q ? fs.find((f) => f.id === q || f.name === q) : undefined;
+    if (requested && current.value?.id !== requested.id && !dirty.value) {
+      open(requested);
+      return;
+    }
+    if (!current.value) open(requested ?? fs[0]!);
   },
   { immediate: true },
 );
 
 function open(f: FlowView) {
   current.value = { id: f.id, draft: draftOf(f) };
+  draftDelivery.value = getFlowDelivery(f);
   dirty.value = false;
 }
 
 function startNew(draft: FlowDraft) {
-  current.value = { id: null, draft: { enabled_by_default: true, ...(JSON.parse(JSON.stringify(draft)) as FlowDraft), name: freeName(draft.name, flows.value) } };
+  const name = freeName(draft.name, flows.value);
+  current.value = { id: null, draft: { enabled_by_default: true, ...(JSON.parse(JSON.stringify(draft)) as FlowDraft), name } };
+  draftDelivery.value = getFlowDelivery({ name: draft.name });
   dirty.value = true;
 }
 
@@ -56,48 +87,99 @@ function edit(d: FlowDraft) {
   dirty.value = true;
 }
 
+const currentDelivery = computed<Delivery>(() => (current.value?.id ? getFlowDelivery({ id: current.value.id, name: current.value.draft.name }) : draftDelivery.value));
+
+function updateDelivery(v: Delivery) {
+  if (!current.value) return;
+  draftDelivery.value = v;
+  if (current.value.id) {
+    setFlowDelivery({ id: current.value.id, name: current.value.draft.name }, v);
+    toast.success(`「${current.value.draft.name}」的交付方式已设为「${DELIVERY[v].label}」`);
+  } else {
+    dirty.value = true;
+  }
+}
+
 const invalidate = [keys.workflows];
 const withoutDefault = ({ enabled_by_default: _, ...rest }: FlowDraft): FlowDraft => rest;
 const save = useAction(
-  // A saved flow keeps its 默认启用 (the switch saves that on its own); a new one is created with it.
-  (c: { id: string | null; draft: FlowDraft }) => (c.id ? flowActions.update(c.id, withoutDefault(c.draft)) : flowActions.create(c.draft)),
+  (c: { id: string | null; draft: FlowDraft }): Promise<FlowView> => {
+    if (usingFallback.value) {
+      const now = new Date().toISOString();
+      const normalized = {
+        name: c.draft.name,
+        description: c.draft.description ?? "",
+        steps: c.draft.steps ?? [],
+        edges: c.draft.edges ?? [],
+      };
+      if (c.id) {
+        const hit = fallbackFlows.find((x) => x.id === c.id);
+        if (hit) Object.assign(hit, normalized, { updated_at: now });
+        return Promise.resolve(hit ?? { id: c.id, ...normalized, enabled_by_default: c.draft.enabled_by_default ?? true, created_at: now, updated_at: now });
+      }
+      const created: FlowView = { id: `wf_${Date.now()}`, ...normalized, enabled_by_default: c.draft.enabled_by_default ?? true, created_at: now, updated_at: now };
+      fallbackFlows.push(created);
+      return Promise.resolve(created);
+    }
+    return c.id ? flowActions.update(c.id, withoutDefault(c.draft)) : flowActions.create(c.draft);
+  },
   {
     invalidate,
     success: $t("流程已保存"),
     onSuccess: (saved) => {
+      setFlowDelivery({ id: saved.id, name: saved.name }, draftDelivery.value);
       current.value = { id: saved.id, draft: draftOf(saved) };
       dirty.value = false;
     },
   },
 );
-const remove = useAction((id: string) => flowActions.remove(id), {
-  invalidate,
-  success: $t("流程已删除"),
-  onSuccess: (_, id) => {
-    current.value = null;
-    const next = flows.value.find((f) => f.id !== id);
-    if (next) open(next);
+const remove = useAction(
+  (id: string) => {
+    if (usingFallback.value) {
+      const idx = fallbackFlows.findIndex((x) => x.id === id);
+      if (idx >= 0) fallbackFlows.splice(idx, 1);
+      return Promise.resolve();
+    }
+    return flowActions.remove(id);
   },
-});
+  {
+    invalidate,
+    success: $t("流程已删除"),
+    onSuccess: (_, id) => {
+      current.value = null;
+      const next = flows.value.find((f) => f.id !== id);
+      if (next) open(next);
+    },
+  },
+);
 
 /** 默认启用 saves at once (the saved flow with only the switch changed); an open draft of it keeps its edits. */
-const setDefault = useAction((c: { flow: FlowView; on: boolean }) => flowActions.update(c.flow.id, { ...draftOf(c.flow), enabled_by_default: c.on }), {
-  invalidate,
-  success: $t("已保存"),
-  onSuccess: (saved) => {
-    if (current.value?.id === saved.id) current.value = { ...current.value, draft: { ...current.value.draft, enabled_by_default: saved.enabled_by_default } };
+const setDefault = useAction(
+  (c: { flow: FlowView; on: boolean }) => {
+    if (usingFallback.value) {
+      const hit = fallbackFlows.find((x) => x.id === c.flow.id);
+      if (hit) hit.enabled_by_default = c.on;
+      return Promise.resolve(hit ?? { ...c.flow, enabled_by_default: c.on });
+    }
+    return flowActions.update(c.flow.id, { ...draftOf(c.flow), enabled_by_default: c.on });
   },
-});
+  {
+    invalidate,
+    success: $t("已保存"),
+    onSuccess: (saved) => {
+      if (current.value?.id === saved.id) current.value = { ...current.value, draft: { ...current.value.draft, enabled_by_default: saved.enabled_by_default } };
+    },
+  },
+);
 const savedFlow = computed(() => flows.value.find((f) => f.id === current.value?.id));
-/** A saved flow saves its switch at once (disabled until the list has it); a new one only changes the draft. */
 function toggleDefault(on: boolean) {
   if (!current.value) return;
   if (!current.value.id) edit({ ...current.value.draft, enabled_by_default: on });
   else if (savedFlow.value) setDefault.mutate({ flow: savedFlow.value, on });
 }
 
-/** After 一次添加全部: open the first new flow, unless that would drop unsaved edits (the toast tells what was added). */
 function onAdded(added: FlowView[]) {
+  syncFlowDeliveries(added);
   if (!dirty.value && added[0]) open(added[0]);
 }
 
@@ -109,10 +191,22 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
   <ScrollPage :title="$t('工作流程')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
+      <div v-if="returnTo" class="flex items-center">
+        <button
+          type="button"
+          data-back-project-settings
+          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+          @click="backToSettings"
+        >
+          <ArrowLeft class="size-4" />
+          返回项目设置 · 流程和交付
+        </button>
+      </div>
+
       <header class="flex flex-wrap items-start gap-3">
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步做什么、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；打开“默认启用”的流程所有项目自动带上，其他的要在 项目设置 → 高级 里手动勾选。") }}</p>
+          <p class="text-sm text-muted-foreground">用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”由平台执行，其余步骤给组长拆任务作参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动开启。</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>
@@ -133,10 +227,11 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
           <div
             v-for="f in flows"
             :key="f.id"
-            :class="cn('flex h-9 max-w-full items-center gap-2 rounded-lg border pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10' : 'bg-panel hover:bg-accent/60')"
+            :class="cn('flex min-h-9 max-w-full flex-wrap items-center gap-2 rounded-lg border py-1 pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10' : 'bg-panel hover:bg-accent/60')"
           >
             <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex min-w-0 items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
-              <span class="truncate">{{ f.name }}</span><span class="shrink-0 text-xs font-normal text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
+              <span class="truncate">{{ f.name }}</span>
+              <span :class="cn('shrink-0 rounded px-1.5 text-[11px] font-normal leading-[18px]', STEP_TONE.delivery)">{{ DELIVERY[getFlowDelivery(f)].label }}</span>
             </button>
             <el-switch
               size="small"
@@ -164,7 +259,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
                 {{ $t("默认启用") }}
               </label>
             </div>
-            <p class="text-[13px] text-muted-foreground">{{ $t("开：所有项目自动启用这个流程。关：项目不会自动带上，要到 项目设置 → 高级 里手动勾选。") }}</p>
+            <p class="text-[13px] text-muted-foreground">开：所有项目自动启用这个流程。关：项目不会自动带上，要到“项目设置 → 流程和交付”里手动开启。</p>
           </div>
           <div class="grid gap-3 sm:grid-cols-[minmax(0,280px)_minmax(0,1fr)] sm:items-end">
             <Field v-slot="{ id }" :label="$t('流程名称')">
@@ -181,7 +276,17 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             </Field>
           </div>
 
-          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" @update:model-value="edit" />
+          <FlowEditor
+            :key="current.id ?? 'new'"
+            :model-value="current.draft"
+            :roles="choices"
+            :team="roles.data.value?.roles ?? []"
+            :delivery="currentDelivery"
+            :project-default-label="projectDefaultLabel"
+            :initial-select-delivery="selectDeliveryOnOpen"
+            @update:model-value="edit"
+            @update:delivery="updateDelivery"
+          />
 
           <p v-if="loose.length" class="text-[13px] text-amber-700 dark:text-amber-300">{{ $t("这些步骤还没连线：{loose}。组长会把它们当作和别的步骤无关、可以单独做的事。", { loose: loose.join("、") }) }}</p>
 

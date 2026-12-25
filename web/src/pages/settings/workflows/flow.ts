@@ -4,7 +4,11 @@ import { $t, serverText } from "@/i18n";
 import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
 
 export type StepKind = NonNullable<FlowStep["kind"]>;
+export type AnyStepKind = StepKind | "delivery";
 export type EdgeKind = NonNullable<FlowEdge["kind"]>;
+
+/** Fixed synthetic id of each flow's single final「交付」step on the canvas. */
+export const DELIVERY_STEP_ID = "__delivery__";
 
 export const STEP_KINDS: { value: StepKind; label: string; hint: string }[] = [
   { value: "work", label: $t("做事"), hint: $t("这个岗位完成这一步") },
@@ -12,6 +16,19 @@ export const STEP_KINDS: { value: StepKind; label: string; hint: string }[] = [
   { value: "decision", label: $t("决策"), hint: $t("拍板选方案，不通过可以退回") },
   { value: "approval", label: $t("等我确认"), hint: $t("组长问你，你确认后才继续") },
 ];
+
+export const ALL_STEP_KINDS: { value: AnyStepKind; label: string; hint: string }[] = [
+  ...STEP_KINDS,
+  { value: "delivery", label: "交付", hint: "这一步由平台执行，组长不能跳过；其他步骤仍是给组长的参考" },
+];
+
+export const STEP_TONE: Record<AnyStepKind, string> = {
+  work: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  review: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  decision: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  approval: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  delivery: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
+};
 
 export const EDGE_KINDS: { value: EdgeKind; label: string }[] = [
   { value: "next", label: $t("然后") },
@@ -48,8 +65,26 @@ export function roleLabel(role: string | undefined, choices: RoleChoice[]): stri
   return role === LEAD ? $t("组长") : $t("{role}（已不在团队）", { role });
 }
 
-export function kindLabel(kind: FlowStep["kind"]): string {
+export function kindLabel(kind: FlowStep["kind"] | "delivery"): string {
+  if (kind === "delivery") return "交付";
   return STEP_KINDS.find((k) => k.value === (kind ?? "work"))?.label ?? $t("做事");
+}
+
+/** Position of the fixed final「交付」step, always one column (LR) or one row (TB) after all other steps. */
+export function deliveryPosition(steps: FlowStep[], dir: FlowDirection = "LR"): { x: number; y: number } {
+  const regular = steps.filter((s) => s.id !== DELIVERY_STEP_ID);
+  if (regular.length === 0) return { x: 0, y: 0 };
+  if (dir === "TB") return { x: 0, y: Math.max(0, ...regular.map((s) => s.y ?? 0)) + V_ROW };
+  return { x: Math.max(0, ...regular.map((s) => s.x ?? 0)) + COL, y: 0 };
+}
+
+/** Regular steps that have no outgoing forward arrow: they all lead into the final「交付」step. */
+export function terminalStepIds(steps: FlowStep[], edges: FlowEdge[]): string[] {
+  const regular = steps.filter((s) => s.id !== DELIVERY_STEP_ID);
+  if (regular.length === 0) return [];
+  const forward = edges.filter((e) => (e.kind ?? "next") !== "reject" && e.to !== DELIVERY_STEP_ID);
+  const out = regular.filter((s) => !forward.some((e) => e.from === s.id)).map((s) => s.id);
+  return out.length > 0 ? out : [regular[regular.length - 1]!.id];
 }
 
 /** A fresh step id: s1, s2… not yet in the flow. */
@@ -63,14 +98,16 @@ export function edgeKey(e: FlowEdge): string {
   return `${e.from}->${e.to}:${e.kind ?? "next"}`;
 }
 
-/** Adds an edge unless it would point at its own step or repeat one already there. */
+/** Adds an edge unless it would point at its own step, start from 交付, or repeat one already there. */
 export function addEdge(edges: FlowEdge[], e: FlowEdge): FlowEdge[] {
+  if (e.from === DELIVERY_STEP_ID || e.to === DELIVERY_STEP_ID) return edges;
   if (e.from === e.to || edges.some((x) => edgeKey(x) === edgeKey(e))) return edges;
   return [...edges, e];
 }
 
-/** Removes a step and every edge touching it. */
+/** Removes a step (never the fixed 交付 step) and every edge touching it. */
 export function removeStep(d: FlowDraft, id: string): FlowDraft {
+  if (id === DELIVERY_STEP_ID) return d;
   return { ...d, steps: (d.steps ?? []).filter((s) => s.id !== id), edges: (d.edges ?? []).filter((e) => e.from !== id && e.to !== id) };
 }
 
@@ -201,7 +238,7 @@ export function toggleFlow(flows: FlowDefault[], adj: FlowAdjust, flow: FlowDefa
   return next;
 }
 
-/** A flow drawn small (the hover card): steps in columns by depth, plus its reject and branch notes. */
+/** A flow drawn small (the preview card): steps in columns by depth, plus its reject and branch notes. */
 export interface FlowPreview {
   columns: FlowStep[][];
   rejects: { from: string; to: string; label: string }[];

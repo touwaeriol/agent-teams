@@ -3,7 +3,7 @@ import { reactive } from "vue";
 import type { FlowTemplate, RoleView } from "@/api/views";
 import { setLocale } from "@/i18n";
 import * as flow from "./flow";
-import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowDirection, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeEdge, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import { type FlowAdjust, ALL_STEP_KINDS, DELIVERY_STEP_ID, addEdge, blankDraft, checkedFlows, deliveryPosition, draftOf, flowDirection, flowPreview, freeName, kindLabel, templateDraft, terminalStepIds, layout, looseSteps, newStepId, removeEdge, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -182,5 +182,25 @@ describe("workflow page logic", () => {
     expect(p.columns.map((c) => c.map((s) => s.id))).toEqual([["a"], ["b", "c"], ["d"]]);
     expect(p.rejects).toEqual([{ from: "审查", to: "开发", label: "有问题" }]);
     expect(p.branches).toEqual([{ from: "测试", to: "审查", label: "通过" }]);
+  });
+
+  it("places a fixed non-deletable 交付 step after all regular steps and connects terminal steps to it", () => {
+    expect(ALL_STEP_KINDS.map((k) => k.value)).toEqual(["work", "review", "decision", "approval", "delivery"]);
+    expect(kindLabel("delivery")).toBe("交付");
+    const steps = [
+      { id: "a", name: "需求", x: 0, y: 0 },
+      { id: "b", name: "开发", x: 240, y: -65 },
+      { id: "c", name: "测试", x: 240, y: 65 },
+    ];
+    const edges = [
+      { from: "a", to: "b", kind: "next" as const },
+      { from: "a", to: "c", kind: "next" as const },
+      { from: "c", to: "a", kind: "reject" as const },
+    ];
+    expect(terminalStepIds(steps, edges)).toEqual(["b", "c"]);
+    expect(deliveryPosition(steps, "LR")).toEqual({ x: 480, y: 0 });
+    expect(deliveryPosition(steps, "TB")).toEqual({ x: 0, y: 185 });
+    expect(removeStep({ name: "x", steps, edges }, DELIVERY_STEP_ID).steps).toHaveLength(3);
+    expect(addEdge(edges, { from: DELIVERY_STEP_ID, to: "a", kind: "next" })).toEqual(edges);
   });
 });

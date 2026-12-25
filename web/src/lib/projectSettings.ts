@@ -1,20 +1,45 @@
-// 项目设置 dialog: sections, the instructions limit, worktree choice, model and effort choices, usage numbers.
+// 项目设置 dialog: 8 grouped sections (完成项目必需 / 增强), the instructions limit, worktree choice, model and effort choices, usage numbers.
 import { $t } from "@/i18n";
 import { modelName } from "./models";
 import { runtimeSpec } from "./runtimes";
 
-export const SETTINGS_SECTIONS = [
-  { id: "general", label: $t("通用") },
-  { id: "memory", label: $t("记忆") },
-  { id: "environment", label: $t("环境") },
-  { id: "usage", label: $t("使用情况") },
-  { id: "advanced", label: $t("高级") },
+export const SETTINGS_GROUPS = [
+  {
+    title: "完成项目必需",
+    items: [
+      { id: "general", label: "目标和名称" },
+      { id: "environment", label: "代码和环境" },
+      { id: "delivery", label: "流程和交付" },
+      { id: "notifications", label: "通知和确认" },
+    ],
+  },
+  {
+    title: "增强",
+    items: [
+      { id: "models", label: "模型和并发" },
+      { id: "roles", label: "岗位" },
+      { id: "memory", label: $t("记忆") },
+      { id: "usage", label: "用量和记录" },
+    ],
+  },
 ] as const;
 
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
+export type SettingsSection = (typeof SETTINGS_GROUPS)[number]["items"][number]["id"];
+
+export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: string }[] = [
+  ...SETTINGS_GROUPS[0].items,
+  ...SETTINGS_GROUPS[1].items,
+];
+
+const SECTION_ALIASES: Record<string, SettingsSection> = {
+  advanced: "delivery",
+  goal: "general",
+};
 
 export function sectionOf(value: string | undefined): SettingsSection {
-  return SETTINGS_SECTIONS.find((s) => s.id === value)?.id ?? "general";
+  if (!value) return "general";
+  const mapped = SECTION_ALIASES[value] ?? value;
+  return SETTINGS_SECTIONS.find((s) => s.id === mapped)?.id ?? "general";
 }
 
 /** 项目指令 (the project's `context`) counts to 16,000 characters, like the API. */
