@@ -9,6 +9,7 @@ import { errorText, useAction } from "@/api/mutations";
 import { keys, useWorkflowTemplates } from "@/api/queries";
 import type { FlowDraft, FlowTemplate, FlowView } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
+import { DEMO_FLOW_DELIVERY } from "@/design/settings/state";
 import FlowCard from "./FlowCard.vue";
 import { templateDraft } from "./flow";
 
@@ -19,7 +20,7 @@ const emit = defineEmits<{ use: [d: FlowDraft]; blank: []; added: [flows: FlowVi
 const list = useWorkflowTemplates();
 const templates = computed(() => list.data.value?.templates ?? []);
 /** Each card in the interface language (the preview; the drafts are made when used). */
-const cards = computed(() => templates.value.map((t) => ({ key: t.key, view: templateDraft(t, t.enabled_by_default, []) })));
+const cards = computed(() => templates.value.map((t) => ({ key: t.key, view: templateDraft(t, t.enabled_by_default, []), delivery: DEMO_FLOW_DELIVERY[t.key] ?? "follow" })));
 /** The 默认启用 switch of each card (template key → on), back to the suggestions on each open. */
 const on = ref<Record<string, boolean>>({});
 watch([open, templates], () => open.value && (on.value = Object.fromEntries(templates.value.map((t) => [t.key, t.enabled_by_default]))), { immediate: true });
@@ -52,7 +53,7 @@ function use(i: number) {
     <p v-else-if="list.isError.value" class="text-[13px] text-destructive">{{ $t("模板加载失败：{error}", { error: errorText(list.error.value) }) }}</p>
     <div v-else class="grid gap-3 md:grid-cols-2">
       <div v-for="(c, i) in cards" :key="c.key" :data-template="c.key" class="flex min-w-0 flex-col gap-2 rounded-xl border p-3 transition-colors hover:border-brand/60">
-        <FlowCard :flow="c.view" :roles="[]" :notes="false" />
+        <FlowCard :flow="c.view" :roles="[]" :notes="false" :delivery="c.delivery" />
         <div class="mt-auto flex items-center justify-between gap-2">
           <label class="flex items-center gap-1.5 text-[13px]">
             <el-switch v-model="on[c.key]" :aria-label="$t('{name} 默认启用', { name: c.view.name })" />
@@ -67,7 +68,7 @@ function use(i: number) {
         <el-button @click="open = false; emit('blank')">{{ $t("从空白开始") }}</el-button>
         <div class="flex min-w-0 flex-1 basis-72 flex-col items-end gap-1">
           <el-button type="primary" :loading="addAll.isPending.value" :disabled="!templates.length" @click="addAll.mutate()">{{ $t("一次添加全部") }}</el-button>
-          <span class="text-right text-xs leading-5 text-muted-foreground">{{ $t("按每张卡片的“默认启用”开关添加：开着的会自动用到所有项目，关着的要到 项目设置 → 高级 里手动启用。") }}</span>
+          <span class="text-right text-xs leading-5 text-muted-foreground">按每张卡片的“默认启用”开关添加：开着的会自动用到所有项目，关着的要到 项目设置 → 流程和交付 里手动启用。</span>
         </div>
       </div>
     </template>

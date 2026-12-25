@@ -4,7 +4,7 @@
 // draft saved together by the floating bar (one PUT /api/roles).
 import Card from "@/components/app/Card.vue";
 import { $t, serverText } from "@/i18n";
-import { Plus } from "lucide-vue-next";
+import { ArrowLeft, Plus } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { roles as roleActions } from "@/api/actions";
@@ -19,8 +19,9 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
+import { safeSettingsReturn } from "@/design/settings/state";
 import { agentFieldErrors } from "@/lib/agents";
-import { goBack } from "@/lib/back";
+import { goBack, goBackIf } from "@/lib/back";
 import { compactProblem } from "@/lib/compact";
 import { usePane } from "@/lib/layout";
 import { fromPreset, newRole, roleErrors, roleName, roleProblems } from "@/lib/roles";
@@ -82,6 +83,8 @@ const count = computed(() => changeCount(list(), base.value.roles));
 // The open role: ?role=<index> (a phone's back gesture closes it); beside the list on a wide screen.
 const route = useRoute();
 const router = useRouter();
+const returnTo = computed(() => safeSettingsReturn(route.query.from));
+const backToSettings = () => returnTo.value && goBackIf(router, returnTo.value, (b) => b.path === returnTo.value);
 const pane = usePane();
 const wide = computed(() => pane.value.pane === "expanded");
 const selected = computed(() => selectedIndex(route.query.role, list().length));
@@ -126,6 +129,17 @@ function add() {
       @change="(p) => setRole(selected!, p)" @remove="removeRole(selected!)" @close="close"
     />
     <div v-else class="flex w-full flex-col gap-4 single:px-4 single:pt-2">
+      <div v-if="returnTo" class="flex items-center">
+        <button
+          type="button"
+          data-back-project-settings
+          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+          @click="backToSettings"
+        >
+          <ArrowLeft class="size-4" />
+          返回项目设置 · 岗位
+        </button>
+      </div>
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("团队岗位") }}</h1>

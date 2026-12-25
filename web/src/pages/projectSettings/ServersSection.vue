@@ -16,7 +16,7 @@ import { endpoint, knownRolesOnly, toggleRole, toggleServer, withGrants, type Gr
 import Heading from "./Heading.vue";
 import ServerAuditSection from "./ServerAuditSection.vue";
 
-const props = defineProps<{ projectId: string }>();
+const props = withDefaults(defineProps<{ projectId: string; showAudit?: boolean }>(), { showAudit: true });
 const view = useProjectServers(() => props.projectId);
 const grants = computed<Grant[]>(() => (view.data.value?.servers ?? []).map((x) => ({ server_id: x.server.id, roles: [...x.roles] })));
 const grantOf = (id: string) => grants.value.find((g) => g.server_id === id);
@@ -66,6 +66,6 @@ const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
         <span v-for="n in notesOf(grantOf(s.id))" :key="n" class="text-xs text-warn" data-grant-note>{{ n }}</span>
       </div>
     </div>
-    <ServerAuditSection :project-id="projectId" :servers="view.data.value?.servers.map((x) => x.server) ?? []" />
+    <ServerAuditSection v-if="showAudit" :project-id="projectId" :servers="view.data.value?.servers.map((x) => x.server) ?? []" />
   </div>
 </template>
