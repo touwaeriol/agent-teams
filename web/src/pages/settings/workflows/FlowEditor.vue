@@ -455,3 +455,8 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
     <PanelDialog v-model:open="picking" :agents="allAgents" :roles="roles" :after="step?.name" @insert="onInsert" />
   </div>
 </template>
+
+<style>
+.dark .vue-flow__controls-button { background: hsl(var(--panel)); border-color: hsl(var(--border)); fill: currentColor; color: hsl(var(--foreground)); }
+.dark .vue-flow__controls-button:hover { background: hsl(var(--raised)); }
+</style>

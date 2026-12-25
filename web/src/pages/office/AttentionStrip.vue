@@ -3,13 +3,17 @@
 // question / approval, thread to accept, timeout warning, resuming or queued run; a click opens it
 // in the session pane.
 import { $t } from "@/i18n";
+import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { attentionTarget, type OfficeSelection } from "./floor";
 import type { AttentionItem } from "./logic";
 
-defineProps<{ items: AttentionItem[]; threads: ThreadView[] }>();
+const props = defineProps<{ items: AttentionItem[]; threads: ThreadView[] }>();
 const emit = defineEmits<{ select: [sel: OfficeSelection] }>();
+
+/** Only what the user can answer counts (the number every other page shows); warnings and queued runs are just listed. */
+const waiting = computed(() => props.items.filter((i) => i.kind === "question" || i.kind === "review").length);
 
 function label(item: AttentionItem): { tag: string; who: string; text: string; urgent: boolean } {
   switch (item.kind) {
@@ -32,7 +36,7 @@ function label(item: AttentionItem): { tag: string; who: string; text: string; u
 
 <template>
   <section class="flex items-center gap-2 rounded-xl border border-[hsl(var(--warn)/0.45)] bg-panel px-3 py-2" :aria-label="$t('等你处理')" data-attention-strip>
-    <span class="shrink-0 text-xs font-semibold text-[hsl(var(--warn))]">{{ $t("等你处理") }} {{ items.length }}</span>
+    <span class="shrink-0 text-xs font-semibold text-[hsl(var(--warn))]">{{ waiting ? `${$t("等你处理")} ${waiting}` : $t("需关注") }}</span>
     <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5">
       <button
         v-for="item in items"

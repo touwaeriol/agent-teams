@@ -1016,7 +1016,10 @@ routes.push(
   ["GET", /^\/api\/conversations\/([^/]+)\/context$/, (req, res, [cid]) => json(res, 200, { employee: threadById(cid)?.members[0]?.name ?? "统筹", instructions_chars: 1200, memory_files: 4, memory_index_chars: 640, message_chars: 18_400, messages: (state.messages[cid] ?? []).length, runtime: "claude",
     session: { cost_usd: 1.86, model: "claude-opus-5-6", state: "active", turns: 14, last_turn: { ...zero, input: 42_000, output: 1_900 }, total: { ...zero, input: 310_000, output: 26_000 } } })],
   fixed(/^\/api\/nodes\/guide$/, { url: "/node-docker.md" }),
-  fixed(/^\/api\/projects\/[^/]+\/files$/, { available: false, dir: "", entries: [], reason: "演示数据没有项目目录" }),
+  ["GET", /^\/api\/projects\/([^/]+)\/files$/, (req, res, [pid], url) => {
+    const dir = url.searchParams.get("dir") ?? "";
+    json(res, 200, { available: true, dir, reason: "", entries: pid === "p1" ? projectFiles.filter((f) => f.path.slice(0, Math.max(0, f.path.lastIndexOf("/"))) === dir) : [] });
+  }],
   ["GET", /^\/api\/projects\/([^/]+)\/references$/, (req, res, [pid]) => json(res, 200, { items: threadsOf(pid).slice(0, 8).map((t) => ({ kind: "thread", id: t.id, no: t.no, label: `#${t.no} ${t.title}`, name: t.title })), files_note: "" })],
   ["GET", /^\/api\/projects\/([^/]+)\/search$/, (req, res, [pid], url) => {
     const s = url.searchParams.get("q") ?? "";
@@ -1189,6 +1192,19 @@ routes.push(
     json(res, 202, { refresh_id: refreshId, session_id: sessionId });
   }],
 );
+
+/** p1's shared folder. */
+const file = (path, size, min, content_type = "text/markdown") => ({ name: path.split("/").pop(), path, dir: size < 0, size: Math.max(0, size), mod_time: F.ago(min), ...(size < 0 ? {} : { content_type }) });
+const projectFiles = [
+  file("验收记录", -1, 60),
+  file("参考资料", -1, 60 * 26),
+  file("里程碑和目标.md", 3_180, 95),
+  file("发布前检查.md", 1_940, 51),
+  file("审批耗时统计.csv", 18_600, 60 * 20, "text/csv"),
+  file("验收记录/项目菜单.md", 2_260, 60),
+  file("验收记录/仓库下拉.md", 1_720, 60 * 5),
+  file("参考资料/员工通信约定.md", 9_400, 60 * 26),
+];
 
 /** p1's sidebar count, as the server counts it: open cards to the user + threads in review waiting on the user (#92). */
 function waitingCount() {
