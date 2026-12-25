@@ -34,6 +34,7 @@ import { usePlatform } from "@/lib/platform";
 import { toast } from "@/lib/toast";
 import { cn, timeAgo } from "@/lib/utils";
 import { projectGroups, recentPreview } from "@/pages/projects";
+import { projectMilestoneSummary } from "@/design/home/state";
 
 const props = defineProps<{ projects: ProjectView[] }>();
 const qc = useQueryClient();
@@ -102,6 +103,7 @@ const emptyHint = computed(() =>
 );
 /** A drag (long press and move) owns the finger: no pull to refresh, no swipes meanwhile. */
 const dragging = computed(() => sorter.dragging.value !== null);
+const milestoneOf = (pid: string) => projectMilestoneSummary(pid);
 </script>
 
 <template>
@@ -120,7 +122,6 @@ const dragging = computed(() => sorter.dragging.value !== null);
           <ListRow
             :to="linkOf(p)"
             :title="p.name"
-            :subtitle="subtitle(p)"
             :dim="p.archived"
             :inset="68"
             :data-drag-id="p.id"
@@ -132,6 +133,23 @@ const dragging = computed(() => sorter.dragging.value !== null);
             <template #leading>
               <span v-if="isSession(p)" class="flex size-10 shrink-0 items-center justify-center at-icon-tile bg-raised text-muted-foreground"><CodeXml class="size-5" /></span>
               <ProjectIcon v-else :project="p" :size="40" />
+            </template>
+            <template #subtitle>
+              <span v-if="isSession(p) || p.archived">{{ subtitle(p) }}</span>
+              <span v-else-if="milestoneOf(p.id).segments.length > 0" class="mt-0.5 flex flex-col gap-1 whitespace-normal">
+                <span class="truncate text-[13px] leading-[17px] text-muted-foreground">{{ milestoneOf(p.id).line }}</span>
+                <span class="flex items-center gap-2">
+                  <span class="flex w-14 shrink-0 items-center gap-0.5" aria-hidden="true">
+                    <span
+                      v-for="(seg, idx) in milestoneOf(p.id).segments"
+                      :key="idx"
+                      :class="cn('h-[3px] flex-1 rounded-full', seg === 'done' ? 'bg-[#2E7D4F]' : seg === 'active' ? 'bg-[#2F6FDB]' : 'bg-border')"
+                    />
+                  </span>
+                  <span class="truncate text-xs leading-4 text-muted-foreground/80">{{ subtitle(p) }}</span>
+                </span>
+              </span>
+              <span v-else>{{ milestoneOf(p.id).line }} · {{ subtitle(p) }}</span>
             </template>
             <template v-if="p.waiting > 0" #trailing>
               <span class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C2570C] px-1.5 text-xs font-semibold text-white" :aria-label="$t('{n} 件等你处理', { n: p.waiting })">{{ p.waiting }}</span>
