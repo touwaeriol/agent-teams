@@ -1,18 +1,17 @@
 // Each project's board as the user left it (the open thread and its tab, the panel closed or showing the library),
-// kept per user and project in localStorage, so switching back to a project (sidebar row, project switcher, 返回项目)
-// lands where they were instead of on the thread list. The router records it (makeRouter); sessions keep their page.
+// kept per user and project in localStorage, so 返回 from a page of the project lands where they were instead of on
+// the thread list. Opening a project from a list goes to its home page instead (entryOf). The router records it (makeRouter); sessions keep their page.
 import { shallowReactive } from "vue";
 import type { RouteLocationRaw, RouterHistory } from "vue-router";
-import { useMe } from "@/api/queries";
 import type { ProjectView, ThreadView } from "@/api/views";
-import { homeOf } from "@/components/app/session/session";
+import { homeOf, isSession } from "@/components/app/session/session";
 import { detailViewOf } from "@/components/app/thread/detail";
 import { overviewTabOf } from "@/lib/overviewTab";
 import { readLocal, writeLocal } from "@/lib/persist";
 
 const KEY = "board:v1:";
-// /projects/:pid, /projects/:pid/threads/:no, /projects/:pid/threads/:no/:tab (settings, overview, full… are not boards).
-const BOARD = /^\/projects\/([^/]+)(?:\/threads\/(\d+)(?:\/([^/]+))?)?$/;
+// /projects/:pid, its home page (/overview), /projects/:pid/threads/:no, /projects/:pid/threads/:no/:tab (settings, full… are not remembered).
+const BOARD = /^\/projects\/([^/]+)(?:\/overview|\/threads\/(\d+)(?:\/([^/]+))?)?$/;
 /** history.state flag of a navigation that restored a remembered board (boardLink). */
 const RESTORED = "boardRestored";
 
@@ -73,11 +72,10 @@ export function boardLink(user: string | null | undefined, home: string): RouteL
   return to === home ? home : restoreLink(to);
 }
 
-/** Links to projects and sessions for the signed-in user (boardLink of homeOf). */
-export function useBoardLink(): (p: Pick<ProjectView, "id" | "kind">) => RouteLocationRaw {
-  const me = useMe();
-  return (p) => boardLink(me.data.value?.id, homeOf(p));
-}
+/** Where opening a project from a list goes (sidebar, project cards, the phone's list, the project switcher): its home page;
+ * a session opens its conversation. The remembered board is only for 返回 (boardLink). */
+export const entryOf = (p: Pick<ProjectView, "id" | "kind">): string => (isSession(p) ? homeOf(p) : `/projects/${p.id}/overview`);
+export const useBoardLink = () => entryOf;
 
 /** Forgets what this page recorded (tests: a fresh page that only has localStorage). */
 export const resetBoardMemory = () => memory.clear();

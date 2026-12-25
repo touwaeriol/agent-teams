@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Agent Teams 设计稿</title>
+    <link rel="stylesheet" href="./host.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <nav id="tabs" class="seg" role="tablist" aria-label="设计稿">
+        <button role="tab" data-tab="app">原型</button>
+        <button role="tab" data-tab="compare">现在和改后对比</button>
+        <button role="tab" data-tab="doc">设计说明</button>
+      </nav>
+      <div id="tools">
+        <label class="jump"><span>跳到</span><select id="jump" aria-label="跳到页面"></select></label>
+        <div id="widths" class="seg" role="group" aria-label="设备">
+          <button data-width="1440">电脑</button>
+          <button data-width="834">平板</button>
+          <button data-width="390">手机</button>
+        </div>
+        <div id="themes" class="seg" role="group" aria-label="深浅色">
+          <button data-dark="">浅色</button>
+          <button data-dark="1">深色</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section id="app" data-pane="app"><div id="stage"><iframe id="frame" title="原型" allow="clipboard-write"></iframe></div></section>
+      <section id="compare" data-pane="compare" hidden></section>
+      <section id="doc" data-pane="doc" hidden><article></article></section>
+    </main>
+    <button id="fab" aria-label="设计稿菜单" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+    </button>
+    <script src="./compare.js"></script>
+    <script src="./doc.js"></script>
+    <script src="./host.js"></script>
+  </body>
+</html>

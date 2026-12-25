@@ -1,5 +1,6 @@
 import { initLocale } from "./i18n";
 import { currentPath, isChunkLoadError, reloadTo } from "./lib/staleChunk";
+import "./design/demo/seed";
 import "./lib/theme";
 import { trackPane } from "./lib/layout";
 import { trackFontScale } from "./lib/fontScale";
