@@ -76,7 +76,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
             <span class="truncate">#{{ thread.no }} {{ thread.title }}</span>
             <span v-if="nest?.parentElsewhere" class="shrink-0 text-[11px] font-normal text-muted-foreground" data-parent-tag="">{{ $t("#{parentElsewhere} 的子讨论串", { parentElsewhere: nest.parentElsewhere }) }}</span>
             <GitPullRequest v-if="thread.pr_number" class="size-3.5 shrink-0 text-muted-foreground" :stroke-width="1.8" :aria-label="$t('有 PR')" />
-            <span v-if="thread.reminded_at" class="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#FBEFE6] px-1 text-[11px] font-medium leading-4 text-[#B4541A] dark:bg-[#3a2a1f] dark:text-[#E8A06F]">
+            <span v-if="thread.reminded_at" class="inline-flex shrink-0 items-center gap-0.5 rounded bg-warn/10 px-1 text-[11px] font-medium leading-4 text-warn">
               <Bell class="size-2.5" :stroke-width="2.2" />{{ $t("提醒") }}
             </span>
           </span>
@@ -117,7 +117,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
       <RouterLink
         v-if="landing"
         :to="cardLink(landing, { id: thread.project_id })"
-        :class="cn(TAG, 'shrink-0 border-[#F0C9A8] bg-[#FFF9F4] text-[#B4530B] hover:bg-[#FBE9DA]')"
+        :class="cn(TAG, 'shrink-0 border-warn/35 bg-warn/[0.06] text-warn hover:bg-warn/15')"
         :title="$t('定位到待处理卡片')"
         data-go-card=""
       >

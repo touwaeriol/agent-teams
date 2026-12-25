@@ -2,80 +2,73 @@
 import { $t } from "@/i18n";
 /**
  * The open thread's top bar in capsules (like the Claude app): a round ‹ back to the list; a
- * centred capsule with the status mark (blue spinner working, pulsing orange dot waiting, dashed
- * ring paused, ✓ done, ✕ failed), "#12 标题" (double-click renames in place) and the plan "2/7";
+ * capsule with the status mark (blue spinner working, pulsing orange dot waiting, dashed ring
+ * paused, ✓ done, ✕ failed), "#12" and the plan "2/7" — the title has its own line below the bar,
+ * so the buttons never squeeze it (TaskTitle);
  * a right capsule with the node status and ✓ (标记为已解决) and ⋯ (the thread menu, with its
  * shortcuts); then expand and close where they apply. Phones get MobileThreadBar instead.
  */
 import { ChevronLeft, Maximize2, Minimize2, X } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
 import { useSubtreeActive } from "@/lib/active";
 import { ctxThread } from "@/lib/contextAttrs";
 import { useSingleColumn } from "@/components/shell/nav";
 import { threadLook } from "@/lib/present";
-import { mainProgress, threadMark } from "@/lib/threadList";
+import { mainProgress } from "@/lib/threadList";
 import NodeStatus from "../NodeStatus.vue";
 import OutlineButton from "../outline/OutlineButton.vue";
 import ResolveButton from "../ResolveButton.vue";
 import AgentsPill from "../agents/AgentsPill.vue";
 import WakeupButton from "../schedules/WakeupButton.vue";
-import ThreadMark from "../ThreadMark.vue";
-import InlineTitle from "@/components/common/InlineTitle.vue";
-import { useRenameThread } from "../rename";
 import ThreadMenu from "../ThreadMenu.vue";
 import type { ThreadViewId } from "../threadMenu";
 import type { ExpandLink, ThreadNav } from "./detail";
 import MobileThreadBar from "./MobileThreadBar.vue";
 import ThreadCapsule from "./ThreadCapsule.vue";
 
-const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink; fullHref?: string; nav?: ThreadNav; closable?: boolean; compact?: boolean }>(), {
+const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink; fullHref?: string; nav?: ThreadNav; closable?: boolean; compact?: boolean; /** The page shows the title below, so the phone capsule leaves it out. */ short?: boolean }>(), {
   expand: undefined,
   fullHref: undefined,
   nav: undefined,
   closable: true,
   compact: false,
 });
-const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId] }>();
+const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId]; outline: [] }>();
+/** Renaming happens on the title line below the bar (TaskTitle). */
+const renaming = defineModel<boolean>("renaming", { default: false });
 const active = useSubtreeActive();
 const phone = useSingleColumn();
 const look = computed(() => threadLook(props.thread));
-const mark = computed(() => threadMark(props.thread));
 const progress = computed(() => mainProgress(props.thread));
-const renaming = ref(false);
-const rename = useRenameThread(() => props.thread);
-const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-border";
+const PILL = "border border-border bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 </script>
 
 <template>
-  <MobileThreadBar v-if="phone" :thread="thread" :full-href="fullHref" :nav="nav" @back="emit('back')" @view="(v) => emit('view', v)" />
-  <header v-else class="flex h-14 shrink-0 items-center gap-2 border-b border-[#EFEDE8] px-2.5">
+  <MobileThreadBar v-if="phone" :thread="thread" :full-href="fullHref" :nav="nav" :short="short" @back="emit('back')" @view="(v) => emit('view', v)" />
+  <header v-else class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2.5">
     <el-tooltip :content="$t('讨论串列表')" placement="bottom" :show-after="300" :hide-after="0" :disabled="!active" effect="dark" :show-arrow="false">
       <button
         type="button"
         :aria-label="$t('返回讨论串列表')"
-        :class="[PILL, 'flex size-9 shrink-0 items-center justify-center rounded-full text-[#4A4843] hover:bg-raised dark:text-foreground/80']"
+        :class="[PILL, 'flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-raised']"
         @click="emit('back')"
       >
         <ChevronLeft class="size-[18px]" :stroke-width="1.9" />
       </button>
     </el-tooltip>
-    <div class="flex min-w-0 flex-1 justify-center">
+    <div class="flex min-w-0 flex-1">
       <div
-        :class="[PILL, 'flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full pl-3 pr-3.5']"
+        :class="[PILL, 'flex h-9 min-w-0 max-w-full shrink-0 items-center gap-2 rounded-full pl-3 pr-3.5', compact && '[&_[data-progress]]:hidden']"
         :title="$t('#{no} {title} · {label}{n}', { no: thread.no, title: thread.title, label: look.label, n: progress ? $t(' · 主任务 {label}', { label: progress.label }) : '' })"
         data-capsule="title"
         v-bind="ctxThread(thread)"
       >
-        <template v-if="renaming">
-          <ThreadMark :thread="thread" :mark="mark" class="!mt-0" />
-          <InlineTitle :value="thread.title" :label="$t('重命名 #{no}', { no: thread.no })" @save="rename.mutate" @done="renaming = false" />
-        </template>
-        <ThreadCapsule v-else :thread="thread" @rename="renaming = true" />
+        <ThreadCapsule :thread="thread" short @rename="renaming = true" />
       </div>
     </div>
-    <OutlineButton :cid="thread.id" />
+    <span class="contents" @click.capture="emit('outline')"><OutlineButton :cid="thread.id" /></span>
     <WakeupButton :pid="thread.project_id" :no="thread.no" :compact="compact" @task="emit('view', 'agents')" />
     <AgentsPill :tid="thread.id" place="header" :compact="compact" @open="emit('view', 'agents')" />
     <div :class="[PILL, 'flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-0.5 [&_button]:rounded-full']" data-capsule="actions">

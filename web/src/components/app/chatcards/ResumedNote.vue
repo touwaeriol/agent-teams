@@ -8,8 +8,8 @@ defineProps<{ message: MessageView }>();
 
 <template>
   <p class="flex items-center justify-center gap-2 text-xs text-muted-foreground" :title="$t('{n} 的会话记录丢失，平台用对话摘要开了新会话', { n: message.meta.employee ?? message.author })">
-    <span class="h-px w-8 bg-[#E7E4DD]" />
+    <span class="h-px w-8 bg-border" />
     {{ $t("会话已恢复") }}
-    <span class="h-px w-8 bg-[#E7E4DD]" />
+    <span class="h-px w-8 bg-border" />
   </p>
 </template>

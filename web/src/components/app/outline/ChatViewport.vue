@@ -7,6 +7,7 @@
 // A tap or a drag down on it puts the on-screen keyboard away (installKeyboardDismiss).
 import { computed, ref, watch } from "vue";
 import { useQuestions } from "@/api/queries";
+import type { FabCard } from "@/design/work/waiting";
 import { useSubtreeActive } from "@/lib/active";
 import { useSingleColumn } from "@/components/shell/nav";
 import { pendingCards } from "@/lib/pending";
@@ -16,12 +17,13 @@ import ChatFab from "./ChatFab.vue";
 import ChatRail from "./ChatRail.vue";
 import { setVisibleTurns, turnsOnScreen } from "./state";
 
-const props = defineProps<{ cid: string | undefined; class?: string; lead?: string; speaker?: string }>();
+const props = defineProps<{ cid: string | undefined; class?: string; lead?: string; speaker?: string; /** Cards drawn after the chat that are not its own (the coordinator's chat ends with the threads' waiting cards). */ more?: FabCard[] }>();
 const box = ref<HTMLElement | null>(null);
 const phone = useSingleColumn();
 const active = useSubtreeActive();
 const questions = useQuestions(() => props.cid);
-const cards = computed(() => pendingCards(questions.data.value));
+const cards = computed(() => [...pendingCards(questions.data.value), ...(props.more ?? []).map((m) => m.card)]);
+const names = computed(() => Object.fromEntries((props.more ?? []).map((m) => [m.card.id, m.label])));
 /** Room the buttons take at the chat's end while cards wait (two buttons and the gap between; --fab-space in index.css). */
 const fabSpace = computed(() => (!cards.value.length ? undefined : phone.value ? "var(--fab-space)" : "90px"));
 
@@ -67,6 +69,6 @@ watch(
       <div v-if="fabSpace" :style="{ height: fabSpace }" aria-hidden="true" data-fab-space />
     </div>
     <ChatRail v-if="cid && !phone" :cid="cid" class="absolute bottom-3.5 right-3 top-3.5" />
-    <ChatFab v-if="cid" :cid="cid" :box="box" :cards="cards" :lead="lead" :speaker="speaker" />
+    <ChatFab v-if="cid" :cid="cid" :box="box" :cards="cards" :lead="lead" :speaker="speaker" :names="names" />
   </div>
 </template>

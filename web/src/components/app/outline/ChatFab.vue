@@ -21,10 +21,10 @@ import { cn } from "@/lib/utils";
 import Spin from "../Spin.vue";
 import { isFollowing } from "./state";
 
-const props = defineProps<{ cid: string; box: HTMLElement | null; cards: QuestionView[]; lead?: string; speaker?: string }>();
+const props = defineProps<{ cid: string; box: HTMLElement | null; cards: QuestionView[]; lead?: string; speaker?: string; names?: Record<string, string> }>();
 const phone = useSingleColumn();
 const steps = usePendingSteps(() => props.cid, () => props.cards);
-const label = (q: QuestionView) => cardLabel(q, props.lead, props.speaker);
+const label = (q: QuestionView) => props.names?.[q.id] ?? cardLabel(q, props.lead, props.speaker);
 
 const tip = ref("");
 let tipTimer: ReturnType<typeof setTimeout> | undefined;
