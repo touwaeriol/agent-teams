@@ -1,28 +1,36 @@
 <script setup lang="ts">
 // /projects: every project as a card (pinned, then the others; archived ones dimmed), a search box
-// and 新建项目. In the one-column layout (phones) the 项目 tab instead: NavBar's large title (+ opens 新项目 / 新会话 on
-// iOS; Android has a FAB) over ProjectList (grouped lists with the plain sessions, #107). Wider windows are unchanged.
+// and 新建项目, with milestone progress, current milestone, waiting badge, drag-to-reorder, and ⋯ menu.
+// In the one-column layout (phones) the 项目 tab renders NavBar's large title + ProjectList instead.
 import { $t } from "@/i18n";
+import { useQueryClient } from "@tanstack/vue-query";
 import { FolderPlus, Plus, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { usePrefetchProjects } from "@/api/prefetch";
 import { useProjects } from "@/api/queries";
+import type { ProjectView } from "@/api/views";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
+import ProjectList from "@/components/app/projects/ProjectList.vue";
+import { isSession } from "@/components/app/session/session";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
+import { useBoardLink } from "@/components/shell/lastBoard";
+import { useNavMode } from "@/components/shell/nav";
 import NavButton from "@/components/shell/NavButton.vue";
 import NewMenu from "@/components/shell/NewMenu.vue";
+import ProjectMenu from "@/components/shell/ProjectMenu.vue";
+import { saveProjectOrder } from "@/components/shell/projectOrder";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
-import ProjectList from "@/components/app/projects/ProjectList.vue";
+import { projectMilestoneSummary } from "@/design/home/state";
+import { useDragSort } from "@/lib/dragSort";
 import { usePlatform } from "@/lib/platform";
-import { useBoardLink } from "@/components/shell/lastBoard";
 import { cn, timeAgo } from "@/lib/utils";
-import { useNavMode } from "@/components/shell/nav";
 import { projectGroups } from "./projects";
 
 const projects = useProjects();
+const qc = useQueryClient();
 const q = ref("");
 const searching = ref(false);
 const linkOf = useBoardLink();
@@ -31,6 +39,14 @@ const mode = useNavMode();
 const android = usePlatform().platform === "android";
 const groups = computed(() => projectGroups(projects.data.value ?? [], q.value));
 const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === "session"));
+
+const projectLink = (p: ProjectView) => (isSession(p) ? linkOf(p) : `/projects/${p.id}/overview`);
+const milestoneOf = (pid: string) => projectMilestoneSummary(pid);
+
+const sorter = useDragSort({
+  enabled: () => !q.value.trim(),
+  onDrop: (_g, ids, before) => void saveProjectOrder(qc, before, ids),
+});
 </script>
 
 <template>
@@ -61,21 +77,53 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
         <p v-else-if="groups.length === 0" class="text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
         <section v-for="g in groups" :key="g.title" class="flex flex-col gap-3">
           <h2 class="text-[13px] text-muted-foreground">{{ g.title }}</h2>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <RouterLink
-              v-for="p in g.items"
+          <div class="grid gap-3 page-sm:grid-cols-2" :data-drag-group="g.id">
+            <div
+              v-for="p in sorter.order(g.id, g.items)"
               :key="p.id"
-              :to="linkOf(p)"
-              :class="cn('flex min-w-0 items-center gap-3 rounded-xl bg-raised/60 px-4 py-3 hover:bg-raised', p.archived && 'opacity-60')"
-              data-testid="project-card"
-              v-on="prefetchOf(p.id)"
+              :data-drag-id="p.id"
+              :class="
+                cn(
+                  'group relative flex min-w-0 flex-col rounded-xl border border-border/80 bg-panel transition-colors hover:border-input hover:bg-raised/45',
+                  p.archived && 'opacity-60',
+                  sorter.dragging.value === p.id && 'z-10 shadow-lg ring-1 ring-ring',
+                )
+              "
             >
-              <ProjectIcon :project="p" :size="32" />
-              <span class="flex min-w-0 flex-col">
-                <span class="truncate text-[14px] font-medium">{{ p.name }}</span>
-                <span class="truncate text-xs text-muted-foreground">{{ timeAgo(p.updated_at) }}<template v-if="p.archived"> {{ $t("· 已归档") }}</template></span>
+              <RouterLink
+                :to="projectLink(p)"
+                class="flex min-w-0 flex-1 flex-col gap-2.5 px-4 py-3.5"
+                data-testid="project-card"
+                v-on="prefetchOf(p.id)"
+                @pointerdown="(e: PointerEvent) => sorter.press(e, g.id, p.id, g.items.map((x) => x.id))"
+              >
+                <span class="flex min-w-0 items-center gap-3 pr-7">
+                  <ProjectIcon :project="p" :size="32" />
+                  <span class="min-w-0 flex-1 truncate text-[14px] font-semibold text-foreground">{{ p.name }}</span>
+                  <span
+                    v-if="p.waiting > 0"
+                    class="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#C2570C] px-1.5 text-xs font-semibold text-white"
+                    :aria-label="`${p.waiting} 件等你处理`"
+                  >
+                    {{ p.waiting }}
+                  </span>
+                </span>
+                <span v-if="!p.archived && milestoneOf(p.id).segments.length > 0" class="flex items-center gap-1" aria-hidden="true">
+                  <span
+                    v-for="(seg, idx) in milestoneOf(p.id).segments"
+                    :key="idx"
+                    :class="cn('h-1 flex-1 rounded-full', seg === 'done' ? 'bg-[#2E7D4F]' : seg === 'active' ? 'bg-[#2F6FDB]' : 'bg-border')"
+                  />
+                </span>
+                <span class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span class="min-w-0 flex-1 truncate">{{ p.archived ? $t("已归档") : milestoneOf(p.id).line }}</span>
+                  <span class="shrink-0 text-muted-foreground/80">{{ timeAgo(p.updated_at) }}</span>
+                </span>
+              </RouterLink>
+              <span class="absolute right-2 top-3 flex items-center">
+                <ProjectMenu :project="p" />
               </span>
-            </RouterLink>
+            </div>
           </div>
         </section>
       </div>

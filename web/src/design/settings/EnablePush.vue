@@ -68,7 +68,7 @@ function closeLater() {
       role="dialog"
       aria-label="开启通知"
       data-enable-push-card
-      class="fixed inset-x-3 top-[calc(var(--safe-top)+0.75rem)] z-[2900] mx-auto max-w-[360px] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg sm:inset-x-auto sm:right-4 sm:top-[calc(var(--safe-top)+4rem)] sm:mx-0 sm:w-[340px]"
+      class="fixed inset-x-3 top-[calc(var(--safe-top)+4.25rem)] z-[2900] mx-auto max-w-[360px] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg sm:inset-x-auto sm:right-4 sm:top-[calc(var(--safe-top)+4rem)] sm:mx-0 sm:w-[340px]"
     >
       <div class="flex items-start gap-2.5">
         <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-brand">

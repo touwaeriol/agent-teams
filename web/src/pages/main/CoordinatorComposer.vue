@@ -21,7 +21,6 @@ const attachments = useAttachments(() => props.pid, undefined, draft);
 // The message shows in the chat at once (api/pending.ts); the box does not wait for the server.
 const send = useSendMessage(() => cid.value, { draft: () => draft.value, attachments, assist: () => ({ scope: "coordinator", pid: props.pid, cid: cid.value }) });
 const stop = useAction(() => conversations.interrupt(cid.value), { success: $t("已让统筹停下") });
-const name = computed(() => props.coordinator?.employee.name ?? "leader");
 </script>
 
 <template>
@@ -29,9 +28,9 @@ const name = computed(() => props.coordinator?.employee.name ?? "leader");
     <Composer
       id="boss"
       class="mx-auto max-w-[700px]"
-      :label="$t('给 {name} 发消息', { name })"
-      :placeholder="$t('说需求或问进度，{name} 会开讨论串去做；/ 命令，{at} 引用文件和讨论串', { name, at: '@' })"
-      :hint="$t('{name} 只分派、不改代码', { name })"
+      label="给统筹发消息"
+      placeholder="说需求或问进度，统筹会开任务去做；/ 命令，@ 引用文件和任务"
+      hint="统筹只分派、不改代码"
       :attachments="attachments"
       :on-send="send"
       :assist="{ pid, cid, scope: 'coordinator' }"

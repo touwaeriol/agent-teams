@@ -34,7 +34,6 @@ const threadOut = (t) => {
   return { ...t, counts: { ...t.counts, deliverables: own.length }, latest_deliverable: latest, last_activity_at: new Date(Math.max(...times)).toISOString() };
 };
 /** Threads whose merge already failed once in the mock (the next accept merges). */
-const mergeTried = new Set();
 /** The built-in last resort per runtime (orchestrator.DefaultModel / DefaultCodexModel). */
 const builtinModel = (runtime) => (runtime === "codex" ? "" : "claude-opus-5-6");
 const roleOf = (tier, roleKey) => state.roles.find((r) => (roleKey ? r.role === roleKey : r.tier === tier));
@@ -391,7 +390,7 @@ async function sendMessage(res, cid, req) {
   }
   setTimeout(() => {
     const said = images.length ? `${images.length} 张图片${b.content ? `和「${b.content}」` : ""}` : `「${b.content}」`;
-    const reply = { id: String(Date.now() + 1), role: "leader", author: !threadById(cid) ? "leader" : threadById(cid)?.members[0]?.name ?? "lead", kind: "chat", content: `收到 ${said}。我来安排。`, meta: {}, created_at: now() };
+    const reply = { id: String(Date.now() + 1), role: "leader", author: !threadById(cid) ? "统筹" : threadById(cid)?.members[0]?.name ?? "lead", kind: "chat", content: `收到 ${said}。我来安排。`, meta: {}, created_at: now() };
     (state.messages[cid] ??= []).push(reply);
     emit("message", { conversation_id: cid, message: reply }, pid);
     if (solo) {
@@ -863,14 +862,10 @@ const routes = [
   ["POST", /^\/api\/threads\/([^/]+)\/(accept|reject|open-pr)$/, (req, res, [tid, op]) => {
     const t = threadById(tid);
     // Accept is asynchronous like the server: answer with pr_state accepting, merge in the background.
-    // The first try of a thread fails (to show merge_error and 重试合并), a retry merges.
     if (op === "accept") {
       Object.assign(t, { pr_state: "accepting", merge_error: null });
-      const fail = !mergeTried.has(tid);
-      mergeTried.add(tid);
       setTimeout(() => {
-        if (fail) Object.assign(t, { pr_state: "open", merge_error: "与基准分支 develop 有冲突，请让组长先解决冲突" });
-        else Object.assign(t, { status: "done", pr_state: "merged", merge_error: null });
+        Object.assign(t, { status: "done", pr_state: "merged", merge_error: null });
         emit("thread", { thread: threadOut(t) });
       }, Number(process.env.MOCK_MERGE_MS ?? 3000));
     }
@@ -1017,11 +1012,14 @@ routes.push(
   fixed(/^\/api\/ssh-keys$/, []),
   fixed(/^\/api\/mcp-servers$/, { ready: true, servers: [] }),
   fixed(/^\/api\/commands$/, commandsBody),
-  ["GET", /^\/api\/conversations\/([^/]+)\/commands$/, (req, res, [cid]) => json(res, 200, { commands: [], custom: commandsBody().commands, employee: threadById(cid)?.members[0]?.name ?? "leader", from: "", hidden: [], runtime: "claude", tier: threadById(cid) ? "lead" : "coordinator" })],
-  ["GET", /^\/api\/conversations\/([^/]+)\/context$/, (req, res, [cid]) => json(res, 200, { employee: threadById(cid)?.members[0]?.name ?? "leader", instructions_chars: 1200, memory_files: 4, memory_index_chars: 640, message_chars: 18_400, messages: (state.messages[cid] ?? []).length, runtime: "claude",
+  ["GET", /^\/api\/conversations\/([^/]+)\/commands$/, (req, res, [cid]) => json(res, 200, { commands: [], custom: commandsBody().commands, employee: threadById(cid)?.members[0]?.name ?? "统筹", from: "", hidden: [], runtime: "claude", tier: threadById(cid) ? "lead" : "coordinator" })],
+  ["GET", /^\/api\/conversations\/([^/]+)\/context$/, (req, res, [cid]) => json(res, 200, { employee: threadById(cid)?.members[0]?.name ?? "统筹", instructions_chars: 1200, memory_files: 4, memory_index_chars: 640, message_chars: 18_400, messages: (state.messages[cid] ?? []).length, runtime: "claude",
     session: { cost_usd: 1.86, model: "claude-opus-5-6", state: "active", turns: 14, last_turn: { ...zero, input: 42_000, output: 1_900 }, total: { ...zero, input: 310_000, output: 26_000 } } })],
   fixed(/^\/api\/nodes\/guide$/, { url: "/node-docker.md" }),
-  fixed(/^\/api\/projects\/[^/]+\/files$/, { available: false, dir: "", entries: [], reason: "演示数据没有项目目录" }),
+  ["GET", /^\/api\/projects\/([^/]+)\/files$/, (req, res, [pid], url) => {
+    const dir = url.searchParams.get("dir") ?? "";
+    json(res, 200, { available: true, dir, reason: "", entries: pid === "p1" ? projectFiles.filter((f) => f.path.slice(0, Math.max(0, f.path.lastIndexOf("/"))) === dir) : [] });
+  }],
   ["GET", /^\/api\/projects\/([^/]+)\/references$/, (req, res, [pid]) => json(res, 200, { items: threadsOf(pid).slice(0, 8).map((t) => ({ kind: "thread", id: t.id, no: t.no, label: `#${t.no} ${t.title}`, name: t.title })), files_note: "" })],
   ["GET", /^\/api\/projects\/([^/]+)\/search$/, (req, res, [pid], url) => {
     const s = url.searchParams.get("q") ?? "";
@@ -1194,6 +1192,19 @@ routes.push(
     json(res, 202, { refresh_id: refreshId, session_id: sessionId });
   }],
 );
+
+/** p1's shared folder. */
+const file = (path, size, min, content_type = "text/markdown") => ({ name: path.split("/").pop(), path, dir: size < 0, size: Math.max(0, size), mod_time: F.ago(min), ...(size < 0 ? {} : { content_type }) });
+const projectFiles = [
+  file("验收记录", -1, 60),
+  file("参考资料", -1, 60 * 26),
+  file("里程碑和目标.md", 3_180, 95),
+  file("发布前检查.md", 1_940, 51),
+  file("审批耗时统计.csv", 18_600, 60 * 20, "text/csv"),
+  file("验收记录/项目菜单.md", 2_260, 60),
+  file("验收记录/仓库下拉.md", 1_720, 60 * 5),
+  file("参考资料/员工通信约定.md", 9_400, 60 * 26),
+];
 
 /** p1's sidebar count, as the server counts it: open cards to the user + threads in review waiting on the user (#92). */
 function waitingCount() {

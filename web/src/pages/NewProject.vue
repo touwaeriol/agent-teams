@@ -29,7 +29,8 @@ import { MODEL_FORMAT_HINT, validModel } from "@/lib/models";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { INSTRUCTIONS_MAX } from "@/lib/projectSettings";
 import { toast } from "@/lib/toast";
-import { cn } from "@/lib/utils";
+
+const DELIVERY_CHOICES = MERGE_POLICY_CHOICES.map((c) => ({ id: c.value, title: c.label, desc: c.hint }));
 
 const DRAFT_KEY = "draft:new-project:v1";
 
@@ -250,38 +251,7 @@ function cancel() {
               <CardTitle>项目默认交付方式</CardTitle>
               <p class="text-[13px] text-muted-foreground">流程图里写了交付方式的按流程图；没选流程或流程图写着“跟随项目默认”时用这里。</p>
             </div>
-            <div class="grid gap-2 lg:grid-cols-3" role="radiogroup" aria-label="项目默认交付方式">
-              <button
-                v-for="m in MERGE_POLICY_CHOICES"
-                :key="m.value"
-                type="button"
-                role="radio"
-                :aria-checked="mergePolicy === m.value"
-                :data-new-merge-policy="m.value"
-                :class="
-                  cn(
-                    'flex items-start gap-2.5 rounded-xl border p-3 text-left text-[13px] transition-colors',
-                    mergePolicy === m.value ? 'border-brand bg-brand/[0.06]' : 'border-border bg-background hover:bg-raised',
-                  )
-                "
-                @click="mergePolicy = m.value"
-              >
-                <span
-                  :class="
-                    cn(
-                      'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
-                      mergePolicy === m.value ? 'border-brand bg-brand' : 'border-muted-foreground/50',
-                    )
-                  "
-                >
-                  <span v-if="mergePolicy === m.value" class="size-1.5 rounded-full bg-white" />
-                </span>
-                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span class="font-medium leading-5">{{ m.label }}</span>
-                  <span class="text-xs leading-4 text-muted-foreground">{{ m.hint }}</span>
-                </span>
-              </button>
-            </div>
+            <ChoiceCards v-model="mergePolicy" label="项目默认交付方式" class="lg:!grid-cols-3" :options="DELIVERY_CHOICES" />
           </Card>
 
           <Card class="gap-3">

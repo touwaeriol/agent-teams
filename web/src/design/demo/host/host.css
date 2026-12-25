@@ -44,8 +44,8 @@ section { position: absolute; inset: 0; overflow: auto; }
 /* A real phone: the app fills the screen; the bar becomes a menu behind a small floating button. */
 @media (max-width: 699px) {
   #stage, #stage.device { border-radius: 0; box-shadow: none; }
-  #fab { position: fixed; right: 0; top: 42%; z-index: 3; display: flex; width: 34px; height: 44px; align-items: center; justify-content: center; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--panel); opacity: .82; box-shadow: 0 2px 8px rgb(0 0 0 / .14); }
-  #bar { position: fixed; right: 44px; top: 42%; z-index: 2; display: none; width: min(300px, calc(100vw - 60px)); height: auto; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 32px rgb(0 0 0 / .22); transform: translateY(-40%); }
+  #fab { position: fixed; right: 0; top: 42%; z-index: 3; display: flex; width: 24px; height: 44px; align-items: center; justify-content: center; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--panel); opacity: .7; box-shadow: 0 2px 8px rgb(0 0 0 / .14); }
+  #bar { position: fixed; right: 34px; top: 42%; z-index: 2; display: none; width: min(300px, calc(100vw - 60px)); height: auto; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 32px rgb(0 0 0 / .22); transform: translateY(-40%); }
   #bar.open { display: flex; }
   #tools { flex-direction: column; align-items: stretch; gap: 12px; }
   #widths { display: none; }
@@ -53,3 +53,31 @@ section { position: absolute; inset: 0; overflow: auto; }
   .jump select { max-width: none; flex: 1; height: 40px; font-size: 16px; }
   .pair .two { grid-template-columns: 1fr; }
 }
+
+/* The design document. */
+#doc article { font-size: 15px; }
+#doc h1 { margin: 0 0 14px; font-size: 26px; }
+#doc h2 { margin: 40px 0 10px; font-size: 19px; }
+#doc h3 { margin: 26px 0 8px; font-size: 16px; }
+#doc p { margin: 0 0 12px; }
+#doc ul { margin: 0 0 14px; padding-left: 20px; }
+#doc li { margin: 5px 0; }
+#doc .tw { margin: 0 0 18px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); -webkit-overflow-scrolling: touch; }
+#doc .tw table { min-width: 560px; font-size: 14px; line-height: 1.65; }
+#doc .tw th, #doc .tw td { min-width: 96px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); }
+#doc .tw th { background: var(--raised); font-weight: 600; white-space: nowrap; }
+#doc .tw tr:last-child td { border-bottom: 0; }
+
+/* A comparison picture, opened large. */
+.pair img { cursor: zoom-in; }
+#zoom { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: #0c0d13; color: #fff; }
+#zoom .top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+#zoom .top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#zoom .seg { background: rgb(255 255 255 / .14); }
+#zoom .seg button { color: #d8dae3; }
+#zoom .seg button[aria-pressed="true"] { background: #fff; color: #1f1e1c; }
+#zoom .close { width: 36px; height: 36px; border: 0; border-radius: 9px; background: rgb(255 255 255 / .14); font-size: 20px; line-height: 1; }
+#zoom .pic { min-height: 0; flex: 1; overflow: auto; padding: 0 14px 14px; text-align: center; }
+#zoom .pic img { max-width: 100%; border-radius: 8px; vertical-align: top; }
+.pair.phone .two { max-width: 760px; }
+@media (max-width: 699px) { #doc article { padding: 24px 16px 72px; } #doc h1 { font-size: 22px; } .wrap { padding: 20px 14px 56px; } #zoom .pic img { max-width: none; width: 200vw; } #zoom .pic img.phone { width: 100%; } #zoom .top span { display: none; } }

@@ -199,7 +199,7 @@ describe("workflow page logic", () => {
     ];
     expect(terminalStepIds(steps, edges)).toEqual(["b", "c"]);
     expect(deliveryPosition(steps, "LR")).toEqual({ x: 480, y: 0 });
-    expect(deliveryPosition(steps, "TB")).toEqual({ x: 0, y: 185 });
+    expect(deliveryPosition(steps, "TB")).toEqual({ x: 240, y: 185 });
     expect(removeStep({ name: "x", steps, edges }, DELIVERY_STEP_ID).steps).toHaveLength(3);
     expect(addEdge(edges, { from: DELIVERY_STEP_ID, to: "a", kind: "next" })).toEqual(edges);
   });

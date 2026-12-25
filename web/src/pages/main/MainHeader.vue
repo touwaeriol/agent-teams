@@ -17,8 +17,10 @@ import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { useSingleColumn } from "@/components/shell/nav";
 import { useColumnTab, type OverviewPlace } from "@/lib/overviewTab";
-import { ProjectTabs } from "@/design/work/slots";
-import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
+import ProjectTabs from "@/components/shell/ProjectTabs.vue";
+import MilestonePill from "@/design/work/MilestonePill.vue";
+import { useWaitingItems } from "@/design/work/waiting";
+import { coordinatorState, type SidePanel } from "./logic";
 
 /** `place`: where the project overview is (Main): the 讨论串 panel toggle only exists beside the desktop panel, and with the
  * overview in the list column 资料库 is that column's tab (`library`) instead of a panel over the chat. */
@@ -31,7 +33,12 @@ const column = computed(() => props.place === "column");
 const libraryOpen = computed(() => (column.value ? columnTab.value === "library" : props.panel === "library"));
 const toggleLibrary = () => (column.value ? emit("library") : emit("panel", props.panel === "library" ? "none" : "library"));
 const state = computed(() => coordinatorState(props.coordinator));
-const waiting = computed(() => waitingSummary(props.threads));
+/** Everything in the project that waits on the user, the coordinator's own questions included (the number shown everywhere). */
+const waiting = useWaitingItems(() => props.project.id).items;
+const waitingLink = computed(() => {
+  const no = waiting.value.find((i) => i.no !== null)?.no;
+  return no ? `/projects/${props.project.id}/threads/${no}` : `/projects/${props.project.id}?card=${waiting.value[0]?.key}`;
+});
 const repos = computed(() => props.project.repos?.map((r) => r.repo).join(" · "));
 
 const COMMANDS: Record<string, () => void> = {
@@ -46,14 +53,14 @@ const COMMANDS: Record<string, () => void> = {
     <!-- One row on phones: the project shrinks to its icon (still opens 切换项目) beside 首页 / 统筹. -->
     <div class="flex min-w-0 items-center gap-2 [&_[data-project-capsule]>.truncate]:hidden [&_[data-project-capsule]]:pr-2">
       <ProjectSwitcher :project="project" />
-      <component :is="ProjectTabs" :pid="project.id" current="chat" />
+      <ProjectTabs :pid="project.id" current="chat" />
     </div>
-    <template #right><OverviewButton :pid="project.id" @click="emit('overview')" /></template>
+    <template #right><OverviewButton :pid="project.id" @click="emit('overview')"><MilestonePill :pid="project.id" /></OverviewButton></template>
   </NavBar>
   <header v-else class="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-2 page-sm:px-4" data-desktop-header>
     <div class="flex min-w-0 items-center gap-1">
       <ProjectSwitcher :project="project" />
-      <component :is="ProjectTabs" :pid="project.id" current="chat" class="ml-1.5" />
+      <ProjectTabs :pid="project.id" current="chat" class="ml-1.5" />
       <span :class="['ml-2.5 hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground', panel === 'library' ? '' : 'xl:flex']" :title="repos">
         <Dot :color="state.tone" />
         {{ state.text }}
@@ -62,11 +69,11 @@ const COMMANDS: Record<string, () => void> = {
     <span class="flex shrink-0 items-center gap-0.5">
       <OutlineButton :cid="coordinator?.conversation_id" />
       <RouterLink
-        v-if="place !== 'panel' && waiting.count > 0 && waiting.first"
-        :to="`/projects/${project.id}/threads/${waiting.first.no}`"
+        v-if="place !== 'panel' && waiting.length > 0"
+        :to="waitingLink"
         class="mr-1.5 flex h-8 items-center rounded-full bg-warn/10 px-2.5 text-xs text-warn"
       >
-        {{ $t("等你 {count}", { count: waiting.count }) }}
+        {{ $t("等你 {count}", { count: waiting.length }) }}
       </RouterLink>
       <IconButton :label="$t('资料库')" :active="libraryOpen" @click="toggleLibrary">
         <Library :stroke-width="1.8" />

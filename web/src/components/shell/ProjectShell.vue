@@ -22,8 +22,10 @@ useProjectEvents(pid);
 const full = computed(() => route.meta.full === true);
 // Beside the rail (design #107 §2) the list column inside a project is its overview, not the project list
 // (‹ 项目 at its top goes back to that). ?sheet= picks the tab, as it opens the phone's sheet.
+// 首页 and 观察员 show the milestones themselves, so the project list stays beside them.
 const mode = useNavMode();
-const column = computed(() => (overviewPlace(mode.value, false) === "column" && !full.value ? pid.value : undefined));
+const shows = computed(() => !/\/(overview|observer)$/.test(route.path));
+const column = computed(() => (overviewPlace(mode.value, false) === "column" && shows.value && !full.value ? pid.value : undefined));
 const { tab, set: setTab } = useColumnTab();
 watch(() => route.query.sheet, (s) => (tab.value = overviewTabOf(s) ?? tab.value), { immediate: true });
 </script>

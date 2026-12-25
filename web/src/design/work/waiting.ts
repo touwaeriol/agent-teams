@@ -15,6 +15,7 @@ const KIND_WHAT = { question: "提问", approval: "请求权限" } as const;
 export function askerLine(q: QuestionView): string {
   if (q.detail?.server_git) return `${q.asker} 要用仓库凭据`;
   if (q.kind === "approval" && q.detail?.tool_name === "ExitPlanMode") return `${q.asker} 的计划等你批准`;
+  if (q.thread_no == null) return `统筹${KIND_WHAT[q.kind === "approval" ? "approval" : "question"]}`;
   if (q.asker.startsWith("lead")) return `组长${KIND_WHAT[q.kind === "approval" ? "approval" : "question"]}`;
   return `${q.asker} ${KIND_WHAT[q.kind === "approval" ? "approval" : "question"]}`;
 }

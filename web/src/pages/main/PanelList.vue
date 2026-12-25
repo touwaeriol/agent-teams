@@ -20,7 +20,7 @@ import { listFilterOf, listView } from "@/lib/threadListView";
 import { cardsByThread } from "@/lib/pending";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import { PANEL_VIEWS, panelView, setPanelView, type PanelView } from "@/design/work/panelView";
-import { MilestoneList } from "@/design/work/slots";
+import MilestoneList from "@/design/home/MilestoneList.vue";
 import { waitingIndex } from "./logic";
 
 const props = withDefaults(
@@ -142,7 +142,7 @@ watch(
   </div>
   <div ref="scroller" class="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-6 pt-4">
     <Loading v-if="loading" />
-    <component :is="MilestoneList" v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
+    <MilestoneList v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
       <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" @open="(no) => emit('open', no)" @fold="fold" />

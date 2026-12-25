@@ -36,7 +36,7 @@ const name = computed(
     <div ref="list" class="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pb-3">
       <RouterLink
         :to="boardLink(me.id, backTarget(lastProject))"
-        class="flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[#4A4843] hover:bg-accent/60"
+        class="flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[#4A4843] hover:bg-accent/60 dark:text-muted-foreground"
         @click="emit('navigate')"
       >
         <ArrowLeft class="size-4" :stroke-width="1.8" />

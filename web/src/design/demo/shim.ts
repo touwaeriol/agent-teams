@@ -25,6 +25,19 @@ const define = (target: object, name: string, d: PropertyDescriptor) => {
   }
 };
 
+// The demo's clock starts at the same moment every time, so 刚刚 / 20 分钟前 agree with the dates written in the plan.
+const RealDate = Date;
+const shift = new RealDate(2026, 11, 25, 9, 40).getTime() - RealDate.now();
+class DemoDate extends RealDate {
+  constructor(...args: unknown[]) {
+    super(...((args.length ? args : [RealDate.now() + shift]) as [number]));
+  }
+  static now() {
+    return RealDate.now() + shift;
+  }
+}
+define(globalThis, "Date", { value: DemoDate, writable: true });
+
 const options = (window.__DESIGN__ ??= {});
 define(window, "localStorage", { value: memoryStorage() });
 define(window, "sessionStorage", { value: memoryStorage() });
@@ -35,8 +48,8 @@ define(document, "cookie", { get: () => "agent_teams_csrf=csrf-mock", set: () =>
 // No push in the demo: the settings page then says this browser cannot, instead of failing on a service worker.
 delete (window as { PushManager?: unknown }).PushManager;
 class QuietNotification extends EventTarget {
-  static permission = "granted";
-  static requestPermission = async () => "granted";
+  static permission = "default";
+  static requestPermission = async () => (QuietNotification.permission = "granted");
   close() {}
 }
 define(window, "Notification", { value: QuietNotification });

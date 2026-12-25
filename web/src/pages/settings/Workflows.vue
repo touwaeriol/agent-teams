@@ -227,7 +227,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
           <div
             v-for="f in flows"
             :key="f.id"
-            :class="cn('flex min-h-9 max-w-full flex-wrap items-center gap-2 rounded-lg border py-1 pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10' : 'bg-panel hover:bg-accent/60')"
+            :class="cn('flex min-h-9 max-w-full flex-wrap items-center gap-2 rounded-lg border py-1 pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-foreground bg-background' : 'bg-panel hover:bg-accent/60')"
           >
             <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex min-w-0 items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
               <span class="truncate">{{ f.name }}</span>

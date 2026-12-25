@@ -117,7 +117,7 @@ const MERGE = [
           :class="
             cn(
               'flex items-start gap-2.5 rounded-xl border p-3 text-left text-[13px] transition-colors',
-              project.merge_policy === m.value ? 'border-brand bg-brand/[0.06]' : 'border-border bg-panel hover:bg-raised',
+              project.merge_policy === m.value ? 'border-foreground bg-background' : 'border-border bg-panel hover:bg-raised',
             )
           "
           @click="project.merge_policy !== m.value && update.mutate({ merge_policy: m.value })"
@@ -126,11 +126,11 @@ const MERGE = [
             :class="
               cn(
                 'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
-                project.merge_policy === m.value ? 'border-brand bg-brand' : 'border-muted-foreground/50',
+                project.merge_policy === m.value ? 'border-foreground bg-foreground' : 'border-muted-foreground/50',
               )
             "
           >
-            <span v-if="project.merge_policy === m.value" class="size-1.5 rounded-full bg-white" />
+            <span v-if="project.merge_policy === m.value" class="size-1.5 rounded-full bg-background" />
           </span>
           <span class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="font-medium leading-5">{{ m.label }}</span>

@@ -114,6 +114,40 @@
     parent.appendChild(n);
     return n;
   }
+  /** One comparison full size, with 现在 / 改后 in place, so the eye stays where it is. */
+  function zoom(c, after) {
+    var box = el("div", "", document.body);
+    box.id = "zoom";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", c.title);
+    var top = el("div", "", box), pic = el("div", "", box);
+    top.className = "top";
+    pic.className = "pic";
+    el("span", c.title, top);
+    var seg = el("div", "", top), img = el("img", "", pic);
+    seg.className = "seg";
+    if (c.phone) img.className = "phone";
+    var both = [["现在", c.before], ["改后", c.after]].map(function (x) {
+      var b = el("button", x[0], seg);
+      b.addEventListener("click", function () { show(b, x); });
+      return [b, x];
+    });
+    function show(b, x) {
+      img.src = x[1];
+      img.alt = c.title + "：" + x[0];
+      both.forEach(function (y) { y[0].setAttribute("aria-pressed", String(y[0] === b)); });
+    }
+    var close = el("button", "×", top);
+    close.className = "close";
+    close.setAttribute("aria-label", "关闭");
+    function end() { box.remove(); document.removeEventListener("keydown", onKey); }
+    function onKey(e) { if (e.key === "Escape") end(); }
+    close.addEventListener("click", end);
+    pic.addEventListener("click", function (e) { if (e.target === pic) end(); });
+    document.addEventListener("keydown", onKey);
+    show(both[after ? 1 : 0][0], both[after ? 1 : 0][1]);
+    close.focus();
+  }
   function compare() {
     var box = $("compare"), list = window.COMPARE || [];
     if (!list.length) return void (el("p", "对比还没有放上来", box).className = "empty");
@@ -121,7 +155,7 @@
     wrap.className = "wrap";
     list.forEach(function (c) {
       var pair = el("div", "", wrap);
-      pair.className = "pair";
+      pair.className = c.phone ? "pair phone" : "pair";
       el("h2", c.title, pair);
       if (c.note) el("p", c.note, pair);
       var two = el("div", "", pair);
@@ -134,6 +168,10 @@
         img.loading = "lazy";
         img.alt = c.title + "：" + x[0];
         img.src = x[1];
+        img.tabIndex = 0;
+        img.setAttribute("role", "button");
+        img.addEventListener("click", function () { zoom(c, x[1] === c.after); });
+        img.addEventListener("keydown", function (e) { if (e.key === "Enter") zoom(c, x[1] === c.after); });
       });
     });
   }

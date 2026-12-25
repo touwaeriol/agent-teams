@@ -109,7 +109,7 @@ export function usesAsk(list: (Pick<RoleView, "permission_mode" | "read_only"> &
 
 /** The name tags the preview shows: lead-1 / dev-1, dev-2 … */
 export function previewTags(r: Pick<RoleView, "tier" | "role">): [string, string] {
-  if (r.tier === "coordinator") return ["leader", "leader"];
+  if (r.tier === "coordinator") return [$t("统筹"), $t("统筹")];
   const key = r.tier === "lead" ? "lead" : r.role;
   return [`${key}-1`, `${key}-2`];
 }
