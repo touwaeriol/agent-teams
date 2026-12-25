@@ -150,8 +150,7 @@ const selecting = computed(() => isSelecting(cid.value));
 const picking = ref(false);
 // 手形按钮也走到各任务等你处理的卡片（CoordinatorChat 末尾画着它们）。
 const waitingItems = useWaitingItems(pid);
-const beside = computed(() => (panelShown.value && panel.value !== "library" ? props.openNo : null));
-const taskCards = computed(() => fabCards(waitingItems.items.value.filter((i) => i.no !== beside.value)));
+const taskCards = computed(() => fabCards(waitingItems.items.value));
 const forwarded = (v: ForwardView) => {
   stopSelecting();
   openThread(v.thread_no);
@@ -176,10 +175,10 @@ watchEffect(() => {
         <div class="relative flex min-h-0 flex-1 flex-col">
           <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name" :more="taskCards">
             <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">
-              <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" :beside="beside" @open-thread="openThread" />
+              <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
             </div>
           </ChatViewport>
-          <MilestoneFab v-if="place !== 'column' && !(panelShown && threadsPanel)" :pid="pid" :threads="list" @open="showThreads" />
+          <MilestoneFab v-if="place === 'panel' && !(panelShown && threadsPanel)" :pid="pid" :threads="list" @open="showThreads" />
         </div>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <template v-else>

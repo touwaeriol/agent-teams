@@ -57,7 +57,7 @@ const MERGE = [
               :data-flow="f.id"
               :class="[
                 'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[13px] transition-colors',
-                checked.includes(f.id) ? 'border-brand/50 bg-brand/5' : 'border-border bg-panel',
+                checked.includes(f.id) ? 'border-foreground bg-background' : 'border-border bg-panel',
               ]"
             >
               <el-checkbox :model-value="checked.includes(f.id)" :aria-label="f.name" @update:model-value="(v: boolean | string | number) => tick(f, !!v)" />

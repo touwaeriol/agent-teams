@@ -76,7 +76,7 @@ function onSelectRun(t: { tid: string; handle: string; title?: string; threadNo?
           <span class="truncate font-mono text-sm font-bold text-brand" data-detail-heading>
             <template v-if="selection.kind === 'run'"><template v-if="selection.threadNo">#{{ selection.threadNo }} / </template>{{ selection.handle }}</template>
             <template v-else-if="selection.kind === 'lead'">#{{ selection.threadNo }} · {{ $t("组长") }}</template>
-            <template v-else>{{ $t("项目统筹") }} · {{ coordEmp?.name ?? "leader" }}</template>
+            <template v-else>{{ $t("项目统筹") }} · {{ coordEmp?.name ?? $t("统筹") }}</template>
           </span>
         </div>
         <h2 v-if="selection.kind === 'run' ? selection.title : thread?.title" class="at-wrap m-0 text-[14px] font-semibold leading-snug text-foreground">

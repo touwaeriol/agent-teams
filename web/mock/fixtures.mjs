@@ -43,7 +43,7 @@ const emp = (id, name, tier, role, title, runtime, nodeRef, lk, status) => ({ id
 const RC = node("n1", "studio-1");
 const CVP = node("n2", "studio-2");
 
-export const coordinator = emp("e0", "leader", "coordinator", "coordinator", "项目统筹", "claude", RC, look("#7A4FD1", "hoodie", "headset", "#3B2A20"), st("idle", ""));
+export const coordinator = emp("e0", "统筹", "coordinator", "coordinator", "项目统筹", "claude", RC, look("#7A4FD1", "hoodie", "headset", "#3B2A20"), st("idle", ""));
 
 const step = (id, pos, title, status, done = 0, total = 0) => ({ id, pos, title, status, auto_done: status === "done", tasks_total: total, tasks_done: done });
 const counts = (c) => ({ waiting: 0, questions_open: 0, approvals_open: 0, tasks_total: 0, tasks_done: 0, main_total: 0, main_done: 0, tasks_open: Math.max(0, (c.tasks_total ?? 0) - (c.tasks_done ?? 0)), ...c });
@@ -209,7 +209,7 @@ export const questions = {
     { label: "我去登录", description: "用你的订阅额度，要你在节点上登录一次。" },
   ] }] } })],
   c0: [
-    q("q8", null, "leader", "question", "旧的登录令牌要不要一次切掉？", {
+    q("q8", null, "统筹", "question", "旧的登录令牌要不要一次切掉？", {
       blocking: false, created_at: ago(3), options: ["一次切掉", "先留着"],
       detail: { questions: [{ question: "旧的登录令牌要不要一次切掉？", header: "登录令牌", options: [
         { label: "一次切掉", description: "代码最简单；上线后所有人要重新登录一次。", recommended: true },
@@ -224,12 +224,12 @@ const msg = (id, role, author, content, min, meta = {}) => ({ id, role, author, 
 export const messages = {
   c0: [
     msg("1", "user", "lin", "员工之间要能互相沟通，审批卡片要能在网页上点。另外 Codex 员工也接上。", 75),
-    msg("2", "leader", "leader", "这是两件独立的事，我开了两个任务分别去做，有结论会回到这里告诉你。", 74, { opens_thread: 12 }),
+    msg("2", "leader", "统筹", "这是两件独立的事，我开了两个任务分别去做，有结论会回到这里告诉你。", 74, { opens_thread: 12 }),
     msg("3", "system", "platform", "已开任务 #13", 74, { opens_thread: 13 }),
     msg("4", "user", "lin", "项目菜单那个做完了吗？", 6),
-    msg("5", "leader", "leader", "#11「项目菜单」做完了：置顶、重命名、归档、删除都好了，测试通过。PR #41 在右侧“等你处理”里，点开就能验收。", 5),
-    { ...msg("6", "system", "leader", "会话已恢复", 4, { employee: "leader" }), kind: "resumed" },
-    msg("7", "leader", "leader", "现在开始改，改完照样走审查和设备验证。下面这个要你定一下：", 3.5),
+    msg("5", "leader", "统筹", "#11「项目菜单」做完了：置顶、重命名、归档、删除都好了，测试通过。PR #41 在右侧“等你处理”里，点开就能验收。", 5),
+    { ...msg("6", "system", "统筹", "会话已恢复", 4, { employee: "统筹" }), kind: "resumed" },
+    msg("7", "leader", "统筹", "现在开始改，改完照样走审查和设备验证。下面这个要你定一下：", 3.5),
   ],
   t12: [
     msg("a1", "user", "lin", "审批卡片要能在网页上直接点，员工之间也要能互相发消息。", 70),

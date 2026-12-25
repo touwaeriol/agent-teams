@@ -129,7 +129,7 @@ const remove = () => local.value && dropPending(local.value.key);
   <article v-else :id="messageAnchor(block.message.id)" v-bind="msgCtx" class="flex flex-col gap-2.5">
     <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
       <Dot :color="speakerColor" :size="8" />
-      {{ speakerName || block.message.author || "leader" }} · {{ clock(block.message.created_at) }}
+      {{ speakerName || block.message.author || $t("统筹") }} · {{ clock(block.message.created_at) }}
       <span v-if="block.message.kind === 'interrupt'" class="text-[#B4530B]">{{ $t("· 插话") }}</span>
       <span v-if="finalReport(block.message)" class="rounded-[5px] bg-ok/10 px-1.5 text-[11.5px] leading-[18px] text-ok" data-final-report>{{ $t("最终汇报") }}</span>
     </span>

@@ -33,6 +33,7 @@ import MilestoneList from "@/design/home/MilestoneList.vue";
 import ObserverPage from "@/design/home/ObserverPage.vue";
 import RecentDeliverablesBox from "@/design/home/RecentDeliverablesBox.vue";
 import { getProjectPlan, overviewStatusParts, resolvePlanState } from "@/design/home/state";
+import EnablePush from "@/design/settings/EnablePush.vue";
 import WaitingCards from "@/design/work/WaitingCards.vue";
 import { waitingCount } from "@/lib/inbox";
 import { draftKey } from "@/lib/persist";
@@ -83,7 +84,6 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
 
 // Bottom fixed composer wired to the project coordinator; sending enters /projects/:pid.
 const cid = computed(() => coordinator.data.value?.conversation_id ?? "");
-const coordinatorName = computed(() => coordinator.data.value?.employee.name ?? "统筹");
 const draft = computed(() => draftKey(me.data.value?.id ?? (me.isError.value ? "anon" : undefined), pid.value, cid.value || "home"));
 const attachments = useAttachments(() => pid.value, undefined, draft);
 const sendToCoordinator = useSendMessage(() => cid.value, {
@@ -199,14 +199,14 @@ async function onSendFromHome(text: string, images: string[], refs: MessageRef[]
               <span aria-hidden="true">·</span>
               <span>{{ $t("工作方式") }} {{ o.project.work_mode === "worktree" ? "worktree" : $t("独立克隆") }}</span>
               <template v-if="roles.data.value?.roles">
-                <span aria-hidden="true">·</span>
-                <span>{{ $t("团队模板：{roles}", { roles: teamSummary(roles.data.value.roles) }) }}</span>
+                <span aria-hidden="true" class="single:hidden">·</span>
+                <span class="single:hidden">{{ $t("团队模板：{roles}", { roles: teamSummary(roles.data.value.roles) }) }}</span>
               </template>
             </div>
           </header>
 
           <!-- Main + Side columns on desktop (lg ≥ 1024); single column on tablet (834) & phone (390) -->
-          <div :class="effectiveState === 'splitting' ? 'flex max-w-[720px] flex-col gap-4' : 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]'">
+          <div :class="effectiveState === 'splitting' ? 'flex flex-col gap-4' : 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]'">
             <div class="flex min-w-0 flex-col gap-4">
               <WaitingCards v-if="effectiveState !== 'splitting'" :pid="pid" collapsed />
               <MilestoneList :pid="pid" :threads="o.threads" @open="openTask" />
@@ -222,16 +222,18 @@ async function onSendFromHome(text: string, images: string[], refs: MessageRef[]
       </main>
     </ScrollPage>
 
+    <EnablePush v-if="o" />
+
     <!-- Fixed bottom composer: sends to coordinator and navigates to coordinator chat -->
     <div v-if="o" class="shrink-0 border-t border-border/60 bg-background px-3 py-2.5 page-sm:px-6 page-sm:pb-3.5 page-sm:pt-2.5" data-overview-composer>
       <div class="mx-auto max-w-[1120px]">
         <Composer
           id="home-coordinator-composer"
-          class="max-w-[720px] dark:border-border"
+          class="dark:border-border"
           :variant="single ? 'inline' : 'large'"
-          :label="`给 ${coordinatorName} 发消息`"
+          label="给统筹发消息"
           placeholder="跟统筹说需求，或问进度（发送后进入统筹对话）"
-          :hint="`${coordinatorName} 只分派、不改代码`"
+          hint="统筹只分派、不改代码"
           :attachments="attachments"
           :on-send="onSendFromHome"
           :assist="cid ? { pid, cid, scope: 'coordinator' } : undefined"

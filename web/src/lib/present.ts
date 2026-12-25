@@ -283,7 +283,7 @@ export function prLook(t: Pick<ThreadView, "pr_number" | "pr_state" | "status" |
   const what = n > 1 ? $t("{n} 个 PR", { n }) : `PR #${t.pr_number}`;
   if (t.pr_state === "merged" || t.status === "done") return { tone: INK.done, label: $t("{what} 已合并", { what }) };
   if (t.pr_state === "closed") return { tone: INK.bad, label: $t("{what} 有已关闭的", { what }) };
-  return { tone: INK.review, label: $t("{what} 等验收", { what }) };
+  return { tone: INK.review, label: $t("{what} 等你验收", { what }) };
 }
 
 /** One repository's PR row: its own state, not the thread's summary. */
@@ -291,7 +291,7 @@ export function onePRLook(p: Pick<ThreadPR, "state">): Look {
   if (p.state === "merged") return { tone: INK.done, label: $t("已合并") };
   if (p.state === "closed") return { tone: INK.bad, label: $t("已关闭") };
   if (p.state === "accepting") return { tone: INK.doing, label: $t("合并中") };
-  return { tone: INK.review, label: $t("等验收") };
+  return { tone: INK.review, label: $t("等你验收") };
 }
 
 export interface ThreadPR {

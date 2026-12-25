@@ -23,6 +23,7 @@ import {
   makeDraftRows,
   matchesTaskFilter,
   resolvePlanState,
+  suggestedMilestones,
   TASK_FILTERS,
   type MilestoneDraftRow,
   type TaskFilter,
@@ -184,7 +185,7 @@ const draftRows = ref<MilestoneDraftRow[]>([]);
 const editorBox = ref<HTMLElement | null>(null);
 
 function resetDraftRows() {
-  draftRows.value = makeDraftRows(plan.value.milestones, liveThreads.value);
+  draftRows.value = makeDraftRows(plan.value.milestones);
 }
 
 watch(
@@ -290,13 +291,24 @@ function discussDraft() {
   void router.push(`/projects/${props.pid}`);
 }
 
+/** The coordinator's proposal, waiting for the user to confirm. */
+function propose() {
+  if (plan.value.milestones.length === 0) plan.value.milestones = suggestedMilestones(props.pid);
+  plan.value.state = "draft";
+  resetDraftRows();
+}
+
 function previewDraft() {
+  propose();
   void router.replace({ query: { ...route.query, plan: "draft" } });
 }
 
-function askCoordinatorForPlan() {
-  resetDraftRows();
-  plan.value.state = "draft";
+const proposing = ref(false);
+async function askCoordinatorForPlan() {
+  proposing.value = true;
+  await new Promise((done) => setTimeout(done, 1200));
+  proposing.value = false;
+  propose();
   if (route.query.plan) {
     void router.replace({ query: { ...route.query, plan: "draft" } });
   }
@@ -403,7 +415,8 @@ const chipClass = (on: boolean) =>
       <p v-if="shownDraftRows.length === 0" class="p-4 text-center text-xs text-muted-foreground">还没有里程碑，点「加一个」添加。</p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <!-- Sticks above the message box, so saving is in view however long the list is. -->
+    <div class="sticky bottom-0 z-[5] -mx-1 flex flex-wrap items-center gap-2 bg-background px-1 py-2.5" data-milestone-actions>
       <template v-if="effectiveState === 'draft'">
         <el-button type="primary" size="small" @click="confirmDraft">按这个开始</el-button>
         <el-button size="small" @click="discussDraft">和统筹商量</el-button>
@@ -422,11 +435,11 @@ const chipClass = (on: boolean) =>
   <section v-else-if="effectiveState === 'none'" class="flex flex-col gap-2.5" data-milestone-none>
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-[14px] font-semibold">任务</h2>
-      <el-button size="small" @click="askCoordinatorForPlan">
-        <Flag class="size-3.5" :stroke-width="1.8" /> 让统筹整理里程碑
+      <el-button size="small" :loading="proposing" @click="askCoordinatorForPlan">
+        <Flag v-if="!proposing" class="size-3.5" :stroke-width="1.8" /> 让统筹整理里程碑
       </el-button>
     </div>
-    <div v-if="liveThreads.length > 0" role="group" aria-label="按状态筛选" class="flex flex-wrap gap-1.5">
+    <div v-if="liveThreads.length > 0" role="group" aria-label="按状态筛选" class="scroll-thin flex gap-1.5 single:-mx-4 single:max-w-[100vw] single:overflow-x-auto single:px-4 single:[&>*]:shrink-0">
       <button v-for="f in TASK_FILTERS" :key="f.id" type="button" :aria-pressed="filter === f.id" :class="chipClass(filter === f.id)" @click="filter = f.id">
         {{ f.label }} {{ countForFilter(liveThreads, f.id, waitingMap) }}
       </button>
@@ -469,7 +482,7 @@ const chipClass = (on: boolean) =>
           编辑
         </button>
       </div>
-      <div v-if="liveThreads.length > 0" role="group" aria-label="按状态筛选" class="flex flex-wrap gap-1">
+      <div v-if="liveThreads.length > 0" role="group" aria-label="按状态筛选" class="scroll-thin flex flex-wrap gap-1 single:-mx-4 single:w-[100vw] single:flex-nowrap single:overflow-x-auto single:px-4 single:[&>*]:shrink-0">
         <button v-for="f in TASK_FILTERS" :key="f.id" type="button" :aria-pressed="filter === f.id" :class="chipClass(filter === f.id)" @click="filter = f.id">
           {{ f.label }} {{ countForFilter(liveThreads, f.id, waitingMap) }}
         </button>

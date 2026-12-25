@@ -74,8 +74,11 @@ export function kindLabel(kind: FlowStep["kind"] | "delivery"): string {
 export function deliveryPosition(steps: FlowStep[], dir: FlowDirection = "LR"): { x: number; y: number } {
   const regular = steps.filter((s) => s.id !== DELIVERY_STEP_ID);
   if (regular.length === 0) return { x: 0, y: 0 };
-  if (dir === "TB") return { x: 0, y: Math.max(0, ...regular.map((s) => s.y ?? 0)) + V_ROW };
-  return { x: Math.max(0, ...regular.map((s) => s.x ?? 0)) + COL, y: 0 };
+  const [along, across] = dir === "TB" ? (["y", "x"] as const) : (["x", "y"] as const);
+  const end = Math.max(0, ...regular.map((s) => s[along] ?? 0));
+  const last = regular.filter((s) => (s[along] ?? 0) === end);
+  const mid = last.reduce((sum, s) => sum + (s[across] ?? 0), 0) / (last.length || 1);
+  return dir === "TB" ? { x: mid, y: end + V_ROW } : { x: end + COL, y: mid };
 }
 
 /** Regular steps that have no outgoing forward arrow: they all lead into the final「交付」step. */

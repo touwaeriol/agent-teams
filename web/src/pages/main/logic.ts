@@ -27,10 +27,10 @@ export function threadPath(pid: string, no: number, view?: ThreadViewId | null):
 }
 
 export function coordinatorState(c: CoordinatorView | undefined): { tone: string; text: string } {
-  const name = c?.employee.name ?? "leader";
-  if (!c?.employee.node) return { tone: "#B7B3AA", text: $t("{name} 待命", { name }) };
-  if (!c.employee.node.online) return { tone: "#B42318", text: $t("{name} 离线", { name }) };
-  return { tone: "#2E7D4F", text: $t("{name} 在线", { name }) };
+  const name = c?.employee.name ?? $t("统筹");
+  if (!c?.employee.node) return { tone: "#B7B3AA", text: $t("{name}待命", { name }) };
+  if (!c.employee.node.online) return { tone: "#B42318", text: $t("{name}离线", { name }) };
+  return { tone: "#2E7D4F", text: $t("{name}在线", { name }) };
 }
 
 /** Threads waiting on the user (open questions + PRs to accept) and the first such thread. */

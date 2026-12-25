@@ -1,7 +1,7 @@
 // Pure helpers & supplementary design-demo data for B block (项目首页、里程碑、观察员、项目列表).
 // Does not modify web/src/design/plan.ts so all 4 parallel blocks merge cleanly.
 import type { QuestionView, ThreadView } from "@/api/views";
-import { planOf, plans, type GoalItem, type Milestone, type ProjectPlan } from "@/design/plan";
+import { planOf, type GoalItem, type Milestone, type ProjectPlan } from "@/design/plan";
 import { threadPhase, type ThreadPhase } from "@/lib/phase";
 import { approvalCommand, INK, threadKind, threadLook, type Look, type ThreadKind } from "@/lib/present";
 import { currentStep, deliverableCount } from "@/lib/threadList";
@@ -13,54 +13,12 @@ export type TaskFilter = "all" | "doing" | "wait" | "review" | "done";
 export const TASK_FILTERS: readonly { id: TaskFilter; label: string; kinds: readonly ThreadKind[] }[] = [
   { id: "all", label: "全部", kinds: [] },
   { id: "doing", label: "进行中", kinds: ["doing", "idle", "queued", "paused"] },
-  { id: "wait", label: "等你", kinds: ["wait"] },
-  { id: "review", label: "待验收", kinds: ["review"] },
+  { id: "wait", label: "等你决定", kinds: ["wait"] },
+  { id: "review", label: "等你验收", kinds: ["review"] },
   { id: "done", label: "已完成", kinds: ["done", "failed", "finished", "resolved"] },
 ];
 
-// Seed supplementary project milestone plans (p2, p3) for the project list demonstration
-// without touching plan.ts. Only sets them when not already defined.
-export function ensureDemoPlans(): void {
-  plans.p2 ??= {
-    goal: "统一对外网关鉴权、限流与灰度路由配置。",
-    state: "ready",
-    milestones: [
-      { id: "p2m1", title: "鉴权与密钥轮换", done_when: "支持多租户令牌校验与零停机轮换", status: "done", done_at: "12 月 18 日", threads: [1, 2] },
-      { id: "p2m2", title: "按租户限流与灰度路由", done_when: "压测通过并接入监控告警", status: "done", done_at: "12 月 22 日", threads: [3] },
-    ],
-    attention: [],
-    goal_items: [],
-    changes: [],
-    last_seen: "昨天 19:30",
-    checked_at: "08:00",
-    digests: [],
-    roles_disabled: [],
-    observer: true,
-    digest: true,
-  };
-  plans.p3 ??= {
-    goal: "支持团队按席位订阅、自动续费对账与客户自助开票。",
-    state: "ready",
-    milestones: [
-      { id: "p3m1", title: "席位下单与支付回调", done_when: "主流支付渠道下单与去重回调跑通", status: "active", threads: [1, 2] },
-      { id: "p3m2", title: "到期自动续费", done_when: "到期前扣款、失败重试与提醒邮件可用", status: "todo", threads: [] },
-      { id: "p3m3", title: "每日渠道对账", done_when: "差异自动告警并留存对账单", status: "todo", threads: [] },
-      { id: "p3m4", title: "客户自助开票", done_when: "抬头税号管理与电子发票下载", status: "todo", threads: [] },
-    ],
-    attention: [],
-    goal_items: [],
-    changes: [],
-    last_seen: "2 小时前",
-    checked_at: "08:00",
-    digests: [],
-    roles_disabled: [],
-    observer: true,
-    digest: true,
-  };
-}
-
 export function getProjectPlan(pid: string): ProjectPlan {
-  ensureDemoPlans();
   return planOf(pid);
 }
 
@@ -213,7 +171,7 @@ export function structuredTaskInfo(
     const text = prefix && phase.id !== "acceptance" ? `${prefix} · ${reason}` : reason;
     return {
       phase,
-      look: phase.id === "acceptance" ? { tone: INK.review, label: "待验收" } : { tone: INK.wait, label: phase.label },
+      look: phase.id === "acceptance" ? { tone: INK.review, label: "等你验收" } : { tone: INK.wait, label: phase.label },
       text,
       tone: "warn",
       prNumber,
@@ -279,6 +237,24 @@ export function overviewStatusParts(
   return { lead, waitingText, hasWaiting };
 }
 
+/** What the coordinator would propose in the demo, by project; a new project gets a plain three-step draft. */
+const SUGGESTED: Record<string, Milestone[]> = {
+  p3: [
+    { id: "p3m1", title: "预报看得准、看得全", done_when: "日期按城市时区算，一周预报能左右滑", status: "done", done_at: "12 月 23 日", threads: [4, 5] },
+    { id: "p3m2", title: "随时随地都好看", done_when: "深色下看得清；定位失败也能自己选城市", status: "active", threads: [6, 7] },
+    { id: "p3m3", title: "出门提醒", done_when: "早上推一条：今天穿什么、带不带伞", status: "todo", threads: [] },
+  ],
+};
+export function suggestedMilestones(pid: string): Milestone[] {
+  return (
+    SUGGESTED[pid] ?? [
+      { id: `${pid}m1`, title: "第一版能用起来", done_when: "最主要的一条流程从头到尾走得通", status: "active", threads: [] },
+      { id: `${pid}m2`, title: "补齐常用功能", done_when: "日常会用到的都有，出错时说得清怎么办", status: "todo", threads: [] },
+      { id: `${pid}m3`, title: "上线给大家用", done_when: "正式环境可访问，完整流程跑通一次", status: "todo", threads: [] },
+    ]
+  );
+}
+
 export interface MilestoneDraftRow {
   key: string;
   id?: string;
@@ -286,18 +262,10 @@ export interface MilestoneDraftRow {
   done_when: string;
 }
 
-/** Builds editable draft rows from a project's milestones, falling back to sensible defaults when empty. */
-export function makeDraftRows(milestones: Milestone[], threads: ThreadView[] = []): MilestoneDraftRow[] {
+/** Builds editable draft rows from a project's milestones, or one empty row. */
+export function makeDraftRows(milestones: Milestone[]): MilestoneDraftRow[] {
   if (milestones.length > 0) {
     return milestones.map((m) => ({ key: m.id, id: m.id, title: m.title, done_when: m.done_when }));
-  }
-  const live = threads.filter((t) => t.status !== "archived");
-  if (live.length > 0) {
-    return [
-      { key: "d1", title: "基础能力与核心链路", done_when: "打通主流程并通过核心验证" },
-      { key: "d2", title: "交互完善与联调验收", done_when: "待办与验收闭环顺畅运行" },
-      { key: "d3", title: "正式环境上线", done_when: "线上跑通完整流程并稳定运行" },
-    ];
   }
   return [{ key: `d-${Date.now()}`, title: "", done_when: "" }];
 }
@@ -334,7 +302,7 @@ export const GOAL_STATUS_META: Record<GoalItem["status"], { label: string; tone:
   done: { label: "已完成", tone: INK.done },
   active: { label: "进行中", tone: INK.doing },
   waiting: { label: "等你决定", tone: INK.wait },
-  review: { label: "待验收", tone: INK.review },
+  review: { label: "等你验收", tone: INK.review },
   todo: { label: "未开始", tone: INK.gray },
   missing: { label: "没排进计划", tone: INK.bad },
 };

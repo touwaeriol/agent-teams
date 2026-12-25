@@ -7,7 +7,7 @@ import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/controls/dist/style.css";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
-import { MarkerType, VueFlow, useVueFlow, type Connection, type Edge, type Node, type NodeDragEvent } from "@vue-flow/core";
+import { MarkerType, VueFlow, getRectOfNodes, useVueFlow, type Connection, type Edge, type Node, type NodeDragEvent } from "@vue-flow/core";
 import { CircleHelp, Maximize, Plus, Trash2, Users, Wand2, X } from "lucide-vue-next";
 import { computed, nextTick, ref, useId, watch } from "vue";
 import type { FlowDraft, FlowEdge, FlowStep, RoleView } from "@/api/views";
@@ -70,12 +70,33 @@ const edges = computed(() => props.modelValue.edges ?? []);
 /** The editor is keyed by flow, so the direction is read once from how the chart is drawn. */
 const dir = ref<FlowDirection>(flowDirection(steps.value, edges.value));
 const flowId = useId();
-const { fitView, updateNodeInternals } = useVueFlow(flowId);
-/** Fit the whole chart (never zoomed past 100%) once the moved boxes are rendered; handles are re-measured since a turn moves them. */
+const { fitView, updateNodeInternals, viewport, dimensions, getNodes, setCenter } = useVueFlow(flowId);
+/** Below this the box text cannot be read: show part of the chart instead (drag to see the rest). */
+const READABLE = 0.85;
+/** Fit the whole chart (never zoomed past 100%) once the moved boxes are rendered; handles are re-measured since a turn
+ * moves them. A chart too big to be read whole is shown from the selected box, else from its first one. */
 const fit = () =>
   nextTick(() => {
     updateNodeInternals();
-    requestAnimationFrame(() => fitView({ padding: 0.14, maxZoom: 1 }));
+    requestAnimationFrame(async () => {
+      await fitView({ padding: 0.08, maxZoom: 1 });
+      if (viewport.value.zoom >= READABLE || !getNodes.value.length) return;
+      const box = getRectOfNodes(getNodes.value);
+      const on = selected.value?.kind === "delivery" ? DELIVERY_STEP_ID : selected.value?.kind === "step" ? selected.value.id : null;
+      const at = getNodes.value.find((n) => n.id === on);
+      const { width, height } = dimensions.value;
+      // Along each axis: centred when it fits, else as near the selected box as the chart's own edges allow.
+      const place = (start: number, size: number, room: number, mid: number | undefined) => {
+        const pad = 28 / READABLE;
+        const seen = room / READABLE;
+        if (size + pad * 2 <= seen) return start + size / 2;
+        const lo = start - pad + seen / 2;
+        return Math.min(Math.max(mid ?? lo, lo), start + size + pad - seen / 2);
+      };
+      const x = place(box.x, box.width, width, at && at.computedPosition.x + at.dimensions.width / 2);
+      const y = place(box.y, box.height, height, at && at.computedPosition.y + at.dimensions.height / 2);
+      void setCenter(x, y, { zoom: READABLE });
+    });
   });
 
 const known = computed(() => new Set(props.roles.map((r) => r.value)));
@@ -170,7 +191,7 @@ const step = computed(() => (selected.value?.kind === "step" ? steps.value.find(
 const edge = computed(() => (selected.value?.kind === "edge" ? edges.value.find((e) => edgeKey(e) === (selected.value as { key: string }).key) : undefined));
 const hasInspector = computed(() => Boolean(isDeliverySelected.value || step.value || edge.value));
 watch(hasInspector, () => {
-  setTimeout(fit, 40);
+  setTimeout(fit, 120); // after the canvas has its new width
 });
 
 function put(patch: Partial<FlowDraft>) {
@@ -353,7 +374,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             :class="
               cn(
                 'flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-colors',
-                delivery === v ? 'border-brand bg-brand/[0.07]' : 'border-border bg-background hover:bg-raised',
+                delivery === v ? 'border-foreground bg-background' : 'border-border bg-background hover:bg-raised',
               )
             "
             @click="emit('update:delivery', v)"
@@ -362,11 +383,11 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
               :class="
                 cn(
                   'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
-                  delivery === v ? 'border-brand bg-brand' : 'border-muted-foreground/50',
+                  delivery === v ? 'border-foreground bg-foreground' : 'border-muted-foreground/50',
                 )
               "
             >
-              <span v-if="delivery === v" class="size-1.5 rounded-full bg-white" />
+              <span v-if="delivery === v" class="size-1.5 rounded-full bg-background" />
             </span>
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="font-medium leading-5">{{ DELIVERY[v].label }}</span>
