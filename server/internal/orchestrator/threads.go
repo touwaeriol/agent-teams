@@ -396,6 +396,9 @@ func (o *Orchestrator) setStatusLine(ctx context.Context, tx *core.Tx, t core.Th
 	if t.Status == next {
 		return nil
 	}
+	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+		return err
+	}
 	if _, err := core.SetThreadStatus(ctx, tx, t.ID, next, reason); err != nil {
 		return err
 	}
@@ -810,13 +813,22 @@ func (o *Orchestrator) EnsureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 }
 
 func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, userID, projectID string) (core.Employee, string, error) {
+	if emp, conv, err := core.CoordinatorOf(ctx, tx, projectID); err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && emp.PinAgent != nil {
+		return emp, conv, err
+	}
+	if err := core.LockProject(ctx, tx, projectID); err != nil {
+		return core.Employee{}, "", err
+	}
 	conv, err := core.EnsureCoordinatorConversation(ctx, tx, userID, projectID)
 	if err != nil {
 		return core.Employee{}, "", err
 	}
 	emp, err := core.Coordinator(ctx, tx, projectID)
-	if err == nil && emp.PinAgent == nil {
-		err = o.pinCoordinator(ctx, tx, &emp) // one from before coordinator_pick (#151)
+	if err == nil {
+		if emp.PinAgent == nil {
+			err = o.pinCoordinator(ctx, tx, &emp) // one from before coordinator_pick (#151)
+		}
+		return emp, conv, err
 	}
 	if !errors.Is(err, core.ErrNotFound) {
 		return emp, conv, err
@@ -824,13 +836,6 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 	role, err := o.coordinatorRole(ctx, tx, userID)
 	if err != nil {
 		return emp, conv, err
-	}
-	var locked []store.Project
-	if err := tx.Gorm(ctx).Select("id").Clauses(core.ForUpdate).Where("id = ?", projectID).Find(&locked).Error; err != nil {
-		return emp, conv, err
-	}
-	if emp, err = core.Coordinator(ctx, tx, projectID); err == nil {
-		return emp, conv, nil
 	}
 	emp, err = core.InsertEmployee(ctx, tx, core.NewEmployee{ProjectID: projectID, Name: "coordinator", Role: role,
 		InstanceNo: 1, Look: role.Look})

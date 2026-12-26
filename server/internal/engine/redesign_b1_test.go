@@ -1,9 +1,11 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -626,3 +628,293 @@ func TestEndToEndChangesAndFeed(t *testing.T) {
 		t.Fatalf("PR lifecycle changes = %s (%+v)", got, prChanges.Items)
 	}
 }
+
+// TestConcurrentSetStatusNoDeadlock flips 6 threads of the same manual-acceptance project between
+// review and running via real Orch.SetStatus transactions concurrently (each review transition writes
+// at_feed and delivers a status report to the coordinator under LockProject), and also stresses
+// concurrent InsertDeliverable calls in the same project, asserting 0 database deadlocks (40P01).
+func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
+	tm := teamIn(t, w)
+	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"merge_policy": "manual"}, nil)
+
+	const workers = 6
+	const flipsPerWorker = 50 // 6 * 50 = 300 concurrent real Orch.SetStatus flips
+	threadIDs := make([]string, workers)
+	threadIDs[0] = tm.thread.ID
+	for i := 1; i < workers; i++ {
+		var tv core.ThreadView
+		tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{
+			"title": fmt.Sprintf("并发状态任务-%d", i+1),
+			"brief": "并发压测",
+		}, &tv)
+		threadIDs[i] = tv.ID
+	}
+	// Put all 6 threads in running so flips alternate review <-> running cleanly.
+	tm.inTx(t, func(tx *core.Tx) error {
+		for _, id := range threadIDs {
+			if _, err := core.SetThreadStatus(w.ctx, tx, id, "running", ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var deadlocks, otherErrs atomic.Int64
+	var sampleErr atomic.Value
+	for i, tid := range threadIDs {
+		wg.Add(1)
+		go func(worker int, threadID string) {
+			defer wg.Done()
+			<-start
+			for step := range flipsPerWorker {
+				next := "review"
+				if step%2 == 1 {
+					next = "running"
+				}
+				err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+					cur, err := core.LockThread(w.ctx, tx, threadID)
+					if err != nil {
+						return err
+					}
+					return w.e.Orch.SetStatus(w.ctx, tx, cur, next, "")
+				})
+				if err != nil {
+					if strings.Contains(err.Error(), "40P01") || strings.Contains(strings.ToLower(err.Error()), "deadlock") {
+						deadlocks.Add(1)
+					} else {
+						otherErrs.Add(1)
+					}
+					sampleErr.CompareAndSwap(nil, fmt.Sprintf("worker %d step %d (%s): %v", worker, step, next, err))
+				}
+			}
+		}(i, tid)
+	}
+	close(start)
+	wg.Wait()
+
+	t.Logf("concurrent Orch.SetStatus (%d threads x %d flips = %d txs): deadlocks=%d otherErrs=%d",
+		workers, flipsPerWorker, workers*flipsPerWorker, deadlocks.Load(), otherErrs.Load())
+	if deadlocks.Load() > 0 || otherErrs.Load() > 0 {
+		t.Fatalf("concurrent Orch.SetStatus failed: deadlocks=%d otherErrs=%d sample=%v",
+			deadlocks.Load(), otherErrs.Load(), sampleErr.Load())
+	}
+
+	// Also stress concurrent InsertDeliverable in the same project (child table FK + AddFeed LockProject).
+	startDeliv := make(chan struct{})
+	var delivDeadlocks, delivErrs atomic.Int64
+	for i, tid := range threadIDs {
+		wg.Add(1)
+		go func(worker int, threadID string) {
+			defer wg.Done()
+			<-startDeliv
+			for step := range 20 {
+				tidCopy := threadID
+				err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+					_, err := core.InsertDeliverable(w.ctx, tx, core.NewDeliverable{
+						ProjectID: tm.projectID, ThreadID: &tidCopy, Kind: "doc",
+						Title: fmt.Sprintf("报告-%d-%d", worker, step), URL: "https://example.com/r",
+					})
+					return err
+				})
+				if err != nil {
+					if strings.Contains(err.Error(), "40P01") || strings.Contains(strings.ToLower(err.Error()), "deadlock") {
+						delivDeadlocks.Add(1)
+					} else {
+						delivErrs.Add(1)
+					}
+				}
+			}
+		}(i, tid)
+	}
+	close(startDeliv)
+	wg.Wait()
+	if delivDeadlocks.Load() > 0 || delivErrs.Load() > 0 {
+		t.Fatalf("concurrent InsertDeliverable failed: deadlocks=%d otherErrs=%d", delivDeadlocks.Load(), delivErrs.Load())
+	}
+}
+
+// TestPerThreadManualSwitchRecordsReviewFeed verifies N3: when a thread is already in review under
+// a non-manual project policy (pr), switching that single thread to manual delivery via PATCH
+// /api/threads/{tid} OR recording a stricter manual workflow via update_plan(flows) records a
+// thread_review feed entry once.
+func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
+	tm := startTeam(t) // project merge_policy defaults to "pr"
+
+	// Create a second thread and a manual-delivery workflow enabled on the project.
+	var second core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "流程转手动任务", "brief": "测试流程切换"}, &second)
+	var manualFlow struct {
+		ID string `json:"id"`
+	}
+	tm.b.must(201, "POST", "/api/workflows", map[string]any{
+		"name": "需人工验收", "description": "交付要人工确认",
+		"steps":              []map[string]any{{"id": "s1", "name": "实施", "instructions": "做完等人工确认"}},
+		"enabled_by_default": true, "delivery": "manual",
+	}, &manualFlow)
+	_ = manualFlow
+
+	// Move both threads to review while effective delivery is still "pr": 0 thread_review entries.
+	tm.inTx(t, func(tx *core.Tx) error {
+		if _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "running", ""); err != nil {
+			return err
+		}
+		if _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", ""); err != nil {
+			return err
+		}
+		if _, err := core.SetThreadStatus(tm.w.ctx, tx, second.ID, "review", ""); err != nil {
+			return err
+		}
+		return nil
+	})
+	reviewChanges := func() []core.FeedEntry {
+		t.Helper()
+		var ch orchapi.ProjectChanges
+		tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/changes", nil, &ch)
+		var out []core.FeedEntry
+		for _, it := range ch.Items {
+			if it.Kind == core.FeedThreadReview {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	if got := reviewChanges(); len(got) != 0 {
+		t.Fatalf("entering review under pr should not record thread_review, got %+v", got)
+	}
+
+	// 1. User switches thread #2 to manual delivery (twice to ensure idempotency): 1 thread_review entry.
+	tm.b.must(200, "PATCH", "/api/threads/"+second.ID, map[string]any{"delivery": "manual"}, nil)
+	tm.b.must(200, "PATCH", "/api/threads/"+second.ID, map[string]any{"delivery": "manual"}, nil)
+	if got := reviewChanges(); len(got) != 1 || got[0].ThreadNo == nil || *got[0].ThreadNo != second.No {
+		t.Fatalf("PATCH delivery=manual in review should record 1 thread_review for #%d, got %+v", second.No, got)
+	}
+
+	// 2. Lead of thread #1 (already in review under pr) records manual workflow via update_plan: +1 thread_review entry.
+	tm.lead.mustCall("update_plan", map[string]any{
+		"steps": []map[string]string{{"title": "收尾", "status": "doing"}},
+		"flows": []string{"需人工验收"},
+	})
+	if got := reviewChanges(); len(got) != 2 {
+		t.Fatalf("update_plan flows=[需人工验收] in review should add thread_review (want 2 total), got %+v", got)
+	}
+}
+
+// TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock reproduces a24's scenario: opening 7 threads
+// concurrently on a project while concurrently polling GET /api/projects/{pid}/coordinator (both on
+// brand-new projects whose coordinator does not exist yet, and via the coordinator's parallel
+// open_thread tool calls), asserting zero HTTP 500s / 40P01 deadlocks.
+func TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
+	tm := teamIn(t, w)
+
+	const rounds = 25
+	const openWorkers = 7
+	const coordReaders = 4
+	var failures atomic.Int64
+	var sample atomic.Value
+
+	for round := range rounds {
+		var p httpapi.ProjectView
+		tm.b.must(201, "POST", "/api/projects", map[string]any{
+			"name": fmt.Sprintf("并发开任务-%d", round),
+			"goal": "并发开 7 个任务并读统筹",
+		}, &p)
+
+		// Phase A: open 7 threads concurrently while also polling GET /coordinator on even rounds;
+		// on odd rounds, wait until all 7 threads are open (no coordinator row yet!) and fire
+		// GET /coordinator concurrently with status transitions (matching a24's "right after opening 7 threads").
+		created := make([]string, openWorkers)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range openWorkers {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				var tv core.ThreadView
+				code, raw := tm.b.do("POST", "/api/projects/"+p.ID+"/threads", map[string]any{
+					"title": fmt.Sprintf("任务-%d", idx+1),
+					"brief": "并发创建并启动",
+				})
+				if code != 201 {
+					failures.Add(1)
+					sample.CompareAndSwap(nil, fmt.Sprintf("round %d POST /threads #%d = %d: %s", round, idx+1, code, string(raw)))
+					return
+				}
+				_ = jsonUnmarshal(raw, &tv)
+				created[idx] = tv.ID
+			}(i)
+		}
+		if round%2 == 0 {
+			for r := range coordReaders {
+				wg.Add(1)
+				go func(reader int) {
+					defer wg.Done()
+					<-start
+					for poll := range 3 {
+						code, raw := tm.b.do("GET", "/api/projects/"+p.ID+"/coordinator", nil)
+						if code != 200 {
+							failures.Add(1)
+							sample.CompareAndSwap(nil, fmt.Sprintf("round %d reader %d poll %d GET /coordinator = %d: %s", round, reader, poll, code, string(raw)))
+						}
+					}
+				}(r)
+			}
+		}
+		close(start)
+		wg.Wait()
+
+		if round%2 == 1 {
+			afterOpen := make(chan struct{})
+			var wgAfter sync.WaitGroup
+			for idx, tid := range created {
+				if tid == "" {
+					continue
+				}
+				wgAfter.Add(1)
+				go func(i int, threadID string) {
+					defer wgAfter.Done()
+					<-afterOpen
+					if i%2 == 0 {
+						code, raw := tm.b.do("POST", "/api/threads/"+threadID+"/complete", map[string]string{"summary": "完成"})
+						if code != 200 {
+							failures.Add(1)
+							sample.CompareAndSwap(nil, fmt.Sprintf("round %d complete #%d = %d: %s", round, i, code, string(raw)))
+						}
+						return
+					}
+					_ = w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+						cur, err := core.LockThread(w.ctx, tx, threadID)
+						if err != nil {
+							return err
+						}
+						return w.e.Orch.SetStatus(w.ctx, tx, cur, "review", "")
+					})
+				}(idx, tid)
+			}
+			for r := range coordReaders {
+				wgAfter.Add(1)
+				go func(reader int) {
+					defer wgAfter.Done()
+					<-afterOpen
+					code, raw := tm.b.do("GET", "/api/projects/"+p.ID+"/coordinator", nil)
+					if code != 200 {
+						failures.Add(1)
+						sample.CompareAndSwap(nil, fmt.Sprintf("round %d post-open reader %d GET /coordinator = %d: %s", round, reader, code, string(raw)))
+					}
+				}(r)
+			}
+			close(afterOpen)
+			wgAfter.Wait()
+		}
+	}
+
+	if failures.Load() > 0 {
+		t.Fatalf("concurrent open 7 threads + GET /coordinator had %d failures; sample: %v", failures.Load(), sample.Load())
+	}
+}
+
+func jsonUnmarshal(raw []byte, out any) error { return json.Unmarshal(raw, out) }

@@ -616,15 +616,14 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 		t.Fatalf("vFlow = %+v (err=%v)", vFlow, err)
 	}
 
-	// 2. Thread in review under pr switched to manual delivery waits in ReviewsAwaitingUser,
-	// while generic UpdateThread carries no PR feed side effects.
+	// 2. Thread in review under pr switched to manual delivery records thread_review in that tx.
 	tSwitch := w.thread("switch-manual")
 	w.tx(func(tx *Tx) error {
 		_, err := SetThreadStatus(w.ctx, tx, tSwitch.ID, "review", "")
 		return err
 	})
 	w.tx(func(tx *Tx) error {
-		return UpdateThread(w.ctx, tx, tSwitch.ID, map[string]any{"delivery": "manual"})
+		return SetThreadDelivery(w.ctx, tx, tSwitch.ID, "manual")
 	})
 	revs, err := ReviewsAwaitingUser(w.ctx, w.s.Pool, "p1")
 	if err != nil || len(revs) != 2 {
@@ -635,7 +634,7 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 	w.exec(`UPDATE at_projects SET merge_policy = 'manual' WHERE id = 'p1'`)
 	tAuto := w.thread("override-auto")
 	w.tx(func(tx *Tx) error {
-		if err := UpdateThread(w.ctx, tx, tAuto.ID, map[string]any{"delivery": "auto"}); err != nil {
+		if err := SetThreadDelivery(w.ctx, tx, tAuto.ID, "auto"); err != nil {
 			return err
 		}
 		_, err := SetThreadStatus(w.ctx, tx, tAuto.ID, "review", "")
@@ -653,8 +652,8 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 	}
 
 	changes, err := ProjectChanges(w.ctx, w.s.Pool, "u1", "p1", time.Now().Add(-time.Hour), 20)
-	if err != nil || len(changes) != 1 || changes[0].Kind != FeedThreadReview {
-		t.Fatalf("expected 1 thread_review entry (tFlow entering review), got %+v %v", changes, err)
+	if err != nil || len(changes) != 2 || changes[0].Kind != FeedThreadReview || changes[1].Kind != FeedThreadReview {
+		t.Fatalf("expected exactly 2 thread_review entries (tFlow and tSwitch), got %+v %v", changes, err)
 	}
 }
 

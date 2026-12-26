@@ -515,5 +515,3 @@ func requireThread(c *call) (core.Thread, error) {
 	}
 	return *c.thread, nil
 }
-
-func inList(list []string, v string) bool { return slices.Contains(list, v) }

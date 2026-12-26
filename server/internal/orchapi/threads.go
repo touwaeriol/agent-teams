@@ -379,17 +379,19 @@ func (a *API) placeThread(ctx context.Context, tx *core.Tx, userID string, t cor
 			set["milestone_id"] = m.ID
 		}
 	}
-	if in.Body.Delivery != nil {
-		set["delivery"] = *in.Body.Delivery
-		auditTx(ctx, tx, userID, "thread_delivery", t.ID, map[string]any{"from": t.Delivery, "to": *in.Body.Delivery})
-	}
-	if len(set) == 0 {
+	if len(set) == 0 && in.Body.Delivery == nil {
 		return nil
 	}
-	if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
-		return err
+	if len(set) > 0 {
+		if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
+			return err
+		}
 	}
 	if in.Body.Delivery != nil {
+		if err := core.SetThreadDelivery(ctx, tx, t.ID, *in.Body.Delivery); err != nil {
+			return err
+		}
+		auditTx(ctx, tx, userID, "thread_delivery", t.ID, map[string]any{"from": t.Delivery, "to": *in.Body.Delivery})
 		tx.AfterCommit(a.e.Delivery.Kick) // PRs whose checks passed already
 	}
 	return tx.EmitThread(ctx, t.ID)

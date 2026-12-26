@@ -100,6 +100,9 @@ type PlanStep struct {
 // ReplacePlan stores the lead's plan, keeping ids of steps whose title is unchanged, and records a
 // single feed entry when one or more steps newly become done.
 func ReplacePlan(ctx context.Context, tx *Tx, threadID string, steps []PlanStep) error {
+	if _, err := LockThread(ctx, tx, threadID); err != nil {
+		return err
+	}
 	old, err := MainTasks(ctx, tx, threadID)
 	if err != nil {
 		return err

@@ -102,6 +102,11 @@ func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	if _, ok := FeedKinds[n.Kind]; !ok {
 		return ErrConflict
 	}
+	if n.ProjectID != nil && *n.ProjectID != "" {
+		if err := LockProject(ctx, tx, *n.ProjectID); err != nil {
+			return err
+		}
+	}
 	now := tx.store.now().UTC()
 	n.URL = feedURL(n)
 	n.Title, n.Detail = n.Words.or(n.Title, n.Detail)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // How a thread is delivered: at_projects.merge_policy has the first three; a flow may also say
@@ -95,7 +97,31 @@ func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow, p
 	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows, policy)) {
 		return ErrDeliveryLoosened
 	}
-	return UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))})
+	if err := UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))}); err != nil {
+		return err
+	}
+	cur := t
+	cur.Flows = orEmpty(flows)
+	return recordReviewOnDeliveryChange(ctx, tx, t, policy, cur, policy)
+}
+
+// SetThreadDelivery changes the user's delivery choice for a thread ("" = by its flows, then the
+// project), recording a thread_review feed entry when a thread in review newly waits on the user.
+func SetThreadDelivery(ctx context.Context, tx *Tx, threadID, delivery string) error {
+	old, err := LockThread(ctx, tx, threadID)
+	if err != nil {
+		return err
+	}
+	if err := UpdateThread(ctx, tx, old.ID, map[string]any{"delivery": delivery}); err != nil {
+		return err
+	}
+	var policy string
+	if err := store.QueryRow(ctx, tx, `SELECT merge_policy FROM at_projects WHERE id = $1`, old.ProjectID).Scan(&policy); err != nil {
+		return MapErr(err)
+	}
+	cur := old
+	cur.Delivery = delivery
+	return recordReviewOnDeliveryChange(ctx, tx, old, policy, cur, policy)
 }
 
 // MergePolicyChanged shows a project's new merge_policy on the going threads that follow it: their
@@ -120,14 +146,23 @@ func showPolicyChange(ctx context.Context, tx *Tx, threadID, was, now string) er
 	if err != nil {
 		return err
 	}
-	if !t.Solo() && !AwaitsUser(t, was) && AwaitsUser(t, now) {
-		f := reviewFeed(t.ProjectID, t.No, t.Title, t.PRNumber, t.MergeError)
-		f.UserID, f.ProjectID, f.ThreadID = t.UserID, &t.ProjectID, &t.ID
-		if err := AddFeed(ctx, tx, f); err != nil {
-			return err
-		}
+	if err := recordReviewOnDeliveryChange(ctx, tx, t, was, t, now); err != nil {
+		return err
 	}
 	return tx.EmitThread(ctx, t.ID)
+}
+
+func recordReviewOnDeliveryChange(ctx context.Context, tx *Tx, old Thread, oldPolicy string, cur Thread, curPolicy string) error {
+	if cur.Solo() || AwaitsUser(old, oldPolicy) || !AwaitsUser(cur, curPolicy) {
+		return nil
+	}
+	var kind string
+	if err := store.QueryRow(ctx, tx, `SELECT kind FROM at_projects WHERE id = $1`, cur.ProjectID).Scan(&kind); err != nil || kind == store.KindSession {
+		return MapErr(err)
+	}
+	f := reviewFeed(cur.ProjectID, cur.No, cur.Title, cur.PRNumber, cur.MergeError)
+	f.UserID, f.ProjectID, f.ThreadID = cur.UserID, &cur.ProjectID, &cur.ID
+	return AddFeed(ctx, tx, f)
 }
 
 // loosens compares the flows alone (the user may take back their own choice for the thread), as

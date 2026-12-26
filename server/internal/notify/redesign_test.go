@@ -1160,3 +1160,128 @@ func TestSweepContinuesPastPerUserErrorsAndCountsFailures(t *testing.T) {
 		}
 	}
 }
+
+// TestRollbackAndReupgradeBaselineSQL verifies N4: rolling back to the old binary marks new waiting
+// kinds (failed, lead_down, milestones, etc.) as resolved, so re-upgrading without deleting
+// notify_waiting_baseline would re-push historical 60-day-old items; running the documented SQL
+// `DELETE FROM at_settings WHERE key = 'notify_waiting_baseline'` before booting the new binary
+// suppresses pre-existing items again while still pushing newly failing threads after re-upgrade.
+func TestRollbackAndReupgradeBaselineSQL(t *testing.T) {
+	runScenario := func(t *testing.T, deleteBaselineBeforeReupgrade bool) []Notification {
+		t.Helper()
+		f := newPushFixture(t, "k1")
+		pid, _, tOldFail := f.seedProject(t, f.user, "回滚演练")
+
+		// Seed a 60-day-old failed thread (status_since NULL) and a 2-day-old offline lead thread.
+		tOldDown := "th_down_" + pid
+		empDown := "emp_down_" + pid
+		tFreshFail := "th_fresh_" + pid
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`UPDATE at_threads SET status = 'failed', status_since = NULL,
+				finished_at = now() - interval '60 days', updated_at = now() - interval '60 days' WHERE id = $1`, []any{tOldFail}},
+			{`INSERT INTO at_conversations (id, user_id, title, project_id, kind)
+				VALUES ($1, $2, '老离线任务', $3, 'thread'), ($4, $2, '重升后新失败', $3, 'thread')`,
+				[]any{tOldDown, f.user, pid, tFreshFail}},
+			{`INSERT INTO at_threads (id, project_id, user_id, no, title, status)
+				VALUES ($1, $2, $3, 2, '老离线任务', 'running'), ($4, $2, $3, 3, '重升后新失败', 'running')`,
+				[]any{tOldDown, pid, f.user, tFreshFail}},
+			{`INSERT INTO at_employees (id, project_id, thread_id, name, role, tier, runtime, model, active)
+				VALUES ($1, $2, $3, 'lead-2', 'lead', 'lead', 'claude', 'claude-opus-5-6', true)`,
+				[]any{empDown, pid, tOldDown}},
+			{`INSERT INTO at_employee_status (employee_id, project_id, thread_id, state, substate, bubble, bubble_kind, since, seq)
+				VALUES ($1, $2, $3, 'offline', '', '离线', 'plain', now() - interval '2 days', 1)`,
+				[]any{empDown, pid, tOldDown}},
+		} {
+			if _, err := store.Exec(f.ctx, f.db.Pool, q.sql, q.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// 1. First upgrade boot: delete fixture's fresh-DB baseline row and let stampBaselineCutoff + Sweep run.
+		if _, err := store.Exec(f.ctx, f.db.Pool, `DELETE FROM at_settings WHERE key = $1`, BaselineKey); err != nil {
+			t.Fatal(err)
+		}
+		v2First := engineOn(t, f.db, "k1")
+		if _, err := v2First.Sweep(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.userSends(t, f.user); len(got) != 0 {
+			t.Fatalf("first upgrade pushed historical items: %+v", got)
+		}
+
+		// 2. Rollback to old image: old notify.Sync only knows question/approval/acceptance, so it marks
+		// failed and lead_down rows in at_notification_items as resolved.
+		if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_notification_items
+			SET status = 'resolved', resolved_at = now()
+			WHERE project_id = $1 AND status <> 'resolved' AND kind NOT IN ('question', 'approval', 'acceptance')`, pid); err != nil {
+			t.Fatal(err)
+		}
+
+		// 3. Documented step right before re-upgrading to the new image.
+		if deleteBaselineBeforeReupgrade {
+			if _, err := store.Exec(f.ctx, f.db.Pool, `DELETE FROM at_settings WHERE key = 'notify_waiting_baseline'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// 4. Boot re-upgraded engine (newEngine stamps cutoff = PG now(); shift cutoff back 20m so we can
+		// also test a post-reupgrade failure that already passed PostgreSQL's 10m grace window).
+		v2Again := engineOn(t, f.db, "k1")
+		if deleteBaselineBeforeReupgrade {
+			if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_settings
+				SET value = jsonb_set(value, '{cutoff}', to_jsonb(now() - interval '20 minutes'))
+				WHERE key = 'notify_waiting_baseline'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		flushSweep := func() {
+			t.Helper()
+			if _, err := v2Again.Sweep(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			for _, tid := range []string{tOldFail, tOldDown, tFreshFail} {
+				if err := v2Again.cs.InTx(f.ctx, func(tx *core.Tx) error {
+					return v2Again.coalesce(f.ctx, tx, f.user, collapseKey(tid))
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		flushSweep()
+		sendsRightAfterReupgrade := f.userSends(t, f.user)
+
+		if deleteBaselineBeforeReupgrade {
+			if len(sendsRightAfterReupgrade) != 0 {
+				t.Fatalf("with baseline deleted before re-upgrade, old items re-pushed: %+v", sendsRightAfterReupgrade)
+			}
+			// A genuinely new failure AFTER re-upgrade (failed 15m ago => waitingSince = now()-5m > cutoff now()-20m,
+			// and already past PostgreSQL's 10m WaitingGrace) MUST still push!
+			if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_threads
+				SET status = 'failed', status_since = now() - interval '15 minutes',
+				    finished_at = now() - interval '15 minutes', updated_at = now() - interval '15 minutes'
+				WHERE id = $1`, tFreshFail); err != nil {
+				t.Fatal(err)
+			}
+			flushSweep()
+			postSends := f.userSends(t, f.user)
+			if len(postSends) != 1 || postSends[0].Kind != core.WaitFailed || !strings.Contains(postSends[0].Title, "#3 重升后新失败") {
+				t.Fatalf("genuinely new failure after re-upgrade did not push: %+v", postSends)
+			}
+		}
+		return sendsRightAfterReupgrade
+	}
+
+	// Without deleting notify_waiting_baseline, old items resolved during rollback get re-pushed on re-upgrade.
+	withoutSQL := runScenario(t, false)
+	if len(withoutSQL) != 2 {
+		t.Fatalf("expected 2 re-pushed old items without SQL cleanup (proving the hazard), got %d: %+v", len(withoutSQL), withoutSQL)
+	}
+	// With `DELETE FROM at_settings WHERE key = 'notify_waiting_baseline'` before re-upgrade, 0 old items re-push.
+	withSQL := runScenario(t, true)
+	if len(withSQL) != 0 {
+		t.Fatalf("expected 0 re-pushed old items after SQL cleanup, got %d: %+v", len(withSQL), withSQL)
+	}
+}
