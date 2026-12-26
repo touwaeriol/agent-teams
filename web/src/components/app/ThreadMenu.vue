@@ -180,6 +180,7 @@ function onKey(e: KeyboardEvent) {
   if (!which || confirm.value) return;
   e.preventDefault();
   e.stopPropagation();
+  if (e.repeat && which === "resolve") return; // held down it would solve and reopen in turn
   SHORTCUT[which]();
 }
 const shortcutsActive = useSubtreeActive(() => Boolean(props.shortcuts));
