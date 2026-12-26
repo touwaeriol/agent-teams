@@ -1,4 +1,4 @@
-// The static design demo's switches (vite.design.config.ts, #175). The host page sets window.__DESIGN__ before the
+// The static design demo's switches (vite.design.config.ts). The host page sets window.__DESIGN__ before the
 // app starts; without it (dev server, the ordinary build) nothing in this folder runs.
 export interface DesignOptions {
   /** The address to open. */
@@ -6,6 +6,8 @@ export interface DesignOptions {
   /** The device being shown: below 1024 the app behaves as on an iPhone / iPad. Left out on a real phone. */
   width?: number;
   dark?: boolean;
+  /** A state to show right after the start (scenes.ts). */
+  scene?: string;
 }
 
 declare global {

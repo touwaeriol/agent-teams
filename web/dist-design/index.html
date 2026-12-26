@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>任务右键菜单和批量操作 · 设计稿</title>
+    <link rel="stylesheet" href="./host.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <nav id="tabs" class="seg" role="tablist" aria-label="设计稿">
+        <button role="tab" data-tab="app">原型</button>
+        <button role="tab" data-tab="doc">说明</button>
+      </nav>
+      <div id="tools">
+        <button id="reset" class="plain" title="回到刚打开时的数据">重置</button>
+        <div id="widths" class="seg" role="group" aria-label="设备">
+          <button data-width="1440">电脑</button>
+          <button data-width="390">手机</button>
+        </div>
+        <div id="themes" class="seg" role="group" aria-label="深浅色">
+          <button data-dark="">浅色</button>
+          <button data-dark="1">深色</button>
+        </div>
+      </div>
+    </header>
+    <nav id="scenes" aria-label="直接看这个状态"><span>直接看</span></nav>
+    <main>
+      <section id="app" data-pane="app"><div id="stage"><iframe id="frame" title="原型" allow="clipboard-write"></iframe></div></section>
+      <section id="doc" data-pane="doc" hidden><article></article></section>
+    </main>
+    <button id="fab" aria-label="设计稿菜单" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+    </button>
+    <script src="./doc.js"></script>
+    <script src="./host.js"></script>
+  </body>
+</html>

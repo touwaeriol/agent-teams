@@ -5,6 +5,7 @@ import { $t } from "@/i18n";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { designOptions } from "./env";
+import { playScene } from "./scenes";
 
 /** A memory history whose entries know the one before them, as the browser one does (lib/back.ts reads state.back). */
 export function demoHistory(): RouterHistory | undefined {
@@ -30,6 +31,7 @@ export function attachDemo(router: Router): void {
   });
   const tell = () => window.parent !== window && window.parent.postMessage({ type: "design:path", path: router.currentRoute.value.fullPath }, "*");
   router.afterEach(tell);
+  void router.isReady().then(() => playScene(designOptions()?.scene));
   // A plain link would leave the demo for the server it is hosted on.
   window.addEventListener("click", (e) => {
     const a = (e.target as Element | null)?.closest?.("a[href]");

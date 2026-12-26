@@ -13,7 +13,11 @@ const ENDED: readonly ThreadKind[] = ["done", "finished", "resolved"];
 export const isDone = (t: ThreadView): boolean => ENDED.includes(threadKind(t));
 export const liveThreads = (threads: ThreadView[]): ThreadView[] => threads.filter((t) => t.status !== "archived");
 
-export type TaskFilter = "all" | "doing" | "wait" | "review" | "done";
+export type TaskFilter = "all" | "doing" | "wait" | "review" | "done" | "archived";
+
+/** Where the page has room for TaskSelectionBar while tasks are picked (ids of empty elements). */
+export const SELECTION_TOP = "task-selection-top";
+export const SELECTION_BOTTOM = "task-selection-bottom";
 /** What each filter keeps, by the group the lists show a task in (what waits is split: a decision or the acceptance). */
 export const TASK_FILTERS: readonly { id: TaskFilter; label: string; keeps: (group: ListGroupId, kind: ThreadKind) => boolean }[] = [
   { id: "all", label: $t("全部"), keeps: () => true },
@@ -21,6 +25,7 @@ export const TASK_FILTERS: readonly { id: TaskFilter; label: string; keeps: (gro
   { id: "wait", label: $t("等你决定"), keeps: (group, kind) => group === "waiting" && kind !== "review" },
   { id: "review", label: ACCEPTANCE_LABEL, keeps: (group, kind) => group === "waiting" && kind === "review" },
   { id: "done", label: $t("已完成"), keeps: (group) => group === "done" },
+  { id: "archived", label: $t("已归档"), keeps: (group) => group === "archived" },
 ];
 
 export function filterTasks(threads: ThreadView[], filter: TaskFilter): ThreadView[] {
@@ -89,6 +94,10 @@ export function groupByMilestone(items: Milestone[], threads: ThreadView[]): Mil
   const loose = threads.filter((t) => !t.milestone_id || !known.has(t.milestone_id));
   return loose.length ? [...groups, { milestone: null, threads: loose }] : groups;
 }
+
+/** Finished tasks of a milestone that are still in the list: what 归档已完成的 N 个 would archive. */
+export const doneToArchive = ({ milestone, threads }: MilestoneGroup): number =>
+  milestone?.tasks_archived === undefined ? threads.filter((t) => t.status === "done").length : milestone.tasks_done - milestone.tasks_archived;
 
 /** Done / total tasks of a group: the server's count (it knows the ones that ended long ago), or the listed ones. */
 export function groupCount({ milestone, threads }: MilestoneGroup): string {

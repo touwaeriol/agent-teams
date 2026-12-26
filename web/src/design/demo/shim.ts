@@ -25,9 +25,9 @@ const define = (target: object, name: string, d: PropertyDescriptor) => {
   }
 };
 
-// The demo's clock starts at the same moment every time, so 刚刚 / 20 分钟前 agree with the dates written in the plan.
+// The demo's clock starts at the same moment every time, so 刚刚 / 20 分钟前 agree with the dates in data.ts.
 const RealDate = Date;
-const shift = new RealDate(2026, 11, 25, 9, 40).getTime() - RealDate.now();
+const shift = new RealDate(2026, 11, 26, 15, 20).getTime() - RealDate.now();
 class DemoDate extends RealDate {
   constructor(...args: unknown[]) {
     super(...((args.length ? args : [RealDate.now() + shift]) as [number]));

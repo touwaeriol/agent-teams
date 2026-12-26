@@ -136,6 +136,9 @@ export const threads = {
   reopen: (tid: string) => unwrap(client.POST("/api/threads/{tid}/reopen", { params: { path: { tid } } })),
   complete: (tid: string, summary?: string) =>
     unwrap(client.POST("/api/threads/{tid}/complete", { params: { path: { tid } }, body: summary ? { summary } : {} })),
+  /** One change for several tasks of a project (#176); each succeeds or is skipped on its own. */
+  batch: (pid: string, action: "complete" | "archive" | "unarchive" | "reopen" | "pin" | "unpin", ids: string[]) =>
+    unwrap(client.POST("/api/projects/{pid}/threads/batch", { params: { path: { pid } }, body: { action, ids } })),
   remove: (tid: string) => unwrap(client.DELETE("/api/threads/{tid}", { params: { path: { tid } } })),
   messageAgent: (tid: string, handle: string, content: string) =>
     unwrap(client.POST("/api/threads/{tid}/agents/{handle}/message", { params: { path: { tid, handle } }, body: { content } })),

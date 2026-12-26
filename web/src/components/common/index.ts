@@ -28,6 +28,7 @@ export { default as Page } from "./Page.vue";
 export { default as PageHeader } from "./PageHeader.vue";
 export { default as Panel } from "./Panel.vue";
 export { default as PickList } from "./PickList.vue";
+export { default as PointMenu } from "./PointMenu.vue";
 export { default as PullToRefresh } from "./PullToRefresh.vue";
 export { default as SplitLayout } from "./SplitLayout.vue";
 export { default as Spinner } from "./Spinner.vue";

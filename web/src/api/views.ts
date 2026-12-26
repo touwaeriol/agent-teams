@@ -625,9 +625,19 @@ export interface WaitingView {
 // The redesign (thread #175, docs/v2/redesign.md): project home, milestones, observer, inbox.
 export type WaitingItem = S["WaitingItem"];
 export type WaitingList = S["WaitingList"];
-export type Milestone = S["Milestone"];
+/** `tasks_archived`: how many of tasks_total were archived after they were done (#176; older servers leave archived ones out of every count). */
+export type Milestone = S["Milestone"] & { tasks_archived?: number };
 /** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */
-export type MilestoneList = Omit<S["MilestoneList"], "items"> & { items: Milestone[] };
+export type MilestoneList = Omit<S["MilestoneList"], "items"> & {
+  items: Milestone[];
+  /** How many of the project's threads are archived (#176; older servers leave it out). */
+  archived?: number;
+};
+/** POST /projects/{pid}/threads/batch (#176): what changed (subthreads archived along too) and what did not, with why. */
+export interface ThreadBatchResult {
+  done: { id: string; no: number }[];
+  skipped: { id: string; no: number; code: string; reason: string }[];
+}
 export type MilestonesBrief = S["MilestonesBrief"];
 export type MilestoneInput = S["MilestoneItem"];
 export type ProjectHome = {

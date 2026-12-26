@@ -18,6 +18,10 @@ export function typingIn(target: EventTarget | null): boolean {
   return Boolean(el.isContentEditable && el.textContent);
 }
 
+/** The key press belongs to a text field, empty or not: single-letter shortcuts stay off. */
+export const inTextField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || (target.matches("input, textarea, select") && !target.matches("[type=checkbox], [type=radio], [type=button]")));
+
 export type ThreadShortcut = "prev" | "next" | "resolve";
 
 /** Alt+↑ / Alt+↓ (also while typing: Alt+arrows don't edit text) and Ctrl+Alt+Enter (⌃⌥↩, or ⌘⌥↩ on a Mac). */
