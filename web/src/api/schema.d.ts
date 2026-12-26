@@ -5314,6 +5314,11 @@ export interface components {
             finished_at: string | null;
             id: string;
             items: components["schemas"]["GoalItem"][] | null;
+            /**
+             * Format: date-time
+             * @description latest only: when the project is checked again after this failed check, about; past = as soon as it is its turn. Absent when it did not fail or no check comes (observer off)
+             */
+            next_try_at?: string;
             /** @enum {string} */
             status: "running" | "completed" | "skipped" | "failed";
             summary: string;

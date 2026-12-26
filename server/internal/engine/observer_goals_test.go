@@ -99,6 +99,20 @@ func (g *goalTeam) ended(t *testing.T, status, why string) core.ObserverCheck {
 	return *o.Latest
 }
 
+// nextTry is when the page says that the failed check is made again.
+func (g *goalTeam) nextTry(t *testing.T, want time.Time) {
+	t.Helper()
+	if at := g.observer(t).Latest.NextTryAt; at == nil || at.Sub(want).Abs() > time.Second {
+		t.Fatalf("next try %v, want %v", at, want)
+	}
+}
+
+// nextMorning is the coming 08:00 in Shanghai.
+func (g *goalTeam) nextMorning() time.Time {
+	now := time.Now().Add(time.Duration(g.ahead.Load())).UTC()
+	return now.Truncate(24 * time.Hour).Add(24 * time.Hour)
+}
+
 func (g *goalTeam) noObserverLeft(t *testing.T) {
 	t.Helper()
 	if n := g.count(t, `SELECT count(*) FROM at_agent_runs r LEFT JOIN at_agent_sessions s ON s.run_id = r.id AND s.state <> 'closed'
@@ -144,7 +158,7 @@ func TestGoalCheck(t *testing.T) {
 			t.Errorf("the observer may use %s", tool)
 		}
 	}
-	if o := g.observer(t); !o.Running || g.check(t) != "" {
+	if o := g.observer(t); !o.Running || o.Latest.NextTryAt != nil || g.check(t) != "" {
 		t.Fatal("a second check started beside the running one")
 	}
 	a.event("text", func(ev *protocol.SessionEvent) { ev.Text, ev.Final = ptr("看完了"), ptr(true) })
@@ -184,7 +198,9 @@ func TestGoalCheck(t *testing.T) {
 	if did := g.check(t); did != "没变化跳过 1 个" {
 		t.Fatalf("unchanged project: %q", did)
 	}
-	g.ended(t, core.CheckSkipped, "")
+	if c := g.ended(t, core.CheckSkipped, ""); c.NextTryAt != nil {
+		t.Fatalf("skipped, yet tried again at %v", c.NextTryAt)
+	}
 
 	g.setGoal("做一个能下单、能退款的商城")
 	g.later(24 * time.Hour)
@@ -329,6 +345,11 @@ func TestGoalCheckCrashes(t *testing.T) {
 	}
 	crashAll()
 	first := g.ended(t, core.CheckFailed, "节点断开，没有检查完")
+	retry := first.FinishedAt.Add(time.Hour)
+	if morning := g.nextMorning(); morning.Before(retry) {
+		retry = morning
+	}
+	g.nextTry(t, retry)
 	n := g.restart(t)
 	g.report(t)
 	expectNone(t, n, protocol.TypeSessionOpen, 700*time.Millisecond, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), `"name":"observer"`) })
@@ -343,6 +364,7 @@ func TestGoalCheckCrashes(t *testing.T) {
 	if again := g.ended(t, core.CheckFailed, "节点断开，没有检查完"); again.ID != first.ID {
 		t.Fatalf("a new check %s for the same morning", again.ID)
 	}
+	g.nextTry(t, g.nextMorning()) // out of sessions for the day
 	g.later(61 * time.Minute)
 	if did := g.check(t); strings.Contains(did, "开始") && time.Now().Add(122*time.Minute).Truncate(24*time.Hour) == time.Now().Truncate(24*time.Hour) {
 		t.Fatalf("a third try: %q", did)
@@ -362,6 +384,9 @@ func TestGoalCheckWithoutNode(t *testing.T) {
 		g.check(t)
 	}
 	c := g.ended(t, core.CheckFailed, "没有可用的节点或额度，稍后再试")
+	if at := c.NextTryAt; at == nil || at.After(c.FinishedAt.Add(time.Hour)) || !at.After(*c.FinishedAt) {
+		t.Fatalf("next try %v after %v", at, c.FinishedAt)
+	}
 	if n := g.count(t, `SELECT count(*) FROM at_agent_runs WHERE parent_kind = 'observer'`); n != 0 {
 		t.Fatalf("%d runs left by a check that could not start", n)
 	}
@@ -421,7 +446,9 @@ func TestGoalCheckStops(t *testing.T) {
 	g.started(t)
 	g.b.must(200, "PATCH", "/api/projects/"+g.projectID, map[string]any{"observer": false}, nil)
 	g.check(t)
-	g.ended(t, core.CheckFailed, "检查已停止")
+	if c := g.ended(t, core.CheckFailed, "检查已停止"); c.NextTryAt != nil {
+		t.Fatalf("switched off, yet tried again at %v", c.NextTryAt)
+	}
 }
 
 // TestGoalChecksPerUser: a user's projects take turns.

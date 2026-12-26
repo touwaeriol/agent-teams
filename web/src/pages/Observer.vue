@@ -42,6 +42,7 @@ const restore = (f: Finding) => move.mutate({ pid: pid.value, fid: f.id, status:
 /** The latest check when it failed and is to be made again (switched off, nothing comes after it). */
 const failed = computed(() => (o.value?.enabled && !o.value.running && o.value.latest?.status === "failed" ? o.value.latest : null));
 const now = useNow(() => Boolean(failed.value));
+const retry = computed(() => retryLine(failed.value?.next_try_at, now.value));
 
 const enable = useAction((id: string) => projectActions.update(id, { observer: true }), {
   invalidate: () => [keys.observer(pid.value), keys.project(pid.value), keys.projects],
@@ -78,7 +79,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
 
         <Callout v-if="failed" tone="warn" data-observer-failed>
           <p class="at-wrap">{{ $t("最近一次检查没跑成：{error}", { error: failed.error || $t("没有给出原因") }) }}</p>
-          <p>{{ retryLine(failed, now) }}</p>
+          <p v-if="retry" data-observer-retry>{{ retry }}</p>
         </Callout>
 
         <section v-if="project.data.value?.goal" class="flex flex-col gap-1 rounded-xl border bg-raised/45 px-4 py-3">
