@@ -724,6 +724,9 @@ func (e *Engine) pullRequestEvent(ctx context.Context, payload json.RawMessage) 
 	}
 	state := map[bool]string{true: "merged", false: "closed"}[ev.PullRequest.Merged]
 	err = e.core.InTx(ctx, func(tx *core.Tx) error {
+		if _, err := core.LockThread(ctx, tx, tr.ThreadID); err != nil { // before its PR row: closed changes both
+			return ignoreMissing(err)
+		}
 		if err := core.SetThreadRepoPRState(ctx, tx, tr.ThreadID, tr.Repo, state); err != nil {
 			return err
 		}

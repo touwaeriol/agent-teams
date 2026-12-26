@@ -162,6 +162,10 @@ func (o *Orchestrator) batchOne(ctx context.Context, userID, projectID string, a
 // reportBatch tells everyone who hears about the threads (the coordinator, the parents' leads) once: about
 // one thread as the single action does, about several in one summary. A failure is only logged.
 func (o *Orchestrator) reportBatch(ctx context.Context, summary string, notes []upNote) {
+	if len(notes) == 0 {
+		return
+	}
+	o.WarmProject(ctx, notes[0].thread.ProjectID) // the message may open a session
 	var order []string
 	byParent := map[string][]upNote{} // "" = the coordinator
 	for _, n := range notes {
@@ -208,12 +212,20 @@ func (o *Orchestrator) deliverBatch(ctx context.Context, tx *core.Tx, parentID, 
 	return err
 }
 
+// batchReader is the lead of thread parentID and its conversation; the coordinator for "" or a parent
+// that ended or went since the threads were grouped (it is locked: it does not end before the message).
 func (o *Orchestrator) batchReader(ctx context.Context, tx *core.Tx, parentID string, t core.Thread) (core.Employee, string, error) {
-	if parentID == "" {
-		return o.ensureCoordinatorTx(ctx, tx, t.UserID, t.ProjectID)
+	if parentID != "" {
+		parent, err := core.LockThread(ctx, tx, parentID)
+		if err == nil && !core.ThreadEnded(parent.Status) {
+			lead, err := core.Lead(ctx, tx, parentID)
+			return lead, parentID, err
+		}
+		if ignoreNotFound(err) != nil {
+			return core.Employee{}, "", err
+		}
 	}
-	lead, err := core.Lead(ctx, tx, parentID)
-	return lead, parentID, err
+	return o.ensureCoordinatorTx(ctx, tx, t.UserID, t.ProjectID)
 }
 
 // batchText is the summary: "[Threads · 5] head", then "#12 · title · done" per thread as in a single

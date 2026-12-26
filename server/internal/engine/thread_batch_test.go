@@ -125,7 +125,7 @@ func TestBatchActions(t *testing.T) {
 			t.Fatalf("%s again: %+v", c.action, r)
 		}
 	}
-	for _, body := range []map[string]any{{"action": "delete", "ids": ids}, {"action": "pin", "ids": []string{}}, {"action": "pin", "ids": make([]string, 201)}} {
+	for _, body := range []map[string]any{{"action": "delete", "ids": ids}, {"action": "pin", "ids": []string{}}, {"action": "pin", "ids": nil}, {"action": "pin", "ids": make([]string, 201)}} {
 		tm.b.must(422, "POST", "/api/projects/"+tm.projectID+"/threads/batch", body, nil)
 	}
 }

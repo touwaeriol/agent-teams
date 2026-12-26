@@ -15,7 +15,7 @@ type threadBatchInput struct {
 	PID  string `path:"pid" maxLength:"64"`
 	Body struct {
 		Action string   `json:"action" enum:"complete,archive,unarchive,reopen,pin,unpin"`
-		IDs    []string `json:"ids" minItems:"1" maxItems:"200" doc:"Thread ids; repeated ones count once"`
+		IDs    []string `json:"ids" minItems:"1" maxItems:"200" nullable:"false" doc:"Thread ids; repeated ones count once"`
 	}
 }
 
@@ -35,8 +35,8 @@ type SkippedThread struct {
 
 // ThreadBatchResult is what a batch did to each thread.
 type ThreadBatchResult struct {
-	Done    []ThreadRef     `json:"done" doc:"The threads that changed, subthreads archived with their parent included: undoing takes the same ids"`
-	Skipped []SkippedThread `json:"skipped"`
+	Done    []ThreadRef     `json:"done" nullable:"false" doc:"The threads that changed, subthreads archived with their parent included: undoing takes the same ids"`
+	Skipped []SkippedThread `json:"skipped" nullable:"false"`
 }
 
 type threadBatchOutput struct{ Body ThreadBatchResult }

@@ -6710,12 +6710,12 @@ export interface components {
             /** @enum {string} */
             action: "complete" | "archive" | "unarchive" | "reopen" | "pin" | "unpin";
             /** @description Thread ids; repeated ones count once */
-            ids: string[] | null;
+            ids: string[];
         };
         ThreadBatchResult: {
             /** @description The threads that changed, subthreads archived with their parent included: undoing takes the same ids */
-            done: components["schemas"]["ThreadRef"][] | null;
-            skipped: components["schemas"]["SkippedThread"][] | null;
+            done: components["schemas"]["ThreadRef"][];
+            skipped: components["schemas"]["SkippedThread"][];
         };
         ThreadCounts: {
             /** Format: int64 */

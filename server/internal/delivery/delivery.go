@@ -22,6 +22,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/fanout"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
@@ -73,6 +74,7 @@ type Engine struct {
 	// StallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
 	// before it is reminded, and again before the coordinator is told (DefaultStallGrace).
 	StallGrace time.Duration
+	jobs       *jobs.Registry // UseJobs
 	// accepting holds the threads Accept is merging in the background (delivered as pr or auto).
 	accepting sync.Map
 
