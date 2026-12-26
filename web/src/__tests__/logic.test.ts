@@ -238,6 +238,7 @@ describe("shell", () => {
     expect(recentProject([p("c", { archived: true })])).toMatchObject({ id: "c" });
     expect(matchesProject({ name: "Agent", description: "", repos: [{ repo: "x/web", git_connection_id: "g" }, { repo: "x/sup2api", git_connection_id: "g" }] }, "SUP")).toBe(true);
     expect(matchesProject({ name: "Agent", description: "", repos: [] }, "zz")).toBe(false);
+    expect(matchesProject({ name: "Agent", description: "", goal: "按席位订阅", repos: [] }, "席位")).toBe(true);
   });
   it("nodes", () => {
     const n = (online: boolean, active: number, max: number | null, cap?: number) => ({ online, active_sessions: active, max_active_sessions: max, capacity: { max_active_sessions: cap }, queued: 1 }) as never;

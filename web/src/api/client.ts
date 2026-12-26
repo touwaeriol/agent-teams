@@ -2,6 +2,7 @@
 // paths plus the orchestration paths, same-origin cookies, CSRF header on
 // writes, and `{detail, code, fields}` errors turned into ApiError.
 import { $t, currentLocale, serverText, type ServerText } from "@/i18n";
+import { tooOldText } from "@/lib/oldServer";
 import { apiUrl, bearerToken, clearClientSession, isNativeClient, setClientSession, setMediaTicket } from "@/lib/runtimeOrigin";
 import createClient, { type Middleware } from "openapi-fetch";
 import type { OrchestrationPaths } from "./orchestration";
@@ -62,6 +63,8 @@ export function toApiError(status: number, body: unknown, statusText = ""): ApiE
     const b = body as { detail?: unknown; code?: unknown; message?: ServerText | null; fields?: unknown; title?: unknown; errors?: unknown };
     // Field and summary texts in the interface language (the server sends key + params beside its Chinese).
     const fields = (Array.isArray(b.fields) ? (b.fields as FieldProblem[]) : []).map((f) => ({ ...f, message: serverText(f.text ?? { key: f.message }, f.message) }));
+    const tooOld = tooOldText(status, fields);
+    if (tooOld) return new ApiError(status, tooOld, "server_too_old", fields);
     const raw = typeof b.detail === "string" && b.detail ? b.detail : typeof b.title === "string" ? b.title : "";
     const detail = serverText(b.message, raw);
     const head = detail || statusText || $t("请求失败（{status}）", { status });

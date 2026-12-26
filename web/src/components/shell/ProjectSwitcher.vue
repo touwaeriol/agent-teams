@@ -61,7 +61,8 @@ const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[1
           <ProjectIcon :project="p" :size="32" />
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ p.name }}</span>
-            <span v-if="p.description" class="block truncate text-[13px] text-muted-foreground">{{ p.description }}</span>
+            <!-- The one-line description can no longer be edited: only for a project without a goal. -->
+            <span v-if="p.goal || p.description" class="block truncate text-[13px] text-muted-foreground" data-project-about>{{ p.goal || p.description }}</span>
           </span>
           <Check v-if="p.id === project.id" class="size-5 text-primary" :stroke-width="2" />
         </button>
