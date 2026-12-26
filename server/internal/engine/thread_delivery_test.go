@@ -186,6 +186,50 @@ func TestDeliveryToManualDuringMerge(t *testing.T) {
 	}
 }
 
+// TestDeliveryToManualBetweenRepos: turned to manual while the first of two repositories' PRs is
+// being merged, the second stays open for the user; the acceptance merges only that one.
+func TestDeliveryToManualBetweenRepos(t *testing.T) {
+	c, _ := newDeliveryCase(t, "auto", "")
+	var project struct {
+		Repos []map[string]any `json:"repos"`
+	}
+	c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID, nil, &project)
+	repos := []map[string]any{{"repo": "o/r", "git_connection_id": project.Repos[0]["git_connection_id"]},
+		{"repo": "o/web", "git_connection_id": project.Repos[0]["git_connection_id"]}}
+	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"repos": repos}, nil)
+	c.gh.setRefIn("o/web", c.thread.Branch, "sha-web")
+	n := c.gh.openPRByHand("o/web", c.thread.Branch, "main")
+	if err := c.w.e.Core.InTx(c.w.ctx, func(tx *core.Tx) error {
+		if err := core.MarkThreadBranch(c.w.ctx, tx, c.thread.ID, "o/web", "main"); err != nil {
+			return err
+		}
+		return core.SetThreadRepoPR(c.w.ctx, tx, c.thread.ID, "o/web", n, prURL("o/web", n))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	states := func(v core.ThreadView) string {
+		out := []string{}
+		for _, r := range v.Repos {
+			out = append(out, r.Repo+":"+r.PRState)
+		}
+		return strings.Join(out, ",")
+	}
+	c.set(func(gh *fakeGitHub) { gh.mergeDelay = time.Second })
+	c.update(t, map[string]any{"status": "review"})
+	eventually(t, "first merge sent", func() bool { return c.mergesSent() == 1 })
+	c.deliver(t, "manual")
+	c.waitFor(t, "first merge recorded", func(v core.ThreadView) bool { return states(v) == "o/r:merged,o/web:open" })
+	v := c.stays(t, "review", 1500*time.Millisecond)
+	if states(v) != "o/r:merged,o/web:open" || v.PRState != "open" || c.mergesSent() != 1 {
+		t.Fatalf("%s, thread %q, merges %d", states(v), v.PRState, c.mergesSent())
+	}
+	c.accept(t)
+	v = c.waitFor(t, "done once accepted", func(v core.ThreadView) bool { return v.Status == "done" })
+	if states(v) != "o/r:merged,o/web:merged" || c.mergesSent() != 2 {
+		t.Fatalf("%s, merges %d", states(v), c.mergesSent())
+	}
+}
+
 // TestDeliveryToManualWhenReady: a pr thread whose lead was already told to wrap up, and even
 // called finish in this turn, does not end once the user wants to accept it.
 func TestDeliveryToManualWhenReady(t *testing.T) {

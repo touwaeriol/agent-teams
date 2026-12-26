@@ -10,8 +10,8 @@
 
 | 表 / 列 | 含义 | 保留多久、谁清理 |
 |---|---|---|
-| `at_projects.goal` | 项目目标：进统筹提示词（待 B2），是观察员的对照物 | 随项目 |
-| `at_projects.milestones_confirmed_at` | 空 = 里程碑还是统筹拆的草稿，等用户确认 | 随项目 |
+| `at_projects.goal` | 项目目标：进统筹提示词，是观察员的对照物 | 随项目 |
+| `at_projects.milestones_confirmed_at` | 空 = 里程碑还是统筹拆的草稿，等用户确认；清空里程碑后重新变空 | 随项目 |
 | `at_projects.observer` | 每天对照目标的检查开着。已有项目 false，新项目 true，普通会话 false | 随项目 |
 | `at_projects.digest` | 参加每日摘要，默认 true | 随项目 |
 | `at_projects.roles_disabled` | 本项目不用的成员岗位（role key） | 随项目；岗位改名或删除时清理（待 B5） |
@@ -84,8 +84,8 @@
 | `GET /api/projects/{pid}/changes` | 上次看过之后的变化，新的在前；没看过时给最近 7 天 |
 | `POST /api/projects/{pid}/seen` | body `at`：看到哪了。只前进不后退，未来时间按现在算。`at` 原样传回接口给的 `created_at`，不要经过 JS 的 Date（会丢微秒） |
 | `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`，不数归档的） |
-| `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿** |
-| `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表 |
+| `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿**（空表不算），并唤醒统筹 |
+| `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表；和别的重名返回 422。不确认草稿 |
 | `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
 | `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、`findings`（含已交给统筹和已忽略的）、`digests` |
 | `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提，`open` = 撤销忽略。已处理过的返回 409 |
@@ -117,12 +117,23 @@
 
 | 工具 | 变化 |
 |---|---|
-| `update_milestones`（统筹，新） | 整表替换，像 update_plan。每条 `title`，可选 `id`、`done_when`、`status`、`threads`（给了就是这个里程碑的全部任务编号）。不给的字段保持原样。返回每条的 id 和是否还是草稿 |
+| `update_milestones`（统筹，新） | 整表替换，像 update_plan。每条 `title`，可选 `id`、`done_when`、`status`、`threads`（给了就是这个里程碑的全部任务编号）。不给的字段保持原样。可选 `confirmed`：用户在对话里同意了或说先做，草稿算已确认。返回每条的 id 和是否还是草稿 |
 | `open_thread` | 可选 `goal`、`milestone`（id 或准确标题） |
-| `list_threads` | 每个任务多 `goal`、`milestone`（标题） |
-| `update_plan`（组长） | 可选 `flows`：这个任务所用流程的名称，`[]` = 不按流程，不给 = 不变。组长只能登记用了哪个流程，不能改交付方式，也不能靠换流程放松它（§2） |
+| `list_threads` | 每个任务多 `goal`、`milestone`（标题）；文本开头列出当前里程碑 |
+| `update_plan`（组长） | 可选 `flows`：这个任务所用流程的名称，不给 = 不变；登记后不能清空。组长只能登记用了哪个流程，不能改交付方式，也不能靠换流程放松它（§2） |
 
 新参数都可选，协议版本不变；工具表由服务端下发，节点不用升级。
+
+### 里程碑和统筹
+
+- **目标和里程碑进提示词**：统筹会话打开时带上当时的目标和里程碑，没有就不出现这一段。会话开着时改了目标，下次打开会话才生效。
+- **用户的改动怎么到统筹**：`orchestrator.UserChangedMilestones` 在统筹对话里记一条平台事件（不是用户的话）。用户在项目页确认草稿会唤醒统筹；其他改动（改名、排序、增删、标完成）不唤醒，下一次投递给统筹时附上当前里程碑。
+- **看没看到只有一处判断**：那条事件的 `meta.milestones_unseen`，值是带着列表的那次投递的 `msg_id`，投递真正送达才算看到，没送达的下次再带。统筹没看到就调 `update_milestones` 时什么都不改，按工具错误返回当前列表，再调就通过。
+- **按用户的话确认**：`confirmed: true` 只能把草稿变成已确认，对话里留一行「按你在对话里说的，确认了里程碑」，不再唤醒统筹。
+- **完成**：状态变成 done 时记动态 `milestone_done`；统筹标的带 `push_at`（现在），用户自己标的不推送；新建时就是 done 的（整理已有项目）不记。免打扰由 B4 在发送时处理。
+- **「让统筹整理里程碑」**：不加接口。前端取 `GET /api/projects/{pid}/coordinator` 的对话 id，用 `POST /api/conversations/{cid}/messages` 以用户身份发下面这句（走 `$t`），然后跳到统筹页：
+
+  > 请整理这个项目的里程碑：对照项目目标和现有任务，拆成 2 到 5 个里程碑，每个写清做到什么算完成，把现有任务归进去。拆好先给我确认，不要因此开新任务或改动进行中的任务。
 
 ## 5. 观察员的会话
 
@@ -176,7 +187,7 @@
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-还直接读 `merge_policy`、等 B1 和 B2 合入后由 B3 接上的地方：`store.ReviewAwaitsUser`（换成 `store.ThreadDelivery`）、`core.AwaitsUser`、`ThreadCounts.MergePolicy`、`core.PhaseOf` 和它的 `reviewNotes`、`orchestrator/prompt.go` 的收尾几行。接上之前，单独改成或由流程定为 manual 的任务不会被自动合并，但也不会出现在「等你处理」里。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+还直接读 `merge_policy`、等 B1 合入后由 B3 接上的地方：`store.ReviewAwaitsUser`（换成 `store.ThreadDelivery`）、`core.AwaitsUser`、`ThreadCounts.MergePolicy`、`core.PhaseOf` 和它的 `reviewNotes`。接上之前，单独改成或由流程定为 manual 的任务不会被自动合并，但也不会出现在「等你处理」里。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 
@@ -184,6 +195,5 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 
 - 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
 - 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
-- 里程碑 `PATCH` 改名不查重名（`PUT` 查），待 B2。
-- `rev` 由条数和最近修改时间算出，任务归属的变化不改变它。
+- `rev` 由条数和最近修改时间算出，任务归属的变化、内容没变的保存不改变它。`PATCH` 不带 `rev`：只写给出的字段，后写的为准。
 - 回滚到旧镜像前，先关掉观察员任务并等它的 run 结束：旧代码不认识没有任务的 run。

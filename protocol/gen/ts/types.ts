@@ -7851,7 +7851,7 @@ export interface UpdateMilestonesResult {
   milestones: MilestoneState[];
 }
 /**
- * Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page. Mark one done only when what done_when says holds: threads ending does not do it by itself.
+ * Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page, or in the chat (confirmed). When the user changed them since you last saw them, the call changes nothing and returns the current list: call again from that. Mark one done only when what done_when says holds: threads ending does not do it by itself.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "UpdateMilestonesInput".
@@ -7861,6 +7861,10 @@ export interface UpdateMilestonesInput {
    * @maxItems 30
    */
   milestones: MilestoneInput[];
+  /**
+   * The user agreed to the milestones in the chat, or told you to just start: the draft counts as confirmed. Never set it on your own judgement. It cannot be taken back; omit it otherwise.
+   */
+  confirmed?: boolean;
 }
 /**
  * Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.
@@ -7871,7 +7875,7 @@ export interface UpdateMilestonesInput {
 export interface UpdatePlanInput {
   steps: PlanStep[];
   /**
-   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked, and again when that changes; [] = none. They decide how the thread is delivered. Omit to leave them as they are.
+   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser (only the user can). Omit to leave them as they are.
    *
    * @maxItems 10
    */
