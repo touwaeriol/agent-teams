@@ -181,7 +181,7 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	if err != nil {
 		return Result{}, err
 	}
-	report := end == finishNeedsPR && s.deliv.ReportOnly(ctx, t)
+	report := end == finishNeedsPR && s.deliv.ReportOnly(ctx, tx, t)
 	if report {
 		if err := openWork(ctx, tx, t); err != nil { // open_pr checks it otherwise
 			return Result{}, err

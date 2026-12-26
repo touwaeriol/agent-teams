@@ -16,7 +16,7 @@ func TestPhaseGroups(t *testing.T) {
 		"waiting":  {{Status: "waiting"}, {Status: "running", RemindedAt: &now}, {Status: "review", Delivery: ThreadDelivery{Value: "manual", Source: "project"}}},
 		"active":   {{Status: "queued"}, {Status: "running"}, {Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}}},
 		"paused":   {{Status: "paused"}},
-		"done":     {{Status: "done"}, {Status: "failed"}},
+		"done":     {{Status: "done"}, {Status: "failed", StatusSince: now}},
 		"archived": {{Status: "archived"}},
 	} {
 		for _, v := range vs {

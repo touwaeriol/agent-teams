@@ -66,7 +66,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("done", "已完成", "")
 	case "failed":
-		if !v.StatusSince.IsZero() && time.Since(v.StatusSince) >= WaitingGrace {
+		if time.Since(v.StatusSince) >= WaitingGrace {
 			return ThreadPhase{ID: "failed", Group: "waiting", Label: "失败", Note: "任务失败，统筹未在宽限期内处理"}
 		}
 		return ph("failed", "失败", "")
@@ -80,9 +80,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	lead := leadOf(v)
 	downNote, downPastGrace := leadDownOf(lead)
 	cards := v.Counts.QuestionsOpen + v.Counts.ApprovalsOpen
-	inMemCard := cards == 0 && v.Counts.AIRequests == 0 && v.Counts.Waiting > 0 && !downPastGrace &&
-		!(v.StalledAt != nil && v.Counts.PlanOpen())
-	hasAsk := v.Status == "waiting" || cards > 0 || v.Counts.AIRequests > 0 || inMemCard
+	hasAsk := v.Status == "waiting" || cards > 0 || v.Counts.AIRequests > 0
 	if !hasAsk && !v.Solo && v.FinishReadyAt != nil && v.Active() {
 		// Work done, the lead has to wrap up (only the lead, the user or the coordinator end a
 		// thread, #103) — unless the lead has been down past WaitingGrace, then the user has to look.
@@ -236,8 +234,7 @@ func leadDownText(state, substate, bubble string) string {
 	return ""
 }
 
-// leadDownOf returns why the lead is down and whether it has been down for at least WaitingGrace
-// (an unset Since in unit tests counts as past the grace period).
+// leadDownOf returns why the lead is down and whether it has been down for at least WaitingGrace.
 func leadDownOf(lead *EmployeeBrief) (string, bool) {
 	if lead == nil || lead.Status == nil {
 		return "", false
@@ -246,5 +243,5 @@ func leadDownOf(lead *EmployeeBrief) (string, bool) {
 	if note == "" {
 		return "", false
 	}
-	return note, lead.Status.Since.IsZero() || time.Since(lead.Status.Since) >= WaitingGrace
+	return note, time.Since(lead.Status.Since) >= WaitingGrace
 }

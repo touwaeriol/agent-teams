@@ -95,11 +95,7 @@ func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow, p
 	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows, policy)) {
 		return ErrDeliveryLoosened
 	}
-	if err := UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))}); err != nil {
-		return err
-	}
-	tx.NotifyProjectWaiting(t.ProjectID) // an acceptance may start waiting on the user
-	return nil
+	return UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))})
 }
 
 // MergePolicyChanged shows a project's new merge_policy on the going threads that follow it: their

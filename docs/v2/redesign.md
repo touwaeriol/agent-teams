@@ -44,7 +44,7 @@
 
 ### 交付方式怎么执行
 
-读不到项目、或遇到不认识的取值，一律按 manual。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
+读不到项目、或遇到不认识的取值，一律按 manual。事务里读交付方式和仓库都用这个事务的连接（`howDelivered`、`reposIn` 的 `q`），不另取连接。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
 
 | 情况 | 行为 |
 |---|---|
@@ -108,7 +108,7 @@
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
 | `POST /api/me/push-devices` | `bundle_id` |
 
-`ThreadView.merge_policy` 仍是项目的设置，老客户端读它；新页面读 `delivery`。
+`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给项目的设置。新页面只读 `delivery`。
 
 交付步骤是流程的一个字段，不是 `steps` 里的一项：它必须唯一且在最后，做成字段就不用校验，老页面也不会遇到不认识的步骤。编辑器把它画成固定的最后一步，不存坐标。
 
@@ -229,7 +229,7 @@
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 与 `ThreadView.merge_policy` 仍保留项目的默认设置供老客户端读取，新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 

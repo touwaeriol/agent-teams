@@ -138,6 +138,12 @@ func (o *Orchestrator) Project(ctx context.Context, id string) (store.Project, e
 	return o.project(ctx, o.core.Pool, id)
 }
 
+// ProjectIn is Project read on q, the connection of a transaction that is open: taking a second one
+// from the pool while holding locks can leave every connection waiting for another.
+func (o *Orchestrator) ProjectIn(ctx context.Context, q core.DB, id string) (store.Project, error) {
+	return o.project(ctx, q, id)
+}
+
 // touch recomputes an employee's status after the transaction commits.
 func (o *Orchestrator) touch(tx *core.Tx, employeeID, cause string) {
 	tx.AfterCommit(func(ctx context.Context) {
