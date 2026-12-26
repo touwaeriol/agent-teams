@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,22 +12,27 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // The observer's check against the goal (docs/v2/redesign.md §5), from the due check to its session
 // on the node and back.
 
-// goalTeam is a team whose project has a goal, with a clock for the observer.
+// goalTeam is a team whose project has a goal, with a clock (of the whole server: a run times out by the clock it started by).
 type goalTeam struct {
 	*team
-	ahead *atomic.Int64 // how far the observer's clock is ahead
+	ahead *atomic.Int64 // how far the clock is ahead
 }
 
 func startGoalTeam(t *testing.T, tune func(*engine.Engine)) *goalTeam {
 	t.Helper()
 	ahead := &atomic.Int64{}
 	g := &goalTeam{ahead: ahead, team: teamIn(t, newWorldWith(t, nil, func(e *engine.Engine) {
-		e.Observer.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+		e.Core.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+		// The test makes the checks: the job (it runs at the start, too) would take the due one first.
+		if _, err := store.Exec(context.Background(), e.Core.Pool, `INSERT INTO at_jobs (name, kind, paused) VALUES ('observer-goals', 'builtin', TRUE)`); err != nil {
+			t.Fatal(err)
+		}
 		if tune != nil {
 			tune(e)
 		}
@@ -205,6 +211,9 @@ func TestGoalCheck(t *testing.T) {
 	g.setGoal("做一个能下单、能退款的商城")
 	g.later(24 * time.Hour)
 	a, open = g.started(t)
+	if did := g.check(t); did != "" || !g.observer(t).Running {
+		t.Fatalf("the next round did not leave the running check alone: %q", did)
+	}
 	pay := h.Findings[0]
 	if pay.ThreadNo != nil {
 		pay = h.Findings[1]
