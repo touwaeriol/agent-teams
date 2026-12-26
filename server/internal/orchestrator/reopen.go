@@ -33,49 +33,56 @@ const ReopenBySchedule = "schedule"
 // The coordinator is told "[Thread #n · 标题 · running] 用户重新打开了任务 #n。", unless it
 // reopened the thread itself (ReopenByCoordinator).
 func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, cause string) error {
-	switch t.Status {
-	case "archived":
-		return ErrArchived
-	case "done", "failed":
-	default:
-		return nil // still going: nothing to reopen
+	next, err := o.reopenThread(ctx, tx, t, cause)
+	if err != nil || next == "" || cause == ReopenByCoordinator || cause == ReopenBySchedule || cause == ReopenByParent {
+		// The coordinator reopened it itself (message_thread), or the coordinator's or user's own
+		// scheduled task did: telling the coordinator again costs it a turn.
+		return err
+	}
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, reopenedLine(t)) }); err != nil {
+		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
+	}
+	return nil
+}
+
+// reopenedLine is the line the coordinator is told about a thread the user reopened.
+func reopenedLine(t core.Thread) string {
+	return fmt.Sprintf("用户重新打开了任务 #%d。", t.No)
+}
+
+// reopenThread is Reopen without telling the coordinator; it returns the new status ("": the thread is still
+// going, nothing to reopen).
+func (o *Orchestrator) reopenThread(ctx context.Context, tx *core.Tx, t core.Thread, cause string) (string, error) {
+	if t.Status == "archived" {
+		return "", ErrArchived
+	}
+	if !core.ThreadEnded(t.Status) {
+		return "", nil
 	}
 	merged, err := o.forgetFinishedPRs(ctx, tx, t)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := o.reopenNote(ctx, tx, t, cause); err != nil {
-		return err
+		return "", err
 	}
 	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"summary": "", "finished_at": nil, "done_pending_at": nil, "finish_nudged_at": nil, "finish_escalated_at": nil,
 		"stall_nudged_at": nil, "stalled_at": nil}); err != nil {
-		return err
+		return "", err
 	}
 	next := "running"
 	if free, err := o.threadSlotFree(ctx, tx, t.UserID); err != nil {
-		return err
+		return "", err
 	} else if !free {
 		next = "queued"
 	}
 	if err := o.setStatus(ctx, tx, t, next, ""); err != nil {
-		return err
-	}
-	if cause == ReopenByCoordinator || cause == ReopenBySchedule || cause == ReopenByParent {
-		// The coordinator reopened it itself (message_thread), or the coordinator's or user's own
-		// scheduled task did: telling the coordinator again costs it a turn.
-		if len(merged) > 0 {
-			tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
-		}
-		return nil
-	}
-	line := fmt.Sprintf("用户重新打开了任务 #%d。", t.No)
-	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, line) }); err != nil {
-		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
+		return "", err
 	}
 	if len(merged) > 0 {
 		tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
 	}
-	return nil
+	return next, nil
 }
 
 // forgetFinishedPRs clears the merged and closed pull requests of a thread (rows and the

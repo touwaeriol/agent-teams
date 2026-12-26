@@ -1,9 +1,12 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -42,6 +45,39 @@ func LockThread(ctx context.Context, tx *Tx, id string) (Thread, error) {
 func LockThreads(ctx context.Context, tx *Tx, where string, args ...any) error {
 	var ids []string
 	return tx.Gorm(ctx).Table("at_threads").Clauses(ForNoKeyUpdate).Where(where, args...).Order("id").Pluck("id", &ids).Error
+}
+
+// errTreeGrew: a subthread was opened while LockThreadTree waited for its locks.
+var errTreeGrew = errors.New("a subthread was opened meanwhile")
+
+// LockThreadTree locks a thread together with its subthreads (one level, open_subthread), by id, for a
+// change that may reach them; the caller holds no thread or project lock yet. open_subthread locks the
+// parent, so none is added once this returns.
+func LockThreadTree(ctx context.Context, tx *Tx, id string) (Thread, []Thread, error) {
+	const tree = "id = ? OR parent_id = ?"
+	for {
+		var all []Thread
+		err := tx.Savepoint(ctx, func(sub *Tx) error {
+			var err error
+			if all, err = find[Thread](threads(ctx, sub).Clauses(ForNoKeyUpdate).Where(tree, id, id).Order("id")); err != nil {
+				return err
+			}
+			n, err := count(threads(ctx, sub).Where(tree, id, id))
+			if err == nil && n > len(all) {
+				return errTreeGrew // the rollback gives the locks back: taking one more now would be out of order
+			}
+			return err
+		})
+		if errors.Is(err, errTreeGrew) {
+			continue
+		}
+		i := slices.IndexFunc(all, func(t Thread) bool { return t.ID == id })
+		if err != nil || i < 0 {
+			return Thread{}, nil, cmp.Or(err, ErrNotFound)
+		}
+		t := all[i]
+		return t, slices.Delete(all, i, i+1), nil
+	}
 }
 
 // LockThreadForDelete is LockThread that also waits for uncommitted new rows of the thread, as the

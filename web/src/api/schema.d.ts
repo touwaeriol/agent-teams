@@ -1998,6 +1998,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/threads/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Do one action to several threads, each on its own: one refused does not stop the others; the coordinator is told once */
+        post: operations["batch-threads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/threads/{no}": {
         parameters: {
             query?: never;
@@ -4925,11 +4942,19 @@ export interface components {
              * @enum {string}
              */
             status: "todo" | "doing" | "done";
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The ones archived after they were done, counted in tasks_total and tasks_done
+             */
+            tasks_archived: number;
+            /**
+             * Format: int64
+             * @description The done ones, archived since or not
+             */
             tasks_done: number;
             /**
              * Format: int64
-             * @description Threads in it, archived ones left out
+             * @description Threads in it; of the archived ones those that were done
              */
             tasks_total: number;
             title: string;
@@ -4944,6 +4969,16 @@ export interface components {
             title: string;
         };
         MilestoneList: {
+            /**
+             * Format: int64
+             * @description The project's archived threads, in a milestone or not
+             */
+            archived: number;
+            /**
+             * Format: int64
+             * @description The project's threads in phase group done, in a milestone or not
+             */
+            done: number;
             items: components["schemas"]["Milestone"][] | null;
             /** @description Names this state of the list: PUT with an older one is refused (409) */
             rev: string;
@@ -6559,6 +6594,18 @@ export interface components {
         SkillsBody: {
             skills: components["schemas"]["Skill"][] | null;
         };
+        SkippedThread: {
+            /** @description The error code of the single action; unchanged = it was as asked already; not_found; internal */
+            code: string;
+            id: string;
+            /**
+             * Format: int64
+             * @description 0 when it is not a thread of the project
+             */
+            no: number;
+            /** @description Why, in Chinese (also its translation key) */
+            reason: string;
+        };
         SshAuditPage: {
             items: components["schemas"]["SSHAudit"][] | null;
             next_cursor: string | null;
@@ -6658,6 +6705,17 @@ export interface components {
             params?: {
                 [key: string]: string;
             };
+        };
+        ThreadBatchInputBody: {
+            /** @enum {string} */
+            action: "complete" | "archive" | "unarchive" | "reopen" | "pin" | "unpin";
+            /** @description Thread ids; repeated ones count once */
+            ids: string[] | null;
+        };
+        ThreadBatchResult: {
+            /** @description The threads that changed, subthreads archived with their parent included: undoing takes the same ids */
+            done: components["schemas"]["ThreadRef"][] | null;
+            skipped: components["schemas"]["SkippedThread"][] | null;
         };
         ThreadCounts: {
             /** Format: int64 */
@@ -6860,6 +6918,11 @@ export interface components {
             note: string;
             /** @description note as a translatable message (absent: no note) */
             note_text?: components["schemas"]["Text"];
+        };
+        ThreadRef: {
+            id: string;
+            /** Format: int64 */
+            no: number;
         };
         ThreadRepoView: {
             base_branch: string;
@@ -12495,7 +12558,7 @@ export interface operations {
                 /** @description Comma separated statuses */
                 status?: string;
                 group?: "waiting" | "active" | "done" | "";
-                /** @description Only the threads of this milestone */
+                /** @description Only the threads of this milestone; none = those that belong to no milestone */
                 milestone_id?: string;
             };
             header?: never;
@@ -12550,6 +12613,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "batch-threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThreadBatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadBatchResult"];
                 };
             };
             /** @description Error */

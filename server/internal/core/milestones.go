@@ -31,7 +31,8 @@ var (
 	ErrMilestoneUnknown  = msg.Err("没有这个里程碑")
 )
 
-// Milestone is a row of at_milestones with the progress of its threads (archived ones left out).
+// Milestone is a row of at_milestones with the progress of its threads. One archived after it was done
+// still counts; one archived before that does not.
 type Milestone struct {
 	ID         string     `json:"id"`
 	ProjectID  string     `json:"-"`
@@ -40,10 +41,12 @@ type Milestone struct {
 	DoneWhen   string     `json:"done_when" doc:"What makes it done, in a sentence"`
 	Status     string     `json:"status" enum:"todo,doing,done" doc:"Set by the coordinator or the user; never by itself when its threads end"`
 	DoneAt     *time.Time `json:"done_at"`
-	TasksTotal int        `json:"tasks_total" gorm:"->" doc:"Threads in it, archived ones left out"`
-	TasksDone  int        `json:"tasks_done" gorm:"->"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	TasksTotal int        `json:"tasks_total" gorm:"->" doc:"Threads in it; of the archived ones those that were done"`
+	TasksDone  int        `json:"tasks_done" gorm:"->" doc:"The done ones, archived since or not"`
+	// TasksArchived is the part of both counts that the thread lists leave out.
+	TasksArchived int       `json:"tasks_archived" gorm:"->" doc:"The ones archived after they were done, counted in tasks_total and tasks_done"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // TableName maps Milestone to at_milestones.
@@ -54,21 +57,29 @@ type MilestoneList struct {
 	State string      `json:"state" enum:"none,draft,ready" doc:"none = no milestones; draft = the coordinator's first split waits for the user's confirmation; ready = confirmed"`
 	Rev   string      `json:"rev" doc:"Names this state of the list: PUT with an older one is refused (409)"`
 	Items []Milestone `json:"items"`
+
+	Archived int `json:"archived" doc:"The project's archived threads, in a milestone or not"`
+	Done     int `json:"done" doc:"The project's threads in phase group done, in a milestone or not"`
 }
 
 // ProjectMilestones loads a project's milestones with their progress.
 func ProjectMilestones(ctx context.Context, q DB, projectID string) (MilestoneList, error) {
 	l := MilestoneList{State: store.MilestonesNone}
 	var err error
-	l.Items, err = find[Milestone](q.Gorm(ctx).Table("at_milestones m").Select(`m.*,
-		(SELECT count(*) FROM at_threads t WHERE t.milestone_id = m.id AND t.status <> 'archived') AS tasks_total,
-		(SELECT count(*) FROM at_threads t WHERE t.milestone_id = m.id AND t.status = 'done') AS tasks_done`).
+	l.Items, err = find[Milestone](q.Gorm(ctx).Table("at_milestones m").Select("m.*, n.*").
+		Joins(`CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status <> 'archived' OR t.archived_from = 'done') AS tasks_total,
+			count(*) FILTER (WHERE 'done' IN (t.status, t.archived_from)) AS tasks_done,
+			count(*) FILTER (WHERE t.archived_from = 'done') AS tasks_archived
+			FROM at_threads t WHERE t.milestone_id = m.id) n`).
 		Where("m.project_id = ?", projectID).Order("m.pos, m.id"))
 	if err != nil {
 		return l, err
 	}
 	var confirmed bool
-	if err := store.QueryRow(ctx, q, `SELECT milestones_confirmed_at IS NOT NULL FROM at_projects WHERE id = $1`, projectID).Scan(&confirmed); err != nil {
+	if err := store.QueryRow(ctx, q, `SELECT p.milestones_confirmed_at IS NOT NULL, n.archived, n.done FROM at_projects p
+		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status = 'archived') AS archived,
+			count(*) FILTER (WHERE `+store.ThreadPhaseDone+`) AS done FROM at_threads t WHERE t.project_id = p.id) n
+		WHERE p.id = $1`, projectID).Scan(&confirmed, &l.Archived, &l.Done); err != nil {
 		return l, MapErr(err)
 	}
 	l.State, l.Rev = store.MilestonesState(len(l.Items), confirmed), milestonesRev(l.Items)

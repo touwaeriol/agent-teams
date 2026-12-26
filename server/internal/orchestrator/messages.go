@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -444,39 +445,37 @@ func (o *Orchestrator) Resume(ctx context.Context, tx *core.Tx, t core.Thread) e
 	return o.setStatus(ctx, tx, t, "running", "")
 }
 
-// Archive ends a thread (sessions closed, cleanup queued) and remembers its status for Unarchive.
-func (o *Orchestrator) Archive(ctx context.Context, tx *core.Tx, t core.Thread) error {
-	if t.Status == "archived" {
-		return nil
+// Archive ends a thread and its subthreads (sessions closed, cleanup queued), remembers their status for
+// Unarchive and returns the ones that were not archived already. It locks them all, so the caller holds
+// their locks (core.LockThreadTree) or none of a thread or the project.
+func (o *Orchestrator) Archive(ctx context.Context, tx *core.Tx, threadID string) ([]core.Thread, error) {
+	t, subs, err := core.LockThreadTree(ctx, tx, threadID)
+	if err != nil || t.Status == "archived" {
+		return nil, err
 	}
-	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"archived_from": t.Status}); err != nil {
-		return err
+	going := slices.DeleteFunc(append([]core.Thread{t}, subs...), func(t core.Thread) bool { return t.Status == "archived" })
+	for _, cur := range going {
+		if err := o.archive(ctx, tx, cur); err != nil {
+			return nil, err
+		}
 	}
-	if err := o.setStatus(ctx, tx, t, "archived", ""); err != nil {
-		return err
-	}
-	return o.archiveSubthreads(ctx, tx, t)
+	return going, nil
 }
 
-// archiveSubthreads archives a thread's subthreads with it (unarchiving the parent leaves them archived).
-func (o *Orchestrator) archiveSubthreads(ctx context.Context, tx *core.Tx, parent core.Thread) error {
-	subs, err := core.Subthreads(ctx, tx, parent.ID, false)
-	if err != nil {
+func (o *Orchestrator) archive(ctx context.Context, tx *core.Tx, t core.Thread) error {
+	set := map[string]any{"archived_from": t.Status}
+	if t.PRState == "accepting" {
+		// The merge stops with the review (delivery.stillMerging): left accepting, the thread could be
+		// neither accepted nor completed once it is unarchived.
+		set["pr_state"] = "open"
+		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
+			return err
+		}
+	}
+	if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
 		return err
 	}
-	for _, sub := range subs {
-		if sub.Status == "archived" {
-			continue
-		}
-		cur, err := core.LockThread(ctx, tx, sub.ID)
-		if err != nil {
-			return err
-		}
-		if err := o.Archive(ctx, tx, cur); err != nil {
-			return err
-		}
-	}
-	return nil
+	return o.setStatus(ctx, tx, t, "archived", "")
 }
 
 // Complete is the user closing a thread as done from the page (a finished thread its lead did
@@ -486,8 +485,11 @@ func (o *Orchestrator) archiveSubthreads(ctx context.Context, tx *core.Tx, paren
 // refused: the user accepts or rejects it. After a reject the PR is back with the lead, and
 // the user may still close the thread (the PR stays open on the host).
 func (o *Orchestrator) Complete(ctx context.Context, tx *core.Tx, t core.Thread, summary string) error {
-	return o.completeAs(ctx, tx, t, summary, "用户在页面上把任务标记为完成。")
+	return o.completeAs(ctx, tx, t, summary, completedByUser)
 }
+
+// completedByUser is the line the coordinator is told about a thread the user completed.
+const completedByUser = "用户在页面上把任务标记为完成。"
 
 // CloseByCoordinator is the coordinator ending a thread as done (close_thread): the same checks
 // as Complete, the reason kept as the summary.
@@ -502,10 +504,24 @@ func (o *Orchestrator) CloseByParent(ctx context.Context, tx *core.Tx, t core.Th
 }
 
 func (o *Orchestrator) completeAs(ctx context.Context, tx *core.Tx, t core.Thread, summary, line string) error {
-	switch t.Status {
-	case "done":
+	if t.Status == "done" {
 		return nil
-	case "failed", "archived":
+	}
+	if err := completable(ctx, tx, t); err != nil {
+		return err
+	}
+	if summary = strings.TrimSpace(summary); summary != "" {
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"summary": summary}); err != nil {
+			return err
+		}
+		line += "总结：" + clipRunes(strings.SplitN(summary, "\n", 2)[0], 200)
+	}
+	return o.setStatusLine(ctx, tx, t, "done", "", line)
+}
+
+// completable says why a thread cannot be marked done now.
+func completable(ctx context.Context, tx *core.Tx, t core.Thread) error {
+	if core.ThreadEnded(t.Status) {
 		return ErrNotActive
 	}
 	repos, err := core.ThreadRepos(ctx, tx, t.ID)
@@ -518,19 +534,11 @@ func (o *Orchestrator) completeAs(ctx context.Context, tx *core.Tx, t core.Threa
 			return ErrPRAwaiting
 		}
 	}
-	if queued, err := core.MergeQueue(ctx, tx, t.ID, true); err != nil || len(queued) > 0 {
-		if err != nil {
-			return err
-		}
+	queued, err := core.MergeQueue(ctx, tx, t.ID, true)
+	if err == nil && len(queued) > 0 {
 		return ErrMerging
 	}
-	if summary = strings.TrimSpace(summary); summary != "" {
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"summary": summary}); err != nil {
-			return err
-		}
-		line += "总结：" + clipRunes(strings.SplitN(summary, "\n", 2)[0], 200)
-	}
-	return o.setStatusLine(ctx, tx, t, "done", "", line)
+	return err
 }
 
 // deleteThreadImages removes the images attached to a thread's messages, unless a message
