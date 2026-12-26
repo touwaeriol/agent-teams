@@ -6696,6 +6696,10 @@
               "null"
             ]
           },
+          "latest": {
+            "$ref": "#/components/schemas/ObserverCheck",
+            "description": "The latest check whatever came of it: skipped (nothing changed) or failed (error says why) as well (null: none yet)"
+          },
           "running": {
             "description": "A check is going on",
             "type": "boolean"
@@ -6704,6 +6708,7 @@
         "required": [
           "enabled",
           "check",
+          "latest",
           "running",
           "findings",
           "digests"
@@ -6768,6 +6773,28 @@
           "error",
           "created_at",
           "finished_at"
+        ],
+        "type": "object"
+      },
+      "ObserverUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/UsageTokens"
+          },
+          "turns": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turns",
+          "cost_usd",
+          "tokens"
         ],
         "type": "object"
       },
@@ -7785,6 +7812,7 @@
             ]
           },
           "by_employee": {
+            "description": "The observer's sessions are the employee observer without a thread",
             "items": {
               "$ref": "#/components/schemas/ProjectEmployeeUsage"
             },
@@ -7810,6 +7838,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "observer": {
+            "$ref": "#/components/schemas/ObserverUsage",
+            "description": "The observer's checks against the goal; part of the totals and of by_thread's row without a thread"
+          },
           "tokens": {
             "$ref": "#/components/schemas/UsageTokens"
           },
@@ -7825,7 +7857,8 @@
           "turns",
           "by_day",
           "by_thread",
-          "by_employee"
+          "by_employee",
+          "observer"
         ],
         "type": "object"
       },
