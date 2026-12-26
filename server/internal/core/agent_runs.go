@@ -142,8 +142,11 @@ const (
 // ObserverHandle names the observer's run and its session.
 const ObserverHandle = "observer"
 
-// Observer reports the observer's run.
+// Observer reports the observer's run: it has no thread, no lead and no conversation.
 func (r AgentRun) Observer() bool { return r.ParentKind == RunParentObserver }
+
+// Observer reports the subject of the observer's run.
+func (e Employee) Observer() bool { return e.IsRun() && e.Run.Observer() }
 
 // Run definition kinds (spawn_agent agent = an employee name or a role name).
 const (

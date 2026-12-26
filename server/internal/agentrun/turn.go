@@ -16,8 +16,21 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
-// maxRetries is how often the platform reopens or nudges a run on its own (§7: once).
-const maxRetries = 1
+// maxRetries is how often the platform reopens or nudges a run on its own (§7: once). The observer's
+// starts over a little more often: a daemon upgrade alone may cut it twice (the turn, then an open
+// the draining daemon refuses).
+const (
+	maxRetries         = 1
+	maxObserverRetries = 3
+)
+
+// retried reports a run the platform does not reopen or nudge again.
+func retried(run core.AgentRun) bool {
+	if run.Observer() {
+		return run.Attempts >= maxObserverRetries
+	}
+	return run.Attempts >= maxRetries
+}
 
 // summaryLimit cuts a result's summary (characters).
 const summaryLimit = 4000
@@ -94,6 +107,8 @@ func (e *Engine) remind(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 	switch {
 	case n > maxReminders:
 		return nil
+	case n == maxReminders && run.Observer():
+		_, err = e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, "没有交出检查结果")
 	case n == maxReminders:
 		err = e.leadUnreported(ctx, tx, run)
 	default:
@@ -140,7 +155,7 @@ func reported(run core.AgentRun) bool {
 // turnFailed: the runtime ended the turn with an error (API, quota): nudged with the resume note
 // once, then failed(agent_failed).
 func (e *Engine) turnFailed(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
-	if run.Attempts >= maxRetries {
+	if retried(run) {
 		_, err := e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, e.lastReply(ctx, run.ID))
 		return err
 	}
@@ -156,7 +171,7 @@ func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun
 		return ignoreMissing(err)
 	}
 	ek := lostKind(kind)
-	if run.Attempts >= maxRetries {
+	if retried(run) {
 		_, err := e.fail(ctx, tx, run, ek, e.lastReply(ctx, run.ID))
 		return err
 	}
@@ -253,6 +268,9 @@ var toQueue = map[string][]string{
 // its instruction: a message it would have lost), closing what is left of its session; Kick
 // starts it again with the handoff brief.
 func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange, note string) (core.AgentRun, error) {
+	if run.Observer() { // its check is tried again later, by itself
+		return e.fail(ctx, tx, run, protocol.AgentErrorKindNodeLost, "")
+	}
 	if note != "" {
 		if err := core.AppendRunInstruction(ctx, tx, run, note); err != nil {
 			return run, err
@@ -430,7 +448,7 @@ func pendingResult(run core.AgentRun) protocol.AgentResult {
 	if len(run.Result) > 0 {
 		_ = json.Unmarshal(run.Result, &res)
 	}
-	res.Handle = protocol.AgentHandle(run.Handle)
+	res.Handle = resultHandle(run)
 	return res
 }
 

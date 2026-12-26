@@ -57,6 +57,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 	add(jobs.Job{Name: "ssh-key-migration", Title: msg.K("服务器私钥迁入密钥列表"), Every: 6 * time.Hour,
 		Description: msg.K("把旧服务器保存在自己行里的私钥搬进用户的 SSH 密钥列表（同一把私钥只存一份），解不开的跳过并写进摘要；迁完后再运行什么也不做"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.migrateServerKeys(ctx) }})
+	for _, j := range e.Observer.Jobs() {
+		add(j)
+	}
 	if !e.FS.Enabled() {
 		return
 	}

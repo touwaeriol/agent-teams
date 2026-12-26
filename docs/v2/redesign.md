@@ -14,7 +14,7 @@
 | `at_projects.milestones_confirmed_at` | 空 = 里程碑还是统筹拆的草稿，等用户确认；清空里程碑后重新变空 | 随项目 |
 | `at_projects.observer` | 每天对照目标的检查开着。已有项目 false，新项目 true，普通会话 false | 随项目 |
 | `at_projects.digest` | 参加每日摘要，默认 true | 随项目 |
-| `at_projects.roles_disabled` | 本项目不用的成员岗位（role key） | 随项目；岗位改名或删除时清理（待 B5） |
+| `at_projects.roles_disabled` | 本项目不用的成员岗位（role key） | 随项目；岗位改名、删除时在保存岗位的同一事务里跟着改 |
 | `at_projects.seen_at` | 用户看项目变化看到哪了。项目只属于一个用户，所以是列不是表 | 随项目 |
 | `at_milestones` | 里程碑：`pos` 顺序、`title`、`done_when` 完成标准、`status` todo / doing / done、`done_at` | 随项目；删一条时它的任务变成不归类 |
 | `at_threads.milestone_id`、`goal` | 所属里程碑；一句话目标（空 = 看标题） | 随任务 |
@@ -67,7 +67,7 @@
 | `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿**（空表不算），并唤醒统筹 |
 | `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表；和别的重名返回 422。不确认草稿 |
 | `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
-| `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、`findings`（含已交给统筹和已忽略的）、`digests` |
+| `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、最近一次 `latest`、`findings`（含已交给统筹和已忽略的）、`digests` |
 | `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提，`open` = 撤销忽略。已处理过的返回 409 |
 | `GET /api/me/waiting` | 所有未归档项目的等你处理 |
 | `GET /api/me/feed?before=&limit=` | 动态，`next_cursor` 翻页，`unseen` 是新条数 |
@@ -117,17 +117,58 @@
 
 ## 5. 观察员的会话
 
-观察员的「对照目标」检查是一个**没有任务的只读 run**：`at_agent_runs.thread_id` 为空，`parent_kind = observer`，`parent_id` = 检查的 id，handle 固定 `observer`。约束 `at_agent_runs_parent` 保证只有它可以没有任务；唯一索引 `at_agent_runs_observer_live` 保证一个项目同时最多一个。
+观察员（`internal/observer`）是两个后台任务：`observer-rules` 每 5 分钟做规则检查，不用模型；`observer-goals` 每 2 分钟找出该对照目标的项目，起会话。阈值都在 `observer.DefaultLimits`。
 
-- **不会混进任务**：它不是 `at_threads` 的行，所以任务列表、计数、编号、停滞检测天然看不到它。子代理列表、统计和办公室的查询另外排除没有任务的 run。
-- **怎么跑**：岗位用平台内置的一份（只给平台工具），说明里写目标、里程碑和任务进展；用 `report_result` 的 `data` 加 `output_schema` 交结构化结果，不需要新协议。节点的 `session.open` 本来就允许没有任务编号。
-- **待 B5 改的引擎点**（都是「没有任务就跳过」）：
-  - `orchestrator/runs.go`：`loadRunEnv` 不读任务、仓库为空；`OpenRunSession`、`recordDelivery`、`deliverRun`、`runHolds`、`FlushRun` 不落对话消息。
-  - `agentrun`：结束时不走 `queueDelivery`，改为写回检查；超时警告没有组长可发，直接取消；`leadUnreported` 和发任务事件跳过。
-  - `orchestrator/prompt.go` 和 run 的工具集：观察员自己的提示词，不给派活工具。
-- **没变化就跳过**：输入算 `inputs_hash`，和最近一次完成的一样就记 `skipped`，不起会话。
+### 规则检查
 
-规则检查不用模型，直接调 `core.RaiseFinding`（`source = rule`）；问题自己消失时改成 `resolved`，再出现会重新提。
+所有未归档的项目都查，和 `at_projects.observer` 无关。问题消失就改成 `resolved`（交给统筹的也一样），再出现会重新提；`ignored` 的不动，也不再提。
+
+| 规则 | 条件 | `dedupe_key` |
+|---|---|---|
+| 很久没推进 | 进行中 24 小时没动静；停滞或收尾提醒发过的、有定时唤醒的、节点离线或额度暂停的不算 | `idle:<任务 id>` |
+| 没有步骤 | 进行中 2 小时还没列步骤 | `no_steps:<任务 id>` |
+| 等你处理太久 | 最早一项等了 24 小时，每个任务一条 | `waiting:<那一项的 id>` |
+| CI 反复失败 | 72 小时内最近 3 次提交都没过 | `ci:<任务 id>` |
+| 额度用完 | 任务因额度暂停 1 小时 | `quota` |
+| 节点离线 | 节点离线 30 分钟，上面有任务停着 | `node:<节点 id>` |
+
+按 key 忽略的意思是：忽略了某个节点或额度的问题，这个项目以后就不再提它。
+
+### 对照目标
+
+- **什么时候**：每天 08:00（用户时区），以及里程碑完成时。目标为空、`observer` 关闭、项目归档、没有任务的跳过。输入的 `inputs_hash` 和最近一次完成的一样就记 `skipped`，不起会话。
+- **上限**：每个用户同时 2 个，每个项目同时 1 个（`at_agent_runs_observer_live`），一次 15 分钟。没有节点、额度用完、超时、崩溃都记 `failed`；1 小时后用同一行再试，最多起 2 次会话。
+- **读多少**：任务和里程碑的材料最多 24000 字符（60 个任务，每个 12 步），加上次的要点和以前的问题（最多 30 条）。
+- **结果**：`report_result` 的 `data`：目标逐项状态和负责的任务、问题（`serious` / `normal`）、一句结论。问题的 key 由种类加任务、目标要点或标题得出，模型也能用 `same_as` 指认旧问题，所以换个说法不算新问题。写动态时严重的 `PushAt` 是现在，一般的为空；免打扰、静音、分类开关和每天的条数上限由通知发送端（B4）判断。点开地址是 `/projects/:pid/overview?finding=<id>`。
+
+它的会话是一个**没有任务的只读 run**：`at_agent_runs.thread_id` 为空，`parent_kind = observer`，`parent_id` = 检查的 id，handle 固定 `observer`。约束 `at_agent_runs_parent` 保证只有它可以没有任务。代码里只用 `AgentRun.Observer()` / `Employee.Observer()` 判断，不看 `thread_id`。
+
+- **不会混进任务和聊天**：它不是 `at_threads` 的行，任务列表、计数、编号、停滞检测看不到它；子代理列表、统计和办公室的查询另外排除没有任务的 run；不落对话消息，不发活动。
+- **只能读**：工具是 `orchestrator.observerTools`（`report_result`、`memory_list`、`memory_read`、`list_deliverables`），下发和可用性检查用同一份；没有本机工具、仓库、共享文件夹和服务器。用的 runtime 和模型跟统筹岗位走。
+- **从不续接**：会话丢了（崩溃、节点重连、守护进程升级、被拒）就用同一份说明从头开始，最多 3 次，然后记失败。结束时关掉会话，并让跑过它的节点清掉目录 `projects/<项目>/threads/0`（任务编号从 1 开始，0 不会撞）。
+- **用量**：记在项目上，`GET /api/projects/{pid}/usage` 的 `observer` 是其中观察员的部分。
+- **接口**：`GET …/observer` 的 `check` 是最近一次完成的，`latest` 是最近一次（可能失败或跳过）。
+
+### 停用岗位
+
+`roles_disabled` 在 `orchestrator.MemberRoles` 一处过滤，组长看到的名单里没有停用的岗位；`spawn_agent` 和 `open_thread` 点名停用的岗位会报错并说明原因。正在跑的子代理不受影响。
+
+### 回滚到旧镜像
+
+旧代码不认识没有任务的 run，回滚前要让观察员停干净。规则检查没有会话，不用管。
+
+1. 在 设置 → 管理 → 后台任务 暂停 `observer-goals`，不再起新的检查。
+2. 等正在跑的检查结束，最多 15 分钟。确认下面的查询结果是 0：
+
+   ```sql
+   SELECT count(*) FROM at_agent_runs r
+   LEFT JOIN at_agent_sessions s ON s.run_id = r.id AND s.state <> 'closed'
+   WHERE r.parent_kind = 'observer'
+     AND (r.status IN ('queued', 'starting', 'running', 'interrupted') OR s.id IS NOT NULL);
+   ```
+
+3. 换旧镜像，不用退迁移。已提的问题和检查记录留在表里，旧页面不显示。停用岗位的设置旧代码不读，等于都启用。
+4. 再升级回来后，在同一页恢复 `observer-goals`。
 
 ## 6. 给后续各块的函数
 
@@ -159,7 +200,7 @@
 
 | 文件 | 归谁 | 别的块要用时 |
 |---|---|---|
-| `orchestrator/prompt.go` | B2 | B3 只改组长收尾那几行，B5 只加观察员一段；都在 B2 合入后 |
+| `orchestrator/prompt.go` | B2 | B3 只改组长收尾那几行，在 B2 合入后；观察员的提示词在 `internal/observer/prompt.go` |
 | `engine/jobs.go` | B4 | B5 在末尾加自己的一行 |
 | `cmd/atctl/wire.go`、`engine/engine.go`、`toolsvc/service.go` | B5 | B4 只加接线行 |
 | `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B3 改 `ReviewAwaitsUser`、`AwaitsUser` 和计数里的 merge_policy，在 B1 合入后；B5 不碰 |
@@ -176,4 +217,4 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 - 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
 - 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
 - `rev` 由条数和最近修改时间算出，任务归属的变化、内容没变的保存不改变它。`PATCH` 不带 `rev`：只写给出的字段，后写的为准。
-- 回滚到旧镜像前，先关掉观察员任务并等它的 run 结束：旧代码不认识没有任务的 run。
+- 回滚到旧镜像前要先停掉观察员，步骤见 §5。
