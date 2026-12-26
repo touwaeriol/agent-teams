@@ -25,7 +25,7 @@
 | `at_feed` | 发生过的事，一行一件；项目首页的「变化」和收件箱的「动态」读同一张表 | 90 天，每日维护 |
 | `at_users.feed_seen_at` | 用户看动态看到哪了 | 随用户 |
 | `at_observer_checks` | 观察员的一次检查：触发原因、状态、输入摘要 `inputs_hash`、对照结果 `items`、结论 | 90 天，每个项目最近一次完成的一直留；每日维护 |
-| `at_observer_findings` | 观察员提的问题，`(project_id, dedupe_key)` 唯一，所以同一问题只提一次 | resolved 的 90 天；交给统筹、忽略的随项目（删了会重提） |
+| `at_observer_findings` | 观察员提的问题，`(project_id, dedupe_key)` 唯一，所以同一问题只提一次 | resolved 的 90 天；交给统筹、忽略的随项目（对照目标的删了会重提） |
 | `at_agent_runs`（`thread_id` 可空） | 观察员的会话，见 §5 | 观察员的结束 90 天后删；每日维护 |
 | `at_user_notification_prefs.digest`、`digest_at` | 每日摘要开关和时间（时区用 `dnd.timezone`）；上次做摘要或判定没变化的时间 | 随用户 |
 | `at_notification_items.held_until` | 免打扰挡下的条目补发的时间；状态仍是 suppressed，旧镜像不会误发 | 同通知条目 |
@@ -68,7 +68,7 @@
 | `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表；和别的重名返回 422。不确认草稿 |
 | `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
 | `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、最近一次 `latest`、`findings`（含已交给统筹和已忽略的）、`digests` |
-| `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提，`open` = 撤销忽略。已处理过的返回 409 |
+| `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提（规则类只管这一次，见 §5），`open` = 撤销忽略。已处理过的返回 409 |
 | `GET /api/me/waiting` | 所有未归档项目的等你处理 |
 | `GET /api/me/feed?before=&limit=` | 动态，`next_cursor` 翻页，`unseen` 是新条数 |
 | `POST /api/me/feed/seen` | body `at`，同上 |
@@ -121,7 +121,7 @@
 
 ### 规则检查
 
-所有未归档的项目都查，和 `at_projects.observer` 无关。问题消失就改成 `resolved`（交给统筹的也一样），再出现会重新提；`ignored` 的不动，也不再提。
+所有未归档的项目都查，和 `at_projects.observer` 无关。问题消失就改成 `resolved`，交给统筹和忽略的也一样，再出现算新的一次，会重新提。所以忽略只管这一次：问题还在就不再提。
 
 | 规则 | 条件 | `dedupe_key` |
 |---|---|---|
@@ -132,7 +132,7 @@
 | 额度用完 | 任务因额度暂停 1 小时 | `quota` |
 | 节点离线 | 节点离线 30 分钟，上面有任务停着 | `node:<节点 id>` |
 
-按 key 忽略的意思是：忽略了某个节点或额度的问题，这个项目以后就不再提它。
+对照目标提的问题不同：忽略后一直是 `ignored`，以后不再提。
 
 ### 对照目标
 
