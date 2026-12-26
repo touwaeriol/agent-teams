@@ -263,17 +263,66 @@ func TestMilestoneAndObserverNotifications(t *testing.T) {
 	if notes[4].Title != "网关 · 值得关注" || notes[4].URL != "/projects/"+p2+"/overview?finding="+fP2 {
 		t.Fatalf("p2 observer note %+v", notes[4])
 	}
+	for _, n := range notes {
+		if strings.Contains(n.Body, "偏离四") {
+			t.Fatalf("4th observer finding of p1 on the same local day was pushed: %+v", n)
+		}
+	}
+	// Another milestone_done in p1 on the same day still pushes (only observer_finding counts toward the 3/day cap).
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "第二个里程碑"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = f.userNotes(t, f.user)
+	if len(notes) != 6 || notes[5].Kind != KindMilestoneDone || !strings.Contains(notes[5].Body, "第二个里程碑") {
+		t.Fatalf("milestone after 3 observer findings was blocked: %+v", notes)
+	}
 
 	// 4. Advance across Asia/Shanghai midnight to 2027-03-11 00:05 +08:00 (still 2027-03-10 16:05 UTC):
-	// the daily cap resets for the new local day.
+	// the daily cap resets for the new local day, and the capped 4th item from yesterday is not replayed.
 	clock = time.Date(2027, 3, 11, 0, 5, 0, 0, shanghai)
 	f5 := raise(p1, nil, "s-5", "跨天后新偏离", core.FindingSerious, true, "")
 	if _, err := f.e.Sweep(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	notes = f.userNotes(t, f.user)
-	if len(notes) != 6 || notes[5].URL != "/projects/"+p1+"/overview?finding="+f5 {
+	if len(notes) != 7 || notes[6].URL != "/projects/"+p1+"/overview?finding="+f5 {
 		t.Fatalf("after local midnight reset %+v", notes)
+	}
+
+	// 4b. User timezone America/New_York (UTC-4): crossing UTC midnight (19:30 EDT = 23:30 UTC →
+	// 20:10 EDT = 00:10 UTC next day) is still the same local day in New York, so the 4th finding stays capped.
+	ny := mustLoc(t, "America/New_York")
+	nyPrefs := DefaultPrefs()
+	nyPrefs.DND.Timezone = "America/New_York"
+	if err := f.e.SavePrefs(f.ctx, f.user, nyPrefs); err != nil {
+		t.Fatal(err)
+	}
+	pNY, _, _ := f.seedProject(t, f.user, "美东项目")
+	clock = time.Date(2027, 6, 10, 19, 30, 0, 0, ny) // 2027-06-10 23:30 UTC
+	raise(pNY, nil, "ny-1", "美东一", core.FindingSerious, true, "")
+	raise(pNY, nil, "ny-2", "美东二", core.FindingSerious, true, "")
+	raise(pNY, nil, "ny-3", "美东三", core.FindingSerious, true, "")
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	clock = time.Date(2027, 6, 10, 20, 10, 0, 0, ny) // 2027-06-11 00:10 UTC (next UTC day, same NY day!)
+	raise(pNY, nil, "ny-4", "美东四（跨 UTC 零点仍同日）", core.FindingSerious, true, "")
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = f.userNotes(t, f.user)
+	if len(notes) != 10 {
+		t.Fatalf("expected 3 NY observer notes (total 10), got %d: %+v", len(notes), notes)
+	}
+	for _, n := range notes {
+		if strings.Contains(n.Body, "美东四") {
+			t.Fatalf("4th NY finding pushed across UTC midnight on same NY day: %+v", n)
+		}
 	}
 
 	// 5. Category switches and project mute block new milestone and observer pushes.
@@ -293,7 +342,7 @@ func TestMilestoneAndObserverNotifications(t *testing.T) {
 	if _, err := f.e.Sweep(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.userNotes(t, f.user)) != 6 {
+	if len(f.userNotes(t, f.user)) != 10 {
 		t.Fatalf("switched-off milestone or muted project pushed: %+v", f.userNotes(t, f.user))
 	}
 }
@@ -457,6 +506,49 @@ func TestQuietHoursOvernightCatchUp(t *testing.T) {
 	notesAfter := f.userNotes(t, f.user)[allBefore:]
 	if len(notesAfter) == 0 || notesAfter[len(notesAfter)-1].Op != OpDismiss {
 		t.Fatalf("answering single-conversation catch-up did not dismiss: %+v", notesAfter)
+	}
+
+	// Third night (April 3 23:30 → April 4 08:00): 4 serious observer findings held during DND in p1
+	// are also capped at 3 ("3 项值得关注") when released at 08:00, and a 5th later that afternoon does not push.
+	clock = time.Date(2027, 4, 3, 23, 30, 0, 0, shanghai)
+	for _, k := range []string{"dnd-obs-1", "dnd-obs-2", "dnd-obs-3", "dnd-obs-4"} {
+		if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+			now := clock
+			if _, _, err := core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: p1, Source: core.FindingFromGoal,
+				Severity: core.FindingSerious, DedupeKey: k, Title: "跨夜偏离 " + k}); err != nil {
+				return err
+			}
+			return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
+				Title: "跨夜偏离 " + k, PushAt: &now})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	before = len(f.userSends(t, f.user))
+	clock = time.Date(2027, 4, 4, 8, 0, 0, 0, shanghai)
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	sends = f.userSends(t, f.user)
+	if len(sends) != before+1 || !strings.Contains(sends[before].Body, "3 项值得关注") {
+		t.Fatalf("DND observer cap catch-up: %+v", sends[before:])
+	}
+	clock = time.Date(2027, 4, 4, 14, 0, 0, 0, shanghai)
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
+			Title: "当天下午第 5 条偏离", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userSends(t, f.user)) != before+1 {
+		t.Fatalf("afternoon observer finding pushed after DND release already used 3/day cap: %+v", f.userSends(t, f.user)[before:])
 	}
 }
 
