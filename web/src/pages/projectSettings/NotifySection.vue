@@ -48,7 +48,8 @@ const setPush = (on: boolean) => settings.value && save.mutate({ ...settings.val
     />
     <SwitchRow
       :title="$t('项目观察员')"
-      :desc="$t('每天对照项目目标检查一次，发现遗漏或跑偏时写进首页“值得关注”并提醒你；没有变化的日子不运行。检查会用你的模型额度，所以以前建的项目默认关着。')"
+      :desc="$t('每天早上 8 点和里程碑完成时，对照项目目标检查一次，发现遗漏或跑偏就写进首页“值得关注”，严重的会马上提醒你；和上次相比没有变化就跳过。检查会用你的模型额度，所以以前建的项目默认关着。')"
+      :note="$t('关掉后，没推进、CI 失败、节点离线这类问题仍会提示，它们不用模型。')"
       :checked="project.observer"
       @change="(v: boolean) => update.mutate({ observer: v })"
     />

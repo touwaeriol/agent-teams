@@ -17,7 +17,7 @@ const TYPE_ROWS = (): { key: NotificationKind; label: string; hint: string }[] =
   { key: "acceptance", label: $t("验收提醒"), hint: $t("任务开出 PR 等待你验收合并，或合并出错时") },
   { key: "ai_request", label: $t("AI 主动请求回复"), hint: $t("AI 在对话中主动发通知请你回复某个问题时") },
   { key: "milestone_done", label: $t("里程碑完成"), hint: $t("每完成一个里程碑时") },
-  { key: "observer_drift", label: $t("观察员发现偏离目标"), hint: $t("对照项目目标发现遗漏或严重跑偏时，每个项目每天最多 3 条") },
+  { key: "observer_drift", label: $t("观察员发现偏离目标"), hint: $t("对照项目目标发现严重的遗漏或跑偏时，每个项目每天最多 3 条") },
 ];
 
 /** The rows of the kinds this server knows (one from before the redesign has the first four). */
