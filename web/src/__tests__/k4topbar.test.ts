@@ -64,6 +64,42 @@ describe("phone header of the project chat", () => {
     expect(w.emitted("overview")).toHaveLength(1);
   });
 
+  it("renders MilestonePill in OverviewButton when milestones are ready, and shrinks the project capsule before ProjectTabs", async () => {
+    screen(true);
+    const withMs = { ...project, milestones: { state: "ready", done: 1, total: 3, current: "M2" } } as unknown as ProjectView;
+    const wEmpty = mountWith(MainHeader, { project, threads: [], panel: "none", place: "sheet" });
+    await flushPromises();
+    expect(wEmpty.find("[data-overview-button] [data-pill]").exists()).toBe(false);
+
+    const msList = {
+      state: "ready",
+      items: [
+        { id: "m1", pos: 1, title: "M1", done_when: "", status: "done", tasks_total: 1, tasks_done: 1, done_at: null, created_at: "", updated_at: "" },
+        { id: "m2", pos: 2, title: "M2", done_when: "", status: "doing", tasks_total: 1, tasks_done: 0, done_at: null, created_at: "", updated_at: "" },
+        { id: "m3", pos: 3, title: "M3", done_when: "", status: "todo", tasks_total: 0, tasks_done: 0, done_at: null, created_at: "", updated_at: "" },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const body = url.includes("/projects/p1/waiting") ? waiting : url.includes("/projects/p1/milestones") ? msList : url.match(/\/api\/projects\/p1$/) ? withMs : [];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(keys.waiting("p1"), waiting);
+    qc.setQueryData(keys.project("p1"), withMs);
+    qc.setQueryData(keys.milestones("p1"), msList);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+    const w = mount(MainHeader, { props: { project: withMs, threads: [], panel: "none", place: "sheet" }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] } });
+    await flushPromises();
+
+    const pill = w.get("[data-overview-button] [data-pill]");
+    expect(pill.text()).toBe("1/3");
+    expect(w.get("[data-overview-button]").classes()).toContain("has-[[data-pill]]:!w-auto");
+    // Shrink hierarchy: capsule slot (shrink-[999], min-w-10) gives way before ProjectTabs (shrink, min-w-[132px]).
+    expect(w.get(".at-cap-slot").classes()).toEqual(expect.arrayContaining(["w-[68px]", "min-w-10", "shrink-[999]"]));
+    expect(w.get("[data-project-tabs]").classes()).toEqual(expect.arrayContaining(["min-w-[132px]", "max-w-full", "shrink"]));
+  });
+
   it("keeps the wide header with project switcher, 首页/统筹 tabs, and right-hand buttons", async () => {
     screen(false);
     const w = mountWith(MainHeader, { project, threads: [], panel: "threads", place: "panel" });
