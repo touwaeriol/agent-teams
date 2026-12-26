@@ -5,7 +5,7 @@ import { AtSign } from "lucide-vue-next";
 import type { MessageRefChip } from "@/api/views";
 
 defineProps<{ refs: MessageRefChip[] | undefined }>();
-const KIND: Record<string, string> = { file: $t("文件"), thread: $t("讨论串"), deliverable: $t("交付物"), memory: $t("记忆") };
+const KIND: Record<string, string> = { file: $t("文件"), thread: $t("任务"), deliverable: $t("交付物"), memory: $t("记忆") };
 const title = (r: MessageRefChip) => (r.kind === "file" ? `${KIND.file}：${r.repo}/${r.path}${r.ref ? `@${r.ref}` : ""}` : `${KIND[r.kind]}：${r.label}`);
 </script>
 

@@ -53,6 +53,10 @@ type ThreadRequest struct {
 	// Lead is the agent and model of the lead's first session (open_thread lead_agent / lead_model,
 	// #143); ErrAgentNotInRole when the lead role has no such agent.
 	Lead AgentChoice
+	// Goal is what the thread is for in one sentence ("" = the title says it); MilestoneID the
+	// project milestone it belongs to (nil: none).
+	Goal        string
+	MilestoneID *string
 }
 
 // OpenThread creates a thread (queued), its employees, then starts queued threads within the limit.
@@ -76,6 +80,9 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	if err != nil {
 		return core.Thread{}, err
 	}
+	if err := disabledRole(p.RolesDisabled, onlyRoles(req)...); err != nil {
+		return core.Thread{}, err
+	}
 	roles, err := o.threadRoles(ctx, tx, req)
 	if err != nil {
 		return core.Thread{}, err
@@ -92,7 +99,8 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	}
 	t, err := core.CreateThread(ctx, tx, core.NewThread{BriefAttachments: brief, ProjectID: p.ID, UserID: p.UserID, Title: req.Title,
 		Brief: req.Brief, AutoApprove: p.AutoApprove, OpenedBy: req.OpenedBy, Roles: roles, OnlyRoles: onlyRoles(req),
-		SourceMessageID: req.SourceMessageID, ForwardedBrief: req.ForwardedBrief, ParentID: req.ParentID, Branch: req.Branch})
+		SourceMessageID: req.SourceMessageID, ForwardedBrief: req.ForwardedBrief, ParentID: req.ParentID, Branch: req.Branch,
+		Goal: req.Goal, MilestoneID: req.MilestoneID})
 	if err != nil {
 		return t, err
 	}
@@ -347,18 +355,18 @@ func (o *Orchestrator) start(ctx context.Context, t core.Thread) error {
 }
 
 func briefText(t core.Thread, p store.Project, src *core.Message) string {
-	text := fmt.Sprintf("[Thread #%d · %s]\n%s\n\n讨论串分支：%s", t.No, t.Title, t.Brief, t.Branch)
+	text := fmt.Sprintf("[Thread #%d · %s]\n%s\n\n任务分支：%s", t.No, t.Title, t.Brief, t.Branch)
 	if p.HasRepos() {
 		text += fmt.Sprintf("（只在有改动的仓库里创建，默认从各仓库的默认分支切出）\n项目仓库：%s", strings.Join(repoNames(p), "、"))
 	}
 	if src != nil && strings.TrimSpace(src.Content) != "" {
-		text += "\n\n触发这个讨论串的用户原话（附带的图片和文件随本消息一起发给你）：\n" + src.Content
+		text += "\n\n触发这个任务的用户原话（附带的图片和文件随本消息一起发给你）：\n" + src.Content
 	}
 	return text + "\n\n" + receiptAsk
 }
 
 // receiptAsk asks the lead for the receipt (tell_user) before it starts working.
-const receiptAsk = "请先用 tell_user 给用户发一条简短回执（3～8 行：你对任务的理解、打算怎么拆分、预计需要用户决定什么），发完继续调研和派任务，不要结束本轮。"
+const receiptAsk = "请先用 tell_user 给用户发一条简短回执（3～8 行：你对任务的理解、打算怎么拆分、预计需要用户决定什么），发完继续调研和派活，不要结束本轮。"
 
 // notifyStatuses are the transitions reported to the coordinator (threads.md).
 var notifyStatuses = map[string]bool{"waiting": true, "review": true, "done": true, "failed": true}
@@ -387,6 +395,9 @@ func (o *Orchestrator) setStatus(ctx context.Context, tx *core.Tx, t core.Thread
 func (o *Orchestrator) setStatusLine(ctx context.Context, tx *core.Tx, t core.Thread, next, reason, line string) error {
 	if t.Status == next {
 		return nil
+	}
+	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+		return err
 	}
 	if _, err := core.SetThreadStatus(ctx, tx, t.ID, next, reason); err != nil {
 		return err
@@ -598,7 +609,7 @@ func (o *Orchestrator) cancelOpenCards(ctx context.Context, tx *core.Tx, scope *
 // dropped. Nothing starts again on unarchive; the next message wakes whoever it is for.
 func (o *Orchestrator) ProjectArchived(ctx context.Context, tx *core.Tx, projectID string) error {
 	var going []core.Thread
-	if err := tx.Gorm(ctx).Clauses(core.ForUpdate).Where("project_id = ? AND status IN ('running','waiting','queued')", projectID).
+	if err := tx.Gorm(ctx).Clauses(core.ForNoKeyUpdate).Where("project_id = ? AND status IN ('running','waiting','queued')", projectID).Order("id").
 		Find(&going).Error; err != nil {
 		return err
 	}
@@ -654,6 +665,9 @@ func (o *Orchestrator) notifyCoordinator(ctx context.Context, tx *core.Tx, t cor
 	if line == "" {
 		line = o.leadLine(ctx, tx, t.ID)
 	}
+	if next == "done" {
+		line = mergedLine(ctx, tx, t.ID) + line
+	}
 	if sent, err := o.notifyParent(ctx, tx, t, next, line); err != nil || sent {
 		return err
 	}
@@ -692,6 +706,15 @@ func (o *Orchestrator) notifyParent(ctx context.Context, tx *core.Tx, t core.Thr
 		Meta: map[string]any{"relay": relay}}
 	_, err = o.Deliver(ctx, tx, lead, Delivery{Text: text, Kind: "system", Priority: "later", Record: rec})
 	return err == nil, err
+}
+
+// mergedLine says that the thread's PRs are merged ("" when not): the lead wrote its line before the
+// user accepted, so it may still say that the PR waits.
+func mergedLine(ctx context.Context, q core.DB, threadID string) string {
+	if t, err := core.ThreadByID(ctx, q, threadID); err != nil || t.PRState != "merged" {
+		return ""
+	}
+	return "（PR 已合并）"
 }
 
 // summaryLine is the first line of the thread's summary (finish), "" when it has none.
@@ -790,13 +813,22 @@ func (o *Orchestrator) EnsureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 }
 
 func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, userID, projectID string) (core.Employee, string, error) {
+	if emp, conv, err := core.CoordinatorOf(ctx, tx, projectID); err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && emp.PinAgent != nil {
+		return emp, conv, err
+	}
+	if err := core.LockProject(ctx, tx, projectID); err != nil {
+		return core.Employee{}, "", err
+	}
 	conv, err := core.EnsureCoordinatorConversation(ctx, tx, userID, projectID)
 	if err != nil {
 		return core.Employee{}, "", err
 	}
 	emp, err := core.Coordinator(ctx, tx, projectID)
-	if err == nil && emp.PinAgent == nil {
-		err = o.pinCoordinator(ctx, tx, &emp) // one from before coordinator_pick (#151)
+	if err == nil {
+		if emp.PinAgent == nil {
+			err = o.pinCoordinator(ctx, tx, &emp) // one from before coordinator_pick (#151)
+		}
+		return emp, conv, err
 	}
 	if !errors.Is(err, core.ErrNotFound) {
 		return emp, conv, err
@@ -804,13 +836,6 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 	role, err := o.coordinatorRole(ctx, tx, userID)
 	if err != nil {
 		return emp, conv, err
-	}
-	var locked []store.Project
-	if err := tx.Gorm(ctx).Select("id").Clauses(core.ForUpdate).Where("id = ?", projectID).Find(&locked).Error; err != nil {
-		return emp, conv, err
-	}
-	if emp, err = core.Coordinator(ctx, tx, projectID); err == nil {
-		return emp, conv, nil
 	}
 	emp, err = core.InsertEmployee(ctx, tx, core.NewEmployee{ProjectID: projectID, Name: "coordinator", Role: role,
 		InstanceNo: 1, Look: role.Look})
@@ -862,26 +887,43 @@ func (o *Orchestrator) repickCoordinator(ctx context.Context, tx *core.Tx, e cor
 	return setCoordinatorPick(ctx, tx, e, pick, p.UserID)
 }
 
-// MemberRoles lists the project owner's member role templates that thread t may spawn (OnlyRoles).
+// MemberRoles lists the project owner's member role templates that thread t may spawn: those of
+// OnlyRoles the project does not switch off (roles_disabled).
 func (o *Orchestrator) MemberRoles(ctx context.Context, q core.DB, t core.Thread) ([]store.Role, error) {
-	userID := t.UserID
-	if userID == "" {
-		var err error
-		if userID, err = core.ProjectOwner(ctx, q, t.ProjectID); err != nil {
-			return nil, err
-		}
+	p, err := o.project(ctx, q, t.ProjectID)
+	if err != nil {
+		return nil, err
 	}
-	all, err := o.userRoles(ctx, q, userID)
+	all, err := o.userRoles(ctx, q, p.UserID)
 	if err != nil {
 		return nil, err
 	}
 	var out []store.Role
 	for _, r := range all {
-		if r.Tier == "member" && (len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, r.Role)) {
+		allowed := len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, r.Role)
+		if r.Tier == "member" && allowed && !slices.Contains(p.RolesDisabled, r.Role) {
 			out = append(out, r)
 		}
 	}
 	return out, nil
+}
+
+// CheckRoleOn refuses (ErrRoleDisabled) a role the project switched off, named by any of names.
+func (o *Orchestrator) CheckRoleOn(ctx context.Context, q core.DB, projectID string, names ...string) error {
+	p, err := o.project(ctx, q, projectID)
+	if err != nil {
+		return err
+	}
+	return disabledRole(p.RolesDisabled, names...)
+}
+
+// disabledRole is ErrRoleDisabled naming the first of names that is switched off, nil for none.
+func disabledRole(off []string, names ...string) error {
+	i := slices.IndexFunc(names, func(n string) bool { return slices.Contains(off, n) })
+	if i < 0 {
+		return nil
+	}
+	return fmt.Errorf("%w：%s", ErrRoleDisabled, names[i])
 }
 
 // userRoles are the user's templates, or the platform defaults when there are none yet.
@@ -996,7 +1038,7 @@ func (o *Orchestrator) threadDigest(ctx context.Context, tx *core.Tx, b *strings
 	if err != nil {
 		return err
 	}
-	b.WriteString("主任务：\n")
+	b.WriteString("步骤：\n")
 	for _, m := range plan {
 		fmt.Fprintf(b, "- [%s] %s\n", m.Status, m.Title)
 	}
@@ -1022,7 +1064,7 @@ func tasksDigest(ctx context.Context, tx *core.Tx, b *strings.Builder, threadID 
 		lines = append(lines, fmt.Sprintf("- %s %s [%s] %s", t.ID, t.Who, t.Status, clip(t.Instruction, 200)))
 	}
 	if len(lines) > 0 {
-		b.WriteString("任务：\n" + strings.Join(lines, "\n") + "\n")
+		b.WriteString("旧任务：\n" + strings.Join(lines, "\n") + "\n")
 	}
 	return nil
 }

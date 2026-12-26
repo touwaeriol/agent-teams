@@ -1,4 +1,4 @@
-// Remote servers (讨论串 #38): form rules, test connection results, grants and the access log.
+// Remote servers (任务 #38): form rules, test connection results, grants and the access log.
 import { describe, expect, it } from "vitest";
 import type { ServerView } from "@/api/views";
 import {

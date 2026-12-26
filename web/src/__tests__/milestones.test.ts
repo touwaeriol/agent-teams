@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { filterTasks, groupByMilestone, groupCount, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
+import { groupThreads } from "@/lib/threadList";
+import { milestone, thread, waitingItem } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
+
+const step = (id: string, status: "todo" | "doing" | "done") => ({ id, title: `步骤 ${id}`, status, pos: 0, auto_done: false, tasks_total: 0, tasks_done: 0 });
+const counts = (main_total: number, main_done: number) => ({ ...thread(1).counts, main_total, main_done });
+
+describe("taskLine: what a task waits on, does or gave", () => {
+  it("names the question it waits on, after the step it is at", () => {
+    const t = thread(12, { status: "waiting", main_tasks: [step("a", "done"), step("b", "doing")], counts: counts(2, 1) });
+    expect(taskLine(t, waitingItem("q1", { title: "用哪种登录？" }))).toEqual({ text: "第 2/2 步 · 等你回答：用哪种登录？", tone: "warn" });
+  });
+  it("names the step under way", () => {
+    const t = thread(1, { main_tasks: [step("a", "done"), step("b", "doing"), step("c", "todo")], counts: counts(3, 1) });
+    expect(taskLine(t)).toEqual({ text: "第 2/3 步：步骤 b", tone: "normal" });
+  });
+  it("says what to accept, and that merging failed", () => {
+    expect(taskLine(thread(1, { status: "review", pr_number: 4 }))).toEqual({ text: "PR #4 等你验收", tone: "warn" });
+    expect(taskLine(thread(1, { status: "review", pr_number: 4, merge_error: "冲突" })).text).toBe("PR #4 合并失败，等你处理");
+    expect(taskLine(thread(1, { status: "review" })).text).toBe("等你验收");
+  });
+  it("gives the result of a finished task", () => {
+    expect(taskLine(thread(1, { status: "done", pr_number: 4, pr_state: "merged", summary: "能记账了" })).text).toBe("已合并 PR #4 · 能记账了");
+    expect(taskLine(thread(1, { status: "done" })).text).toBe("已完成");
+    expect(taskLine(thread(1, { status: "failed", summary: "" }))).toEqual({ text: "执行失败", tone: "bad" });
+  });
+});
+
+describe("groups and filters", () => {
+  const list = [thread(1, { milestone_id: "a" }), thread(2, { milestone_id: "gone" }), thread(3, { milestone_id: "a", status: "done" }), thread(4, { status: "review" })];
+  it("keeps the milestones' order and puts the tasks of none last", () => {
+    const groups = groupByMilestone([milestone("b"), milestone("a")], list);
+    expect(groups.map((g) => [g.milestone?.id ?? null, g.threads.map((t) => t.no)])).toEqual([["b", []], ["a", [1, 3]], [null, [2, 4]]]);
+    expect(groupByMilestone([milestone("a")], [list[0]])).toHaveLength(1);
+  });
+  it("counts with the server's numbers, which know the tasks not listed", () => {
+    expect(groupCount({ milestone: milestone("a", { tasks_total: 30, tasks_done: 28 }), threads: [list[0]] })).toBe("28/30 个任务");
+    expect(groupCount({ milestone: null, threads: [list[0], list[2]] })).toBe("1/2 个任务");
+    expect(groupCount({ milestone: milestone("b"), threads: [] })).toBe("还没拆任务");
+  });
+  it("filters by state", () => {
+    expect(filterTasks(list, "all")).toHaveLength(4);
+    expect(filterTasks(list, "review").map((t) => t.no)).toEqual([4]);
+    expect(filterTasks(list, "done").map((t) => t.no)).toEqual([3]);
+  });
+  it("keeps a task in the group the lists show it in", () => {
+    const tasks = Object.entries({ "failed past the grace": "waiting", failed: "done", "paused by the user": "idle", "lead working": "active", "manual acceptance": "waiting" }).map(([name, group], i) => {
+      const t = thread(i + 1, { status: name.startsWith("failed") ? "failed" : "running", phase: serverPhase(name) });
+      expect(groupThreads([t]).map((g) => g.id), name).toEqual([group]);
+      return t;
+    });
+    const nos = (f: TaskFilter) => filterTasks(tasks, f).map((t) => t.no);
+    expect({ doing: nos("doing"), wait: nos("wait"), review: nos("review"), done: nos("done") }).toEqual({ doing: [3, 4], wait: [1], review: [5], done: [2] });
+  });
+});
+
+describe("projectProgress on a card", () => {
+  it("reads as none, a draft, under way and done", () => {
+    expect(projectProgress(undefined)).toEqual({ line: "还没有里程碑", segments: [] });
+    expect(projectProgress({ state: "draft", total: 3, done: 0, current: "" })).toEqual({ line: "里程碑草稿（3 个）· 等你确认", segments: [] });
+    expect(projectProgress({ state: "ready", total: 3, done: 1, current: "能记账" })).toEqual({ line: "里程碑 1/3 · 能记账", segments: ["done", "doing", "todo"] });
+    expect(projectProgress({ state: "ready", total: 2, done: 2, current: "" })).toEqual({ line: "里程碑 2/2 · 全部完成", segments: ["done", "done"] });
+  });
+});
+
+describe("the editor's rows", () => {
+  const row = (key: string, patch: Partial<MilestoneRow> = {}): MilestoneRow => ({ key, id: key, title: key, doneWhen: "", ...patch });
+  it("starts from the list, or from one empty row", () => {
+    expect(rowsOf([milestone("a", { title: "甲", done_when: "能用" })])).toEqual([{ key: "a", id: "a", title: "甲", doneWhen: "能用" }]);
+    expect(rowsOf([])).toEqual([expect.objectContaining({ title: "", doneWhen: "" })]);
+  });
+  it("moves a row, never past the ends", () => {
+    const rows = [row("a"), row("b"), row("c")];
+    expect(moveRow(rows, 2, -1).map((r) => r.key)).toEqual(["a", "c", "b"]);
+    expect(moveRow(rows, 0, -1)).toBe(rows);
+    expect(moveRow(rows, 2, 1)).toBe(rows);
+  });
+  it("saves trimmed rows with their ids, without the empty ones", () => {
+    expect(rowsToItems([row("a", { title: " 甲 " }), { key: "new-1", title: "乙", doneWhen: " 好 " }, { key: "new-2", title: " ", doneWhen: "" }])).toEqual([
+      { id: "a", title: "甲", done_when: "" },
+      { title: "乙", done_when: "好" },
+    ]);
+  });
+  it("says why a list cannot be saved", () => {
+    const m = (title: string) => ({ title, done_when: "x" });
+    expect(itemsProblem([])).toBe("至少保留一个里程碑");
+    expect(itemsProblem([m("")])).toBe("每个里程碑都要有名称");
+    expect(itemsProblem([m("甲"), m("甲")])).toBe("里程碑不能重名");
+    expect(itemsProblem([m("甲"), m("乙")])).toBe("");
+  });
+});

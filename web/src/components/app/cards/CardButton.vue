@@ -7,7 +7,7 @@ import type { CardVariant } from "./variant";
 const props = defineProps<{ kind: "primary" | "outline" | "danger"; variant: CardVariant; busy?: boolean; disabled?: boolean }>();
 const emit = defineEmits<{ click: [] }>();
 const SIZE: Partial<Record<CardVariant, string>> = { mobile: "h-11 rounded-[10px] text-sm" };
-const LOOK = { primary: "border-transparent bg-primary text-primary-foreground", outline: "border-input bg-white", danger: "border-[#EBC3C3] bg-white text-destructive" };
+const LOOK = { primary: "border-transparent bg-primary text-primary-foreground", outline: "border-input bg-panel", danger: "border-destructive/35 bg-panel text-destructive" };
 // The DOM attribute only updates on the next render; a second click in the same tick still lands.
 const click = () => !props.busy && !props.disabled && emit("click");
 </script>

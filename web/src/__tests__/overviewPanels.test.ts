@@ -3,17 +3,21 @@
 // list column (ProjectShell puts the project's overview there instead of the project list).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { keys } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import { switchableProjects } from "@/components/shell/projects";
+import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { paneOf } from "@/lib/layout";
 import { navModeOf } from "@/lib/navigation";
 import { overviewPlace } from "@/lib/overviewTab";
 import { initPlatform, type Platform } from "@/lib/platform";
 import OverviewPane from "@/pages/main/OverviewPane.vue";
+import { project } from "./fixtures";
 
 vi.mock("@/api/sse", () => ({ useUserEvents: () => undefined, useProjectEvents: () => undefined }));
 
@@ -22,7 +26,7 @@ function asPlatform(p: Platform) {
   initPlatform({ navigator: { userAgent: UA[p], maxTouchPoints: p === "desktop" ? 0 : 5 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
 }
 const ITEMS = [
-  { id: "threads", label: "讨论串" },
+  { id: "threads", label: "任务" },
   { id: "library", label: "资料库" },
   { id: "schedules", label: "定时任务" },
 ] as const;
@@ -87,6 +91,34 @@ describe("switchableProjects", () => {
   });
 });
 
+describe("SegmentedTabs fit", () => {
+  it("draws the active tab itself instead of the thumb, whose place assumes equal shares", () => {
+    for (const p of ["ios", "android"] as const) {
+      asPlatform(p);
+      const at = (fit: boolean) => mount(defineComponent(() => () => h(SegmentedTabs, { items: ITEMS, ariaLabel: "x", modelValue: "threads", fit })));
+      expect(at(false).find("[aria-hidden=true]").exists()).toBe(true);
+      expect(at(true).find("[aria-hidden=true]").exists()).toBe(false);
+      expect(at(true).get("[role=tablist]").classes()).toContain("flex");
+      expect(at(true).get("[role=tablist]").classes()).not.toContain("grid");
+    }
+  });
+});
+
+describe("ProjectSwitcher on a phone", () => {
+  it("shows a project's goal under its name, the old one-line description only without one", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((q) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const list = [project("p1", { goal: "按席位订阅", description: "旧简介" }), project("p2", { description: "只有简介" }), project("p3")];
+    qc.setQueryData(keys.projects, list);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+    const w = mount(ProjectSwitcher, { props: { project: list[0]! }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+    await w.get("[data-project-capsule]").trigger("click");
+    await flushPromises();
+    expect([...document.querySelectorAll("[data-project-about]")].map((e) => e.textContent)).toEqual(["按席位订阅", "只有简介"]);
+    w.unmount();
+  });
+});
+
 describe("overviewPlace", () => {
   const place = (width: number, height: number, platform: Platform, panelFits = width >= 1024, segments?: { x: number; y: number; width: number; height: number }[]) =>
     overviewPlace(navModeOf(paneOf({ width, height, segments }), platform), panelFits);
@@ -134,7 +166,7 @@ describe("ProjectShell list column", () => {
 
   it("a tab picked in the column moves ?sheet= once it is in the address (the header's 资料库 follows it), else leaves the address alone", async () => {
     const { w, router } = await mountShell(800, "/projects/p1?sheet=library");
-    await w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "讨论串")!.trigger("click");
+    await w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "任务")!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ sheet: "threads" });
     const plain = await mountShell(800, "/projects/p1");

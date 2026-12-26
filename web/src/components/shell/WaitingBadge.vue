@@ -3,7 +3,7 @@ import { $t } from "@/i18n";
 /**
  * A project row's waiting count (open cards for the user + threads to accept). Clicking it goes
  * straight to the newest card, scrolled to and flashed (?card=), or to the thread to accept; the
- * row's own link still restores the board. Stays shown while the row is hovered, with the ⋯ menu
+ * row's own link opens the project's home. Stays shown while the row is hovered, with the ⋯ menu
  * beside it; on phones the hit area spans the row's height.
  */
 import { useQueryClient } from "@tanstack/vue-query";

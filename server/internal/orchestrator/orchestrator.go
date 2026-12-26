@@ -36,15 +36,16 @@ const DefaultCodexModel = ""
 // Errors the REST layer maps to status codes.
 var (
 	ErrNoNode        = msg.Err("没有可用的节点：请先在“节点”页添加并启动一个节点")
-	ErrNotActive     = msg.Err("讨论串不在进行中")
-	ErrNotArchived   = msg.Err("讨论串没有归档")
-	ErrArchived      = msg.Err("讨论串已归档，取消归档后再继续")
+	ErrNotActive     = msg.Err("任务不在进行中")
+	ErrNotArchived   = msg.Err("任务没有归档")
+	ErrArchived      = msg.Err("任务已归档，取消归档后再继续")
 	ErrTooManyImages = msg.Err("一条消息最多 20 个附件")
 	ErrNoEmployee    = msg.Err("没有这个员工")
 	ErrBadState      = msg.Err("当前状态不允许这个操作")
 	ErrNotFound      = core.ErrNotFound
 	ErrRoleNotFound  = msg.Err("团队里没有这个岗位")
-	ErrPRAwaiting    = msg.Err("讨论串还有等待合并的 PR：请先接受（合并）或拒绝，不能直接标记为完成")
+	ErrRoleDisabled  = msg.Err("这个岗位在本项目已停用")
+	ErrPRAwaiting    = msg.Err("任务还有等待合并的 PR：请先接受（合并）或拒绝，不能直接标记为完成")
 	ErrMerging       = msg.Err("合并队列里还有正在合并的条目，等它们处理完再标记为完成")
 )
 
@@ -135,6 +136,12 @@ func (o *Orchestrator) project(ctx context.Context, q core.DB, id string) (store
 // Project exposes project loading to the other engines.
 func (o *Orchestrator) Project(ctx context.Context, id string) (store.Project, error) {
 	return o.project(ctx, o.core.Pool, id)
+}
+
+// ProjectIn is Project read on q, the connection of a transaction that is open: taking a second one
+// from the pool while holding locks can leave every connection waiting for another.
+func (o *Orchestrator) ProjectIn(ctx context.Context, q core.DB, id string) (store.Project, error) {
+	return o.project(ctx, q, id)
 }
 
 // touch recomputes an employee's status after the transaction commits.

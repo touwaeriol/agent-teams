@@ -14,6 +14,7 @@ import { chatBlocks, interleave, threadChat, threadTalk } from "@/lib/chat";
 import { listGroupOf } from "@/lib/threadList";
 import { recentProject } from "@/pages/projects";
 import { message, question, task, thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 describe("client", () => {
   it("reads cookies and classifies writes", () => {
@@ -154,8 +155,11 @@ describe("events → cache", () => {
     const opened = () => qc.getQueryData<ThreadView>(keys.thread(t20.id))!;
     const groups = () => [listGroupOf(listed()), listGroupOf(opened())];
     expect(groups()).toEqual(["active", "active"]);
-    // The lead's turn ends with no card open: stays in 进行中 (等组长收尾), not 等你处理.
+    // The lead's turn ends with no card open: server thread frame carries phase=idle → stays in 进行中 (等组长收尾), not 等你处理.
     applyProjectEvent(qc, "p1", "status", { seq: 1, at: "", employee: { id: "lead", thread_no: 20 }, status: { state: "idle" } } satisfies StatusFrame);
+    applyProjectEvent(qc, "p1", "thread", {
+      thread: { ...listed(), phase: serverPhase("idle after lead spoke") },
+    });
     expect(groups()).toEqual(["active", "active"]);
     expect(typingLine(opened())).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
     // A task frame carries the thread's counts: an open approval card moves it to 等你处理.
@@ -169,7 +173,9 @@ describe("events → cache", () => {
     applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t2") });
     expect(listed().counts.tasks_open).toBe(0);
     // A thread frame (status change) replaces the list item: paused → 已暂停.
-    applyProjectEvent(qc, "p1", "thread", { thread: { ...listed(), status: "paused" } });
+    applyProjectEvent(qc, "p1", "thread", {
+      thread: { ...listed(), status: "paused", phase: serverPhase("paused by the user") },
+    });
     expect(groups()).toEqual(["idle", "idle"]);
   });
   it("user events invalidate and return notices", () => {
@@ -233,6 +239,7 @@ describe("shell", () => {
     expect(recentProject([p("c", { archived: true })])).toMatchObject({ id: "c" });
     expect(matchesProject({ name: "Agent", description: "", repos: [{ repo: "x/web", git_connection_id: "g" }, { repo: "x/sup2api", git_connection_id: "g" }] }, "SUP")).toBe(true);
     expect(matchesProject({ name: "Agent", description: "", repos: [] }, "zz")).toBe(false);
+    expect(matchesProject({ name: "Agent", description: "", goal: "按席位订阅", repos: [] }, "席位")).toBe(true);
   });
   it("nodes", () => {
     const n = (online: boolean, active: number, max: number | null, cap?: number) => ({ online, active_sessions: active, max_active_sessions: max, capacity: { max_active_sessions: cap }, queued: 1 }) as never;

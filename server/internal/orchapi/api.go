@@ -80,6 +80,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerUserFs(api)
 	a.registerJobs(api)
 	a.registerNotifications(api)
+	a.registerRedesign(api)
 }
 
 // registerNodeLinks mounts the daemon WebSocket (and its v2 alias). Without an engine
@@ -143,6 +144,7 @@ var errorMap = []struct {
 	{orchestrator.ErrNoNode, 409, "no_node"},
 	{orchestrator.ErrNoEmployee, 404, "employee_not_found"},
 	{orchestrator.ErrRoleNotFound, 422, "unknown_role"},
+	{orchestrator.ErrRoleDisabled, 422, "role_disabled"},
 	{orchestrator.ErrBadState, 409, "bad_state"},
 	{orchestrator.ErrPRAwaiting, 409, "pr_awaiting"},
 	{orchestrator.ErrMerging, 409, "merge_in_progress"},
@@ -179,6 +181,10 @@ var errorMap = []struct {
 	{orchestrator.ErrModelRuntime, 422, "validation"},
 	{orchestrator.ErrNotSession, 409, "not_session"},
 	{orchestrator.ErrControlsBusy, 409, "switch_pending"},
+	{core.ErrMilestonesStale, 409, "stale"},
+	{core.ErrMilestoneUnknown, 422, "validation"},
+	{core.ErrMilestoneTitle, 422, "validation"},
+	{core.ErrMilestonesTooMany, 422, "validation"},
 }
 
 // Fail is fail for the REST layer (httpapi Deps.MapError).
@@ -239,7 +245,7 @@ func (a *API) thread(ctx context.Context, tid string) (store.User, core.Thread, 
 		return u, core.Thread{}, err
 	}
 	t, err := core.ThreadOfUser(ctx, a.e.Core.Pool, u.ID, tid)
-	return u, t, fail(err, "没有这个讨论串")
+	return u, t, fail(err, "没有这个任务")
 }
 
 // conversation loads one of the caller's conversations.

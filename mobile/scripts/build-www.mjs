@@ -44,8 +44,8 @@ export function withAppViewport(html) {
 }
 
 /** window.AgentTeamsBuild for host.js, the local pages (servers.js) and the SPA (web/src/lib/edition.ts). */
-export const buildInfo = (version, { name, privacyPage }) =>
-  `window.AgentTeamsBuild = ${JSON.stringify({ version, edition: name, privacyPage })};\n`;
+export const buildInfo = (version, { name, appId, privacyPage }) =>
+  `window.AgentTeamsBuild = ${JSON.stringify({ version, edition: name, appId, privacyPage })};\n`;
 
 // The edition's bundled privacy policy opens in place inside the app (the China edition links to it: a new window
 // would go to Safari, which cannot open capacitor://), so it gets a way back.

@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -37,11 +39,24 @@ type ProjectView struct {
 	WorkflowsDisabled  []string        `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
 	Kind               string          `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
 	TitleSource        string          `json:"title_source" enum:"manual,generated,truncated,fallback" doc:"Where name came from: manual (typed by the user; never replaced), generated (the first # heading of the employee's reply, taken while the title still is truncated or fallback), truncated (the first line of a session's first message), fallback (a session started with attachments only)"`
+	Goal               string          `json:"goal" doc:"What the project is for: read by the coordinator, checked by the observer"`
+	Observer           bool            `json:"observer" doc:"The daily check against the goal is on (it runs a model; the rule checks always run)"`
+	Digest             bool            `json:"digest" doc:"The project takes part in the owner's daily digest"`
+	RolesDisabled      []string        `json:"roles_disabled" doc:"Member roles (role keys) this project does not use"`
+	Milestones         MilestonesBrief `json:"milestones"`
 	Waiting            int             `json:"waiting"`
 	ThreadsActive      int             `json:"threads_active"`
 	SessionStatus      string          `json:"session_status" doc:"A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting"`
 	CreatedAt          time.Time       `json:"created_at"`
 	UpdatedAt          time.Time       `json:"updated_at"`
+}
+
+// MilestonesBrief is how far a project's milestones are (GET /api/projects/{pid}/milestones has them).
+type MilestonesBrief struct {
+	State   string `json:"state" enum:"none,draft,ready" doc:"draft = waits for the user's confirmation"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+	Current string `json:"current" doc:"Title of the milestone under way, else of the next one ('' = all done, or none)"`
 }
 
 func (s *Server) projectView(p store.Project, defaults Delivery) ProjectView {
@@ -55,6 +70,9 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: p.MergePolicy,
 		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorPick: p.CoordinatorPick,
 		LeadPick: p.LeadPick, AutoResume: p.AutoResume, AgentRunsPerThread: p.AgentRunsPerThread, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
+		Goal: p.Goal, Observer: p.Observer, Digest: p.Digest, RolesDisabled: nonNilStrings(p.RolesDisabled),
+		Milestones: MilestonesBrief{State: store.MilestonesState(p.MilestonesTotal, p.MilestonesConfirmed), Done: p.MilestonesDone,
+			Total: p.MilestonesTotal, Current: p.MilestoneCurrent},
 		ThreadsActive: p.ThreadsActive, SessionStatus: p.SessionStatus, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
@@ -62,6 +80,7 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 type ProjectInput struct {
 	Name             string         `json:"name" maxLength:"200"`
 	Description      string         `json:"description,omitempty" maxLength:"2000"`
+	Goal             string         `json:"goal,omitempty" maxLength:"2000" doc:"What the project is for; the coordinator splits it into milestones"`
 	Context          string         `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
 	Repos            []RepoRef      `json:"repos,omitempty" maxItems:"20"`
 	WorkMode         string         `json:"work_mode,omitempty" enum:"worktree,clone"`
@@ -106,6 +125,10 @@ type ProjectUpdate struct {
 	AgentRunsPerThread *int           `json:"agent_runs_per_thread,omitempty" minimum:"1" maximum:"50" doc:"Sub-agent runs per thread at once"`
 	WorkflowsEnabled   *[]string      `json:"workflows_enabled,omitempty" maxItems:"20" doc:"Replaces the workflows off by default turned on for this project (ids)"`
 	WorkflowsDisabled  *[]string      `json:"workflows_disabled,omitempty" maxItems:"20" doc:"Replaces the workflows on by default turned off for this project (ids)"`
+	Goal               *string        `json:"goal,omitempty" maxLength:"2000"`
+	Observer           *bool          `json:"observer,omitempty"`
+	Digest             *bool          `json:"digest,omitempty"`
+	RolesDisabled      *[]string      `json:"roles_disabled,omitempty" maxItems:"100" doc:"Replaces the member roles (role keys) this project does not use"`
 }
 
 // ProjectOrder is PUT /api/projects/order.
@@ -232,7 +255,7 @@ func newProject(b ProjectInput, name string, repos []store.ProjectRepo, defaults
 	if workMode == "" {
 		workMode = "worktree"
 	}
-	return store.NewProject{Name: name, Description: b.Description, Context: b.Context, Repos: repos,
+	return store.NewProject{Name: name, Description: b.Description, Context: b.Context, Goal: strings.TrimSpace(b.Goal), Repos: repos,
 		WorkMode: workMode, AutoApprove: b.AutoApprove,
 		MergePolicy: b.MergePolicy, Delivery: raw}
 }
@@ -279,7 +302,7 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 			return nil, err
 		}
 	}
-	s.hooks.ProjectUpdated(ctx, p.User.ID, row.ID)
+	s.hooks.ProjectUpdated(ctx, current, row)
 	s.events.User(ctx, p.User.ID, "project", map[string]any{"project_id": row.ID, "op": "update"})
 	return &projectOutput{Body: s.projectView(row, s.deliveryDefault(ctx))}, nil
 }
@@ -299,6 +322,9 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	add(renamed, "title_source", store.TitleManual)
 	add(b.Description != nil, "description", deref(b.Description))
 	add(b.Context != nil, "context", deref(b.Context))
+	add(b.Goal != nil, "goal", strings.TrimSpace(deref(b.Goal)))
+	add(b.Observer != nil, "observer", deref(b.Observer))
+	add(b.Digest != nil, "digest", deref(b.Digest))
 	add(b.Pinned != nil, "pinned", deref(b.Pinned))
 	add(b.Archived != nil, "archived", deref(b.Archived))
 	add(b.WorkMode != nil, "work_mode", deref(b.WorkMode))
@@ -352,11 +378,33 @@ func (s *Server) settingChanges(ctx context.Context, userID string, cur store.Pr
 	if b.OfficeLayout != nil {
 		ch = append(ch, store.Change{Col: "office_layout", Val: *b.OfficeLayout})
 	}
+	if b.RolesDisabled != nil {
+		off, err := s.rolesDisabledChange(ctx, userID, *b.RolesDisabled)
+		if err != nil {
+			return nil, err
+		}
+		ch = append(ch, off)
+	}
 	wf, err := s.workflowChanges(ctx, userID, b)
 	if err != nil {
 		return nil, err
 	}
 	return append(ch, wf...), nil
+}
+
+// rolesDisabledChange checks the names against the user's member roles.
+func (s *Server) rolesDisabledChange(ctx context.Context, userID string, names []string) (store.Change, error) {
+	roles, err := s.store.Roles(ctx, userID)
+	if err != nil {
+		return store.Change{}, err
+	}
+	names = uniqueStrings(names)
+	for _, n := range names {
+		if !slices.ContainsFunc(roles, func(r store.Role) bool { return r.Role == n && r.Tier == "member" }) {
+			return store.Change{}, invalidField("roles_disabled", msg.T("没有这个岗位：{role}", "role", n))
+		}
+	}
+	return store.Change{Col: "roles_disabled", Val: store.TextArray(names)}, nil
 }
 
 func (s *Server) deleteProject(ctx context.Context, in *projectIDInput) (*struct{}, error) {

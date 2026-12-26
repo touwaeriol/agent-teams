@@ -120,7 +120,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       for (let i = 0; i < 6; i++) await flushPromises();
 
       // Narrow screen mounts MobileOverview's PanelList only (desktop SidePanel is not mounted).
-      expect(w.find("aside[aria-label=讨论串]").exists()).toBe(false);
+      expect(w.find("aside[aria-label=任务]").exists()).toBe(false);
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
 
       // Scroll the mobile list before entering a thread.
@@ -134,7 +134,8 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       for (let i = 0; i < 6; i++) await flushPromises();
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
       await vi.waitFor(() => expect(document.querySelector('section[aria-label="项目概览"]')).toBeNull());
-      expect(w.text()).toContain("#12 移动端保活");
+      expect(w.text()).toContain("#12");
+      expect(w.text()).toContain("移动端保活");
 
       // While Main is hidden, Alt+ArrowDown must NOT fire PanelList's keydown handler to jump threads.
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
@@ -148,7 +149,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       for (let i = 0; i < 4; i++) await flushPromises();
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 2 });
       await vi.waitFor(() => expect(listScroller().scrollTop).toBe(280));
-      expect(w.text()).not.toContain("找不到讨论串");
+      expect(w.text()).not.toContain("找不到任务");
 
       w.unmount();
     } finally {
@@ -270,7 +271,8 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
       for (let i = 0; i < 5; i++) await flushPromises();
-      expect(w.text()).toContain("#12 移动端保活");
+      expect(w.text()).toContain("#12");
+      expect(w.text()).toContain("移动端保活");
       expect(mainMounts).toBe(0);
 
       await w.get("[data-overview-button]").trigger("click");
@@ -285,7 +287,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
 });
 
 describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack", () => {
-  it("kept-alive ThreadPage never renders '找不到讨论串' when route leaves, flushes drafts on deactivate, and does not block on project", async () => {
+  it("kept-alive ThreadPage never renders '找不到任务' when route leaves, flushes drafts on deactivate, and does not block on project", async () => {
     stubApi(true); // /api/projects/p1 never resolves!
     const router = createRouter({
       history: createMemoryHistory(),
@@ -304,11 +306,14 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     const w = mount(Shell, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
     for (let i = 0; i < 6; i++) await flushPromises();
 
-    // Renders immediately even though /api/projects/p1 is still pending.
+    // Renders immediately even though /api/projects/p1 is still pending (capsule shows #12, overview shows title).
     expect(w.find('[role="status"][aria-label="加载中"]').exists()).toBe(false);
-    expect(w.text()).toContain("#12 移动端保活");
+    expect(w.text()).toContain("#12");
+    expect(w.text()).toContain("移动端保活");
 
-    // Type a draft in ThreadPage's composer without waiting for the 250 ms debounce, then navigate away to /projects.
+    // Unfold "和组长直接说", type a draft without waiting for the 250 ms debounce, then navigate away to /projects.
+    await w.get("[data-open-chat]").trigger("click");
+    await flushPromises();
     vi.useFakeTimers();
     const k = draftKey("u1", "p1", "t12")!;
     await w.get("textarea").setValue("未满防抖期的草稿");
@@ -317,7 +322,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     await router.push("/projects");
     await flushPromises();
     expect(w.text()).toContain("projects-index");
-    expect(w.text()).not.toContain("找不到讨论串");
+    expect(w.text()).not.toContain("找不到任务");
     // Deactivating ThreadPage flushed the pending draft to localStorage immediately.
     expect(JSON.parse(readLocal(k)!).t).toBe("未满防抖期的草稿");
 
@@ -326,7 +331,8 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     await router.push("/projects/p1/threads/12");
     await flushPromises();
     expect(w.text()).toContain("#12 移动端保活");
-    expect(w.text()).not.toContain("找不到讨论串");
+    expect(w.text()).not.toContain("找不到任务");
+    window.localStorage.removeItem("at:task-chat-open");
     w.unmount();
   }, 20_000);
 
@@ -373,7 +379,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     w2.unmount();
   }, 20_000);
 
-  it("lastBoard restore from another project and sibling thread navigation keep ‹ and ✕ inside the current project", async () => {
+  it("opening a thread from another project and sibling thread navigation keep ‹ and ✕ inside the current project", async () => {
     stubApi();
     window.history.replaceState(null, "", "/");
     const router = createRouter({
@@ -386,7 +392,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    // 1. From /projects/p2 -> lastBoard lands on /projects/p1/threads/12: ‹ stays in p1 (?sheet=threads), not back to p2.
+    // 1. From /projects/p2 to /projects/p1/threads/12: ‹ stays in p1 (?sheet=threads), not back to p2.
     await router.push("/projects/p2");
     await router.push("/projects/p1/threads/12");
     const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });

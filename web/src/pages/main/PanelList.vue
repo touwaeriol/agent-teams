@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The right panel before a thread is opened: "讨论串" with search, filter, expand and close;
+// The right panel before a thread is opened: "任务" with search, filter, expand and close;
 // the project's newest deliverables; then the thread list in status groups (folds per user):
 // 交付物 → 等你处理 → 进行中 → 已暂停 → 已完成 → 已归档. With `sheet` (the phone overview) the
 // header is the caller's: only the search box (opened from there) and the list show.
@@ -7,18 +7,22 @@ import { $t } from "@/i18n";
 import { Filter, Maximize2, Minimize2, Search, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { useWaiting } from "@/api/queries";
+import { useMilestones, useProject, useWaiting } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import DeliverableStrip from "@/components/app/DeliverableStrip.vue";
+import MilestoneList from "@/components/app/milestones/MilestoneList.vue";
 import ThreadList from "@/components/app/ThreadList.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import Loading from "@/components/common/Loading.vue";
+import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import { useScrollMemory } from "@/lib/scrollMemory";
 import { filterActive, LIST_GROUPS, loadFolded, saveFolded, visibleOrder, type Folded } from "@/lib/threadList";
 import { threadShortcut } from "@/lib/shortcuts";
 import { listFilterOf, listView } from "@/lib/threadListView";
+import { waitingItemsOf } from "@/lib/inbox";
 import { cardsByThread } from "@/lib/pending";
 import { waitingIndex } from "./logic";
+import { milestoneSummary, PANEL_VIEWS, panelView, setPanelView, type PanelView } from "./panelView";
 
 const props = withDefaults(
   defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean; selected?: number | null }>(),
@@ -26,9 +30,13 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ open: [no: number]; expand: []; library: [] }>();
 const router = useRouter();
+const project = useProject(() => props.pid);
+const milestones = useMilestones(() => props.pid);
+const summary = computed(() => milestoneSummary(project.data.value, milestones.data.value));
 const waiting = useWaiting(() => props.pid);
 const index = computed(() => waitingIndex(waiting.data.value?.questions));
 const cards = computed(() => cardsByThread(waiting.data.value?.questions));
+const waitingItems = computed(() => waitingItemsOf(waiting.data.value, project.data.value, props.threads));
 
 // Search and filters live per project outside the panel, so the open thread's 上一个 / 下一个 follow them.
 const view = computed(() => listView(props.pid));
@@ -42,6 +50,21 @@ function fold(id: string, value: boolean) {
   saveFolded(props.userId, folded.value);
 }
 
+// Searching or filtering switches to the full list, which it filters across all tasks.
+const mode = computed<PanelView>({
+  get: () => (view.value.searching || filtering.value ? "threads" : panelView(props.pid, summary.value.state)),
+  set: (v) => {
+    if (v === "milestones") {
+      view.value.searching = false;
+      view.value.q = "";
+      clearFilter();
+    }
+    setPanelView(props.pid, v);
+    if (!props.sheet) void router.replace({ query: { panel: v } });
+  },
+});
+const editMilestones = () => void router.push(`/projects/${props.pid}/overview?edit=1`);
+
 function toggleSearch() {
   view.value.searching = !view.value.searching;
   if (!view.value.searching) view.value.q = "";
@@ -51,7 +74,7 @@ function clearFilter() {
   view.value.withDeliverable = false;
 }
 const library = () => (props.sheet ? emit("library") : void router.replace({ query: { panel: "library" } }));
-const close = () => void router.push(`/projects/${props.pid}?panel=none`);
+const close = () => void router.push(`/projects/${props.pid}`);
 
 const scroller = ref<HTMLElement | null>(null);
 useScrollMemory(() => (props.pid ? `panel-list:${props.sheet ? "sheet" : "side"}:${props.pid}` : null), scroller, () => props.active);
@@ -78,17 +101,17 @@ watch(
 </script>
 
 <template>
-  <header v-if="!sheet" class="flex h-14 shrink-0 items-center gap-0.5 border-b border-[#EFEDE8] pl-5 pr-2.5">
-    <nav :aria-label="$t('位置')" class="flex-1 font-semibold">{{ $t("讨论串") }}</nav>
-    <IconButton :label="$t('搜索讨论串')" :active="view.searching" @click="toggleSearch"><Search :stroke-width="1.8" /></IconButton>
-    <el-popover trigger="click" placement="bottom-end" :width="220" :show-arrow="false" popper-class="!p-3">
+  <header v-if="!sheet" class="flex h-14 shrink-0 items-center gap-0.5 border-b border-border pl-4 pr-2.5">
+    <div class="flex min-w-0 flex-1"><SegmentedTabs v-model="mode" :items="PANEL_VIEWS" :aria-label="$t('任务视图')" /></div>
+    <IconButton :label="$t('搜索任务')" :active="view.searching" @click="toggleSearch"><Search :stroke-width="1.8" /></IconButton>
+    <el-popover v-if="mode === 'threads'" trigger="click" placement="bottom-end" :width="220" :show-arrow="false" popper-class="!p-3">
       <template #reference>
         <span class="relative inline-flex">
           <IconButton :label="$t('筛选')" :active="filtering"><Filter :stroke-width="1.8" /></IconButton>
-          <span v-if="filtering" class="pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-[#C2570C]" aria-hidden="true" />
+          <span v-if="filtering" class="pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warn" aria-hidden="true" />
         </span>
       </template>
-      <div class="flex flex-col gap-2 text-[13px]" :aria-label="$t('筛选讨论串')">
+      <div class="flex flex-col gap-2 text-[13px]" :aria-label="$t('筛选任务')">
         <span class="text-xs text-muted-foreground">{{ $t("状态") }}</span>
         <el-checkbox-group v-model="view.groups" class="flex flex-col">
           <el-checkbox v-for="g in LIST_GROUPS" :key="g.id" :value="g.id" :label="g.label" class="!h-7" />
@@ -104,13 +127,27 @@ watch(
     </IconButton>
     <IconButton :label="$t('关闭')" @click="close"><X :stroke-width="1.8" /></IconButton>
   </header>
-  <div v-if="view.searching" class="shrink-0 border-b border-[#EFEDE8] px-4 py-2">
-    <el-input v-model="view.q" size="small" :placeholder="$t('搜索标题或进展')" clearable autofocus :aria-label="$t('搜索讨论串')" @keydown.esc="toggleSearch">
+  <div v-if="sheet" class="flex shrink-0 gap-2 px-5 pt-1" role="tablist" :aria-label="$t('任务视图')">
+    <button
+      v-for="v in PANEL_VIEWS"
+      :key="v.id"
+      type="button"
+      role="tab"
+      :aria-selected="mode === v.id"
+      :class="['h-8 rounded-full border px-3.5 text-[13px]', mode === v.id ? 'border-foreground/60 bg-raised font-medium' : 'text-muted-foreground']"
+      @click="mode = v.id"
+    >
+      {{ v.label }}
+    </button>
+  </div>
+  <div v-if="view.searching" class="shrink-0 border-b border-border px-4 py-2">
+    <el-input v-model="view.q" size="small" :placeholder="$t('搜索标题或进展')" clearable autofocus :aria-label="$t('搜索任务')" @keydown.esc="toggleSearch">
       <template #prefix><Search class="size-3.5" /></template>
     </el-input>
   </div>
   <div ref="scroller" class="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-6 pt-4">
     <Loading v-if="loading" />
+    <MilestoneList v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" :waiting="waitingItems" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
       <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" @open="(no) => emit('open', no)" @fold="fold" />

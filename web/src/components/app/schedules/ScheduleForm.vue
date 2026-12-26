@@ -91,7 +91,7 @@ const submit = () => valid.value && save.mutate();
         :model-value="draft.message"
         type="textarea"
         :rows="4"
-        :placeholder="$t('例如：汇总昨天各讨论串的进展，有卡住的告诉我')"
+        :placeholder="$t('例如：汇总昨天各任务的进展，有卡住的告诉我')"
         :maxlength="20000"
         @update:model-value="(v: string) => set({ message: v })"
       />

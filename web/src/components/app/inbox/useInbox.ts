@@ -1,17 +1,49 @@
-// What waits on the user across projects, as the inbox lists it: the items (lib/inbox.ts inboxItems) of every live
-// project with something waiting, and their count. The one number behind every inbox badge (sidebar, TabBar, NavRail)
-// and the inbox list itself, so they always agree. Until a project's details arrive its own count stands in for them.
+// Cross-project inbox waiting items and count from `GET /api/me/waiting`. When connected to an older server
+// without `/api/me/waiting` (404), falls back to per-project `GET /api/projects/{pid}/waiting` via `useWaitingFor`.
 import { computed } from "vue";
-import { useProjects, useWaitingFor } from "@/api/queries";
-import { inboxBadge, inboxItems, projectsWaiting } from "@/lib/inbox";
+import { useMyWaiting, useProjects, useWaitingFor } from "@/api/queries";
+import type { WaitingItem, WaitingList } from "@/api/views";
+import { waitingItemsOf } from "@/lib/inbox";
+import { addressMissing } from "@/lib/oldServer";
+
+const isWaitingList = (v: unknown): v is WaitingList => Boolean(v && typeof v === "object" && !Array.isArray(v) && "items" in v);
 
 export function useInbox() {
+  const myWaiting = useMyWaiting();
   const projects = useProjects();
-  const waitingProjects = computed(() => projectsWaiting(projects.data.value ?? []));
-  const waiting = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
-  const entries = computed(() => waitingProjects.value.map((project, i) => ({ project, waiting: waiting.value[i]?.data ?? undefined })));
-  const items = computed(() => inboxItems(entries.value));
-  const loading = computed(() => projects.isLoading.value || waiting.value.some((q) => q.isLoading));
-  const count = computed(() => inboxBadge(entries.value));
-  return { items, loading, count };
+  const hasServerList = computed(() => isWaitingList(myWaiting.data.value));
+  const legacy = computed(() => !hasServerList.value && addressMissing(myWaiting.error.value));
+  const waitingProjects = computed(() => (legacy.value ? (projects.data.value ?? []).filter((p) => !p.archived && p.waiting > 0) : []));
+  const perProject = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
+
+  const legacyItems = computed<WaitingItem[]>(() =>
+    waitingProjects.value
+      .flatMap((p, i) => waitingItemsOf(perProject.value[i]?.data, p))
+      .sort((a, b) => b.at.localeCompare(a.at)),
+  );
+  const items = computed<WaitingItem[]>(() =>
+    hasServerList.value ? (myWaiting.data.value?.items ?? []) : legacy.value ? legacyItems.value : [],
+  );
+  const loading = computed(() =>
+    legacy.value ? projects.isLoading.value || perProject.value.some((q) => q.isLoading) : myWaiting.isLoading.value && !hasServerList.value,
+  );
+  const error = computed<unknown>(() =>
+    legacy.value
+      ? (projects.error.value ?? perProject.value.find((q) => q.error)?.error ?? null)
+      : !hasServerList.value
+        ? (myWaiting.error.value ?? null)
+        : null,
+  );
+  const count = computed(() => {
+    if (hasServerList.value) return items.value.length;
+    if (legacy.value) {
+      return waitingProjects.value.reduce(
+        (n, p, i) => n + (perProject.value[i]?.data ? waitingItemsOf(perProject.value[i]?.data, p).length : p.waiting),
+        0,
+      );
+    }
+    return (projects.data.value ?? []).reduce((n, p) => n + (p.archived ? 0 : p.waiting), 0);
+  });
+  const retry = () => (legacy.value ? Promise.all([projects.refetch(), ...perProject.value.map((q) => q.refetch())]) : myWaiting.refetch());
+  return { items, loading, error, count, retry };
 }

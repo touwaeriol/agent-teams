@@ -27,7 +27,7 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Wake:        e.Delivery.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Delivery.Tick(ctx); return "", nil }})
 	add(jobs.Job{Name: "timers", Title: msg.K("定时与恢复"), Every: e.Timers.Interval,
-		Description: msg.K("额度重置后恢复等待的讨论串与排队的子代理、讨论串提醒、超时的会话迁移"),
+		Description: msg.K("额度重置后恢复等待的任务与排队的子代理、任务提醒、超时的会话迁移"),
 		Run: func(ctx context.Context, _ jobs.Trigger) (string, error) {
 			e.Timers.Tick(ctx)
 			e.Runs.KickUser(ctx, "")
@@ -52,11 +52,18 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Description: msg.K("断开 GitHub 连接后再重新授权时，把失去连接的项目仓库接回能访问它们的连接"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.GH.RelinkAll(ctx) }})
 	add(jobs.Job{Name: "retired-tasks", Title: msg.K("旧任务下线通知"), Every: time.Hour,
-		Description: msg.K("任务机制下线时（迁移 00830）取消了未完成的任务：关掉旧的常驻成员会话，给每个受影响讨论串的组长发一条通知，每个讨论串只发一次"),
+		Description: msg.K("旧任务机制下线时（迁移 00830）取消了未完成的旧任务：关掉旧的常驻成员会话，给每个受影响任务的组长发一条通知，每个任务只发一次"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.retireTasks(ctx) }})
 	add(jobs.Job{Name: "ssh-key-migration", Title: msg.K("服务器私钥迁入密钥列表"), Every: 6 * time.Hour,
 		Description: msg.K("把旧服务器保存在自己行里的私钥搬进用户的 SSH 密钥列表（同一把私钥只存一份），解不开的跳过并写进摘要；迁完后再运行什么也不做"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.migrateServerKeys(ctx) }})
+	add(jobs.Job{Name: "notifications", Title: msg.K("通知与每日摘要"), Every: e.Notify.SweepEvery,
+		Description: msg.K("推送里程碑完成与观察员提醒、免打扰结束后合并补发、按用户时区发送每日摘要"),
+		Wake:        e.Notify.Hints(ctx),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Notify.Sweep(ctx) }})
+	for _, j := range e.Observer.Jobs() {
+		add(j)
+	}
 	if !e.FS.Enabled() {
 		return
 	}

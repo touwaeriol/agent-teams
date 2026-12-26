@@ -1,53 +1,68 @@
 package notify
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// cardSummary is the body line of an open card: who asks and what.
-func cardSummary(kind, asker, text string, detail []byte) string {
-	if kind == KindApproval {
-		return clip(asker+" 请求确认："+text, bodyRunes)
-	}
-	if text == "" {
-		var d struct {
-			Questions []struct {
-				Question string `json:"question"`
-			} `json:"questions"`
-		}
-		if json.Unmarshal(detail, &d) == nil && len(d.Questions) > 0 {
-			text = d.Questions[0].Question
-		}
-	}
-	return clip(asker+" 提问："+text, bodyRunes)
+// waitFallback supplies a readable body when a waiting item carries no detail of its own.
+var waitFallback = map[string]string{
+	core.WaitQuestion:   "有提问等你回答",
+	core.WaitApproval:   "有请求等你确认",
+	core.WaitAcceptance: "PR 已就绪，等你验收合并",
+	core.WaitAIRequest:  "等你回复",
+	core.WaitMilestones: "里程碑草稿待你确认",
+	core.WaitReminder:   "定时提醒到点",
+	core.WaitStalled:    "任务停住，等你处理",
+	core.WaitFailed:     "任务执行失败，等你处理",
+	core.WaitLeadDown:   "组长离线或无可用节点，等你处理",
 }
 
-// acceptanceSummary is the body line of a thread waiting on the user's acceptance.
-func acceptanceSummary(mergeError *string) string {
-	if mergeError != nil && *mergeError != "" {
-		return clip("合并未完成，等你处理："+*mergeError, bodyRunes)
+// summaryOf is the body line of something waiting: a card says who asks and what, a request its
+// summary, and the rest why (preserving a distinct item title when it does not repeat the thread).
+func summaryOf(w core.WaitingItem) string {
+	if w.QuestionID != nil {
+		return joinLine(w.Detail, w.Title, waitFallback[w.Kind])
 	}
-	return "PR 已就绪，等你验收合并"
+	if w.Kind == core.WaitAIRequest {
+		return clip(cmp.Or(w.Title, w.Detail, waitFallback[w.Kind]), bodyRunes)
+	}
+	if w.Title != "" && w.Title != w.ThreadTitle {
+		if w.Detail != "" && !strings.Contains(w.Detail, w.Title) {
+			return clip(w.Detail+"："+w.Title, bodyRunes)
+		}
+		return clip(cmp.Or(w.Detail, w.Title), bodyRunes)
+	}
+	return clip(cmp.Or(w.Detail, waitFallback[w.Kind]), bodyRunes)
+}
+
+func joinLine(head, tail, fallback string) string {
+	if head != "" && tail != "" {
+		return clip(head+"："+tail, bodyRunes)
+	}
+	return clip(cmp.Or(head, tail, fallback), bodyRunes)
 }
 
 // openRow is an item of the conversation being notified.
 type openRow struct {
-	ID, ProjectID, Kind, SourceID, Summary, URL, Status string
-	ThreadID                                            *string
-	ThreadNo                                            *int
+	ID, ProjectID, CollapseKey, Kind, SourceID, Summary, URL, Status string
+	ThreadID                                                         *string
+	ThreadNo                                                         *int
 }
 
 // coalesce notifies the user's pending items of one conversation (the notification_coalesce job):
 // items handled meanwhile were resolved by Sync and are not sent; the preferences and the project's
-// "成员提问时通知我" may suppress the rest. One notification covers everything open there.
+// "成员提问时通知我" may suppress the rest (items blocked only by quiet hours keep held_until so
+// they are bundled once quiet hours end). One notification covers everything open there.
 func (e *Engine) coalesce(ctx context.Context, tx *core.Tx, userID, key string) error {
 	var rows []openRow
-	err := store.Raw(ctx, tx, `SELECT id, project_id, kind, source_id, summary, url, status, thread_id, thread_no
+	err := store.Raw(ctx, tx, `SELECT id, project_id, collapse_key, kind, source_id, summary, url, status, thread_id, thread_no
 		FROM at_notification_items WHERE user_id = $1 AND collapse_key = $2 AND status <> 'resolved'
 		ORDER BY created_at, id FOR UPDATE`, userID, key).Scan(&rows).Error
 	if err != nil {
@@ -61,38 +76,41 @@ func (e *Engine) coalesce(ctx context.Context, tx *core.Tx, userID, key string) 
 	if err != nil {
 		return err
 	}
-	var send, quiet []string
-	var shown []openRow
 	now := e.Now()
+	until, inQuiet := prefs.DND.until(now)
+	var send, held, quiet []string
+	var shown []openRow
 	for _, r := range rows {
 		switch {
 		case r.Status == "pending" && !silent[r.Kind] && prefs.Allows(r.Kind, r.ProjectID, now):
 			send = append(send, r.ID)
 			shown = append(shown, r)
+		case r.Status == "pending" && !silent[r.Kind] && prefs.allowsFeed(r.Kind, r.ProjectID) && inQuiet:
+			held = append(held, r.ID)
 		case r.Status == "pending":
 			quiet = append(quiet, r.ID)
 		case r.Status == "sent":
 			shown = append(shown, r)
 		}
 	}
-	if err := setStatus(ctx, tx, quiet, "suppressed"); err != nil || len(send) == 0 {
+	if err := setItemStatus(ctx, tx, quiet, "suppressed", now, nil); err != nil {
 		return err
 	}
-	if err := setStatus(ctx, tx, send, "sent"); err != nil {
+	if err := setItemStatus(ctx, tx, held, "suppressed", now, &until); err != nil || len(send) == 0 {
+		return err
+	}
+	if err := setItemStatus(ctx, tx, send, "sent", now, nil); err != nil {
 		return err
 	}
 	n, err := e.compose(ctx, tx, userID, key, shown)
 	if err != nil {
 		return err
 	}
-	if err := emit(ctx, tx, userID, n); err != nil {
-		return err
-	}
 	sources := make([]string, len(shown))
 	for i, r := range shown {
 		sources[i] = r.SourceID
 	}
-	return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: n, Sources: sources})
+	return e.sendNote(ctx, tx, userID, n, sources)
 }
 
 // askKinds are the items the project setting delivery.notify_on_ask switches.
@@ -104,26 +122,32 @@ func silentKinds(ctx context.Context, tx *core.Tx, rows []openRow) (map[string]b
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	d, err := core.DeliveryOf(ctx, tx, rows[0].ProjectID)
+	return projectSilentKinds(ctx, tx, rows[0].ProjectID)
+}
+
+func projectSilentKinds(ctx context.Context, tx *core.Tx, projectID string) (map[string]bool, error) {
+	d, err := core.DeliveryOf(ctx, tx, projectID)
 	if err != nil || d.NotifyOnAsk {
 		return nil, err
 	}
 	return askKinds, nil
 }
 
-func setStatus(ctx context.Context, tx *core.Tx, ids []string, status string) error {
+func setItemStatus(ctx context.Context, tx *core.Tx, ids []string, status string, now time.Time, heldUntil *time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := store.Exec(ctx, tx, `UPDATE at_notification_items SET status = $2,
-		notified_at = CASE WHEN $2 = 'sent' THEN now() ELSE notified_at END WHERE id = ANY($1)`, ids, status)
+	_, err := store.Exec(ctx, tx, `UPDATE at_notification_items SET status = $2, held_until = $4,
+		notified_at = CASE WHEN $2 = 'sent' THEN $3 ELSE notified_at END,
+		resolved_at = CASE WHEN $2 = 'resolved' THEN $3 ELSE resolved_at END
+		WHERE id = ANY($1)`, ids, status, now, heldUntil)
 	return err
 }
 
 // compose builds the notification of a conversation's shown items (the latest one leads).
 func (e *Engine) compose(ctx context.Context, tx *core.Tx, userID, key string, shown []openRow) (Notification, error) {
 	latest := shown[len(shown)-1]
-	title, err := titleOf(ctx, tx, latest.ProjectID, latest.ThreadID, latest.ThreadNo)
+	title, session, err := titleAndKindOf(ctx, tx, latest.ProjectID, latest.ThreadID, latest.ThreadNo)
 	if err != nil {
 		return Notification{}, err
 	}
@@ -131,33 +155,51 @@ func (e *Engine) compose(ctx context.Context, tx *core.Tx, userID, key string, s
 	if err != nil {
 		return Notification{}, err
 	}
-	body := latest.Summary
+	summary := cmp.Or(latest.Summary, waitFallback[latest.Kind])
+	body := summary
 	if len(shown) > 1 {
-		body = clip(fmt.Sprintf("有 %d 项需要你处理：%s", len(shown), latest.Summary), bodyRunes)
+		body = clip(fmt.Sprintf("有 %d 项需要你处理：%s", len(shown), summary), bodyRunes)
 	}
-	return Notification{Op: OpSend, ID: latest.ID, Tag: key, Kind: latest.Kind, Title: title, Body: body, URL: latest.URL,
+	target := latest.URL
+	if target == "" {
+		target = defaultItemURL(latest, session)
+	}
+	return Notification{Op: OpSend, ID: latest.ID, Tag: key, Kind: latest.Kind, Title: title, Body: body, URL: target,
 		ProjectID: latest.ProjectID, ThreadNo: latest.ThreadNo, UnreadTotal: total}, nil
+}
+
+func defaultItemURL(r openRow, session bool) string {
+	switch r.Kind {
+	case core.WaitMilestones, KindMilestoneDone, KindObserver:
+		return "/projects/" + r.ProjectID + "/overview"
+	case KindDigest:
+		return "/inbox?tab=activity"
+	}
+	return core.ProjectPath(r.ProjectID, session, r.ThreadNo)
 }
 
 // titleOf names where the items wait: "project · #12 thread", a session's title, or
 // "project · 统筹" for the coordinator.
 func titleOf(ctx context.Context, tx *core.Tx, projectID string, threadID *string, threadNo *int) (string, error) {
+	title, _, err := titleAndKindOf(ctx, tx, projectID, threadID, threadNo)
+	return title, err
+}
+
+func titleAndKindOf(ctx context.Context, tx *core.Tx, projectID string, threadID *string, threadNo *int) (string, bool, error) {
 	var p struct{ Name, Kind string }
 	if err := store.Raw(ctx, tx, `SELECT name, kind FROM at_projects WHERE id = $1`, projectID).Scan(&p).Error; err != nil {
-		return "", err
+		return "", false, err
 	}
+	session := p.Kind == "session"
 	if threadID == nil || threadNo == nil {
-		return clip(p.Name+" · 统筹", titleRunes), nil
+		return clip(p.Name+" · 统筹", titleRunes), session, nil
 	}
 	var title string
 	if err := store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT title FROM at_threads WHERE id = $1), '')`, *threadID).Scan(&title); err != nil {
-		return "", err
+		return "", session, err
 	}
-	if p.Kind == "session" {
-		if title == "" {
-			title = p.Name
-		}
-		return clip(title, titleRunes), nil
+	if session {
+		return clip(cmp.Or(title, p.Name), titleRunes), true, nil
 	}
-	return clip(fmt.Sprintf("%s · #%d %s", p.Name, *threadNo, title), titleRunes), nil
+	return clip(fmt.Sprintf("%s · #%d %s", p.Name, *threadNo, title), titleRunes), false, nil
 }

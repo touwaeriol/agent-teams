@@ -28,7 +28,7 @@ const options = computed(() =>
   isStandalone.value ? standaloneOptions(standalone.value, value.value, props.currentProject) : repoOptions(repos.data.value?.items ?? [], value.value, props.currentProject),
 );
 const hint = computed(() => {
-  if (isStandalone.value) return $t("在 设置 → Git 仓库 里单独添加的仓库（GitLab、Gitea、自建 Git）。没有 PR 和 CI：讨论串的改动留在讨论串分支上。");
+  if (isStandalone.value) return $t("在 设置 → Git 仓库 里单独添加的仓库（GitLab、Gitea、自建 Git）。没有 PR 和 CI：任务的改动留在任务分支上。");
   return repos.error.value ? errorText(repos.error.value) : $t("来自你连接的 GitHub（{owner}），输入即可搜索，也能粘贴链接；选中就加入列表。", { owner: owner.value });
 });
 const sources = computed(() => props.connections.length + (standalone.value.length ? 1 : 0));

@@ -23,7 +23,7 @@ function mountList(props: Record<string, unknown> = {}) {
     attachTo: document.body,
   });
 }
-const menuButtons = () => document.body.querySelectorAll("[data-row] button[aria-label^='讨论串']");
+const menuButtons = () => document.body.querySelectorAll("[data-row] button[aria-label^='任务']");
 const items = () => document.body.querySelectorAll(".el-dropdown-menu__item");
 /** jsdom has no PointerEvent: a plain event carrying pointerType. */
 const pointer = (type: string, pointerType: string) => Object.assign(new Event(type, { bubbles: type !== "pointerenter" }), { pointerType });
@@ -57,7 +57,7 @@ describe("lazy row menus", () => {
     (menuButtons()[0] as HTMLElement).focus();
     await nextTick();
     await nextTick();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("讨论串 #100 的操作");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("任务 #100 的操作");
     expect(document.activeElement?.closest(".el-dropdown")).not.toBeNull();
 
     (menuButtons()[25] as HTMLElement).click();
@@ -77,7 +77,7 @@ describe("lazy row menus", () => {
     stand.click();
     await vi.waitFor(() => expect(items().length).toBeGreaterThan(0));
     expect(dropdowns()).toHaveLength(1);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("讨论串 #93 的操作");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("任务 #93 的操作");
   });
 
   it("folding hides a group's rows and unfolding shows them all; a search reaches rows of a folded group", async () => {

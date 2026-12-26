@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/update_milestones.json",
+  "title": "UpdateMilestonesInput",
+  "description": "Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page, or in the chat (confirmed). When the user changed them since you last saw them, the call changes nothing and returns the current list: call again from that. Mark one done only when what done_when says holds: threads ending does not do it by itself.",
+  "x-tool": {
+    "tiers": [
+      "coordinator"
+    ],
+    "blocking": []
+  },
+  "type": "object",
+  "required": [
+    "milestones"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "milestones": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "$ref": "#/$defs/MilestoneInput"
+      }
+    },
+    "confirmed": {
+      "description": "The user agreed to the milestones in the chat, or told you to just start: the draft counts as confirmed. Never set it on your own judgement. It cannot be taken back; omit it otherwise.",
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "MilestoneInput": {
+      "title": "MilestoneInput",
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "An existing milestone (ms_…), needed to rename it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "done_when": {
+          "description": "What makes it done, in one sentence the user can check; omit to keep it.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "$ref": "common.json#/$defs/PlanStepStatus"
+        },
+        "threads": {
+          "description": "Numbers of the threads that belong to it, all of them; omit to leave them as they are.",
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "common.json#/$defs/ThreadNo"
+          }
+        }
+      },
+      "description": "A milestone; status omitted keeps it (todo for a new one)."
+    },
+    "MilestoneState": {
+      "title": "MilestoneState",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "common.json#/$defs/PlanStepStatus"
+        }
+      }
+    },
+    "UpdateMilestonesResult": {
+      "title": "UpdateMilestonesResult",
+      "type": "object",
+      "required": [
+        "draft",
+        "milestones"
+      ],
+      "properties": {
+        "draft": {
+          "description": "They wait for the user's confirmation.",
+          "type": "boolean"
+        },
+        "milestones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MilestoneState"
+          }
+        }
+      }
+    }
+  }
+}

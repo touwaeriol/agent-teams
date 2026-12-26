@@ -11,8 +11,8 @@ export interface SessionRepo extends RepoRef {
 
 export const isSession = (p: Pick<ProjectView, "kind"> | undefined | null) => p?.kind === "session";
 
-/** Where a sidebar row goes: a session opens its conversation, a project its board. */
-export const homeOf = (p: Pick<ProjectView, "id" | "kind">) => (isSession(p) ? `/sessions/${p.id}` : `/projects/${p.id}`);
+/** Where opening a project or a session goes: the project's home page, the session's conversation. */
+export const homeOf = (p: Pick<ProjectView, "id" | "kind">) => (isSession(p) ? `/sessions/${p.id}` : `/projects/${p.id}/overview`);
 
 /** The folder a repository is checked out to inside the session's directory (ghops.Dir). */
 export function repoDir(repo: string): string {
@@ -34,18 +34,17 @@ export function withBranches(list: RepoRef[], prev: SessionRepo[]): SessionRepo[
   return list.map((r) => ({ ...r, branch: prev.find((p) => p.repo.toLowerCase() === r.repo.toLowerCase())?.branch ?? "" }));
 }
 
-/** Thread wording said of a session, where the one employee is talked to directly. */
+/** A thread's progress line said of a session, where the one employee is talked to directly. */
 export function sessionText(text: string): string {
   return (SESSION_WORDS[currentLocale()] ?? []).reduce((s, [from, to]) => s.replace(from, to), text);
 }
 
-// Per language: the words for lead / thread and their session counterparts (employee / session),
-// matching the translations in i18n/locales.
+// Per language: the word for lead and its session counterpart (employee), matching the translations in i18n/locales.
 const SESSION_WORDS: Partial<Record<Locale, [RegExp, string][]>> = {
-  "zh-CN": [[/组长/g, "员工"], [/讨论串/g, "会话"]],
-  en: [[/\blead\b/g, "employee"], [/\bLead\b/g, "Employee"], [/\bthreads\b/g, "sessions"], [/\bThreads\b/g, "Sessions"], [/\bthread\b/g, "session"], [/\bThread\b/g, "Session"]],
-  ko: [[/리더/g, "직원"], [/스레드/g, "세션"]],
-  ja: [[/リーダー/g, "スタッフ"], [/スレッド/g, "セッション"]],
+  "zh-CN": [[/组长/g, "员工"]],
+  en: [[/\blead\b/g, "employee"], [/\bLead\b/g, "Employee"]],
+  ko: [[/리더/g, "직원"]],
+  ja: [[/リーダー/g, "スタッフ"]],
 };
 
 /** The repository chip under the new-session box: "选择仓库", "org/web · develop" or "org/web +2". */

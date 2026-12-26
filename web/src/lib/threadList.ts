@@ -65,6 +65,16 @@ export function currentStep<T extends { status: string }>(steps: readonly T[]): 
   return steps.find((s) => s.status === "doing") ?? steps.find((s) => stepStatus(s.status) === "todo") ?? null;
 }
 
+/** The step the thread is at, "第 n/total 步" everywhere: the plan's current one, or by the counts when the thread carries no plan (no title then); null when none is left. */
+export function stepAt(t: Pick<ThreadView, "main_tasks" | "counts">): { n: number; total: number; title: string } | null {
+  if (t.main_tasks.length) {
+    const cur = currentStep(t.main_tasks);
+    return cur && { n: t.main_tasks.indexOf(cur) + 1, total: t.main_tasks.length, title: cur.title };
+  }
+  const { main_done: done, main_total: total } = t.counts;
+  return done < total ? { n: done + 1, total, title: "" } : null;
+}
+
 /** How many deliverables the thread published (older servers: 1 when it has a newest one). */
 export const deliverableCount = (t: Pick<ThreadView, "counts" | "latest_deliverable">): number =>
   t.counts.deliverables ?? (t.latest_deliverable ? 1 : 0);
@@ -132,7 +142,7 @@ export function nestSubthreads(items: ThreadView[]): ThreadView[] {
   return out;
 }
 
-/** How a row sits in its group: a subthread under its parent (nested), one whose parent is elsewhere (shows "#n 的子讨论串"), or a parent with n subthreads right under it. */
+/** How a row sits in its group: a subthread under its parent (nested), one whose parent is elsewhere (shows "#n 的子任务"), or a parent with n subthreads right under it. */
 export interface RowNest {
   nested: boolean;
   parentElsewhere: number | null;

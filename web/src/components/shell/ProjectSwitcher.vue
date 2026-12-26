@@ -8,11 +8,11 @@ import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useProjects } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
+import { homeOf } from "@/components/app/session/session";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import { useIsMobile } from "@/lib/media";
-import { useBoardLink } from "./lastBoard";
 import { switchableProjects } from "./projects";
 
 const props = defineProps<{ project: ProjectView }>();
@@ -21,12 +21,11 @@ const projects = useProjects();
 const phone = useIsMobile();
 const q = ref("");
 const sheet = ref(false);
-const linkOf = useBoardLink();
 const list = computed(() => switchableProjects(projects.data.value ?? [], props.project.id, q.value));
 const go = (command: string) => {
   sheet.value = false;
   const p = (projects.data.value ?? []).find((x) => x.id === command);
-  void router.push(command === "new" ? "/projects/new" : command === "home" ? `/projects/${props.project.id}/overview` : p ? linkOf(p) : `/projects/${command}`);
+  void router.push(command === "new" ? "/projects/new" : command === "home" ? `/projects/${props.project.id}/overview` : p ? homeOf(p) : `/projects/${command}`);
 };
 const vFocus = { mounted: (el: HTMLElement) => setTimeout(() => el.focus(), 0) };
 const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[15px] active:bg-raised";
@@ -62,7 +61,8 @@ const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[1
           <ProjectIcon :project="p" :size="32" />
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ p.name }}</span>
-            <span v-if="p.description" class="block truncate text-[13px] text-muted-foreground">{{ p.description }}</span>
+            <!-- The one-line description can no longer be edited: only for a project without a goal. -->
+            <span v-if="p.goal || p.description" class="block truncate text-[13px] text-muted-foreground" data-project-about>{{ p.goal || p.description }}</span>
           </span>
           <Check v-if="p.id === project.id" class="size-5 text-primary" :stroke-width="2" />
         </button>
@@ -75,7 +75,8 @@ const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[1
       </div>
     </AdaptiveSheet>
   </template>
-  <DropdownMenu v-else bare class="min-w-0" @command="go" @open="(open: boolean) => !open && (q = '')">
+  <!-- Beside 首页 / 统筹 the name is cut first, down to the icon and the arrow. -->
+  <DropdownMenu v-else bare class="min-w-[60px] shrink-[99999]" @command="go" @open="(open: boolean) => !open && (q = '')">
     <button type="button" :aria-label="$t('切换项目')" class="flex h-9 min-w-0 items-center gap-2 rounded-lg px-1.5 hover:bg-raised aria-expanded:bg-raised">
       <ProjectIcon :project="project" :size="24" />
       <span class="truncate text-[15px] font-semibold">{{ project.name }}</span>

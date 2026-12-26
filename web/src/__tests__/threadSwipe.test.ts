@@ -202,7 +202,7 @@ describe("SwipeRow gestures, edge avoidance, single-open-row and accessibility",
         setup: () => () =>
           h(
             BottomSheet,
-            { open: open.value, "onUpdate:open": (v: boolean) => (open.value = v), title: "讨论串" },
+            { open: open.value, "onUpdate:open": (v: boolean) => (open.value = v), title: "任务" },
             { default: () => h(SwipeRow, { trailing: actions }, () => h("div", { class: "row-body" }, "row")) },
           ),
       },
@@ -359,7 +359,7 @@ describe("ThreadList swipe actions, full-swipe 5s undo, review confirm and on-sc
       folded: {},
     });
     // The row's own ⋯ menu stays (VoiceOver still reaches it).
-    expect(w.find("[data-row] button[aria-label='讨论串 #10 的操作']").exists()).toBe(true);
+    expect(w.find("[data-row] button[aria-label='任务 #10 的操作']").exists()).toBe(true);
     const onScreen = (no: number) => {
       const swipe = w.findAll(".at-swipe").find((s) => s.text().includes(`#${no}`) || s.find(`[href*='/${no}']`).exists())!;
       const acts = swipe.get(".at-swipe-acts.is-trailing");

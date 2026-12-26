@@ -205,7 +205,7 @@ function submit() {
       </template>
     </template>
     <Callout tone="warn">
-      {{ $t("单独添加的仓库没有 PR 和 CI：讨论串的改动留在讨论串分支上，完成即交付，合并由你在仓库平台上做。要用 PR 和 CI，请用 GitHub App 连接。") }}
+      {{ $t("单独添加的仓库没有 PR 和 CI：任务的改动留在任务分支上，完成即交付，合并由你在仓库平台上做。要用 PR 和 CI，请用 GitHub App 连接。") }}
     </Callout>
     <p v-if="touched && problem" class="text-[13px] text-bad" role="alert">{{ problem }}</p>
     <TestResult v-if="result" :result="result" />

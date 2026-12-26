@@ -267,7 +267,7 @@ func TestReopenThread(t *testing.T) {
 	eventually(t, "coordinator told", func() bool {
 		var n int
 		err := store.QueryRow(ctx, pool, `SELECT count(*) FROM at_messages m JOIN at_conversations c ON c.id = m.conversation_id
-			WHERE c.kind = 'coordinator' AND c.project_id = $1 AND m.content LIKE '%· running] 用户重新打开了讨论串 #1%'`, tm.projectID).Scan(&n)
+			WHERE c.kind = 'coordinator' AND c.project_id = $1 AND m.content LIKE '%· running] 用户重新打开了任务 #1%'`, tm.projectID).Scan(&n)
 		return err == nil && n == 1
 	})
 	if live, _ := core.ThreadLiveSessions(ctx, pool, tid); len(live) != 0 {

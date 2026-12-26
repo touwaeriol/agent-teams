@@ -13,11 +13,12 @@ import { cn } from "@/lib/utils";
 import { CARD } from "./chatcards/style";
 import { FILE_ICONS } from "./fileIcons";
 import ItemLink from "./ItemLink.vue";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ pid: string; item: DeliverableView; plain?: boolean }>();
 const look = computed(() => deliverableKind(props.item.kind));
 const icon = computed(() => FILE_ICONS[fileIcon(props.item)]);
-const by = computed(() => (props.item.published_by && props.item.published_by !== "user" ? $t(" · {published_by} 发布", { published_by: props.item.published_by }) : ""));
+const by = computed(() => (props.item.published_by && props.item.published_by !== "user" ? $t(" · {published_by} 发布", { published_by: personName(props.item.published_by) }) : ""));
 const cls = computed(() => (props.plain ? "flex w-full items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-raised" : cn(CARD, "flex w-full max-w-[420px] items-center gap-3 px-3 py-2 hover:border-input")));
 </script>
 

@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 import { ref, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import type { DeliverableFiles, DeliverableVersion, ThreadView } from "@/api/views";
 import { timeAgo } from "@/lib/utils";
+import { personName } from "@/lib/people";
 
 /** "#12 标题 · dev-2 做的 · 3 分钟前" under the title. */
 export function viewerSubtitle(thread: Pick<ThreadView, "no" | "title"> | undefined, author: string, updatedAt: string): string {
@@ -35,7 +36,7 @@ export function versionLabel(
   threadNo?: number | null,
 ): string {
   const where = v.publisher_thread_no && v.publisher_thread_no !== threadNo ? `（#${v.publisher_thread_no}）` : "";
-  const who = v.published_by === "user" ? $t("你") : v.published_by;
+  const who = v.published_by === "user" ? $t("你") : personName(v.published_by);
   return $t("v{version}{n} · {who} {n2}{where} · {created_at}", { version: v.version, n: v.version === latest ? $t("（最新）") : "", who, n2: v.version === 1 ? $t("发布") : $t("修改"), where, created_at: timeAgo(v.created_at) });
 }
 

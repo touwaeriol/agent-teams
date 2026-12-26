@@ -15,6 +15,7 @@ import { freshReminders } from "@/lib/reminders";
 import { keyLabel, threadShortcut } from "@/lib/shortcuts";
 import { groupThreads, listGroupOf, listOrder, neighbours, visibleOrder, NO_FILTER, reminderLabel, reminderPresets } from "@/lib/threadList";
 import { thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 let router: Router;
 function plugins() {
@@ -32,7 +33,7 @@ const menuText = () => [...document.body.querySelectorAll(".el-dropdown-menu__it
 
 /** Opens the ⋯ menu; its items are rendered only once it is open (not persistent). */
 async function openMenu(w: ReturnType<typeof mountWith>) {
-  await w.get("button[aria-label^=讨论串]").trigger("click");
+  await w.get("button[aria-label^=任务]").trigger("click");
   await vi.waitFor(() => expect(document.body.querySelector(".el-dropdown-menu__item")).not.toBeNull());
 }
 
@@ -67,10 +68,10 @@ describe("ThreadMenu items", () => {
     const w = mountWith(ThreadMenu, { thread: thread(2, { status: "running" }), withViews: true, fullHref: "/projects/p1/threads/2/full", nav: { prev: "/a", next: null } });
     await openMenu(w);
     const text = menuText();
-    for (const label of ["上一个讨论串", "下一个讨论串", "在新窗口中打开", "全屏打开", "复制链接", "子代理", "交付物", "成员", "重命名", "置顶", "添加提醒", "标记为已解决", "暂停", "归档", "发送反馈", "删除"])
+    for (const label of ["上一个任务", "下一个任务", "在新窗口中打开", "全屏打开", "复制链接", "子代理", "交付物", "成员", "重命名", "置顶", "添加提醒", "标记为已解决", "暂停", "归档", "发送反馈", "删除"])
       expect(text.some((t) => t.startsWith(label)), label).toBe(true);
     expect(text.some((t) => t.startsWith("重新打开") || t.startsWith("取消置顶") || t.startsWith("取消归档"))).toBe(false);
-    const next = [...document.body.querySelectorAll(".el-dropdown-menu__item")].find((e) => e.textContent?.includes("下一个讨论串"))!;
+    const next = [...document.body.querySelectorAll(".el-dropdown-menu__item")].find((e) => e.textContent?.includes("下一个任务"))!;
     expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(text.find((t) => t.startsWith("标记为已解决"))).toMatch(/Ctrl\+Alt\+Enter|⌃⌥↩/);
     expect(document.body.querySelector(".is-destructive")?.textContent).toContain("删除");
@@ -79,7 +80,7 @@ describe("ThreadMenu items", () => {
     const w = mountWith(ThreadMenu, { thread: thread(3, { status: "done", pinned_at: "2026-11-16T01:00:00Z" }) });
     await openMenu(w);
     const text = menuText();
-    expect(text.some((t) => t.startsWith("上一个讨论串") || t.startsWith("任务") || t.startsWith("全屏打开"))).toBe(false);
+    expect(text.some((t) => t.startsWith("上一个任务") || t.startsWith("任务") || t.startsWith("全屏打开"))).toBe(false);
     for (const label of ["在新窗口中打开", "复制链接", "取消置顶", "重新打开", "归档", "发送反馈"]) expect(text.some((t) => t.startsWith(label)), label).toBe(true);
     expect(text.some((t) => t.startsWith("解决") || t.startsWith("暂停"))).toBe(false);
   });
@@ -123,7 +124,7 @@ describe("ThreadMenu actions", () => {
     expect(threadLink({ project_id: "p1", no: 2 })).toBe("https://agent.prophey.ai/projects/p1/threads/2");
     configureRuntimeForTests();
   });
-  it("发送反馈 posts the text and the 包含讨论串内容 choice", async () => {
+  it("发送反馈 posts the text and the 包含任务内容 choice", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ok({ id: "f1" }));
     const w = mountWith(ThreadMenu, { thread: thread(5, { id: "th_5" }) });
     w.findComponent(IconMenu).vm.$emit("command", "feedback");
@@ -204,8 +205,24 @@ describe("list order, pins and reminders", () => {
     expect(groupThreads(list)[0].items.map((t) => t.no)).toEqual([4, 2, 3, 1]);
   });
   it("a fired reminder puts a thread under 等你处理, unless archived", () => {
-    expect(listGroupOf(thread(1, { status: "done", reminded_at: at(0) }))).toBe("waiting");
-    expect(listGroupOf(thread(1, { status: "archived", reminded_at: at(0) }))).toBe("archived");
+    expect(
+      listGroupOf(
+        thread(1, {
+          status: "done",
+          reminded_at: at(0),
+          phase: serverPhase("reminded"),
+        }),
+      ),
+    ).toBe("waiting");
+    expect(
+      listGroupOf(
+        thread(1, {
+          status: "archived",
+          reminded_at: at(0),
+          phase: serverPhase("archived"),
+        }),
+      ),
+    ).toBe("archived");
   });
   it("prev / next follow the shown list: groups, filters, folds; no wrapping", () => {
     const list = [

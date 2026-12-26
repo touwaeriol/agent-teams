@@ -121,7 +121,7 @@ func (s *Service) table() map[string]handler {
 	return map[string]handler{
 		protocol.ToolOpenThread: s.openThread, protocol.ToolListThreads: s.listThreads, protocol.ToolThreadStatus: s.threadStatus,
 		protocol.ToolCloseThread: s.closeThread, protocol.ToolMessageThread: s.messageThread, protocol.ToolForwardToThread: s.forwardToThread, protocol.ToolRemember: s.remember, protocol.ToolAskUser: s.askUser,
-		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan,
+		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan, protocol.ToolUpdateMilestones: s.updateMilestones,
 
 		protocol.ToolReplyTo:   s.replyTo,
 		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage,
@@ -334,7 +334,7 @@ func (s *Service) unavailable(e core.Employee, tool string) string {
 	if meta.Requires == "agent_run" && !e.IsRun() {
 		return "only a sub-agent run can use " + tool
 	}
-	if e.IsRun() && !slices.Contains(orchestrator.RunTools, tool) {
+	if e.IsRun() && !slices.Contains(orchestrator.RunToolsOf(e), tool) {
 		return "a sub-agent cannot use " + tool + "; hand in with report_result"
 	}
 	return ""
@@ -349,7 +349,7 @@ func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format
 
 // knownErrors are engine errors that are explanations for the model, not faults.
 var knownErrors = []error{core.ErrNotFound, core.ErrAttachmentExpired, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
-	delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
+	delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrRoleDisabled, orchestrator.ErrNoEmployee,
 	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 
 func (s *Service) ignoreUserErrors(err error) error {
@@ -470,7 +470,10 @@ func (s *Service) HandleCancel(ctx context.Context, m *protocol.ToolCancel) erro
 
 func (s *Service) cancelQuestionOf(ctx context.Context, tx *core.Tx, sessionID, callID string) error {
 	q, err := core.QuestionByCall(ctx, tx, sessionID, callID)
-	if err != nil || q.Status != "open" {
+	if err != nil {
+		return ignoreMissing(err)
+	}
+	if q, err = core.LockQuestion(ctx, tx, q.ConversationID, q.ID); err != nil || q.Status != "open" {
 		return ignoreMissing(err)
 	}
 	closed, err := core.CloseQuestion(ctx, tx, q, "cancelled", nil, "cancelled:interrupted")
@@ -515,5 +518,3 @@ func requireThread(c *call) (core.Thread, error) {
 	}
 	return *c.thread, nil
 }
-
-func inList(list []string, v string) bool { return slices.Contains(list, v) }

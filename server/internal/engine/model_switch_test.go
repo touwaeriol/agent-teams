@@ -424,7 +424,7 @@ func TestCoordinatorSwitch(t *testing.T) {
 func TestNewLeadAgent(t *testing.T) {
 	tm := switchTeam(t)
 	conv := tm.coordinatorConv(t)
-	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "开个讨论串"}, nil)
+	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "开个任务"}, nil)
 	coord, _ := expectOpen(t, tm.w, tm.n, "coordinator")
 	if res := coord.call("open_thread", map[string]any{"title": "Bad", "brief": "x", "lead_agent": "antigravity"}); res.Ok {
 		t.Fatalf("unknown agent %+v", res)

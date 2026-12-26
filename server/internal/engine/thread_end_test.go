@@ -11,6 +11,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -304,7 +305,7 @@ func TestAutoMergeOnlyReminds(t *testing.T) {
 	c.checks("success")
 	c.update(t, map[string]any{"status": "review"})
 	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
-	lead.expectSend("（平台）[Thread #1 · 可以收尾] 讨论串的结束条件已经满足（PR 已合并")
+	lead.expectSend("（平台）[Thread #1 · 可以收尾] 任务的结束条件已经满足（PR 已合并")
 	c.stays(t, "review", 1500*time.Millisecond)
 	c.reminded(t, 1)
 	finishInTurn(t, lead, "合并了", "最终汇报：合并了", c.status(t))
@@ -486,6 +487,17 @@ func TestCIMissingStaysInReview(t *testing.T) {
 	expectNone(t, c.n, protocol.TypeSessionSend, 300*time.Millisecond, func(f nodetest.Frame) bool {
 		return lead.mine(f) && strings.Contains(string(f.Body), "CI 失败")
 	})
+	var ch orchapi.ProjectChanges
+	c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID+"/changes", nil, &ch)
+	var reviews []core.FeedEntry
+	for _, it := range ch.Items {
+		if it.Kind == core.FeedThreadReview {
+			reviews = append(reviews, it)
+		}
+	}
+	if len(reviews) != 1 || reviews[0].Detail != mergeError(v) || !strings.Contains(reviews[0].Title, "合并未完成") {
+		t.Fatalf("ciMissing should record exactly 1 thread_review feed entry, got %+v", reviews)
+	}
 }
 
 // TestFinishThenNewRunDoesNotEnd (#102): the lead calls finish while the end conditions hold,

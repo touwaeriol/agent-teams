@@ -91,20 +91,22 @@ func openKV(cfg config.Config, log *slog.Logger) (kv.KV, error) {
 const jobRunsKept = 30 * 24 * time.Hour
 
 // maintenanceJob is the daily housekeeping: expired sessions, event partitions, SSH audit rows
-// (365 days) and certificates (30 days after expiry), and old background job runs.
+// (365 days) and certificates (30 days after expiry), old background job runs, and the feed and
+// observer records (store.ActivityRetention).
 func maintenanceJob(db *store.Store, reg *jobs.Registry) jobs.Job {
 	return jobs.Job{Name: "maintenance", Title: "每日维护", Every: 24 * time.Hour,
-		Description: "清理过期登录会话、预建事件分区、清理一年前的 SSH 审计和过期证书、清理 30 天前的后台任务记录",
+		Description: "清理过期登录会话、预建事件分区、清理一年前的 SSH 审计和过期证书、清理 30 天前的后台任务记录、90 天前的动态和观察员记录",
 		Run: func(ctx context.Context, _ jobs.Trigger) (string, error) {
 			sessions, serr := db.DeleteExpiredSessions(ctx)
 			perr := db.EnsurePartitions(ctx, partitionsAhead)
 			audit, certs, aerr := db.PruneSSH(ctx, time.Now())
 			runs, rerr := reg.Prune(ctx, jobRunsKept)
+			activity, ferr := db.PruneActivity(ctx, time.Now())
 			summary := ""
-			if sessions+audit+certs+runs > 0 {
-				summary = fmt.Sprintf("过期会话 %d，SSH 审计 %d，证书 %d，任务记录 %d", sessions, audit, certs, runs)
+			if sessions+audit+certs+runs+activity > 0 {
+				summary = fmt.Sprintf("过期会话 %d，SSH 审计 %d，证书 %d，任务记录 %d，动态 %d", sessions, audit, certs, runs, activity)
 			}
-			return summary, errors.Join(serr, perr, aerr, rerr)
+			return summary, errors.Join(serr, perr, aerr, rerr, ferr)
 		}}
 }
 

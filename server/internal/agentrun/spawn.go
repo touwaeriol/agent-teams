@@ -23,6 +23,9 @@ const defaultPerThread = 8
 // branch RunBranch) and starts it when the thread has a free slot and a node fits, else leaves it
 // queued with the reason. Runs inside the tool's transaction; node work goes through the outbox.
 func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead core.Employee, in protocol.SpawnAgentInput) (protocol.SpawnAgentResult, error) {
+	if _, err := core.LockThread(ctx, tx, t.ID); err != nil { // the thread does not end meanwhile (Blocker)
+		return protocol.SpawnAgentResult{}, err
+	}
 	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil { // slot counts stay true until commit
 		return protocol.SpawnAgentResult{}, err
 	}
@@ -95,10 +98,12 @@ func (e *Engine) defRole(ctx context.Context, q core.DB, t core.Thread, name str
 			return r, nil
 		}
 	}
-	if prefix, ok := legacyRolePrefix(name); ok {
-		if r, ok := byRole[prefix]; ok {
-			return r, nil
-		}
+	prefix, _ := legacyRolePrefix(name)
+	if r, ok := byRole[prefix]; ok {
+		return r, nil
+	}
+	if err := e.orch.CheckRoleOn(ctx, q, t.ProjectID, name, emp.Role, prefix); err != nil {
+		return store.Role{}, err
 	}
 	return store.Role{}, ErrUnknownAgent
 }
@@ -229,7 +234,7 @@ func (e *Engine) slotReason(ctx context.Context, q core.DB, p store.Project, thr
 		perThread = defaultPerThread
 	}
 	if thread >= perThread {
-		return fmt.Sprintf("讨论串并发已满 %d/%d", thread, perThread), nil
+		return fmt.Sprintf("本任务的子代理并发已满 %d/%d", thread, perThread), nil
 	}
 	return "", nil
 }
@@ -370,7 +375,7 @@ func (e *Engine) failInterruptedMerges(ctx context.Context, tx *core.Tx) error {
 			}
 			continue
 		}
-		text := fmt.Sprintf("[Merge %s · failed] 控制面重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看讨论串分支的现状，再按需重新 merge_branch。", m.Handle)
+		text := fmt.Sprintf("[Merge %s · failed] 控制面重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看任务分支的现状，再按需重新 merge_branch。", m.Handle)
 		if err := e.notifyLead(ctx, tx, t, "", nil, text); err != nil {
 			return err
 		}

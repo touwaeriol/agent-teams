@@ -132,7 +132,7 @@ export function slashItems(q: string, scope: Scope, skills: ComposerCommand[], c
   return [...best.map((r) => ({ ...r.item, group: $t("最佳匹配") })), ...rest.map((r) => r.item)];
 }
 
-const REF_GROUPS: Record<RefCandidate["kind"], string> = { file: $t("文件"), thread: $t("讨论串"), deliverable: $t("交付物"), memory: $t("记忆") };
+const REF_GROUPS: Record<RefCandidate["kind"], string> = { file: $t("文件"), thread: $t("任务"), deliverable: $t("交付物"), memory: $t("记忆") };
 const REF_ORDER: RefCandidate["kind"][] = ["file", "thread", "deliverable", "memory"];
 
 /** The token a reference leaves in the text: @path, @#12, @标题, @name.md. */
@@ -141,7 +141,7 @@ export function refToken(c: Pick<RefCandidate, "kind" | "label" | "no">): string
   return `@${c.label.replace(/\s+/g, "_")}`;
 }
 
-/** "@" rows from the server's candidates (already filtered), grouped 文件 / 讨论串 / 交付物 / 记忆. */
+/** "@" rows from the server's candidates (already filtered), grouped 文件 / 任务 / 交付物 / 记忆. */
 export function mentionItems(list: RefCandidate[]): AssistItem[] {
   return REF_ORDER.flatMap((kind) =>
     list

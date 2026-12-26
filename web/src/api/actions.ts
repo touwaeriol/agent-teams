@@ -4,7 +4,7 @@ import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
 import type { SwitchBody } from "@/lib/modelSwitch";
 import type { components } from "./schema";
-import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
+import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, Milestone, MilestoneInput, MilestoneList, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -35,6 +35,8 @@ export const projects = {
   remove: (pid: string) => unwrap(client.DELETE("/api/projects/{pid}", { params: { path: { pid } } })),
   /** The new order of a group of the user's projects (dragged in the sidebar); they swap their places only. */
   reorder: (ids: string[]) => unwrap(client.PUT("/api/projects/order", { body: { ids } })),
+  /** I saw the project's changes up to `at`: an entry's created_at as it came (a JS Date would drop its microseconds). */
+  seen: (pid: string, at: string) => unwrap(client.POST("/api/projects/{pid}/seen", { params: { path: { pid } }, body: { at } })),
   /** Create or replace a memory file (MEMORY.md or a topic file; topic files need a description). */
   putMemory: (pid: string, name: string, body: S["MemoryBody"]) =>
     unwrap(client.PUT("/api/projects/{pid}/memory/{name}", { params: { path: { pid, name } }, body })),
@@ -48,6 +50,18 @@ export const projects = {
   attach: (pid: string, body: S["AttachmentBody"]) => unwrap(client.POST("/api/projects/{pid}/attachments", { params: { path: { pid } }, body })),
   openThread: (pid: string, body: { title: string; brief: string }) =>
     unwrap(client.POST("/api/projects/{pid}/threads", { params: { path: { pid } }, body, ...idem() })),
+};
+
+export const milestones = {
+  /** The whole list in its new order, made from the list named `rev` (409 `stale` when it changed meanwhile); saving confirms a draft. */
+  save: async (pid: string, rev: string, items: MilestoneInput[]) => (await unwrap(client.PUT("/api/projects/{pid}/milestones", { params: { path: { pid } }, body: { rev, items } }))) as MilestoneList,
+  setStatus: async (pid: string, mid: string, status: Milestone["status"]) =>
+    (await unwrap(client.PATCH("/api/projects/{pid}/milestones/{mid}", { params: { path: { pid, mid } }, body: { status } }))) as MilestoneList,
+};
+
+export const observer = {
+  /** handed: posted to the coordinator as my message; ignored: not raised again; open: undo ignored. */
+  move: (pid: string, fid: string, status: "handed" | "ignored" | "open") => unwrap(client.PATCH("/api/projects/{pid}/observer/findings/{fid}", { params: { path: { pid, fid } }, body: { status } })),
 };
 
 export const sessions = {
@@ -101,8 +115,18 @@ export const conversations = {
 };
 
 export const threads = {
-  update: (tid: string, body: { title?: string; status?: "paused" | "running" | "archived"; auto_approve?: boolean; pinned?: boolean }) =>
-    unwrap(client.PATCH("/api/threads/{tid}", { params: { path: { tid } }, body })),
+  update: (
+    tid: string,
+    body: {
+      title?: string;
+      status?: "paused" | "running" | "archived";
+      auto_approve?: boolean;
+      pinned?: boolean;
+      goal?: string;
+      milestone_id?: string;
+      delivery?: "" | "pr" | "auto" | "manual" | "report";
+    },
+  ) => unwrap(client.PATCH("/api/threads/{tid}", { params: { path: { tid } }, body })),
   remind: (tid: string, at: Date) => unwrap(client.PUT("/api/threads/{tid}/reminder", { params: { path: { tid } }, body: { at: at.toISOString() } })),
   clearReminder: (tid: string) => unwrap(client.DELETE("/api/threads/{tid}/reminder", { params: { path: { tid } } })),
   feedback: (tid: string, text: string, includeContent: boolean) =>
@@ -154,7 +178,7 @@ export const servers = {
     unwrap(client.PUT("/api/projects/{pid}/servers", { params: { path: { pid } }, body: { servers: list } })) as Promise<ProjectServersView>,
 };
 
-/** SSH keys (讨论串 #163): sealed on the server; only a generated key's private key comes back, once, from create. */
+/** SSH keys (任务 #163): sealed on the server; only a generated key's private key comes back, once, from create. */
 export const sshKeys = {
   create: (body: S["CreateSSHKeyInputBody"]) => unwrap(client.POST("/api/ssh-keys", { body })) as Promise<SshKeyCreated>,
   rename: (id: string, name: string) => unwrap(client.PATCH("/api/ssh-keys/{id}", { params: { path: { id } }, body: { name } })) as Promise<SshKeyView>,
@@ -192,11 +216,14 @@ export const mcpServers = {
   remove: (id: string) => unwrap(client.DELETE("/api/mcp-servers/{id}", { params: { path: { id } } })),
 };
 
+/** A new flow without the default delivery (what leaving it out means): a server from before the field refuses it. */
+const newFlow = ({ delivery, ...flow }: S["FlowDraft"]): S["FlowDraft"] => (delivery && delivery !== "follow" ? { ...flow, delivery } : flow);
+
 /** Workflows (流程图): a lead follows its project's flow as a reference. */
 export const workflows = {
-  create: (body: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body })),
+  create: (draft: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body: newFlow(draft) })),
   /** All or none (one transaction). */
-  createAll: (workflows: S["FlowDraft"][]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows } })),
+  createAll: (drafts: S["FlowDraft"][]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows: drafts.map(newFlow) } })),
   update: (id: string, body: S["FlowDraft"]) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
   remove: (id: string) => unwrap(client.DELETE("/api/workflows/{id}", { params: { path: { id } } })),
 };
@@ -244,4 +271,9 @@ export const jobs = {
 
 export const feedback = {
   setHandled: (id: string, handled: boolean) => unwrap(client.PATCH("/api/admin/feedback/{id}", { params: { path: { id } }, body: { handled } })),
+};
+
+export const inbox = {
+  /** Marks 动态 seen up to `at` (pass the entry's raw created_at string, keeping microseconds). */
+  markFeedSeen: (at: string) => unwrap(client.POST("/api/me/feed/seen", { body: { at } })),
 };

@@ -43,12 +43,13 @@
 | `schedule` | `{id, thread_id}` | 定时任务新建、修改、触发后挪到下一次、结束（agent `schedule_cancel`、讨论串或任务结束自动取消）或删除；网页重新拉 `GET /api/projects/{pid}/schedules`（讨论串输入框上方的待触发唤醒随之消失） |
 | `node` | `{node: NodeBrief}` | 该项目用到的节点上下线、槽位变化 |
 | `context` | `{thread_no, conversation_id, session_id, reason: "turn"\|"refresh", refresh_id?, error?, updated_at?}` | 会话（多仓库会话）的上下文细分存好了（每轮结束或刷新），或刷新失败（`error`）；网页重新拉 `GET /api/conversations/{cid}/context/detail` |
+| `milestones`、`observer` | `{project_id}` | 里程碑变了；观察员的检查或发现变了（#175，[redesign.md](redesign.md) §3）：网页重新拉 |
 | `layout` | `{layout_id, version}` | 办公室布局更新（前端重新拉布局并重画） |
 | `reset` | `{}` | 补发窗口不够，前端需整体重新拉取 |
 
 ### 1.2 用户事件流 `GET /api/events`
 
-侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（平台提醒，如节点令牌被盗用 `kind: "node_takeover"`；提问 / 审批走 `notification`）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
+侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（平台提醒，如节点令牌被盗用 `kind: "node_takeover"`；提问 / 审批走 `notification`）。`feed`（动态多了一条，`{project_id, kind}`，[redesign.md](redesign.md)）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
 
 ### 1.3 只在需要时的实时输出
 
@@ -91,7 +92,7 @@ DeliverySettings = {gates: {review, decision, merge_queue},   // #119 起不再�
                    lead_review_timeout_s: number}   // 组长判断时限，10–3600，默认 120；到期转给用户
 ThreadView      = {id, project_id, no, title, brief, status, queue_position: number|null, pause_reason: string, branch, base_branch /*旧字段*/, pr_number, pr_url, pr_state, summary,
                    merge_error: string|null,  // 验收后没能合并的原因（检查未通过/还在跑、冲突、没有权限…，中文可读）；accept、reject 和合并成功时清空
-                   merge_policy: 'pr'|'auto'|'manual',  // 项目的合并策略（architecture.md §8.4）；review 只在 manual 或有 merge_error 时算“等你处理”（counts.waiting）
+                   merge_policy: 'pr'|'auto'|'manual',  // 任务实际生效的交付方式（delivery.value；是 report 时给项目的设置），留给老客户端；review 只在 manual 或有 merge_error 时算“等你处理”（counts.waiting）
                    repos: ThreadRepoView[],   // 每个仓库：{repo, base_branch, branch_created, pr_number, pr_url, pr_state}；pr_number/pr_url = 第一个 PR，pr_state = 汇总
                    auto_approve, opened_by, main_tasks: MainTaskView[],
                    members: EmployeeBrief[],  // 讨论串参与者（shared-members.md §3）：组长、讨论串自己的旧成员、在这里有任务或开过会话的项目成员；busy_elsewhere 只在这里有意义
@@ -590,6 +591,10 @@ SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, 
 
 v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/tasks|mail|plan|events`、`POST /api/conversations`）已随迁移 `00120_drop_v1` 删除，v1 的对话数据也一并删除；`/api/conversations/{cid}/…` 下只剩统筹和讨论串对话用的消息、提问、插话接口（§3.2）。
 
+### 3.14 新版界面（#175）
+
+项目首页、里程碑、变化、动态、观察员的接口，以及已有视图加的字段：见 [redesign.md](redesign.md) §3。
+
 ## 4. 网页路由（v2）
 
 | 路由 | 画板 |
@@ -604,7 +609,7 @@ v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/
 | `/projects/:pid/deliverables` | Deliverables |
 | `/projects/:pid/files` | ProjectFiles（侧栏“共享文件”，旧地址 `/shared-files` 跳转过来）：浏览项目文件（§3.5.1），面包屑进出文件夹（`?dir=`）；上传文件或文件夹到当前目录（保留子目录，`.DS_Store`、`.git` 等系统文件跳过），同名替换先确认一次；新建文件夹、下载、删除（文件夹连同内容）；共享文件夹没开时提示并链接到 设置 → 共享文件夹 |
 | `/projects/:pid/office` | Office |
-| `/projects/:pid/settings` · `/projects/:pid/settings/:section` | ProjectSettings：Main 上打开的设置对话框，分区 `general`（通用：名称图标、简介、模型、自动继续、归档删除）· `memory`（记忆：项目指令 = `context`，自动记忆 = MEMORY.md 和记忆文件）· `environment`（环境：每个讨论串都包含的仓库，工作树开关 = `work_mode`：开启 `worktree` / 关闭 `clone` 独立克隆；没有云环境或远程环境，节点在 设置 → 节点）· `usage`（使用情况）· `advanced`（高级：审批与交付、合并方式、分支命名与清理说明），关闭回到 `/projects/:pid` |
+| `/projects/:pid/settings` · `/projects/:pid/settings/:section` | ProjectSettings：Main 上打开的设置对话框，两组 8 个分区：完成项目必需 = `general`（目标和名称：项目目标 `goal`、名称图标、项目指令 = `context`、归档删除）· `environment`（代码和环境：仓库、工作树开关 = `work_mode`、服务器授权）· `delivery`（流程和交付：启用的流程、项目默认交付 `merge_policy`、GitHub CI、合并方式、分支说明）· `notifications`（通知和确认：本项目推送、提问通知、观察员 `observer`、每日摘要 `digest`、审批）；增强 = `models`（模型、子代理上限、自动继续）· `roles`（本项目停用的岗位 `roles_disabled`）· `memory`（自动记忆）· `usage`（用量和服务器访问记录）。旧地址 `advanced` 转到 `delivery`；手机上不带分区是列表，关闭回到 `/projects/:pid` |
 | `/settings/team` · `/settings/nodes` · `/settings/git` · `/settings/appearance` | Team · Nodes · GitHub · 外观（用户端设置，侧栏里没有管理入口） |
 | `/admin` → `/admin/users` | 管理后台（只给管理员；独立侧栏，顶部“管理后台”，“返回用户端”回 `/projects`）。非管理员访问任何 `/admin/*` 看到 404 页，地址不变，不加载管理后台也不请求管理接口 |
 | `/admin/users` · `/admin/platform` · `/admin/library` · `/admin/feedback` · `/admin/github-app` · `/admin/audit` | 用户 · 平台设置（注册、限额、语音输入）· 内置命令和插件（内置命令、插件、技能）· 反馈 · GitHub App（创建和状态；服务端的 manifest 回调直接跳到这里，带 `?github_app=<slug>` 或 `?error=…`）· 审计日志 |

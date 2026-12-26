@@ -7,6 +7,7 @@ import type { MessageView, TodoItem } from "@/api/views";
 import { cn } from "@/lib/utils";
 import Spin from "../Spin.vue";
 import { CARD } from "./style";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ message: MessageView }>();
 const todos = computed<TodoItem[]>(() => props.message.meta.todos ?? []);
@@ -18,7 +19,7 @@ const open = ref(true);
   <section :aria-label="$t('待办清单')" :class="cn(CARD, 'flex flex-col px-4 py-3')">
     <button type="button" :aria-expanded="open" class="flex items-center gap-2 text-left text-[13px] text-muted-foreground" @click="open = !open">
       <ListTodo aria-hidden="true" class="size-4" :stroke-width="1.8" />
-      <span class="flex-1">{{ message.meta.employee ?? message.author }} {{ $t("的待办 · {done}/{todosCount}", { done, todosCount: todos.length }) }}{{ done === todos.length ? $t(" 已完成") : "" }}</span>
+      <span class="flex-1">{{ personName(message.meta.employee ?? message.author) }} {{ $t("的待办 · {done}/{todosCount}", { done, todosCount: todos.length }) }}{{ done === todos.length ? $t(" 已完成") : "" }}</span>
       <ChevronDown v-if="open" class="size-3.5" />
       <ChevronRight v-else class="size-3.5" />
     </button>

@@ -1,0 +1,235 @@
+{
+  "acceptance": {
+    "id": "review:t2",
+    "kind": "acceptance",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 2,
+    "thread_title": "flow-manual-review",
+    "conversation_id": "t2",
+    "question_id": null,
+    "title": "flow-manual-review",
+    "detail": "PR 已就绪，等你验收合并",
+    "url": "/projects/p1/threads/2?card=review",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "PR 已就绪，等你验收合并"
+    }
+  },
+  "acceptance failed": {
+    "id": "review:t3",
+    "kind": "acceptance",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 3,
+    "thread_title": "review-thread",
+    "conversation_id": "t3",
+    "question_id": null,
+    "title": "review-thread",
+    "detail": "合并未完成，等你处理：冲突",
+    "url": "/projects/p1/threads/3?card=review",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "合并未完成，等你处理：{error}",
+      "params": {
+        "error": "冲突"
+      }
+    }
+  },
+  "ai_request": {
+    "id": "msg:102",
+    "kind": "ai_request",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 4,
+    "thread_title": "ask-thread",
+    "conversation_id": "t4",
+    "question_id": null,
+    "title": "确认接口",
+    "detail": "lead-3 请你回复",
+    "asker": "lead-3",
+    "url": "/projects/p1/threads/4?msg=102",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "{asker} 请你回复",
+      "params": {
+        "asker": "lead-3"
+      }
+    }
+  },
+  "ai_request coordinator": {
+    "id": "msg:101",
+    "kind": "ai_request",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": null,
+    "thread_title": "",
+    "conversation_id": "c1",
+    "question_id": null,
+    "title": "确认预算",
+    "detail": "统筹 请你回复",
+    "asker": "统筹",
+    "url": "/projects/p1?msg=101",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "{asker} 请你回复",
+      "params": {
+        "asker": "统筹"
+      }
+    }
+  },
+  "approval": {
+    "id": "q:t1:q-approval",
+    "kind": "approval",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 1,
+    "thread_title": "card-thread",
+    "conversation_id": "t1",
+    "question_id": "q-approval",
+    "title": "rm -rf build",
+    "detail": "dev-1 请求确认",
+    "asker": "dev-1",
+    "url": "/projects/p1/threads/1?card=q-approval",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "{asker} 请求确认",
+      "params": {
+        "asker": "dev-1"
+      }
+    }
+  },
+  "failed": {
+    "id": "failed:t7",
+    "kind": "failed",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 7,
+    "thread_title": "failed-thread",
+    "conversation_id": "t7",
+    "question_id": null,
+    "title": "failed-thread",
+    "detail": "任务失败，统筹未在宽限期内处理，等你查看",
+    "url": "/projects/p1/threads/7",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "任务失败，统筹未在宽限期内处理，等你查看"
+    }
+  },
+  "lead_down": {
+    "id": "lead_down:t8",
+    "kind": "lead_down",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 8,
+    "thread_title": "down-thread",
+    "conversation_id": "t8",
+    "question_id": null,
+    "title": "down-thread",
+    "detail": "组长离线：节点不在线，节点上线后才能继续",
+    "url": "/projects/p1/threads/8",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "组长离线：节点不在线，节点上线后才能继续"
+    }
+  },
+  "milestones coordinator": {
+    "id": "milestones:p1",
+    "kind": "milestones",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": null,
+    "thread_title": "",
+    "conversation_id": "c1",
+    "question_id": null,
+    "title": "里程碑草稿待确认",
+    "detail": "统筹拆了 2 个里程碑，等你确认后生效",
+    "url": "/projects/p1/overview",
+    "at": "2026-11-14T10:00:00Z",
+    "title_text": {
+      "key": "里程碑草稿待确认"
+    },
+    "detail_text": {
+      "key": "统筹拆了 {n} 个里程碑，等你确认后生效",
+      "params": {
+        "n": "2"
+      }
+    }
+  },
+  "question": {
+    "id": "q:t1:q-question",
+    "kind": "question",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 1,
+    "thread_title": "card-thread",
+    "conversation_id": "t1",
+    "question_id": "q-question",
+    "title": "选哪个方案？",
+    "detail": "lead-1 提问",
+    "asker": "lead-1",
+    "url": "/projects/p1/threads/1?card=q-question",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "{asker} 提问",
+      "params": {
+        "asker": "lead-1"
+      }
+    }
+  },
+  "question coordinator": {
+    "id": "q:c1:q-question-coordinator",
+    "kind": "question",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": null,
+    "thread_title": "",
+    "conversation_id": "c1",
+    "question_id": "q-question-coordinator",
+    "title": "先做哪个？",
+    "detail": "coordinator 提问",
+    "asker": "coordinator",
+    "url": "/projects/p1?card=q-question-coordinator",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "{asker} 提问",
+      "params": {
+        "asker": "coordinator"
+      }
+    }
+  },
+  "reminder": {
+    "id": "reminder:t5",
+    "kind": "reminder",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 5,
+    "thread_title": "reminder-thread",
+    "conversation_id": "t5",
+    "question_id": null,
+    "title": "reminder-thread",
+    "detail": "提醒时间到了，等你处理",
+    "url": "/projects/p1/threads/5",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "提醒时间到了，等你处理"
+    }
+  },
+  "stalled": {
+    "id": "stalled:t6",
+    "kind": "stalled",
+    "project_id": "p1",
+    "project_name": "A",
+    "thread_no": 6,
+    "thread_title": "stalled-thread",
+    "conversation_id": "t6",
+    "question_id": null,
+    "title": "stalled-thread",
+    "detail": "组长停下了，计划还没完成，需要你发条消息推一下",
+    "url": "/projects/p1/threads/6",
+    "at": "2026-11-14T10:00:00Z",
+    "detail_text": {
+      "key": "组长停下了，计划还没完成，需要你发条消息推一下"
+    }
+  }
+}

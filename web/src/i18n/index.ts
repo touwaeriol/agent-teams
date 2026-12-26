@@ -91,6 +91,11 @@ export interface ServerText {
   nested?: Record<string, ServerText> | null;
 }
 
+/** Keys of messages stored before a wording change, and today's key: old chat lines stay translated. */
+const RENAMED: Record<string, string> = {
+  "已转发 {n} 条消息，新开讨论串 #{no} · {title}": "已转发 {n} 条消息，新开任务 #{no} · {title}",
+};
+
 /**
  * Shows a server message in the interface language. Keys are the server's Chinese text with
  * {placeholders}; a key this build does not know (a newer server, or free text such as an
@@ -100,8 +105,9 @@ export function serverText(m: ServerText | null | undefined, fallback = ""): str
   if (!m?.key) return fallback;
   const params: Record<string, string> = { ...(m.params ?? {}) };
   for (const [k, inner] of Object.entries(m.nested ?? {})) params[k] = serverText(inner, params[k] ?? "");
-  if (i18n.global.te(m.key, "zh-CN")) return $t(m.key as keyof Messages, params);
-  return Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), m.key);
+  const key = RENAMED[m.key] ?? m.key;
+  if (i18n.global.te(key, "zh-CN")) return $t(key as keyof Messages, params);
+  return Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), key);
 }
 
 /** The current language. */

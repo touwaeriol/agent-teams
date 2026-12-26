@@ -88,12 +88,12 @@ type RunInputs struct {
 // AgentRun is a row of at_agent_runs: one independent run of an employee or role definition.
 type AgentRun struct {
 	ID           string
-	ThreadID     string
+	ThreadID     string // '' for the observer's
 	ProjectID    string
 	UserID       string
-	Handle       string // a<n>, unique in the thread
-	ParentKind   string // lead
-	ParentID     string // the lead's employee id
+	Handle       string // a<n>, unique in the thread; ObserverHandle
+	ParentKind   string // RunParentLead | RunParentObserver
+	ParentID     string // the lead's employee id, or the observer's check
 	DefKind      string // employee | role
 	DefName      string
 	Spec         RunSpec `gorm:"serializer:jsonb"`
@@ -132,6 +132,22 @@ type AgentRun struct {
 	UpdatedAt  time.Time
 }
 
+// Who a run works for: a thread's lead (spawn_agent), or the project's observer, whose run belongs to
+// no thread (at_agent_runs_parent) and hands its result to its check.
+const (
+	RunParentLead     = "lead"
+	RunParentObserver = "observer"
+)
+
+// ObserverHandle names the observer's run and its session.
+const ObserverHandle = "observer"
+
+// Observer reports the observer's run: it has no thread, no lead and no conversation.
+func (r AgentRun) Observer() bool { return r.ParentKind == RunParentObserver }
+
+// Observer reports the subject of the observer's run.
+func (e Employee) Observer() bool { return e.IsRun() && e.Run.Observer() }
+
 // Run definition kinds (spawn_agent agent = an employee name or a role name).
 const (
 	RunDefEmployee = "employee"
@@ -140,7 +156,7 @@ const (
 
 // NewAgentRun is what InsertAgentRun stores.
 type NewAgentRun struct {
-	ThreadID, ProjectID, UserID string
+	ThreadID, ProjectID, UserID string // ThreadID '' = the observer's run (ParentID its check, always ReadOnly)
 	ParentID                    string // the lead's employee id
 	DefKind, DefName            string
 	Spec                        RunSpec
@@ -158,6 +174,9 @@ type NewAgentRun struct {
 // EmitAgentRun tells the pages that the run changed (agent_run: its status moved, it was warned,
 // its conversation was archived); they refetch its list and detail.
 func (tx *Tx) EmitAgentRun(ctx context.Context, run AgentRun) error {
+	if run.Observer() {
+		return tx.EmitObserver(ctx, run.ProjectID)
+	}
 	_, err := tx.Emit(ctx, run.ProjectID, &run.ThreadID, EvAgentRun, "",
 		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
 	return err
@@ -167,9 +186,13 @@ func agentRuns(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Table("a
 
 // InsertAgentRun allocates the thread's next a<n> and stores the run as queued.
 func InsertAgentRun(ctx context.Context, tx *Tx, n NewAgentRun) (AgentRun, error) {
-	handle, err := nextLocalIDIn(ctx, tx, "at_agent_runs", "thread_id", "handle", "a", n.ThreadID)
-	if err != nil {
-		return AgentRun{}, err
+	handle, parent := ObserverHandle, RunParentObserver
+	if n.ThreadID != "" {
+		var err error
+		if handle, err = nextLocalIDIn(ctx, tx, "at_agent_runs", "thread_id", "handle", "a", n.ThreadID); err != nil {
+			return AgentRun{}, err
+		}
+		parent = RunParentLead
 	}
 	branch := ""
 	if !n.ReadOnly {
@@ -185,8 +208,8 @@ func InsertAgentRun(ctx context.Context, tx *Tx, n NewAgentRun) (AgentRun, error
 		n.Repos = []RunRepo{}
 	}
 	id := NewID("ar")
-	row := map[string]any{"id": id, "thread_id": n.ThreadID, "project_id": n.ProjectID, "user_id": n.UserID,
-		"handle": handle, "parent_kind": "lead", "parent_id": n.ParentID, "def_kind": n.DefKind, "def_name": n.DefName,
+	row := map[string]any{"id": id, "thread_id": nilIfEmpty(n.ThreadID), "project_id": n.ProjectID, "user_id": n.UserID,
+		"handle": handle, "parent_kind": parent, "parent_id": n.ParentID, "def_kind": n.DefKind, "def_name": n.DefName,
 		"spec": jsonb(n.Spec), "title": n.Title, "instruction": n.Instruction, "inputs": jsonb(n.Inputs),
 		"attachments": jsonb(n.Attachments), "repos": jsonb(n.Repos), "read_only": n.ReadOnly, "branch": branch,
 		"status": RunQueued, "group_tag": n.GroupTag, "timeout_min": n.TimeoutMin}
@@ -315,10 +338,10 @@ func MarkAgentRunDelivered(ctx context.Context, tx *Tx, r AgentRun) error {
 // only has no branch of its own (r.ReadOnly), it is not a read-only session.
 func (r AgentRun) Subject() Employee {
 	spec := r.Spec.Role
-	thread := r.ThreadID
-	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: &thread, Name: r.Handle, Tier: "member",
+	thread := nilIfEmpty(r.ThreadID)
+	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: thread, Name: r.Handle, Tier: "member",
 		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.NodeID, Spec: spec,
-		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r,
+		Model: r.Spec.Model, Active: true, CurrentThreadID: thread, Run: &r,
 		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
 }
 
@@ -326,7 +349,7 @@ func (r AgentRun) Subject() Employee {
 // thread's wait for its Resume.
 func QueuedRuns(ctx context.Context, q DB, userID, projectID string) ([]AgentRun, error) {
 	return find[AgentRun](agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status = ?", projectID, userID, RunQueued).
-		Where("thread_id NOT IN (?)", haltedThreads(ctx, q)).Order("created_at, id"))
+		Where("thread_id IS NULL OR thread_id NOT IN (?)", haltedThreads(ctx, q)).Order("created_at, id"))
 }
 
 // QueuedRunProjects lists the projects with queued runs: the user's, or everyone's for userID "".
@@ -357,9 +380,10 @@ func RunsUndelivered(ctx context.Context, q DB, userID, threadID string) (bool, 
 	return n > 0, err
 }
 
-// undelivered narrows runs to the final ones whose result has not reached the lead yet.
+// undelivered narrows runs to the final ones whose result has not reached the lead yet (the
+// observer's has no lead to reach).
 func undelivered(g *gorm.DB) *gorm.DB {
-	return g.Where("delivered_at IS NULL AND status NOT IN ?", RunOpen)
+	return g.Where("thread_id IS NOT NULL AND delivered_at IS NULL AND status NOT IN ?", RunOpen)
 }
 
 // RunThread names a thread by its owner.

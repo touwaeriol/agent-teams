@@ -81,18 +81,18 @@ describe("thread page states on a phone", () => {
   it("keeps the back button when the thread is not found", async () => {
     phone();
     const { w } = await open("/projects/p1/threads/9", "/projects/:pid/threads/:no", ThreadPage, (qc) => qc.setQueryData(keys.threads("p1"), []), (url) => (url.includes("/threads") ? undefined : never()));
-    expect(w.text()).toContain("找不到讨论串 #9");
+    expect(w.text()).toContain("找不到任务 #9");
     expect(hasBackButton(w)).toBe(true);
   });
 });
 
-describe("overview on a phone", () => {
-  const overview = (pinned: boolean) => ({ project: { ...project, pinned }, threads: [], waiting: { questions: [], reviews: [] }, memory: [] });
+describe("project home on a phone", () => {
+  const home = (pinned: boolean) => ({ project: { ...project, pinned }, threads: [], waiting: [], findings: [], recent_deliverables: [], changes: { seen_at: null, items: [] }, milestones: { items: [], state: "none", rev: "" } });
 
-  it("goes back to the project chat and pins from the right", async () => {
+  it("goes back to the project list and pins from the right", async () => {
     phone();
     let patched = false;
-    const { w, router } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.overview("p1"), overview(false)), (url) => {
+    const { w, router } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.home("p1"), home(false)), (url) => {
       if (!/\/api\/projects\/p1$/.test(url)) return never();
       patched = true;
       return { ...project, pinned: true };
@@ -106,12 +106,12 @@ describe("overview on a phone", () => {
     expect(patched).toBe(true);
     await bar.get("[data-back-button]").trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    expect(router.currentRoute.value.path).toBe("/projects");
   });
 
   it("shows a pinned project's pin pressed", async () => {
     phone();
-    const { w } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.overview("p1"), overview(true)));
+    const { w } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.home("p1"), home(true)));
     expect(w.get("[data-overview-pin]").attributes("aria-pressed")).toBe("true");
   });
 });
@@ -133,7 +133,7 @@ describe("phone thread menu", () => {
     qc.setQueryData(keys.project("p1"), project);
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
     const w = mount(MobileThreadBar, { props: { thread: t }, attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] } });
-    await w.get('button[aria-label="讨论串 #12 的操作"]').trigger("click");
+    await w.get('button[aria-label="任务 #12 的操作"]').trigger("click");
     await vi.waitFor(() => expect(document.querySelector("[data-menu-node]")).not.toBeNull());
     const line = document.querySelector("[data-menu-node]")!;
     expect(line.textContent).toContain("节点：cvp 在线");

@@ -1,14 +1,16 @@
 // 会话 (multi-repository sessions): the helpers behind the sidebar rows, the new-session form and 工作现场.
 import { describe, expect, it } from "vitest";
 import { contextTotal, homeOf, isSession, parseDefaults, repoDir, reposLabel, sessionMark, sessionReposPayload, sessionText, usableNode, withBranches, zhTokens, fixedParts, nodeAgentProblem, isLocalSession } from "@/components/app/session/session";
+import type { ThreadView } from "@/api/views";
+import { phaseLine } from "@/lib/phase";
 import { projectGroups } from "@/pages/projects";
 
 describe("sessions", () => {
-  it("routes a session to its own page and a project to its board", () => {
+  it("routes a session to its own page and a project to its home", () => {
     expect(isSession({ kind: "session" })).toBe(true);
     expect(isSession({ kind: "project" })).toBe(false);
     expect(homeOf({ id: "p1", kind: "session" })).toBe("/sessions/p1");
-    expect(homeOf({ id: "p2", kind: "project" })).toBe("/projects/p2");
+    expect(homeOf({ id: "p2", kind: "project" })).toBe("/projects/p2/overview");
   });
   it("names each repository's folder like the node does", () => {
     expect(repoDir("org/web")).toBe("org__web");
@@ -33,9 +35,11 @@ describe("sessions", () => {
       { repo: "org/api", git_connection_id: "c1", branch: "" },
     ]);
   });
-  it("says 员工 and 会话 instead of the thread words", () => {
+  it("says 员工 and 会话 instead of 组长 and 任务", () => {
     expect(sessionText("组长正在阅读任务…")).toBe("员工正在阅读任务…");
-    expect(sessionText("发送消息会重新打开讨论串")).toBe("发送消息会重新打开会话");
+    const paused = { ...({ status: "paused", members: [], counts: {} } as unknown as ThreadView), solo: true };
+    expect(phaseLine(paused)?.text).toBe("会话已暂停");
+    expect(phaseLine({ ...paused, solo: false })?.text).toBe("任务已暂停");
   });
 });
 

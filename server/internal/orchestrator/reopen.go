@@ -30,7 +30,7 @@ const ReopenBySchedule = "schedule"
 // repository whose PR merged also forgets its thread branch, and that branch is deleted on the
 // host after the commit (its work is in the base): new work cuts the thread branch again from
 // the updated base. A closed (unmerged) PR keeps its branch and its commits.
-// The coordinator is told "[Thread #n · 标题 · running] 用户重新打开了讨论串 #n。", unless it
+// The coordinator is told "[Thread #n · 标题 · running] 用户重新打开了任务 #n。", unless it
 // reopened the thread itself (ReopenByCoordinator).
 func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, cause string) error {
 	switch t.Status {
@@ -68,7 +68,7 @@ func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, c
 		}
 		return nil
 	}
-	line := fmt.Sprintf("用户重新打开了讨论串 #%d。", t.No)
+	line := fmt.Sprintf("用户重新打开了任务 #%d。", t.No)
 	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, line) }); err != nil {
 		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
 	}
@@ -121,16 +121,16 @@ func (o *Orchestrator) forgetFinishedPRs(ctx context.Context, tx *core.Tx, t cor
 
 // reopenNote records the reopening in the thread chat, keeping the old summary there.
 func (o *Orchestrator) reopenNote(ctx context.Context, tx *core.Tx, t core.Thread, cause string) error {
-	text := "用户重新打开了讨论串。"
+	text := "用户重新打开了任务。"
 	switch cause {
 	case "message":
-		text = "用户发来新消息，讨论串重新打开。"
+		text = "用户发来新消息，任务重新打开。"
 	case ReopenByCoordinator:
-		text = "统筹发来新消息，讨论串重新打开。"
+		text = "统筹发来新消息，任务重新打开。"
 	case ReopenBySchedule:
-		text = "定时任务到点，讨论串重新打开。"
+		text = "定时任务到点，任务重新打开。"
 	case ReopenByParent:
-		text = "父讨论串的组长发来新消息，讨论串重新打开。"
+		text = "父任务的组长发来新消息，任务重新打开。"
 	}
 	meta := map[string]any{"reopened": true, "from": t.Status}
 	if s := strings.TrimSpace(t.Summary); s != "" {

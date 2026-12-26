@@ -146,21 +146,21 @@ describe("drafts stay apart", () => {
     const a = mountWith(LeadComposer, { pid: "p1", thread: thread(1, { id: "tA" }) });
     await flushPromises();
     await boxOf(boss).setValue("统筹");
-    await boxOf(a).setValue("讨论串 A");
+    await boxOf(a).setValue("任务 A");
     a.unmount();
     const b = mountWith(LeadComposer, { pid: "p1", thread: thread(2, { id: "tB" }) });
     await flushPromises();
     expect(boxOf(b).element.value).toBe("");
-    await boxOf(b).setValue("讨论串 B");
+    await boxOf(b).setValue("任务 B");
     b.unmount();
     boss.unmount();
     reload();
     expect(stored("draft:v2:u1:p1:c0")).toBe("统筹");
-    expect(stored("draft:v2:u1:p1:tA")).toBe("讨论串 A");
-    expect(stored("draft:v2:u1:p1:tB")).toBe("讨论串 B");
+    expect(stored("draft:v2:u1:p1:tA")).toBe("任务 A");
+    expect(stored("draft:v2:u1:p1:tB")).toBe("任务 B");
     const a2 = mountWith(LeadComposer, { pid: "p1", thread: thread(1, { id: "tA" }) });
     await flushPromises();
-    expect(boxOf(a2).element.value).toBe("讨论串 A");
+    expect(boxOf(a2).element.value).toBe("任务 A");
   });
 
   it("a box reused for another thread saves the first before showing the second", async () => {

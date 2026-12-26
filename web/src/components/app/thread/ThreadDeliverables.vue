@@ -19,7 +19,7 @@ const prs = computed(() => (showReviewCard(props.thread) ? [] : threadPRs(props.
 </script>
 
 <template>
-  <section v-if="items.length || prs.length" :aria-label="$t('本讨论串的交付物')" data-thread-deliverables>
+  <section v-if="items.length || prs.length" :aria-label="$t('本任务的交付物')" data-thread-deliverables>
     <DeliverableTags :pid="pid" :items="items" :prs="prs" />
   </section>
 </template>

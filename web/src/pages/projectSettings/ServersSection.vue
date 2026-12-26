@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 环境 → 服务器: which of the user's servers this project uses, and per server which roles' employees
+// 代码和环境 → 服务器: which of the user's servers this project uses, and per server which roles' employees
 // may reach it; every role can be ticked, ticked roles that cannot run ssh or are built-in get a note
 // (their read-only / platform-only switches come from the role templates). Every tick saves at once
 // (PUT replaces the project's whole list).
@@ -14,7 +14,6 @@ import Loading from "@/components/common/Loading.vue";
 import { grantNotes } from "@/lib/roleRisk";
 import { endpoint, knownRolesOnly, toggleRole, toggleServer, withGrants, type Grant } from "@/lib/servers";
 import Heading from "./Heading.vue";
-import ServerAuditSection from "./ServerAuditSection.vue";
 
 const props = defineProps<{ projectId: string }>();
 const view = useProjectServers(() => props.projectId);
@@ -38,7 +37,7 @@ const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
   <div class="flex flex-col gap-3 pt-6" data-section="servers">
     <Heading>{{ $t("服务器") }}</Heading>
     <p class="-mt-2 text-[13px] leading-5 text-muted-foreground">
-      {{ $t("勾选这个项目要用的服务器，再勾选哪些岗位的员工能访问。员工在会话里用") }} <code class="font-mono">ssh 名称</code> {{ $t("连接，经主节点登录，拿不到密码或私钥。服务器在") }}
+      {{ $t("勾选这个项目要用的服务器，再勾选哪些岗位的员工能访问。员工在会话里用") }} <code class="font-mono">{{ $t("ssh 名称") }}</code> {{ $t("连接，经主节点登录，拿不到密码或私钥。服务器在") }}
       <RouterLink to="/settings/servers" class="text-foreground underline underline-offset-2">{{ $t("设置 → 服务器") }}</RouterLink> {{ $t("里添加。") }}
     </p>
     <Loading v-if="view.isLoading.value" />
@@ -66,6 +65,5 @@ const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
         <span v-for="n in notesOf(grantOf(s.id))" :key="n" class="text-xs text-warn" data-grant-note>{{ n }}</span>
       </div>
     </div>
-    <ServerAuditSection :project-id="projectId" :servers="view.data.value?.servers.map((x) => x.server) ?? []" />
   </div>
 </template>

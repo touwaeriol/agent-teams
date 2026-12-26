@@ -3,9 +3,12 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
 
 	"gorm.io/gorm"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -20,7 +23,7 @@ type NewDeliverable struct {
 	PublishedBy string
 }
 
-// InsertDeliverable stores a deliverable.
+// InsertDeliverable stores a deliverable. The caller saves its files, then calls DeliverablePublished.
 func InsertDeliverable(ctx context.Context, tx *Tx, n NewDeliverable) (Deliverable, error) {
 	if n.Detail == nil {
 		n.Detail = map[string]any{}
@@ -79,7 +82,7 @@ func Deliverables(ctx context.Context, q DB, projectID string, f DeliverableFilt
 	return find[Deliverable](g.Order("d.id DESC").Limit(f.Limit))
 }
 
-// UpdateDeliverable changes title/detail.
+// UpdateDeliverable changes title/detail; for a new version the caller goes on as after InsertDeliverable.
 func UpdateDeliverable(ctx context.Context, tx *Tx, id string, title *string, detail map[string]any) (Deliverable, error) {
 	var raw []byte
 	if detail != nil {
@@ -87,6 +90,75 @@ func UpdateDeliverable(ctx context.Context, tx *Tx, id string, title *string, de
 	}
 	return rawOne[Deliverable](ctx, tx, `UPDATE at_deliverables AS d SET title = COALESCE($2, d.title),
 		detail = COALESCE($3::jsonb, d.detail), updated_at = now() WHERE d.id = $1 RETURNING `+deliverableCols, id, title, raw)
+}
+
+// DeliverablePublished records a stored deliverable or new version in the feed and tells the pages.
+// It locks the thread and the project, so the files are written before it.
+func DeliverablePublished(ctx context.Context, tx *Tx, d Deliverable) error {
+	if d.ThreadID != nil {
+		if err := LockThreads(ctx, tx, "id = ?", *d.ThreadID); err != nil {
+			return err
+		}
+	}
+	if err := recordDeliverableFeed(ctx, tx, d); err != nil {
+		return err
+	}
+	return tx.EmitDeliverable(ctx, d)
+}
+
+func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable) error {
+	hosted, _ := d.Detail["hosted"].(bool)
+	render, _ := d.Detail["render"].(string)
+	if hosted && render == "image" {
+		return nil
+	}
+	ver := deliverableVersion(d.Detail)
+	var p struct{ UserID, Kind string }
+	if err := store.Raw(ctx, tx, `SELECT user_id, kind FROM at_projects WHERE id = $1`, d.ProjectID).Scan(&p).Error; err != nil || p.UserID == "" || p.Kind == store.KindSession {
+		return err
+	}
+	no, err := threadNoOf(ctx, tx, d.ThreadID)
+	if err != nil {
+		return err
+	}
+	title := msg.T("发布交付物「{title}」", "title", d.Title)
+	if ver > 1 {
+		title = msg.T("「{title}」发布了第 {n} 版", "title", d.Title, "n", ver)
+	}
+	if no != nil {
+		title = msg.T("#{no} {what}", "no", *no, "what", title)
+	}
+	url := fmt.Sprintf("/projects/%s/deliverables/%s", d.ProjectID, d.ID)
+	if !hosted && d.Kind != "design" {
+		url = fmt.Sprintf("/projects/%s/deliverables", d.ProjectID)
+		if no != nil {
+			url = ProjectPath(d.ProjectID, false, no)
+		}
+	}
+	return AddFeed(ctx, tx, NewFeed{UserID: p.UserID, ProjectID: &d.ProjectID, ThreadID: d.ThreadID, Kind: FeedDeliverable,
+		Words: titled(title), Detail: d.Kind, URL: url, Data: map[string]any{"deliverable_id": d.ID, "version": ver}})
+}
+
+func deliverableVersion(detail map[string]any) int {
+	switch v := detail["version"].(type) {
+	case int:
+		if v > 0 {
+			return v
+		}
+	case float64:
+		if v >= 1 {
+			return int(v)
+		}
+	case json.Number:
+		if n, err := strconv.Atoi(v.String()); err == nil && n > 0 {
+			return n
+		}
+	case string:
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 1
 }
 
 // DeleteDeliverable removes a deliverable.

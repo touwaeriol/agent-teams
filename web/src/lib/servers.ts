@@ -1,4 +1,4 @@
-// Remote servers (api.md §3.9.1, 讨论串 #38): the form rules of the 服务器 settings page, test
+// Remote servers (api.md §3.9.1, 任务 #38): the form rules of the 服务器 settings page, test
 // connection results and the access log, as plain functions (tested in servers.test.ts).
 // A 服务器 is a remote machine employees reach over SSH through the console; a 节点 is a machine
 // that runs agents. The credential is write-only: the page never has it after saving.

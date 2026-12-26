@@ -42,6 +42,8 @@ type Paths struct {
 func PathsOf(e core.Employee, t *core.Thread) Paths {
 	root := path.Join("projects", e.ProjectID)
 	switch {
+	case e.Observer():
+		return Paths{Cwd: observerDir(e.ProjectID)}
 	case e.Tier == "coordinator" || t == nil:
 		return Paths{Cwd: path.Join(root, "coordinator")}
 	case e.Tier == "lead":
@@ -118,7 +120,7 @@ func platformTools(e core.Employee) ([]protocol.PlatformToolSpec, error) {
 	tools, err := protocol.PlatformTools(protocol.Tier(e.Tier), flags...)
 	only := map[bool][]string{true: soloTools}[e.Spec.Solo]
 	if e.IsRun() {
-		only = RunTools
+		only = RunToolsOf(e)
 	}
 	if err != nil || only == nil {
 		return tools, err
@@ -290,7 +292,7 @@ func claudeOptions(in sessionInput) protocol.ClaudeSessionOptions {
 	e := in.emp
 	system := in.system
 	c := protocol.ClaudeSessionOptions{Model: core.Model(e, in.project), SystemAppend: &system, SettingSources: []string{},
-		AllowedTools: []string{"mcp__platform__*"}}
+		AllowedTools: []string{platformTool + "*"}}
 	if eff := effort(e, in.project); eff != "" {
 		c.Effort = &eff
 	}
@@ -465,7 +467,7 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 		if memoryFiles && slices.Contains(memoryFileTools, t) {
 			continue
 		}
-		if platformOnly(e) && !strings.HasPrefix(t, "mcp__platform__") && !slices.Contains(chatTools, t) && !roleTool(e, t) {
+		if platformOnly(e) && !strings.HasPrefix(t, platformTool) && !slices.Contains(chatTools, t) && !roleTool(e, t) {
 			return false, t
 		}
 		if readOnly(e) && slices.Contains(writeTools, t) {

@@ -31,18 +31,18 @@ import (
 // Errors for tools and REST.
 var (
 	ErrNoRepo          = ghops.ErrNoRepo
-	ErrPRExists        = msg.Err("这个讨论串已经开过 PR 了")
-	ErrNothingToPR     = msg.Err("讨论串还没有把改动合并进任何仓库的讨论串分支")
-	ErrStandaloneNoPR  = msg.Err("改动所在的是独立 Git 仓库，没有 PR：改动已经在讨论串分支上，直接调用 finish(summary) 结束讨论串")
+	ErrPRExists        = msg.Err("这个任务已经开过 PR 了")
+	ErrNothingToPR     = msg.Err("任务还没有把改动合并进任何仓库的任务分支")
+	ErrStandaloneNoPR  = msg.Err("改动所在的是独立 Git 仓库，没有 PR：改动已经在任务分支上，直接调用 finish(summary) 结束任务")
 	ErrBaseNeedsRepo   = msg.Err("项目有多个仓库要开 PR，指定 base 时请同时写 repo")
 	ErrBaseUnknown     = errors.New("不知道这个仓库的起点分支：项目设置里还没记录，GitHub 暂时也查不到默认分支，稍后再试或在项目设置里填上")
 	ErrMergeInProgress = msg.Err("合并队列里还有正在合并的条目，等它们处理完再开 PR")
-	ErrPlanOpen        = msg.Err("还有主任务没有完成")
-	ErrNoPR            = msg.Err("这个讨论串还没有 PR")
-	ErrNotInReview     = msg.Err("这个讨论串现在不在等待验收（PR 可能已经合并或关闭，或者讨论串已经回到进行中），请刷新后再看")
+	ErrPlanOpen        = msg.Err("还有步骤没有完成")
+	ErrNoPR            = msg.Err("这个任务还没有 PR")
+	ErrNotInReview     = msg.Err("这个任务现在不在等待验收（PR 可能已经合并或关闭，或者任务已经回到进行中），请刷新后再看")
 	ErrNotPushed       = errors.New("这个仓库没有可合并的改动")
 	ErrBadURL          = msg.Err("交付物链接必须是 http:// 或 https:// 开头的网址")
-	ErrPRKind          = msg.Err("PR 由平台在讨论串上自动跟踪，不是交付物，不能用 kind=pr 发布")
+	ErrPRKind          = msg.Err("PR 由平台在任务上自动跟踪，不是交付物，不能用 kind=pr 发布")
 )
 
 // mergeChannel relays merge queue hints between replicas.
@@ -65,7 +65,7 @@ type Engine struct {
 	PushTimeout time.Duration
 	// Now overrides the clock in tests (nil = time.Now).
 	Now func() time.Time
-	// AcceptTimeout bounds a background merge after accept (merge_policy pr or auto).
+	// AcceptTimeout bounds a background merge after accept (delivered as pr or auto).
 	AcceptTimeout time.Duration
 	// FinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
 	// coordinator is told (DefaultFinishEscalate).
@@ -73,7 +73,7 @@ type Engine struct {
 	// StallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
 	// before it is reminded, and again before the coordinator is told (DefaultStallGrace).
 	StallGrace time.Duration
-	// accepting holds the threads Accept is merging in the background (merge_policy pr or auto).
+	// accepting holds the threads Accept is merging in the background (delivered as pr or auto).
 	accepting sync.Map
 
 	// PushDone runs inside the transaction that recorded a push job's git.result.
@@ -100,11 +100,16 @@ func (e *Engine) now() time.Time {
 
 // reposOf resolves a project's repositories.
 func (e *Engine) reposOf(ctx context.Context, projectID string) (store.Project, []ghops.Repo, error) {
-	p, err := e.orch.Project(ctx, projectID)
+	return e.reposIn(ctx, e.core.Pool, projectID)
+}
+
+// reposIn is reposOf read on q (orchestrator.ProjectIn).
+func (e *Engine) reposIn(ctx context.Context, q core.DB, projectID string) (store.Project, []ghops.Repo, error) {
+	p, err := e.orch.ProjectIn(ctx, q, projectID)
 	if err != nil {
 		return p, nil, err
 	}
-	repos, err := e.gh.ReposOf(ctx, p)
+	repos, err := e.gh.In(q).ReposOf(ctx, p)
 	return p, repos, err
 }
 
@@ -124,7 +129,7 @@ func (e *Engine) repoIn(ctx context.Context, projectID, slug string) (ghops.Repo
 // thread/<no>/<name> (§8.1). The daemon skips a repository without commits beyond the thread
 // branch and the base (unchanged). meta says what to do with the results; it returns the push group.
 func (e *Engine) Push(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread, meta map[string]any) (string, error) {
-	p, repos, err := e.reposOf(ctx, emp.ProjectID)
+	p, repos, err := e.reposIn(ctx, tx, emp.ProjectID)
 	if err != nil {
 		return "", err
 	}
@@ -276,7 +281,7 @@ func prepareError(name string, meta map[string]any, r *protocol.GitResult) msg.T
 	}
 	repo, base := str(meta["repo"]), str(meta["base"])
 	if base == "" {
-		return msg.T("准备 {name} 的工作目录失败：仓库 {repo} 没有配置起点分支，讨论串不知道从哪个分支开始。"+
+		return msg.T("准备 {name} 的工作目录失败：仓库 {repo} 没有配置起点分支，任务不知道从哪个分支开始。"+
 			"请到项目设置的仓库里填上起点分支（例如 develop），再点继续。", "name", name, "repo", repo)
 	}
 	if str(meta["run_id"]) != "" {
@@ -284,7 +289,7 @@ func prepareError(name string, meta map[string]any, r *protocol.GitResult) msg.T
 			"请组长先推送它，或者换一个 base，再重新 spawn_agent。", "name", name, "base", base, "repo", repo)
 	}
 	return msg.T("准备 {name} 的工作目录失败：起点分支 {base} 在仓库 {repo} 里不存在（可能被删除或改名了）。"+
-		"请到项目设置的仓库里把起点分支改成一个存在的分支，再点继续；如果是统筹给这个讨论串指定的分支，请让统筹换一个。",
+		"请到项目设置的仓库里把起点分支改成一个存在的分支，再点继续；如果是统筹给这个任务指定的分支，请让统筹换一个。",
 		"name", name, "base", base, "repo", repo)
 }
 
@@ -354,7 +359,7 @@ func (e *Engine) Publish(ctx context.Context, tx *core.Tx, projectID string, thr
 	if err != nil {
 		return d, err
 	}
-	return d, tx.EmitDeliverable(ctx, d)
+	return d, core.DeliverablePublished(ctx, tx, d)
 }
 
 // IsPRKind reports whether a deliverable kind names a pull request: pull requests are tracked on

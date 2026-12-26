@@ -96,7 +96,7 @@ function targetItems(t: ContextTarget | null | undefined, o: ContextMenuOptions)
       ...(t.url ? [{ label: "复制消息链接", click: () => o.copyText(t.url!) }] : []),
     ];
   }
-  const copyLabel = t.kind === "thread" ? "复制讨论串链接" : "复制链接";
+  const copyLabel = t.kind === "thread" ? "复制任务链接" : "复制链接";
   const winUrl = t.openUrl ?? t.url;
   return [
     ...(o.openInNewWindow ? [{ label: "在新窗口中打开", click: () => o.openInNewWindow!(winUrl) }] : []),

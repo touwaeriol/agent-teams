@@ -6,7 +6,6 @@ import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
 import type { NodeView, ProjectView, ThreadView, UserView } from "@/api/views";
-import { rememberBoard, resetBoardMemory } from "@/components/shell/lastBoard";
 import { lastProject } from "@/components/shell/lastProject";
 import ProjectSidebar from "@/components/shell/ProjectSidebar.vue";
 import { applyProjectOrder, inProjectOrder, sidebarGroups, sidebarThreads, targetProjectId } from "@/components/shell/projects";
@@ -39,7 +38,6 @@ const cleanups: (() => void)[] = [];
 beforeEach(() => {
   localStorage.clear();
   resetRecentMemory();
-  resetBoardMemory();
   lastProject.value = null;
 });
 
@@ -174,7 +172,6 @@ describe("ProjectSidebar component", () => {
   }
 
   it("renders the 5 sections, toggles sessions-only filter, restores boardLink, folds pinned/archived, and renders footer", async () => {
-    rememberBoard("u1", "/projects/p2/threads/9");
     rememberVisit("u1", "/projects/p1/threads/12");
     const { w } = await mountSidebar({
       cachedThreads: { p1: [thread(12, { title: "员工通信与审批", status: "review" })] },
@@ -199,18 +196,18 @@ describe("ProjectSidebar component", () => {
     expect(sessionToggle.attributes("aria-pressed")).toBe("true");
     expect(sessionToggle.classes()).toContain("font-medium");
     expect(w.emitted("navigate")).toBeUndefined();
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(false);
     expect(w.findAll("a").some((a) => a.attributes("href") === "/sessions/s1")).toBe(true);
     expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(false);
 
     // Clicking 普通会话 again restores all groups and recent threads
     await sessionToggle.trigger("click");
     expect(sessionToggle.attributes("aria-pressed")).toBe("false");
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(true);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(true);
 
-    // 3. Three groups + useBoardLink on p2 + archived folded
+    // 3. Three groups, a project linking its home + archived folded
     const p2Link = w.findAll("a").find((a) => a.text().includes("sup2api"))!;
-    expect(p2Link.attributes("href")).toBe("/projects/p2/threads/9");
+    expect(p2Link.attributes("href")).toBe("/projects/p2/overview");
 
     expect(w.text()).not.toContain("old-proj");
     await w.findAll("button").find((b) => b.text().includes("已归档"))!.trigger("click");
@@ -220,7 +217,7 @@ describe("ProjectSidebar component", () => {
     const pinBtn = w.findAll("button").find((b) => b.text() === "已置顶")!;
     await pinBtn.trigger("click");
     expect(localStorage.getItem("at:pinned-projects-folded:u1")).toBe("1");
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(false);
 
     // 4. Recent threads with ThreadMark
     const rec = w.get("[data-testid=sidebar-recent-threads]");
@@ -277,14 +274,14 @@ describe("ProjectSidebar component", () => {
     const { w } = await mountSidebar({
       me: ME,
       cachedThreads: {
-        p1: [thread(12, { title: "Alice 的讨论串" })],
-        p2: [thread(3, { title: "Bob 的讨论串", project_id: "p2" })],
+        p1: [thread(12, { title: "Alice 的任务" })],
+        p2: [thread(3, { title: "Bob 的任务", project_id: "p2" })],
       },
     });
 
     // u1 starts with pinned folded and Alice's recent thread
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
-    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#12 Alice 的讨论串");
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(false);
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#12 Alice 的任务");
 
     const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
     await sessionToggle.trigger("click");
@@ -294,8 +291,8 @@ describe("ProjectSidebar component", () => {
     await w.setProps({ me: ME2 });
     await nextTick();
     expect(sessionToggle.attributes("aria-pressed")).toBe("false");
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(true);
-    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#3 Bob 的讨论串");
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(true);
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#3 Bob 的任务");
     expect(w.get("[data-testid=sidebar-recent-threads]").text()).not.toContain("#12");
   });
 

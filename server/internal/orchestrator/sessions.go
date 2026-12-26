@@ -69,6 +69,9 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 	if !tg.wake {
 		return m, nil // an ended thread's employee or a member without a thread: the message is only kept
 	}
+	if d.Text, err = o.withMilestones(ctx, tx, e, tg.conv, msgID, d.Text); err != nil {
+		return m, err
+	}
 	o.wake(tx, e.ID)
 	sess, err := core.LiveSession(ctx, tx, e.ID)
 	switch {
@@ -84,10 +87,69 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 		return m, err
 	case err != nil:
 		return m, err
-	case sess.State == "crashed":
+	}
+	stale, err := o.lacksTools(ctx, tx, e, sess)
+	if err != nil {
+		return m, err
+	}
+	if stale || sess.State == "crashed" {
 		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
 	}
 	return m, o.send(ctx, tx, sess, e.ProjectID, msgID, d)
+}
+
+// lacksTools reports whether an idle session was opened before a platform upgrade added a tool its
+// employee has now: the node keeps the tools of session.open, so only a reopen brings the new one.
+func (o *Orchestrator) lacksTools(ctx context.Context, tx *core.Tx, e core.Employee, s core.AgentSession) (bool, error) {
+	if s.InTurn || s.BackgroundTasks > 0 || (s.State != "active" && s.State != "parked") {
+		return false, nil
+	}
+	missing, err := missingTools(e, openedTools(s))
+	if err != nil || len(missing) == 0 {
+		return false, err
+	}
+	queued, err := o.inFlight(ctx, tx, s, nil)
+	return len(queued) == 0, err // a message on its way starts a turn: the next idle delivery reopens
+}
+
+// openedTools are the platform tools s was opened with. What was sent counts, not what the runtime
+// reports: a reopen always sends every tool, so a runtime that leaves one out is not reopened again.
+// Only a session from before that was kept goes by its report (nil when it names none).
+func openedTools(s core.AgentSession) []string {
+	if s.Controls.Tools != nil {
+		return s.Controls.Tools
+	}
+	var init protocol.SessionInit
+	if json.Unmarshal(s.Init, &init) != nil {
+		return nil
+	}
+	return reportedTools(init.Tools)
+}
+
+// reportedTools are the platform tools among those a runtime reports, by their platform names.
+func reportedTools(tools []string) []string {
+	var out []string
+	for _, t := range tools {
+		if name, ok := strings.CutPrefix(t, platformTool); ok {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// missingTools are the employee's platform tools that have lacks (none when have is empty: unknown).
+func missingTools(e core.Employee, have []string) ([]string, error) {
+	if len(have) == 0 {
+		return nil, nil
+	}
+	tools, err := platformTools(e)
+	var out []string
+	for _, t := range tools {
+		if !slices.Contains(have, t.Name) {
+			out = append(out, t.Name)
+		}
+	}
+	return out, err
 }
 
 // target is where a delivery goes.
@@ -161,7 +223,7 @@ var resumableClose = []string{"thread_done", "employee_removed", "node_closed", 
 
 // reopenedPrefix starts the first message of a session that resumes after its thread ended
 // (the user reopened it, or unarchived and resumed it): the employee goes on from where it was.
-const reopenedPrefix = "[平台] 讨论串已重新打开，接着之前的对话继续。\n\n"
+const reopenedPrefix = "[平台] 任务已重新打开，接着之前的对话继续。\n\n"
 
 // continuation decides how a new session for e starts: resuming the previous session's
 // conversation, with the recap prefixed when that session was lost with its node, or fresh.
@@ -207,6 +269,9 @@ func (o *Orchestrator) NodeRemoved(ctx context.Context, tx *core.Tx, nodeID stri
 // recordDelivery stores the delivery in conv (its record, else a note addressed to the employee)
 // with the msg_id, and emits it on conv's thread.
 func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery, conv, msgID string) (core.Message, error) {
+	if e.Observer() {
+		return core.Message{}, nil // no conversation to keep it in
+	}
 	rec := d.Record
 	if rec == nil {
 		meta := map[string]any{"to": e.Name}
@@ -505,6 +570,9 @@ func (o *Orchestrator) placeEmployee(ctx context.Context, tx *core.Tx, e core.Em
 // queueOpen enqueues git.prepare (when the employee works in the repository) and session.open.
 func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEnv, node store.Node, sess core.AgentSession,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef, imp *protocol.SessionImport) error {
+	if env.emp.Observer() {
+		first, resume = observerStart(*env.emp.Run), nil
+	}
 	if err := turnStarts(ctx, tx, env.emp, sess.ID, first); err != nil {
 		return err
 	}
@@ -516,7 +584,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err != nil {
 		return err
 	}
-	system, err := o.systemAppend(ctx, tx, env.emp, env.thread, env.project)
+	system, err := o.systemPrompt(ctx, tx, env)
 	if err != nil {
 		return err
 	}
@@ -557,7 +625,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if open.SshServers, err = sshgw.SessionServers(ctx, o.store, tx, node.ID, sess.ID); err != nil {
 		return err
 	}
-	if o.SharedFolder != nil {
+	if o.SharedFolder != nil && !env.emp.Observer() { // a platform-only session may write the memory files in it
 		if open.Fs, err = o.SharedFolder(ctx, tx, env.project.UserID, node.ID, env.project.ID); err != nil {
 			return err
 		}

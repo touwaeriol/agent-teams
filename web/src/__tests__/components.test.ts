@@ -20,10 +20,11 @@ import Markdown from "@/components/Markdown.vue";
 import { resetDraftMemory, useDraft } from "@/lib/persist";
 import { attachmentsField } from "@/lib/images";
 import { toast } from "@/lib/toast";
+import { threadLook } from "@/lib/present";
 import { threadMark } from "@/lib/threadList";
-import { cardLook } from "@/pages/overview/logic";
 import type { ThreadView } from "@/api/views";
 import { question, thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 function plugins() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -275,7 +276,7 @@ describe("ThreadList", () => {
     expect(w.text()).toContain("#1 部署");
     expect(w.text()).not.toContain("#2 T2");
     await w.setProps({ filter: { q: "没有", groups: [], withDeliverable: false } });
-    expect(w.text()).toContain("没有符合条件的讨论串");
+    expect(w.text()).toContain("没有符合条件的任务");
   });
   it("rich rows (进行中) tag the plan and the deliverables; compact rows (已暂停) are one line with the last activity", () => {
     const d = { id: "d1", project_id: "p1", thread_no: 1, kind: "doc", title: "说明", url: "https://x.dev/a", detail: {}, published_by: "dev", created_at: "", updated_at: "" };
@@ -302,7 +303,12 @@ describe("ThreadList", () => {
     expect(compact.get("time").text()).toBe("51分钟");
   });
   it("running, lead idle, nothing running (#132): list row, header mark, bottom line and card agree on 等组长收尾 in 进行中", () => {
-    const t20 = thread(20, { ...idle, counts: { ...thread(20).counts, tasks_total: 2, tasks_done: 2, tasks_open: 0 }, lead_last: { text: "改好了，你看看", at: "" } });
+    const t20 = thread(20, {
+      ...idle,
+      phase: serverPhase("idle after lead spoke"),
+      counts: { ...thread(20).counts, tasks_total: 2, tasks_done: 2, tasks_open: 0 },
+      lead_last: { text: "改好了，你看看", at: "" },
+    });
     const list = mountWith(ThreadList, { threads: [t20] });
     expect(list.findAll("section[data-group] > button").map((b) => b.text())).toEqual(["进行中 · 1"]);
     const row = list.get("[data-group=active] [data-row]");
@@ -314,10 +320,10 @@ describe("ThreadList", () => {
     expect(bottom.text()).toBe("组长这一轮做完了，等它收尾");
     expect(mountWith(TypingLine, { thread: t20, session: true }).text()).toBe("员工这一轮做完了，等它收尾");
     expect(bottom.find(".at-spin").exists()).toBe(false);
-    expect(cardLook(t20).label).toBe("等组长收尾");
+    expect(threadLook(t20).label).toBe("等组长收尾");
   });
   it("says what to do when there are none", () => {
-    expect(mountWith(ThreadList, { threads: [] }).text()).toContain("还没有讨论串");
+    expect(mountWith(ThreadList, { threads: [] }).text()).toContain("还没有任务");
   });
 });
 

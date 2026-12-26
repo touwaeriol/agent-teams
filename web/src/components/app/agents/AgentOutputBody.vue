@@ -200,7 +200,7 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
             class="inline-flex h-7 items-center gap-0.5 rounded-md border bg-panel px-2 text-xs hover:bg-raised"
             @click="emit('close')"
           >
-            {{ $t("去讨论串 #{no}", { no: resolvedThreadNo }) }} <ArrowUpRight class="size-3.5" />
+            {{ $t("去任务 #{no}", { no: resolvedThreadNo }) }} <ArrowUpRight class="size-3.5" />
           </RouterLink>
           <button
             v-if="runActive(run)"
@@ -283,7 +283,7 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
                 <span v-if="filesQuery.data.value?.base">{{ $t("基准分支") }}：<code class="font-mono text-foreground">{{ filesQuery.data.value.base }}</code></span>
                 <span>
                   {{ $t("合并状态") }}：
-                  <strong v-if="run.merged" class="text-[#2E7D4F] dark:text-[#5FD08A]">{{ $t("已合并入讨论串分支") }}</strong>
+                  <strong v-if="run.merged" class="text-[#2E7D4F] dark:text-[#5FD08A]">{{ $t("已合并入任务分支") }}</strong>
                   <span v-else>{{ $t("未合并") }}</span>
                 </span>
               </div>
@@ -424,8 +424,8 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs text-muted-foreground">{{ $t("岗位「{role}」的历史子代理记录", { role: run.def_name }) }}</span>
           <div v-if="pid" class="flex flex-wrap gap-1.5">
-            <select v-model="histThread" :aria-label="$t('按讨论串筛选')" class="h-7 rounded-md border border-input bg-panel px-2 text-xs">
-              <option value="all">{{ $t("全部讨论串") }}</option>
+            <select v-model="histThread" :aria-label="$t('按任务筛选')" class="h-7 rounded-md border border-input bg-panel px-2 text-xs">
+              <option value="all">{{ $t("全部任务") }}</option>
               <option v-for="th in projectThreads.data.value ?? []" :key="th.id" :value="String(th.no)">#{{ th.no }}</option>
             </select>
             <select v-model="histStatus" :aria-label="$t('按状态筛选')" class="h-7 rounded-md border border-input bg-panel px-2 text-xs">

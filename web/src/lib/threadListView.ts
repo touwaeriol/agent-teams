@@ -1,5 +1,5 @@
 // The panel list's search and filters, per project, kept while a thread is open so the thread
-// header's 上一个 / 下一个讨论串 walk the list the user was looking at.
+// header's 上一个 / 下一个任务 walk the list the user was looking at.
 import { reactive } from "vue";
 import type { ListFilter, ListGroupId } from "./threadList";
 

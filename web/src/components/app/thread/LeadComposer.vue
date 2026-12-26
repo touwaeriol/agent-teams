@@ -48,7 +48,7 @@ const onSend = useSendMessage(() => props.thread.id, {
       v-if="!archived"
       :id="`lead-${thread.id}`"
       :label="$t('发给{who}', { who })"
-      :placeholder="session ? $t('回复员工；/ 命令和技能，{at} 引用文件', { at: '@' }) : $t('回复组长 {name}；/ 命令和技能，{at} 引用文件', { name: lead?.name ?? '', at: '@' })"
+      :placeholder="session ? $t('回复员工；/ 命令和技能，{at} 引用文件', { at: '@' }) : lead?.name ? $t('回复组长 {name}；/ 命令和技能，{at} 引用文件', { name: lead.name, at: '@' }) : $t('回复组长；/ 命令和技能，{at} 引用文件', { at: '@' })"
       :attachments="attachments"
       :on-send="onSend"
       :draft-key="draft"

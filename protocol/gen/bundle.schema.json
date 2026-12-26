@@ -5947,6 +5947,14 @@
         "parent_no": {
           "description": "The parent thread of a subthread.",
           "$ref": "#/$defs/ThreadNo"
+        },
+        "goal": {
+          "description": "What the thread is for, in one sentence (absent: the title says it).",
+          "type": "string"
+        },
+        "milestone": {
+          "description": "Title of the milestone it belongs to (absent: none).",
+          "type": "string"
         }
       }
     },
@@ -6597,6 +6605,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "goal": {
+          "description": "What the thread is for, in one sentence the user reads on its card (the result, not the steps); default: the title.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "milestone": {
+          "description": "The project milestone it belongs to: an id (ms_…) or exact title from update_milestones; omit for small work that belongs to none.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -7605,6 +7625,106 @@
         }
       }
     },
+    "MilestoneInput": {
+      "title": "MilestoneInput",
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "An existing milestone (ms_…), needed to rename it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "done_when": {
+          "description": "What makes it done, in one sentence the user can check; omit to keep it.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "$ref": "#/$defs/PlanStepStatus"
+        },
+        "threads": {
+          "description": "Numbers of the threads that belong to it, all of them; omit to leave them as they are.",
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/ThreadNo"
+          }
+        }
+      },
+      "description": "A milestone; status omitted keeps it (todo for a new one)."
+    },
+    "MilestoneState": {
+      "title": "MilestoneState",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/PlanStepStatus"
+        }
+      }
+    },
+    "UpdateMilestonesResult": {
+      "title": "UpdateMilestonesResult",
+      "type": "object",
+      "required": [
+        "draft",
+        "milestones"
+      ],
+      "properties": {
+        "draft": {
+          "description": "They wait for the user's confirmation.",
+          "type": "boolean"
+        },
+        "milestones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MilestoneState"
+          }
+        }
+      }
+    },
+    "UpdateMilestonesInput": {
+      "title": "UpdateMilestonesInput",
+      "description": "Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page, or in the chat (confirmed). When the user changed them since you last saw them, the call changes nothing and returns the current list: call again from that. Mark one done only when what done_when says holds: threads ending does not do it by itself.",
+      "type": "object",
+      "required": [
+        "milestones"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "milestones": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/MilestoneInput"
+          }
+        },
+        "confirmed": {
+          "description": "The user agreed to the milestones in the chat, or told you to just start: the draft counts as confirmed. Never set it on your own judgement. It cannot be taken back; omit it otherwise.",
+          "type": "boolean"
+        }
+      }
+    },
     "UpdatePlanInput": {
       "title": "UpdatePlanInput",
       "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
@@ -7618,6 +7738,16 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/PlanStep"
+          }
+        },
+        "flows": {
+          "description": "The workflows (the names in \"## Workflows\") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser (only the user can). Omit to leave them as they are.",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
           }
         }
       }

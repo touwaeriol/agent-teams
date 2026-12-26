@@ -3,10 +3,11 @@
 import { statusBubble } from "@/lib/bubble";
 import { $t } from "@/i18n";
 import type { EmployeeBrief, QuestionView, TaskStatus, TaskView, ThreadView } from "@/api/views";
-import { awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput } from "./phase";
+import { ACCEPTANCE_LABEL, awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput, type ReviewInput } from "./phase";
 import { RUNTIME_SPECS } from "./runtimes";
+import { personName, personPrefix, speakerLabel } from "@/lib/people";
 
-export { awaitsAcceptance, pauseLine } from "./phase";
+export { ACCEPTANCE_LABEL, awaitsAcceptance, pauseLine } from "./phase";
 
 export const INK = {
   text: "#1F1E1C",
@@ -15,7 +16,7 @@ export const INK = {
   line: "#E7E5E0",
   wait: "#C2570C",
   doing: "#2F6FDB",
-  review: "#7A4FD1",
+  review: "hsl(var(--review))",
   done: "#2E7D4F",
   gray: "#8A877F",
   idle: "#B7B3AA",
@@ -68,14 +69,18 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
  * one the panel list and the open thread use (an open card or approval, a fired reminder, or a
  * down lead make it 等你处理).
  */
-export const threadKind = (t: PhaseInput): ThreadKind => KIND_OF[threadPhase(t).id];
+export function threadKind(t: PhaseInput): ThreadKind {
+  const p = threadPhase(t);
+  const kind = KIND_OF[p.id];
+  return kind === "wait" && p.group !== "waiting" ? "doing" : kind;
+}
 
 export const THREAD_LOOK: Record<ThreadKind, Look> = {
   wait: { tone: INK.wait, label: $t("等你处理") },
   doing: { tone: INK.doing, label: $t("进行中"), spin: true },
   idle: { tone: INK.gray, label: $t("等组长收尾") },
   queued: { tone: INK.gray, label: $t("排队中") },
-  review: { tone: INK.review, label: $t("待验收") },
+  review: { tone: INK.review, label: ACCEPTANCE_LABEL },
   paused: { tone: INK.gray, label: $t("已暂停") },
   done: { tone: INK.done, label: $t("已完成") },
   failed: { tone: INK.bad, label: $t("失败") },
@@ -94,8 +99,7 @@ export function markTone(t: PhaseInput): string {
 }
 
 /** The acceptance card shows while the thread waits on the user's acceptance (pr_state accepting keeps it). */
-export const showReviewCard = (t: Pick<ThreadView, "status" | "merge_policy" | "merge_error" | "pr_state">): boolean =>
-  awaitsAcceptance(t) || (t.status === "review" && t.pr_state === "accepting");
+export const showReviewCard = (t: ReviewInput & Pick<ThreadView, "pr_state">): boolean => awaitsAcceptance(t) || (t.status === "review" && t.pr_state === "accepting");
 
 /** One line under a thread title: what is waiting, else the PR, else what the lead said last. */
 export function threadLine(t: ThreadView, open?: QuestionView): string {
@@ -110,16 +114,20 @@ export function threadLine(t: ThreadView, open?: QuestionView): string {
 }
 
 export function questionLine(q: QuestionView): string {
-  if (q.kind === "approval") return $t("{asker} 请求执行 {q}", { asker: q.asker, q: approvalCommand(q) });
-  return $t("{n}问：{text}", { n: q.asker.startsWith("lead") ? $t("组长") : q.asker, text: q.text });
+  if (q.kind === "approval") return $t("{who}请求执行 {q}", { who: personPrefix(personName(q.asker)), q: approvalCommand(q) });
+  return $t("{n}问：{text}", { n: speakerLabel(q.asker), text: q.text });
 }
 
 /** Why a card reached the user although the lead reviews first (null: it came straight to the user). */
 export function reviewNote(q: Pick<QuestionView, "detail">): string | null {
   const r = q.detail.review;
   if (!r || r.decision !== "ask_user") return null;
-  if (r.by.startsWith("lead:")) return $t("组长 {by} 拿不准：{reason}", { by: r.by.slice(5), reason: r.reason });
-  return $t("组长 {n} 没有及时判断，转给你", { n: q.detail.reviewer ?? "" });
+  if (r.by.startsWith("lead:")) {
+    const by = r.by.slice(5).trim();
+    return by ? $t("组长 {by} 拿不准：{reason}", { by, reason: r.reason }) : $t("组长拿不准：{reason}", { reason: r.reason });
+  }
+  const reviewer = (q.detail.reviewer ?? "").trim();
+  return reviewer ? $t("组长 {n} 没有及时判断，转给你", { n: reviewer }) : $t("组长没有及时判断，转给你");
 }
 
 /** The status in the head of a user's approval card: handed over by the lead, or plain. */
@@ -155,10 +163,6 @@ export function leadOf(t: Pick<ThreadView, "members">): EmployeeBrief | undefine
   return t.members.find((m) => m.tier === "lead");
 }
 
-export function teamText(t: Pick<ThreadView, "members">): string {
-  return t.members.filter((m) => m.tier === "member").map((m) => m.name).join("、") || "—";
-}
-
 const TASK_LOOK: Record<TaskStatus, Look> = {
   pending: { tone: INK.gray, label: $t("待领取") },
   claimed: { tone: INK.doing, label: $t("已领取"), spin: true },
@@ -183,8 +187,6 @@ const STATE_TEXT: Record<string, string> = {
   reading: $t("看代码"),
   running: $t("跑命令"),
   thinking: $t("思考中"),
-  walking_to_board: $t("去任务板"),
-  claiming: $t("领任务"),
   returning: $t("回工位"),
   raising_hand: $t("等你处理"),
   idle: $t("空闲"),
@@ -207,7 +209,7 @@ export function memberTone(m: Pick<EmployeeBrief, "status" | "node"> & { busy_el
 /** “在 #12 忙” for a shared member working in another thread ("" otherwise). */
 export function busyElsewhereText(m: Pick<EmployeeBrief, "busy_elsewhere" | "thread_no">): string {
   if (!m.busy_elsewhere) return "";
-  return m.thread_no ? $t("在 #{thread_no} 忙", { thread_no: m.thread_no }) : $t("在别的讨论串忙");
+  return m.thread_no ? $t("在 #{thread_no} 忙", { thread_no: m.thread_no }) : $t("在别的任务忙");
 }
 
 export function memberDoing(m: Pick<EmployeeBrief, "status">): string {
@@ -278,12 +280,12 @@ export function checkLook(c: { status: string; conclusion: string | null }): Loo
 
 /** The final PR row of the delivery tab (several PRs: one per changed repository). */
 export function prLook(t: Pick<ThreadView, "pr_number" | "pr_state" | "status" | "repos"> & { pr_url?: string | null }): Look {
-  if (!t.pr_number) return { tone: INK.gray, label: $t("全部主要任务完成后开（每个有改动的仓库一个）") };
+  if (!t.pr_number) return { tone: INK.gray, label: $t("全部步骤完成后开（每个有改动的仓库一个）") };
   const n = threadPRs({ ...t, pr_url: t.pr_url ?? null }).length;
   const what = n > 1 ? $t("{n} 个 PR", { n }) : `PR #${t.pr_number}`;
   if (t.pr_state === "merged" || t.status === "done") return { tone: INK.done, label: $t("{what} 已合并", { what }) };
   if (t.pr_state === "closed") return { tone: INK.bad, label: $t("{what} 有已关闭的", { what }) };
-  return { tone: INK.review, label: $t("{what} 等验收", { what }) };
+  return { tone: INK.review, label: `${what} ${ACCEPTANCE_LABEL}` };
 }
 
 /** One repository's PR row: its own state, not the thread's summary. */
@@ -291,7 +293,7 @@ export function onePRLook(p: Pick<ThreadPR, "state">): Look {
   if (p.state === "merged") return { tone: INK.done, label: $t("已合并") };
   if (p.state === "closed") return { tone: INK.bad, label: $t("已关闭") };
   if (p.state === "accepting") return { tone: INK.doing, label: $t("合并中") };
-  return { tone: INK.review, label: $t("等验收") };
+  return { tone: INK.review, label: ACCEPTANCE_LABEL };
 }
 
 export interface ThreadPR {
@@ -315,7 +317,7 @@ export function threadBases(t: Pick<ThreadView, "base_branch" | "repos">): strin
   return bases.length > 0 ? bases.join("、") : t.base_branch;
 }
 
-/** A finished thread's PRs: merged, or (merge_policy pr) still open for a person to merge on GitHub. */
+/** A finished thread's PRs: merged, or (delivered as pr) still open for a person to merge on GitHub. */
 function mergedLine(t: ThreadView): string {
   const prs = threadPRs(t);
   if (t.pr_state === "open") return prs.length > 1 ? $t("{prsCount} 个 PR 已提交，等合并", { prsCount: prs.length }) : $t("PR #{pr_number} 已提交，等合并", { pr_number: t.pr_number });

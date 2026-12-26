@@ -36,7 +36,7 @@ export function sessionTip(p: ProjectView): string {
 export function threadTip(t: ThreadView, status: string, lastAt: string, line?: string): string {
   return lines([
     `#${t.no} ${t.title}`,
-    $t("标题来源：{source}", { source: $t("开讨论串时写入") }),
+    $t("标题来源：{source}", { source: $t("开任务时写入") }),
     $t("状态：{status}", { status }),
     $t("创建：{at}", { at: formatDateTime(t.created_at) }),
     $t("最后更新：{at}", { at: formatDateTime(lastAt) }),

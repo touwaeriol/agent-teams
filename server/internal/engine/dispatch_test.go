@@ -105,7 +105,7 @@ func TestDispatchSource(t *testing.T) {
 	out = openThread(t, coord, map[string]any{"title": "登录按钮", "brief": "修复登录按钮的样式"})
 	_, open = expectOpen(t, tm.w, tm.n, "lead-3")
 	first := open.FirstMessage
-	for _, want := range []string{"[Thread #3 · 登录按钮]", "修复登录按钮的样式", "触发这个讨论串的用户原话", "按截图修登录按钮", "tell_user"} {
+	for _, want := range []string{"[Thread #3 · 登录按钮]", "修复登录按钮的样式", "触发这个任务的用户原话", "按截图修登录按钮", "tell_user"} {
 		if first == nil || !strings.Contains(first.Text, want) {
 			t.Fatalf("brief lacks %q: %+v", want, first)
 		}
@@ -252,7 +252,7 @@ func TestDispatchSourceTextAttachment(t *testing.T) {
 		openThread(t, coord, map[string]any{"title": fmt.Sprintf("改按钮%d", i), "brief": "按需求改按钮", "message_id": m.ID})
 		_, open := expectOpen(t, tm.w, tm.n, fmt.Sprintf("lead-%d", i+2))
 		first := open.FirstMessage
-		for _, want := range []string{"触发这个讨论串的用户原话", "[附件：需求.md]", "按钮改成蓝色"} {
+		for _, want := range []string{"触发这个任务的用户原话", "[附件：需求.md]", "按钮改成蓝色"} {
 			if first == nil || !strings.Contains(first.Text, want) {
 				t.Fatalf("brief %d lacks %q: %+v", i, want, first)
 			}

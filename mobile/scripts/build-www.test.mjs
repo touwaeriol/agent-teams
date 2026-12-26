@@ -34,9 +34,15 @@ test("withAppViewport locks the app at scale 1 so a focused input never zooms th
   assert.throws(() => withAppViewport("<head></head>"));
 });
 
-test("buildInfo records the version, the edition and its privacy policy page", () => {
-  assert.equal(buildInfo("0.2.0", edition("global")), 'window.AgentTeamsBuild = {"version":"0.2.0","edition":"global","privacyPage":"privacy.html"};\n');
-  assert.equal(buildInfo("0.2.0", edition("cn")), 'window.AgentTeamsBuild = {"version":"0.2.0","edition":"cn","privacyPage":"privacy-cn.html"};\n');
+test("buildInfo records the version, the edition, its Bundle ID and privacy policy page", () => {
+  assert.equal(
+    buildInfo("0.2.0", edition("global")),
+    'window.AgentTeamsBuild = {"version":"0.2.0","edition":"global","appId":"ai.prophey.agentteams","privacyPage":"privacy.html"};\n',
+  );
+  assert.equal(
+    buildInfo("0.2.0", edition("cn")),
+    'window.AgentTeamsBuild = {"version":"0.2.0","edition":"cn","appId":"ai.prophey.agentteams.cn","privacyPage":"privacy-cn.html"};\n',
+  );
 });
 
 test("withBackLink gives the bundled privacy policy a way back", () => {
@@ -88,7 +94,10 @@ test("every edition's privacy policy page ships in web/public; build gives the e
     build(pathToFileURL(`${fixture}/`), edition("cn"));
     assert.match(readFileSync(new URL("privacy-cn.html", www), "utf8"), /history\.back\(\)/);
     assert.doesNotMatch(readFileSync(new URL("privacy.html", www), "utf8"), /history\.back\(\)/);
-    assert.match(readFileSync(new URL("build-info.js", www), "utf8"), /"edition":"cn","privacyPage":"privacy-cn.html"/);
+    assert.match(
+      readFileSync(new URL("build-info.js", www), "utf8"),
+      /"edition":"cn","appId":"ai\.prophey\.agentteams\.cn","privacyPage":"privacy-cn\.html"/,
+    );
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

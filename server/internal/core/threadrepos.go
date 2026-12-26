@@ -11,7 +11,7 @@ import (
 )
 
 // ErrBaseFixed means the thread branch already exists in the repository, cut from another base.
-var ErrBaseFixed = msg.Err("这个仓库的讨论串分支已经从另一个基准分支创建了，不能再改基准分支")
+var ErrBaseFixed = msg.Err("这个仓库的任务分支已经从另一个基准分支创建了，不能再改基准分支")
 
 // ThreadRepo is a row of at_thread_repos: one repository of a thread's project as the thread
 // uses it. The row appears when a base is set or the thread branch is created in the repository.
@@ -133,8 +133,14 @@ func threadRepoRow(ctx context.Context, q DB, threadID, repo string) *gorm.DB {
 
 // SetThreadRepoPR records a repository's pull request (state open) and when it was opened.
 func SetThreadRepoPR(ctx context.Context, q DB, threadID, repo string, number int, url string) error {
-	return Changed(threadRepoRow(ctx, q, threadID, repo).Updates(map[string]any{"pr_number": number, "pr_url": url,
-		"pr_state": "open", "pr_opened_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()")}))
+	if err := Changed(threadRepoRow(ctx, q, threadID, repo).Updates(map[string]any{"pr_number": number, "pr_url": url,
+		"pr_state": "open", "pr_opened_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()")})); err != nil {
+		return err
+	}
+	if tx, ok := q.(*Tx); ok {
+		return RecordPROpened(ctx, tx, threadID, repo, number, url)
+	}
+	return nil
 }
 
 // UpdateThreadRepo applies column changes to one repository row of a thread.

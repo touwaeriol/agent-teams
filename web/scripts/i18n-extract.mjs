@@ -38,7 +38,7 @@ for (const f of files) {
 // server/internal/httpapi and in any Go file that imports internal/msg or internal/httpapi. A small Go tokenizer
 // (comments, raw strings, runes) tracks which call or composite literal each string sits in.
 const GO_HELPERS = new Set(["fail", "failf", "failMsg", "invalid", "invalidf", "invalidField", "storeErr", "storeErrMsg", "FieldError", "problem", "prob", "msg.T", "msg.Err", "msg.Wrap", "msg.K", "httpapi.Fail", "httpapi.Failf", "httpapi.Invalid", "httpapi.Invalidf", "httpapi.StoreError"]);
-const HAN = /[\u4e00-\u9fff]/;
+const HAN = /[\u4e00-\u9fff「、；]/; // also a key that only joins values: {list}、{item}
 const serverRoot = path.resolve(import.meta.dirname, "../../server/internal");
 
 function goKeys(source) {

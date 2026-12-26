@@ -13,7 +13,7 @@ const props = defineProps<{ project: ProjectView }>();
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
 const remove = useAction(() => projects.remove(props.project.id), {
-  invalidate: [keys.projects],
+  invalidate: [keys.projects, keys.myWaiting],
   success: $t("项目已删除"),
   onSuccess: () => {
     emit("close");
@@ -23,8 +23,8 @@ const remove = useAction(() => projects.remove(props.project.id), {
 </script>
 
 <template>
-  <Row :title="$t('删除项目')" :desc="$t('删除此项目及其所有讨论串、交付物和记忆。此操作无法撤销。')">
-    <ConfirmAction :title="$t('删除项目「{name}」？', { name: project.name })" :description="$t('会关闭全部会话，连同讨论串记录一起删掉，不能恢复。')" :confirm-label="$t('删除')" size="small" @confirm="remove.mutate()">
+  <Row :title="$t('删除项目')" :desc="$t('删除此项目及其所有任务、交付物和记忆。此操作无法撤销。')">
+    <ConfirmAction :title="$t('删除项目「{name}」？', { name: project.name })" :description="$t('会关闭全部会话，连同任务记录一起删掉，不能恢复。')" :confirm-label="$t('删除')" size="small" @confirm="remove.mutate()">
       <Trash2 /> {{ $t("删除") }}
     </ConfirmAction>
   </Row>

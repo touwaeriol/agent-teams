@@ -1,5 +1,5 @@
-// Pure logic of the ported screens: thread panel / page, its views (任务 / 交付物 / 成员), project
-// home, library, deliverable viewer and office page. Mirrors web/src/__tests__ (threads, logic, design).
+// Pure logic of the ported screens: thread panel / page, its views (任务 / 交付物 / 成员),
+// library, deliverable viewer and office page. Mirrors web/src/__tests__ (threads, logic, design).
 import { describe, expect, it } from "vitest";
 import type { EmployeeBrief, ThreadView } from "@/api/views";
 import { saveView, storedView, typeName } from "@/components/app/deliverables/browser";
@@ -11,10 +11,10 @@ import { formatBytes } from "@/lib/bytes";
 import { deliverableHref } from "@/lib/library";
 import { approvalText, pickedVersion, shortVersionLabel, versionLabel, viewerSubtitle } from "@/pages/design/viewer";
 import { threadPath } from "@/pages/main/logic";
-import { cardLook, filterThreads, prText, reviewText, teamSummary, waitingFrom, waitingText } from "@/pages/overview/logic";
 import { isWorking, queueReason, stateLabel } from "@/lib/live";
 import { memberDoing } from "@/lib/present";
-import { question, thread } from "./fixtures";
+import { thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 function member(name: string, state: string | null, patch: Partial<EmployeeBrief> = {}): EmployeeBrief {
   return {
@@ -34,31 +34,31 @@ describe("thread panel", () => {
   });
   it("shows one quiet line while the thread is going", () => {
     const t = (status: ThreadView["status"], lead: string | null, patch: Partial<ThreadView> = {}) => thread(1, { status, members: [member("lead-1", lead)], ...patch });
-    const open = { counts: { ...thread(1).counts, tasks_open: 2 } };
+    const open = { counts: { ...thread(1).counts, tasks_open: 2 }, phase: serverPhase("tasks", { n: 2 }) };
     expect(typingLine(t("running", "typing"))).toEqual({ text: "组长正在回复…", spin: true });
     // The lead stopped and nothing else is going: awaits wrap-up, no spinner.
-    expect(typingLine(t("running", "idle", { lead_last: { text: "好了", at: "" } }))).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
+    expect(typingLine(t("running", "idle", { lead_last: { text: "好了", at: "" }, phase: serverPhase("idle after lead spoke") }))).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
     // Before the lead's first word it is reading the brief.
-    expect(typingLine(t("running", "idle"))).toEqual({ text: "组长正在阅读任务…", spin: true });
+    expect(typingLine(t("running", "idle", { phase: serverPhase("reading") }))).toEqual({ text: "组长正在阅读任务…", spin: true });
     // Small tasks still open (queued for members, or a member busy in another thread).
-    expect(typingLine(t("running", "idle", open))).toEqual({ text: "等成员处理任务", spin: true });
+    expect(typingLine(t("running", "idle", open))).toEqual({ text: "等成员处理旧任务（2 个未完成）", spin: true });
     expect(typingLine(thread(1, { members: [member("lead-1", "idle"), member("dev-1", "typing")] }))).toEqual({ text: "成员正在干活…", spin: true });
-    expect(typingLine(t("paused", "idle"))).toEqual({ text: "讨论串已暂停", spin: false });
+    expect(typingLine(t("paused", "idle"))).toEqual({ text: "任务已暂停", spin: false });
     expect(typingLine(t("queued", null))).toEqual({ text: "排队中，等节点空出来", spin: true });
     expect(typingLine(t("waiting", "idle"))).toBeNull();
-    expect(typingLine(t("review", "idle", { merge_policy: "pr", pr_number: 7 }))).toEqual({ text: "PR #7 等检查通过", spin: true });
-    expect(typingLine(t("review", "idle", { merge_policy: "auto" }))).toEqual({ text: "检查通过后自动合并", spin: true });
-    expect(typingLine(t("review", "idle", { merge_policy: "manual" }))).toBeNull();
+    expect(typingLine(t("review", "idle", { delivery: { value: "pr", source: "project" }, pr_number: 7 }))).toEqual({ text: "PR #7 等 PR 检查通过（通过后组长收尾，PR 留给人合并）", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "auto", source: "flow" } }))).toEqual({ text: "等 PR 检查通过，通过后平台自动合并", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "manual", source: "flow" } }))).toBeNull();
     expect(typingLine(t("done", null))).toBeNull();
   });
   it("shows the closed bar for resolved and archived threads (a session's done keeps its hint); failed ones reopen with a message", () => {
-    expect(closedBar({ status: "archived" })).toEqual({ kind: "archived", title: "此讨论串已归档", sub: null, step: "unarchive", action: "取消归档" });
-    expect(closedBar({ status: "done" })).toEqual({ kind: "done", title: "此讨论串已解决。", sub: "发送一条消息即可重新打开。", step: "reopen", action: "重新打开" });
+    expect(closedBar({ status: "archived" })).toEqual({ kind: "archived", title: "此任务已归档", sub: null, step: "unarchive", action: "取消归档" });
+    expect(closedBar({ status: "done" })).toEqual({ kind: "done", title: "此任务已解决。", sub: "发送一条消息即可重新打开。", step: "reopen", action: "重新打开" });
     expect(closedBar({ status: "done" }, true)).toBeNull();
     expect(closedBar({ status: "archived" }, true)?.kind).toBe("archived");
     for (const status of ["running", "failed", "paused", "review"] as const) expect(closedBar({ status })).toBeNull();
-    expect(reopenHint({ status: "done" })).toBe("发送消息会重新打开讨论串");
-    expect(reopenHint({ status: "failed" })).toBe("发送消息会重新打开讨论串");
+    expect(reopenHint({ status: "done" })).toBe("发送消息会重新打开任务");
+    expect(reopenHint({ status: "failed" })).toBe("发送消息会重新打开任务");
     expect(reopenHint({ status: "archived" })).toBeNull();
     expect(reopenHint({ status: "running" })).toBeNull();
   });
@@ -94,35 +94,14 @@ describe("交付物 view", () => {
     const t = thread(12, { branch: "thread/12" });
     const q = queueLines(t, [{ id: "mq", head_branch: "thread/12/dev-1", employee: "dev-1", task_id: "t1", error: "conflict", status: "merged", repo: "a/b" }]);
     expect(q[0]).toMatchObject({ branch: "a/b · thread/12/dev-1 → thread/12", what: "dev-1 · t1 · conflict" });
-    expect(prLines(t)).toEqual([expect.objectContaining({ branch: "thread/12 → 基准分支", what: "讨论串 PR" })]);
-    expect(prLines(thread(12, { branch: "", })).at(0)?.branch).toBe("讨论串分支 → 基准分支");
+    expect(prLines(t)).toEqual([expect.objectContaining({ branch: "thread/12 → 基准分支", what: "任务 PR" })]);
+    expect(prLines(thread(12, { branch: "", })).at(0)?.branch).toBe("任务分支 → 基准分支");
     const opened = prLines(thread(12, { pr_number: 41, pr_url: "https://github.com/a/b/pull/41", pr_state: "open" }));
     expect(opened[0]).toMatchObject({ what: "PR #41", href: "https://github.com/a/b/pull/41" });
   });
   it("member status line", () => {
-    expect(memberStatusLine("在跑", { state: "running", bubble: "", since: "s", task_id: "t5" } as never, () => "2 分")).toBe("在跑 · 2 分 · 任务 t5");
+    expect(memberStatusLine("在跑", { state: "running", bubble: "", since: "s", task_id: "t5" } as never, () => "2 分")).toBe("在跑 · 2 分 · 旧任务 t5");
     expect(memberStatusLine("空闲", null, () => "x")).toBe("空闲");
-  });
-});
-
-describe("project home", () => {
-  const list = [thread(1), thread(2, { status: "review" }), thread(3, { status: "done" }), thread(4, { status: "failed" }), thread(5, { status: "archived" })];
-  it("filters by kind and hides archived", () => {
-    expect(filterThreads(list, "all").map((t) => t.no)).toEqual([1, 2, 3, 4]);
-    expect(filterThreads(list, "done").map((t) => t.no)).toEqual([3, 4]);
-    expect(filterThreads(list, "review").map((t) => t.no)).toEqual([2]);
-  });
-  it("cards and the waiting box", () => {
-    expect(teamSummary([{ tier: "lead", title: "组长", role: "lead" }, { tier: "member", title: "开发", role: "dev" }] as never)).toBe("组长 + 开发");
-    expect(prText(thread(1))).toBe("PR 未创建");
-    expect(prText(thread(1, { pr_number: 4, status: "done" }))).toBe("PR #4 已合并");
-    expect(cardLook(thread(3, { status: "done" }))).toEqual({ tone: "#2E7D4F", label: "已完成" });
-    expect(cardLook(thread(4, { status: "failed" })).label).toBe("失败");
-    expect(waitingFrom(question("q", { kind: "approval" }))).toBe("#12 · 权限请求");
-    expect(waitingFrom(question("q", { thread_no: null, asker: "lead-1" }))).toBe("统筹 · 组长提问");
-    expect(waitingFrom(question("q", { asker: "dev-2" }))).toBe("#12 · dev-2 提问");
-    expect(waitingText(question("q", { text: "选哪个？" }))).toBe("选哪个？");
-    expect(reviewText({ pr_number: 41, title: "菜单" })).toBe("PR #41 菜单，等你验收");
   });
 });
 

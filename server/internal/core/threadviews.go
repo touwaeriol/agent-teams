@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"path"
 	"strings"
@@ -22,7 +23,7 @@ func (s *Store) ThreadViewsOf(ctx context.Context, q DB, ts []Thread) ([]ThreadV
 	}
 	b := viewBatch{s: s, ctx: ctx, q: q, ts: ts, vs: vs, ids: threadIDs(ts)}
 	for _, fill := range []func() error{b.parents, b.members, b.mainTasks, b.counts, b.repos, b.leadLasts,
-		b.costs, b.activity, b.dispatches, b.sessions, b.leadBackground, b.queuePositions} {
+		b.costs, b.activity, b.dispatches, b.sessions, b.leadBackground, b.queuePositions, b.phases} {
 		if err := fill(); err != nil {
 			return nil, err
 		}
@@ -46,7 +47,8 @@ func baseView(t Thread) ThreadView {
 		PRState: t.PRState, MergeError: t.MergeError, Summary: t.Summary, AutoApprove: t.AutoApprove, OpenedBy: t.OpenedBy,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
 		PinnedAt: t.PinnedAt, RemindAt: t.RemindAt, RemindedAt: t.RemindedAt, FinishReadyAt: t.FinishNudgedAt,
-		StallNudgedAt: t.StallNudgedAt, StalledAt: t.StalledAt, LastActivityAt: t.UpdatedAt, Solo: t.Solo()}
+		StallNudgedAt: t.StallNudgedAt, StalledAt: t.StalledAt, LastActivityAt: t.UpdatedAt, Solo: t.Solo(),
+		Goal: cmp.Or(t.Goal, t.Title), MilestoneID: t.MilestoneID, Flows: orEmpty(t.Flows), StatusSince: *cmp.Or(t.StatusSince, t.FinishedAt, &t.UpdatedAt)}
 }
 
 // viewBatch fills vs[i] (the view of ts[i]) one kind of data at a time.
@@ -111,9 +113,27 @@ func (b viewBatch) counts() error {
 	m, err := ThreadCountsByID(b.ctx, b.q, b.ts)
 	for i, t := range b.ts {
 		b.vs[i].Counts = m[t.ID]
-		b.vs[i].MergePolicy = m[t.ID].MergePolicy
+		b.vs[i].Delivery = DeliveryOfThread(t, m[t.ID].MergePolicy)
+		b.vs[i].MergePolicy = legacyPolicy(b.vs[i].Delivery, m[t.ID].MergePolicy)
 	}
 	return err
+}
+
+// legacyPolicy is ThreadView.merge_policy: clients from before delivery judge by it whether the
+// thread waits for the user's acceptance, and do not know report.
+func legacyPolicy(d ThreadDelivery, projectPolicy string) string {
+	if d.Value == DeliverReport {
+		return projectPolicy
+	}
+	return d.Value
+}
+
+// phases runs last: PhaseOf reads the rest of the view.
+func (b viewBatch) phases() error {
+	for i := range b.vs {
+		b.vs[i].Phase = PhaseOf(b.vs[i])
+	}
+	return nil
 }
 
 func (b viewBatch) repos() error {
@@ -273,6 +293,9 @@ func (b viewBatch) leadBackground() error {
 	leads := map[string]int{} // lead employee id → view index
 	var empIDs []string
 	for i := range b.vs {
+		if ThreadEnded(b.vs[i].Status) {
+			continue
+		}
 		if l := leadOf(b.vs[i]); l != nil {
 			leads[l.ID] = i
 			empIDs = append(empIDs, l.ID)

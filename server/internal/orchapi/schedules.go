@@ -90,7 +90,7 @@ func (a *API) listSchedules(ctx context.Context, in *schedulesInput) (*schedules
 	}
 	t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, in.ThreadNo)
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	list, err := timers.ThreadSchedules(ctx, a.e.Core.Pool, t.ID)
 	return &schedulesOutput{Body: list}, err
@@ -107,7 +107,7 @@ func (a *API) createSchedule(ctx context.Context, in *createScheduleInput) (*sch
 		if in.Body.ThreadNo != nil {
 			t, err := core.ThreadByNo(ctx, tx, p.ID, *in.Body.ThreadNo)
 			if err != nil {
-				return timers.ErrInvalid{Field: "thread_no", Text: msg.T("没有这个讨论串")}
+				return timers.ErrInvalid{Field: "thread_no", Text: msg.T("没有这个任务")}
 			}
 			o.Target, o.ThreadID = timers.TargetLead, &t.ID
 		}

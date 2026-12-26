@@ -238,7 +238,7 @@ func appendRunMerges(ctx context.Context, q DB, r AgentRun, out *[]RunTimelineIt
 		if err := rows.Scan(&target, &at); err != nil {
 			return err
 		}
-		text := "已合并到讨论串分支"
+		text := "已合并到任务分支"
 		if target != "" {
 			text = "已合并到 " + target
 		}

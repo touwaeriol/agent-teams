@@ -26,9 +26,13 @@ func (s *Service) openThread(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	milestone, err := milestoneFor(ctx, tx, c.emp().ProjectID, in.Milestone)
+	if err != nil {
+		return Result{}, err
+	}
 	t, err := s.orch.OpenThreadTx(ctx, tx, orchestrator.ThreadRequest{UserID: owner, ProjectID: c.emp().ProjectID,
 		Title: strings.TrimSpace(in.Title), Brief: in.Brief, OnlyRoles: in.Roles, Repos: focusOf(in.Repos), OpenedBy: "coordinator",
-		SourceMessageID: source, Lead: orchestrator.AgentChoice{Agent: deref(in.LeadAgent), Model: deref(in.LeadModel)}})
+		SourceMessageID: source, Goal: strings.TrimSpace(deref(in.Goal)), MilestoneID: milestone, Lead: orchestrator.AgentChoice{Agent: deref(in.LeadAgent), Model: deref(in.LeadModel)}})
 	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, orchestrator.ErrAgentNotInRole) || errors.Is(err, orchestrator.ErrModelRuntime) {
 		return Result{}, refuse("%s", err.Error())
 	}
@@ -74,12 +78,16 @@ func focusOf(in []protocol.RepoFocus) []orchestrator.RepoFocus {
 
 // noteOpened puts a clickable "opened #n" line in the coordinator conversation (meta.opens_thread).
 func (s *Service) noteOpened(ctx context.Context, tx *core.Tx, c *call, t core.Thread) error {
+	return s.noteInChat(ctx, tx, c, fmt.Sprintf("开了任务 #%d · %s", t.No, t.Title), map[string]any{"opens_thread": t.No})
+}
+
+// noteInChat records what the coordinator did as a line in its conversation.
+func (s *Service) noteInChat(ctx context.Context, tx *core.Tx, c *call, text string, meta map[string]any) error {
 	conv, err := s.orch.ConversationOf(ctx, tx, c.emp())
 	if err != nil {
 		return err
 	}
-	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "system", Author: c.emp().Name, Kind: "note",
-		Content: fmt.Sprintf("开了讨论串 #%d · %s", t.No, t.Title), Meta: map[string]any{"opens_thread": t.No}})
+	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "system", Author: c.emp().Name, Kind: "note", Content: text, Meta: meta})
 	if err != nil {
 		return err
 	}
@@ -108,15 +116,32 @@ func (s *Service) listThreads(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err != nil {
 		return Result{}, err
 	}
+	milestones, err := core.ProjectMilestones(ctx, tx, c.emp().ProjectID)
+	if err != nil {
+		return Result{}, err
+	}
+	titleOf := map[string]*string{}
+	for i, m := range milestones.Items {
+		titleOf[m.ID] = &milestones.Items[i].Title
+	}
 	out := protocol.ListThreadsResult{Threads: []protocol.ThreadSummary{}}
 	var lines []string
+	if len(milestones.Items) > 0 {
+		lines = append(lines, milestonesText("milestones", milestones), "threads:")
+	}
 	for _, t := range threads {
 		counts, parent := badges[t.ID], (*protocol.ThreadNo)(parentOf(t))
 		out.Threads = append(out.Threads, protocol.ThreadSummary{No: protocol.ThreadNo(t.No), Title: t.Title,
 			Status: protocol.ThreadStatus(t.Status), PlanDone: counts.MainDone, PlanTotal: counts.MainTotal, Waiting: counts.Waiting,
-			ParentNo: parent})
+			ParentNo: parent, Milestone: titleOf[deref(t.MilestoneID)]})
+		if t.Goal != "" {
+			out.Threads[len(out.Threads)-1].Goal = &t.Goal
+		}
 		line := fmt.Sprintf("#%d %s [%s] plan %d/%d, waiting for you %d", t.No, t.Title, t.Status, counts.MainDone,
 			counts.MainTotal, counts.Waiting)
+		if m := titleOf[deref(t.MilestoneID)]; m != nil {
+			line += ", milestone: " + *m
+		}
 		if parent != nil {
 			line += fmt.Sprintf(" (subthread of #%d)", *parent)
 		}
@@ -125,8 +150,8 @@ func (s *Service) listThreads(ctx context.Context, tx *core.Tx, c *call) (Result
 		}
 		lines = append(lines, line)
 	}
-	if len(lines) == 0 {
-		return okJSON("no threads yet", out), nil
+	if len(threads) == 0 {
+		lines = append(lines, "no threads yet")
 	}
 	return okJSON(strings.Join(lines, "\n"), out), nil
 }
@@ -145,7 +170,7 @@ func (s *Service) threadStatus(ctx context.Context, tx *core.Tx, c *call) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	return okJSON(statusText(out, phase), out), nil
+	return okJSON(statusText(out, phase, t.PRState), out), nil
 }
 
 // closeThread marks a thread of the project done for the coordinator (close_thread).
@@ -213,7 +238,7 @@ func (s *Service) statusOf(ctx context.Context, tx *core.Tx, t core.Thread) (pro
 	return out, core.PhaseOf(v), nil
 }
 
-func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase) string {
+func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase, prState string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "#%d %s [%s]\n", r.No, r.Title, r.Status)
 	fmt.Fprintf(&b, "Status note (as on the page): %s\n", phase.Text())
@@ -230,7 +255,7 @@ func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase) string {
 		fmt.Fprintf(&b, "The lead last said: %s\n", *r.LeadLastReply)
 	}
 	if r.PRURL != nil {
-		fmt.Fprintf(&b, "PR: %s\n", *r.PRURL)
+		fmt.Fprintf(&b, "PR: %s [%s]\n", *r.PRURL, prState)
 	}
 	for _, line := range r.Recent {
 		fmt.Fprintf(&b, "· %s\n", line)

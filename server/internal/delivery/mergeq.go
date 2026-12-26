@@ -61,19 +61,19 @@ func (e *Engine) trialMerge(ctx context.Context, repo ghops.Repo, trial, head, b
 func (e *Engine) recreateThreadBranch(ctx context.Context, t core.Thread, repo ghops.Repo) (string, error) {
 	base := e.orch.BaseFor(ctx, e.core.Pool, t, repo)
 	if base == "" {
-		return "", fmt.Errorf("讨论串分支 %s 不存在：%w", t.Branch, ErrBaseUnknown)
+		return "", fmt.Errorf("任务分支 %s 不存在：%w", t.Branch, ErrBaseUnknown)
 	}
 	e.log.Warn("thread branch missing, recreating it", "thread_id", t.ID, "repo", repo.Slug, "branch", t.Branch, "base", base)
 	sha, err := e.gh.EnsureBranch(ctx, repo, t.Branch, base)
 	if err != nil {
-		return "", fmt.Errorf("讨论串分支 %s 不存在，从 %s 重新创建也失败了：%w", t.Branch, base, err)
+		return "", fmt.Errorf("任务分支 %s 不存在，从 %s 重新创建也失败了：%w", t.Branch, base, err)
 	}
 	err = e.core.InTx(ctx, func(tx *core.Tx) error {
 		note, err := lostMergesNote(ctx, tx, t, repo.Slug)
 		if err != nil {
 			return err
 		}
-		return e.orch.NotifyLead(ctx, tx, t, fmt.Sprintf("[Merge · %s] 讨论串分支 %s 在仓库 %s 上不存在，已从 %s 重新切出。%s",
+		return e.orch.NotifyLead(ctx, tx, t, fmt.Sprintf("[Merge · %s] 任务分支 %s 在仓库 %s 上不存在，已从 %s 重新切出。%s",
 			repo.Slug, t.Branch, repo.Slug, base, note))
 	})
 	return sha, err
@@ -89,9 +89,9 @@ func lostMergesNote(ctx context.Context, tx *core.Tx, t core.Thread, repo string
 	err := tx.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND repo = ? AND status = 'merged'", t.ID, repo).
 		Order("position").Pluck("head_branch", &branches).Error
 	if err != nil || len(branches) == 0 {
-		return "此前没有合并进这个仓库讨论串分支的改动。", err
+		return "此前没有合并进这个仓库任务分支的改动。", err
 	}
-	return fmt.Sprintf("这个仓库的 PR 还没有合并，之前合并进旧讨论串分支的改动可能不在新分支里：%s。请核对新分支；"+
+	return fmt.Sprintf("这个仓库的 PR 还没有合并，之前合并进原来那条任务分支的改动可能不在新分支里：%s。请核对新分支；"+
 		"缺了的改动用 merge_branch 从还在的分支再合并一次，分支已经删了的只能起子代理重新做。", strings.Join(branches, "、")), nil
 }
 
@@ -156,7 +156,7 @@ func (e *Engine) recordChecks(ctx context.Context, t core.Thread, queueID *strin
 const degradedNote = "CI 关卡已降级为 off：平台的 GitHub App 没有 checks:read 权限（请管理员在 GitHub 上给 App 加权限并批准），合并不等待检查。"
 
 // standaloneCINote is degradedNote for a standalone Git repository (plain git has no check runs).
-const standaloneCINote = "CI 关卡已降级为 off：%s 是独立 Git 仓库，平台读不到它的 CI 结果，合并不等待检查（需要时让成员在任务里自己跑测试）。"
+const standaloneCINote = "CI 关卡已降级为 off：%s 是独立 Git 仓库，平台读不到它的 CI 结果，合并不等待检查（需要时让子代理自己跑测试）。"
 
 func (e *Engine) degraded(ctx context.Context, t core.Thread, repo ghops.Repo) error {
 	note := degradedNote

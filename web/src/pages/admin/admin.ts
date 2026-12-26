@@ -72,9 +72,7 @@ export function parseSetting(text: string, saved: number): number | null {
   return Number.isInteger(n) && n >= 0 && n !== saved ? n : null;
 }
 
-export function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(intlLocale(), { month: "long", day: "numeric" });
-}
+export { shortDate } from "@/lib/utils";
 
 export function auditTime(iso: string): string {
   return new Date(iso).toLocaleString(intlLocale());

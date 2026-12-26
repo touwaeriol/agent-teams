@@ -1,16 +1,30 @@
 // @vitest-environment jsdom
-// 工作流程 on Vue: the 默认启用 switch saves the flow at once, and 项目设置 → 高级 ticks flows as
-// adjustments to their defaults (workflows_enabled / workflows_disabled), and 从模板新建 opens a
-// template in the editor or adds all of them, asserted through the API client.
+// 工作流程 on Vue: 默认启用 and the delivery (the chart's fixed last step) save the flow at once, 项目设置 → 流程和交付
+// switches flows as adjustments to their defaults (workflows_enabled / workflows_disabled) and opens the editor and gets
+// back, and 从模板新建 opens a template in the editor or adds all of them, asserted through the API client.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Component } from "vue";
+import { defineComponent, h, ref, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import AdvancedSection from "@/pages/projectSettings/AdvancedSection.vue";
+import DeliverySection from "@/pages/projectSettings/DeliverySection.vue";
+import type { FlowDraft } from "@/api/views";
 import { toast } from "@/lib/toast";
+import FlowEditor from "@/pages/settings/workflows/FlowEditor.vue";
+import { panelDefaults } from "@/pages/settings/workflows/panel";
 import Workflows from "@/pages/settings/Workflows.vue";
+
+// The canvas (Vue Flow) needs layout APIs jsdom lacks: the editor is left out, or its canvas alone.
+const CANVAS = { VueFlow: true };
+/** The page with the editor (its canvas stubbed), at an address the app has already gone to. */
+async function mountAt(c: Component, at: string) {
+  const router = newRouter();
+  await router.push(at);
+  const w = mountWith(c, {}, router, CANVAS);
+  await flushPromises();
+  return w;
+}
 
 type Route = [method: string, path: RegExp, body: unknown, status?: number];
 
@@ -28,11 +42,11 @@ const bodies = (spy: ReturnType<typeof api>, method: string, re: RegExp) =>
 
 const calls = (spy: ReturnType<typeof api>, method: string) => spy.mock.calls.filter((c) => (c[0] as Request).method === method);
 
-function mountWith(c: Component, props: Record<string, unknown> = {}) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+const newRouter = () => createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+
+function mountWith(c: Component, props: Record<string, unknown> = {}, router = newRouter(), stubs: Record<string, boolean> = { FlowEditor: true }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // The canvas (Vue Flow) needs layout APIs jsdom lacks; it is not under test here.
-  return mount(c, { props, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[], stubs: { FlowEditor: true } }, attachTo: document.body });
+  return mount(c, { props, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[], stubs }, attachTo: document.body });
 }
 
 beforeEach(() => {
@@ -46,7 +60,7 @@ enableAutoUnmount(afterEach);
 
 const flow = (id: string, name: string, on: boolean) => ({
   id, name, description: "", enabled_by_default: on, created_at: "", updated_at: "",
-  steps: [{ id: "s1", name: "第一步", role: "", optional: id === "b" }], edges: [],
+  steps: [{ id: "s1", name: "第一步", role: "", optional: id === "b" }], edges: [], delivery: id === "b" ? "report" : "follow",
 });
 const flows = [flow("a", "功能开发", true), flow("b", "调研排查", false)];
 
@@ -63,7 +77,7 @@ describe("Settings · 工作流程", () => {
     await w.get("[aria-label='调研排查 默认启用']").trigger("click");
     await flushPromises();
     expect(await bodies(spy, "PUT", /\/api\/workflows\/b$/)).toEqual([
-      { name: "调研排查", description: "", enabled_by_default: true, steps: flows[1]!.steps, edges: [] },
+      { name: "调研排查", description: "", enabled_by_default: true, delivery: "report", steps: flows[1]!.steps, edges: [] },
     ]);
   });
 
@@ -84,6 +98,7 @@ describe("Settings · 工作流程", () => {
     expect(toggle).toMatchObject({ name: "功能开发", enabled_by_default: false });
     expect(edit).toMatchObject({ name: "功能开发 2" });
     expect(edit).not.toHaveProperty("enabled_by_default");
+    expect(edit).not.toHaveProperty("delivery");
   });
 
   it("only changes the draft of an unsaved flow, then creates it with the switch's value", async () => {
@@ -100,12 +115,12 @@ describe("Settings · 工作流程", () => {
     expect(spy.mock.calls.filter((c) => (c[0] as Request).method !== "GET")).toEqual([]);
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
-    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false })]);
+    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false })]); // follow is left out: the server's default
   });
 });
 
 const tpl = (key: string, name: string, on: boolean) => ({
-  key, name, description: `${name}的说明`, enabled_by_default: on,
+  key, name, description: `${name}的说明`, enabled_by_default: on, delivery: key === "research" ? "report" : "follow",
   steps: [{ id: "s1", kind: "work", name: "确认需求", instructions: "", x: 0, y: 0 }, { id: "s2", kind: "decision", role: "lead", name: "选方案", instructions: "", x: 240, y: 0 }], edges: [],
 });
 const templates = [tpl("feature", "功能开发", true), tpl("bugfix", "Bug 修复", true), tpl("research", "调研排查", false), tpl("security", "安全审计", false)];
@@ -131,6 +146,7 @@ describe("Settings · 工作流程 · 从模板新建", () => {
     await click(button("新建流程"));
     expect(document.querySelectorAll("[data-template]")).toHaveLength(4);
     expect(card("research").textContent).toContain("调研排查的说明");
+    expect(card("research").querySelector("[data-flow-delivery]")?.textContent).toContain("交报告，不开 PR");
     expect(card("research").textContent).toContain("组长"); // a lead step, not a role gone from the team
     expect(card("research").textContent).not.toContain("已不在团队");
     expect(card("feature").querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("true");
@@ -213,34 +229,151 @@ describe("Settings · 工作流程 · 从模板新建", () => {
   });
 });
 
-describe("Project settings · 高级 · 工作流程", () => {
+describe("Settings · 工作流程 · 交付", () => {
+  const routes = (put: Route): Route[] => [
+    ["GET", /\/api\/workflows$/, { workflows: flows }],
+    ["GET", /\/api\/roles$/, { roles: [] }],
+    ["GET", /\/api\/projects$/, [{ id: "p1", kind: "project", name: "Agent", archived: false, merge_policy: "manual" }]],
+    put,
+  ];
+  const option = (w: ReturnType<typeof mountWith>, v: string) => w.get(`[data-flow-inspector] [data-option='${v}']`);
+
+  it("opens the asked flow with its delivery selected, names the project's default and saves a choice at once", async () => {
+    const spy = api(routes(["PUT", /\/api\/workflows\/b$/, { ...flows[1], delivery: "auto" }]));
+    const w = await mountAt(Workflows, "/settings/workflows?flow=b&select=delivery&from=/projects/p1/settings/delivery");
+    expect(w.get("h2").text()).toBe("调研排查");
+    expect(option(w, "report").attributes("aria-checked")).toBe("true");
+    expect(option(w, "follow").text()).toContain("现在项目默认是：等我验收");
+    expect(w.get("[data-flow-inspector]").text()).toContain("固定在最后，不能删");
+    expect(w.get("[data-flow-inspector]").text()).not.toContain("删除步骤");
+    await option(w, "auto").trigger("click");
+    await flushPromises();
+    expect(await bodies(spy, "PUT", /\/api\/workflows\/b$/)).toEqual([expect.objectContaining({ name: "调研排查", delivery: "auto", steps: flows[1]!.steps, edges: [] })]);
+    expect(option(w, "auto").attributes("aria-checked")).toBe("true");
+  });
+
+  it("keeps the saved choice and tells why when it is refused", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "" as never);
+    api(routes(["PUT", /\/api\/workflows\/a$/, { detail: "不行" }, 422]));
+    const w = await mountAt(Workflows, "/settings/workflows?select=delivery");
+    await option(w, "auto").trigger("click");
+    await flushPromises();
+    expect(error).toHaveBeenCalledWith("不行");
+    expect(option(w, "follow").attributes("aria-checked")).toBe("true");
+  });
+
+  it("goes back to the project's settings it was opened from", async () => {
+    api(routes(["PUT", /none/, {}]));
+    const from = "/projects/p1/settings/delivery";
+    const w = await mountAt(Workflows, `/settings/workflows?from=${from}`);
+    const back = w.get("[data-back-project-settings]");
+    expect(back.text()).toBe("返回项目设置 · 流程和交付");
+    await back.trigger("click");
+    await flushPromises();
+    expect(w.vm.$router.currentRoute.value.path).toBe(from);
+  });
+});
+
+describe("The flow editor's delivery box", () => {
+  type Box = { id: string; position: { x: number; y: number }; draggable?: boolean; connectable?: boolean; data: { delivery?: string } };
+  async function editor(draft: FlowDraft) {
+    api([]);
+    const model = ref(draft);
+    const Host = defineComponent(() => () => h(FlowEditor, { modelValue: model.value, roles: [], "onUpdate:modelValue": (d: FlowDraft) => (model.value = d) }));
+    const w = mountWith(Host, {}, newRouter(), CANVAS);
+    await flushPromises();
+    const canvas = () => w.getComponent({ name: "VueFlow" });
+    const boxes = () => canvas().props("nodes") as Box[];
+    const press = async (text: string) => {
+      await w.findAll("button").find((b) => b.text() === text)!.trigger("click");
+      await flushPromises();
+    };
+    const last = () => boxes().at(-1)!;
+    const into = () => (canvas().props("edges") as { source: string; target: string }[]).filter((e) => e.target === last().id).map((e) => e.source);
+    return { w, model, canvas, boxes, last, into, press };
+  }
+  const steps = [{ id: "a", name: "需求", x: 0, y: 0 }, { id: "b", name: "开发", x: 240, y: 0 }];
+  const edges = [{ from: "a", to: "b", kind: "next" as const }];
+
+  it("is the only box of an empty flow, and moves behind the first step", async () => {
+    const { model, boxes, last, into, press } = await editor({ name: "空", steps: [], edges: [] });
+    expect(boxes()).toHaveLength(1);
+    expect(last()).toMatchObject({ draggable: false, connectable: false, data: { delivery: "跟随项目默认" } });
+    await press("添加步骤");
+    expect(model.value.steps).toHaveLength(1);
+    expect(last().position.x).toBeGreaterThan(boxes()[0]!.position.x);
+    expect(into()).toEqual([model.value.steps![0]!.id]);
+  });
+
+  it("stays last when the chart turns, grows a panel or loses a step, and is never stored as a step", async () => {
+    const { w, model, canvas, boxes, last, into, press } = await editor({ name: "f", steps, edges, delivery: "report" });
+    expect(last()).toMatchObject({ position: { x: 480, y: 0 }, data: { delivery: "交报告，不开 PR" } });
+    w.getComponent({ name: "ElRadioGroup" }).vm.$emit("update:modelValue", "TB");
+    await flushPromises();
+    expect(last().position.y).toBeGreaterThan(Math.max(...boxes().slice(0, -1).map((b) => b.position.y)));
+
+    w.getComponent({ name: "PanelDialog" }).vm.$emit("insert", panelDefaults());
+    await flushPromises();
+    expect(boxes().length).toBeGreaterThan(3);
+    expect(last().position.y).toBeGreaterThan(Math.max(...boxes().slice(0, -1).map((b) => b.position.y)));
+
+    canvas().vm.$emit("connect", { source: last().id, target: "a" });
+    canvas().vm.$emit("node-click", { node: { id: "b" } });
+    await flushPromises();
+    await press("删除步骤");
+    expect(into()).not.toContain("b");
+    expect(into().length).toBeGreaterThan(0);
+    expect(JSON.stringify(model.value)).not.toContain(last().id);
+    expect(model.value.delivery).toBe("report");
+  });
+});
+
+describe("Project settings · 流程和交付", () => {
   const project = (enabled: string[], disabled: string[]) => ({
     id: "p1", name: "Agent", merge_policy: "pr", workflows_enabled: enabled, workflows_disabled: disabled,
     delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash", ci: { mode: "checks", required: [], appear_timeout_s: 300, timeout_s: 3600, on_missing: "pass" } },
   });
+  const routes: Route[] = [
+    ["GET", /\/api\/workflows$/, { workflows: flows }],
+    ["GET", /\/api\/roles$/, { roles: [] }],
+    ["PATCH", /\/api\/projects\/p1$/, {}],
+  ];
 
-  it("ticks flows on by default, marks the others 需手动启用 and stores only the adjustments", async () => {
-    const spy = api([
-      ["GET", /\/api\/workflows$/, { workflows: flows }],
-      ["GET", /\/api\/roles$/, { roles: [] }],
-      ["PATCH", /\/api\/projects\/p1$/, {}],
-    ]);
-    const w = mountWith(AdvancedSection, { project: project(["gone"], []) });
+  it("switches flows on by default, marks the others 需手动启用, draws their delivery and stores only the adjustments", async () => {
+    const spy = api(routes);
+    const w = mountWith(DeliverySection, { project: project(["gone"], []) });
     await flushPromises();
     const card = (id: string) => w.get(`[data-flow='${id}']`);
-    expect(card("a").text()).toContain("默认启用，可取消");
+    const on = (id: string) => card(id).get("[role=switch]").attributes("aria-checked");
+    expect(card("a").text()).toContain("默认启用");
     expect(card("b").text()).toContain("需手动启用");
-    expect(card("a").find("input[type=checkbox]").element).toHaveProperty("checked", true);
-    expect(card("b").find("input[type=checkbox]").element).toHaveProperty("checked", false);
-    expect(w.text()).toContain("现在：启用了 1 个流程");
+    expect([on("a"), on("b")]).toEqual(["true", "false"]);
+    expect(card("a").get("[data-flow-delivery]").text()).toContain("跟随项目默认");
+    expect(card("b").get("[data-flow-delivery]").text()).toContain("交报告，不开 PR");
+    expect(card("a").get("[data-flow-steps]").find("[data-flow-delivery]").exists()).toBe(false); // it never covers the steps, which scroll on their own
+    expect(w.text()).toContain("当前启用了 1 个流程");
 
-    await card("b").get("input[type=checkbox]").setValue(true);
+    await card("b").get("[role=switch]").trigger("click");
     await flushPromises();
-    await card("a").get("input[type=checkbox]").setValue(false);
+    await card("a").get("[role=switch]").trigger("click");
     await flushPromises();
     expect(await bodies(spy, "PATCH", /\/api\/projects\/p1$/)).toEqual([
       { workflows_enabled: ["b"], workflows_disabled: [] },
       { workflows_enabled: [], workflows_disabled: ["a"] },
     ]);
+  });
+
+  it("saves the project's default delivery and opens the editor on a flow's delivery, to come back here", async () => {
+    const spy = api(routes);
+    const w = mountWith(DeliverySection, { project: project([], []) });
+    await flushPromises();
+    expect(w.get("[data-option='pr']").attributes("aria-checked")).toBe("true");
+    await w.get("[data-option='pr']").trigger("click");
+    await w.get("[data-option='manual']").trigger("click");
+    await flushPromises();
+    expect(await bodies(spy, "PATCH", /\/api\/projects\/p1$/)).toEqual([{ merge_policy: "manual" }]);
+    await w.get("[data-edit-flow='b']").trigger("click");
+    await flushPromises();
+    expect(w.vm.$router.currentRoute.value).toMatchObject({ path: "/settings/workflows", query: { flow: "b", select: "delivery", from: "/projects/p1/settings/delivery" } });
   });
 });

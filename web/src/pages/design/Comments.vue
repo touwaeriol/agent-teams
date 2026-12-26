@@ -29,7 +29,7 @@ const onSend = (text: string, ids: string[]) => add.mutateAsync({ text, ids });
       <span class="text-xs text-muted-foreground">{{ $t("批注会转给 {to}", { to }) }}</span>
     </span>
     <div data-comment-list class="flex flex-col gap-3.5 lg:-mx-[18px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-y-contain lg:px-[18px]">
-      <p v-if="items.length === 0" class="text-[13px] leading-6 text-muted-foreground">{{ $t("看完写下意见，会直接发给 {to}，回复在讨论串里。", { to }) }}</p>
+      <p v-if="items.length === 0" class="text-[13px] leading-6 text-muted-foreground">{{ $t("看完写下意见，会直接发给 {to}，回复在任务里。", { to }) }}</p>
       <div v-for="(c, i) in items" :key="c.id" class="flex flex-col gap-1.5 rounded-[10px] border bg-background px-3 py-2.5">
         <span class="flex items-center gap-2 text-xs text-muted-foreground">
           <span class="flex size-[18px] items-center justify-center rounded-full bg-[#C8622A] text-[10px] font-bold text-white">{{ i + 1 }}</span>
@@ -41,7 +41,7 @@ const onSend = (text: string, ids: string[]) => add.mutateAsync({ text, ids });
     </div>
     <div class="mt-auto flex shrink-0 flex-col gap-1.5">
       <Composer id="note" variant="inline" :label="$t('写批注')" :placeholder="$t('写批注，发给做这个的员工')" :busy="add.isPending.value" :attachments="files" :on-send="onSend" />
-      <p v-if="!thread" class="text-xs text-muted-foreground">{{ $t("这个交付物不属于任何讨论串，批注只会保存，不会转发。") }}</p>
+      <p v-if="!thread" class="text-xs text-muted-foreground">{{ $t("这个交付物不属于任何任务，批注只会保存，不会转发。") }}</p>
     </div>
   </aside>
 </template>

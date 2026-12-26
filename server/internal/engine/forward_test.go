@@ -73,7 +73,7 @@ func TestForwardFromProjectChat(t *testing.T) {
 	img := uploadPNG(t, tm)
 	msgs, _ := projectChat(t, tm, conv,
 		map[string]any{"content": "登录页按钮颜色不对，看截图", "attachments": []string{img}},
-		map[string]any{"content": "参考这个讨论串", "refs": []map[string]any{{"kind": "thread", "no": tm.thread.No}}})
+		map[string]any{"content": "参考这个任务", "refs": []map[string]any{{"kind": "thread", "no": tm.thread.No}}})
 	ids := []int64{msgs[1].ID, msgs[0].ID}
 
 	var fv forwardView
@@ -82,7 +82,7 @@ func TestForwardFromProjectChat(t *testing.T) {
 		t.Fatalf("forward = %+v", fv)
 	}
 	send := tm.lead.expectSend("原样转发")
-	for _, want := range []string{"用户本人的原话", "登录页按钮颜色不对，看截图", "参考这个讨论串", "[用户用 @ 引用的上下文]", "### 讨论串 #1", "a.png"} {
+	for _, want := range []string{"用户本人的原话", "登录页按钮颜色不对，看截图", "参考这个任务", "[用户用 @ 引用的上下文]", "### 任务 #1", "a.png"} {
 		if !strings.Contains(send.Text, want) {
 			t.Fatalf("lead got %q, missing %q", send.Text, want)
 		}

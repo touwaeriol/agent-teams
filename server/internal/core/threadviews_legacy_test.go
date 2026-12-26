@@ -30,21 +30,21 @@ const legacyBriefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec-
 
 func legacyThreadCountsOf(ctx context.Context, q DB, t Thread) (ThreadCounts, error) {
 	var c ThreadCounts
+	var threadWaits int
 	err := store.QueryRow(ctx, q, `SELECT
-		(SELECT count(*) FROM at_questions WHERE thread_id = $1 AND status = 'open' AND audience = 'user' AND kind = 'question'),
-		(SELECT count(*) FROM at_questions WHERE thread_id = $1 AND status = 'open' AND audience = 'user' AND kind = 'approval'),
+		(SELECT count(*) FROM at_questions q WHERE q.thread_id = $1 AND `+store.UserCardOpen+` AND q.kind = 'question'),
+		(SELECT count(*) FROM at_questions q WHERE q.thread_id = $1 AND `+store.UserCardOpen+` AND q.kind = 'approval'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = $1 AND status <> 'cancelled'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = $1 AND status = 'done'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = $1 AND status NOT IN ('done', 'failed', 'cancelled')),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = $1),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = $1 AND status = 'done'),
 		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = $1 AND `+notImageDeliverable+`),
-		(SELECT merge_policy FROM at_projects WHERE id = $2)`, t.ID, t.ProjectID).
-		Scan(&c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy)
-	c.Waiting = c.QuestionsOpen + c.ApprovalsOpen
-	if AwaitsUser(t, c.MergePolicy) {
-		c.Waiting++
-	}
+		(SELECT merge_policy FROM at_projects WHERE id = $2),
+		(SELECT count(*) FROM at_notification_items i WHERE i.thread_id = $1 AND `+store.AIRequestOpen+`),
+		COALESCE((SELECT `+store.ThreadWaitingCount+` FROM at_threads t JOIN at_projects p ON p.id = t.project_id WHERE t.id = $1), 0)`, t.ID, t.ProjectID).
+		Scan(&c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy, &c.AIRequests, &threadWaits)
+	c.Waiting = c.QuestionsOpen + c.ApprovalsOpen + c.AIRequests + threadWaits
 	return c, err
 }
 
@@ -75,7 +75,8 @@ func (s *Store) legacyThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadV
 	if v.Counts, err = legacyThreadCountsOf(ctx, q, t); err != nil {
 		return v, err
 	}
-	v.MergePolicy = v.Counts.MergePolicy
+	v.Delivery = DeliveryOfThread(t, v.Counts.MergePolicy)
+	v.MergePolicy = legacyPolicy(v.Delivery, v.Counts.MergePolicy)
 	if v.Repos, err = ThreadRepoViews(ctx, q, t.ID); err != nil {
 		return v, err
 	}
@@ -96,8 +97,14 @@ func (s *Store) legacyThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadV
 			return v, err
 		}
 	}
-	v.QueuePosition, err = legacyQueuePosition(ctx, q, t)
-	return v, err
+	if v.QueuePosition, err = legacyQueuePosition(ctx, q, t); err != nil {
+		return v, err
+	}
+	// The redesign's fields (#175) come from the row and from the view above.
+	base := baseView(t)
+	v.Goal, v.StatusSince, v.MilestoneID, v.Flows = base.Goal, base.StatusSince, base.MilestoneID, base.Flows
+	v.Phase = PhaseOf(v)
+	return v, nil
 }
 
 func legacyThreadSession(ctx context.Context, q DB, members []EmployeeBrief) (*ThreadSession, error) {

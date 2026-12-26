@@ -79,6 +79,14 @@ func (e *Engine) Request(ctx context.Context, m *protocol.ApprovalRequest) error
 		if ok, err := e.reattach(ctx, tx, sc, m); ok || err != nil {
 			return err
 		}
+		if tid := sc.Employee.WorkThreadID(); tid != nil {
+			if _, err := core.LockThread(ctx, tx, *tid); err != nil {
+				return err
+			}
+		}
+		if err := core.LockProject(ctx, tx, sc.Employee.ProjectID); err != nil {
+			return err
+		}
 		q, err := e.insertCard(ctx, tx, sc, m)
 		if err != nil {
 			return err
@@ -477,8 +485,9 @@ func (e *Engine) Cancel(ctx context.Context, m *protocol.ApprovalCancel) error {
 }
 
 func (e *Engine) cancelCard(ctx context.Context, tx *core.Tx, q core.Question, by string) error {
-	if q.Status != "open" {
-		return nil
+	q, err := core.LockQuestion(ctx, tx, q.ConversationID, q.ID)
+	if err != nil || q.Status != "open" {
+		return ignoreMissing(err)
 	}
 	closed, err := core.CloseQuestion(ctx, tx, q, "cancelled", nil, by)
 	if err != nil {

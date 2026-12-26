@@ -42,6 +42,14 @@ func (s *Service) ask(ctx context.Context, tx *core.Tx, c *call, audience string
 			n.TaskID = &t.ID
 		}
 	}
+	if n.ThreadID != nil {
+		if _, err := core.LockThread(ctx, tx, *n.ThreadID); err != nil {
+			return core.Question{}, err
+		}
+	}
+	if err := core.LockProject(ctx, tx, n.ProjectID); err != nil {
+		return core.Question{}, err
+	}
 	q, err := core.InsertQuestion(ctx, tx, n)
 	if err != nil {
 		return q, err

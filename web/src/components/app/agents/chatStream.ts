@@ -167,7 +167,7 @@ const SYSTEM_TEXT: Partial<Record<AgentTimelineItem["kind"], (text: string, run:
   deliverable: (t) => $t("发布交付物 {text}", { text: t }),
   warned: () => $t("已达到运行超时阈值，进入宽限期"),
   interrupted: (t) => t || $t("会话中断，正在恢复"),
-  merged: () => $t("分支已合入讨论串"),
+  merged: () => $t("分支已合入任务"),
 };
 
 /** An activity line (`read_file web/x.ts`) as a tool name and its argument. */

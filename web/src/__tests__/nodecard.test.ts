@@ -230,7 +230,7 @@ describe("NodeCard sessions summary and expand", () => {
     expect(toggle.attributes("aria-expanded")).toBe("true");
     const rows = w.findAll("[data-session-row]");
     expect(rows).toHaveLength(5);
-    expect(rows[0]!.text()).toContain("leader");
+    expect(rows[0]!.text()).toContain("统筹");
     expect(rows[0]!.text()).toContain("agent team");
     expect(rows[1]!.text()).toContain("#12 · 员工通信");
     expect(rows[1]!.text()).toContain("turn_running");

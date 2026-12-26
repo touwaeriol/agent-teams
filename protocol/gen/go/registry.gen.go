@@ -191,6 +191,7 @@ const (
 	ToolSpawnAgent         = "spawn_agent"
 	ToolTellUser           = "tell_user"
 	ToolThreadStatus       = "thread_status"
+	ToolUpdateMilestones   = "update_milestones"
 	ToolUpdatePlan         = "update_plan"
 	ToolWaitAgents         = "wait_agents"
 )
@@ -384,6 +385,10 @@ var Tools = map[string]ToolMeta{
 	ToolThreadStatus: {
 		Tiers: []Tier{TierCoordinator, TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(ThreadStatusInput) }, NewResult: func() any { return new(ThreadStatusResult) },
+	},
+	ToolUpdateMilestones: {
+		Tiers: []Tier{TierCoordinator}, Blocking: nil, Requires: "",
+		NewInput: func() any { return new(UpdateMilestonesInput) }, NewResult: func() any { return new(UpdateMilestonesResult) },
 	},
 	ToolUpdatePlan: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",

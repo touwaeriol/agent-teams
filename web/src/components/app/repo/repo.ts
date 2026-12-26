@@ -17,7 +17,7 @@ export interface RepoRef {
 /** The picker's source value for standalone repositories (beside the GitHub connection ids). */
 export const STANDALONE = "standalone";
 
-export const REPOS_HINT = $t("起点分支：讨论串从这个分支开始，PR 也合回这里。新加的仓库用它的默认分支（保存时自动获取并记下来），可以随时改成别的分支，例如 develop。");
+export const REPOS_HINT = $t("起点分支：任务从这个分支开始，PR 也合回这里。新加的仓库用它的默认分支（保存时自动获取并记下来），可以随时改成别的分支，例如 develop。");
 
 /** owner/repo from a pasted GitHub URL or the text as typed. */
 export function normalizeRepo(text: string): string {

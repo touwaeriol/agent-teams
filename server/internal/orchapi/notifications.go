@@ -194,6 +194,8 @@ func notifyErr(err error, field string) error {
 	switch {
 	case errors.Is(err, credvault.ErrNoKey):
 		return httpapi.FailErr(http.StatusServiceUnavailable, "no_secret_key", err)
+	case errors.Is(err, notify.ErrBadDigest):
+		return httpapi.InvalidMsg("digest", msg.Of(err))
 	case errors.Is(err, notify.ErrBadPrefs), errors.Is(err, notify.ErrBadDevice), errors.Is(err, notify.ErrAPNsIDs),
 		errors.Is(err, notify.ErrAPNsIncomplete), errors.Is(err, notify.ErrAPNsKey):
 		return httpapi.InvalidMsg(field, msg.Of(err))

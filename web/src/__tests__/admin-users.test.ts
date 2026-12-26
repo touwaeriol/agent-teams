@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Admin · 新建用户 (讨论串 #44): form rules, the request body, the one-time initial password
+// Admin · 新建用户 (任务 #44): form rules, the request body, the one-time initial password
 // and server refusals shown on the form; the users table shows display names.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";

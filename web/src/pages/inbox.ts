@@ -1,10 +1,23 @@
+import type { WaitingItem } from "@/api/views";
+import { waitingKindOf } from "@/components/app/cards/waiting";
 import { $t } from "@/i18n";
-import type { InboxItem } from "@/lib/inbox";
-import { cardLink } from "@/lib/pending";
-import { threadPath } from "./main/logic";
+import { timeAgo } from "@/lib/utils";
 
-/** What an inbox item asks for (提问 / 审批 / 待验收), the thread it is in, and where 去对话里看 / 查看 leads. */
-export const inboxLabel = (i: InboxItem) => (i.kind === "review" ? $t("待验收") : i.question.kind === "approval" ? $t("审批") : $t("提问"));
-export const inboxTone = (i: InboxItem) => (i.kind === "review" ? "text-[#2E7D4F]" : "text-[#C2570C]");
-export const inboxThreadNo = (i: InboxItem) => (i.kind === "review" ? i.thread.no : i.question.thread_no);
-export const inboxLink = (i: InboxItem) => (i.kind === "question" ? cardLink(i.question, i.project) : threadPath(i.project.id, i.thread.no));
+export type InboxTab = "todo" | "activity";
+
+export const inboxTabOf = (raw: unknown): InboxTab => (raw === "activity" ? "activity" : "todo");
+
+export function inboxTabs(waitingCount: number, unseenFeedCount = 0): { id: InboxTab; label: string }[] {
+  return [
+    { id: "todo", label: waitingCount > 0 ? $t("等你处理 {n}", { n: waitingCount }) : $t("等你处理") },
+    { id: "activity", label: unseenFeedCount > 0 ? $t("动态 {n}", { n: unseenFeedCount }) : $t("动态") },
+  ];
+}
+
+export const inboxRowLabel = (item: WaitingItem): string => waitingKindOf(item.kind).label;
+
+export function inboxRowSubtitle(item: WaitingItem): string {
+  return [inboxRowLabel(item), item.project_name, item.thread_no !== null ? `#${item.thread_no}` : null, timeAgo(item.at)]
+    .filter(Boolean)
+    .join(" · ");
+}

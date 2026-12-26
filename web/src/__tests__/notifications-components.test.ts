@@ -46,7 +46,8 @@ function mountWith(c: Component, path = "/") {
 const MINE: MyNotificationsView = {
   settings: {
     enabled: true,
-    types: { question: true, approval: true, acceptance: true, ai_request: false },
+    types: { question: true, approval: true, acceptance: true, ai_request: false, milestone_done: true, observer_drift: true },
+    digest: { enabled: true, time: "09:00" },
     dnd: { enabled: false, start: "23:00", end: "08:00", timezone: "Asia/Shanghai" },
     muted_projects: [],
   },
@@ -91,7 +92,7 @@ describe("设置 → 通知", () => {
     await flushPromises();
     expect(w.get("[data-device-status]").text()).toBe("这个浏览器不支持系统通知");
     expect(w.text()).toContain("服务器没有 Web 推送密钥");
-    expect(w.findAll("[data-notify-type]").map((s) => s.attributes("data-notify-type"))).toEqual(["question", "approval", "acceptance", "ai_request"]);
+    expect(w.findAll("[data-notify-type]").map((s) => s.attributes("data-notify-type"))).toEqual(["question", "approval", "acceptance", "ai_request", "milestone_done", "observer_drift"]);
     expect(w.findAll("[data-mute]").map((s) => s.attributes("data-mute"))).toEqual(["p1"]);
     expect(w.findAll("[data-push-device]").map((d) => d.text())).toEqual([expect.stringContaining("iOS App"), expect.stringContaining("当前设备")]);
   });
@@ -106,6 +107,38 @@ describe("设置 → 通知", () => {
     const puts = await sent(spy, "PUT", /\/api\/me\/notifications$/);
     expect(puts[0].types.ai_request).toBe(true);
     expect(puts[1]).toMatchObject({ enabled: true, muted_projects: ["p1"], types: { ai_request: true } });
+  });
+
+  it("saves the digest and the new kinds; a server from before them has no such rows", async () => {
+    const spy = api(routes());
+    const { w } = mountWith(Notifications);
+    await flushPromises();
+    await w.get("[data-notify-type='milestone_done']").trigger("click");
+    w.findAllComponents({ name: "ElSelect" }).find((c) => c.props("ariaLabel") === "发送时间")!.vm.$emit("change", "07:30");
+    await flushPromises();
+    await w.get("[data-digest-enabled]").trigger("click");
+    await flushPromises();
+    const puts = await sent(spy, "PUT", /\/api\/me\/notifications$/);
+    expect(puts.at(-1)).toMatchObject({ types: { milestone_done: false, observer_drift: true }, digest: { enabled: false, time: "07:30" } });
+    w.unmount();
+
+    const { digest: _, ...old } = MINE.settings;
+    api([["GET", /\/api\/me\/notifications$/, { ...MINE, settings: { ...old, types: { question: true, approval: true, acceptance: true, ai_request: true } } }]]);
+    const before = mountWith(Notifications).w;
+    await flushPromises();
+    expect(before.findAll("[data-notify-type]")).toHaveLength(4);
+    expect(before.find("[data-digest-card]").exists()).toBe(false);
+  });
+
+  it("puts a refused switch back and tells why", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => undefined as never);
+    api([...routes().filter(([m]) => m !== "PUT")]); // PUT → 404
+    const { w } = mountWith(Notifications);
+    await flushPromises();
+    await w.get("[data-notify-enabled]").trigger("click");
+    await flushPromises();
+    expect(error).toHaveBeenCalled();
+    expect(w.get("[data-notify-enabled]").attributes("aria-checked") ?? w.get("[data-notify-enabled] [role=switch]").attributes("aria-checked")).toBe("true");
   });
 
   it("sends a test notification and removes a device", async () => {

@@ -4,7 +4,7 @@ import type { DeliverableView } from "@/api/views";
 import { fileIcon, isImageDeliverable, isLibraryDeliverable, LIBRARY_ACCEPT, formatDateTime, libraryColumns, nextSort, ownerLabel, sortLibrary, typeLabel, uploadProblem } from "@/lib/library";
 import { formatBytes } from "@/lib/bytes";
 import { colorIcon, iconLook } from "@/lib/projectIcon";
-import { fillDays, formatTokens, formatUSD, INSTRUCTIONS_MAX, modelLabel, sectionOf, worktreeChoice } from "@/lib/projectSettings";
+import { fillDays, formatTokens, formatUSD, INSTRUCTIONS_MAX, modelLabel, sectionOf, settingsReturn, worktreeChoice } from "@/lib/projectSettings";
 import { describeCron, describeSchedule, looksLikeCron, presetOf, scheduleCreator, scheduleTarget } from "@/lib/schedules";
 
 function item(id: string, patch: Partial<DeliverableView> = {}): DeliverableView {
@@ -73,9 +73,15 @@ describe("project settings", () => {
   it("picks sections and limits", () => {
     expect(sectionOf("usage")).toBe("usage");
     expect(sectionOf("nope")).toBe("general");
+    expect(sectionOf("advanced")).toBe("delivery");
+    for (const old of ["general", "memory", "environment", "usage"]) expect(sectionOf(old)).toBe(old);
     expect(INSTRUCTIONS_MAX).toBe(16000);
     expect(worktreeChoice("clone").label).toBe("关闭，直接在检出目录工作");
     expect(worktreeChoice("").label).toBe("开启，使用工作树");
+  });
+  it("goes back only to a section of a project's settings", () => {
+    expect(settingsReturn("/projects/p1/settings/roles")).toEqual({ path: "/projects/p1/settings/roles", pid: "p1", section: "roles" });
+    for (const bad of [undefined, ["/projects/p1/settings/roles"], "/projects/p1/settings/nope", "//evil.example/projects/p1/settings/roles", "/projects/p1/settings/roles?x=1", "/inbox"]) expect(settingsReturn(bad)).toBeNull();
   });
   it("labels a project model override: follow the roles, a common name or the typed id", () => {
     expect(modelLabel("")).toBe("跟随岗位设置");
@@ -120,7 +126,7 @@ describe("schedules", () => {
     expect(scheduleTarget({ target: "coordinator" })).toBe("统筹");
     expect(scheduleTarget({ target: "lead", thread_no: 12, thread_title: "发版" })).toBe("#12 发版 的组长");
     expect(scheduleCreator({ created_by: "lead" })).toBe("组长");
-    expect(scheduleTarget({ target: "member", thread_no: 3, employee: "dev-1", task_id: "t2" })).toBe("dev-1（#3 任务 t2）");
+    expect(scheduleTarget({ target: "member", thread_no: 3, employee: "dev-1", task_id: "t2" })).toBe("dev-1（#3 旧任务 t2）");
     expect(scheduleCreator({ created_by: "member" })).toBe("员工");
   });
 });
@@ -135,12 +141,14 @@ describe("pause lines", () => {
 });
 
 describe("side panel", () => {
-  it("reads the panel parameter", async () => {
+  it("reads the panel parameter (closed by default)", async () => {
     const { sidePanelOf } = await import("@/pages/main/logic");
-    expect(sidePanelOf(null)).toBe("threads");
+    expect(sidePanelOf(null)).toBe("none");
+    expect(sidePanelOf("milestones")).toBe("milestones");
+    expect(sidePanelOf("threads")).toBe("threads");
     expect(sidePanelOf("library")).toBe("library");
     expect(sidePanelOf("none")).toBe("none");
-    expect(sidePanelOf("bogus")).toBe("threads");
+    expect(sidePanelOf("bogus")).toBe("none");
   });
 });
 

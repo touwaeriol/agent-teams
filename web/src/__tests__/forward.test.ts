@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Forwarding project-chat messages to a thread: the selection, the picker (search, groups,
-// archived threads, 新建讨论串, the request it sends) and the forwarded copy in a thread chat.
+// archived threads, 新建任务, the request it sends) and the forwarded copy in a thread chat.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -47,13 +47,13 @@ describe("selection", () => {
     stopSelecting();
     expect(selection.active).toBe(false);
   });
-  it("selects a bubble by clicking it while selecting; offers 转发到讨论串 otherwise", async () => {
+  it("selects a bubble by clicking it while selecting; offers 转发到任务 otherwise", async () => {
     const [block] = chatBlocks([message("12", { role: "user", content: "看截图" })]);
     const idle = mountWith(ChatBlockView, { block, threads: [], speakerColor: "#000", pid: "p1", forwardable: true });
-    await idle.get("button[aria-label=转发到讨论串]").trigger("click");
+    await idle.get("button[aria-label=转发到任务]").trigger("click");
     expect(idle.emitted("forward")).toEqual([[12]]);
     const picking = mountWith(ChatBlockView, { block, threads: [], speakerColor: "#000", pid: "p1", forwardable: true, selecting: true, selected: false });
-    expect(picking.find("button[aria-label=转发到讨论串]").exists()).toBe(false);
+    expect(picking.find("button[aria-label=转发到任务]").exists()).toBe(false);
     await picking.get("#msg-12").trigger("click");
     await picking.get("[role=checkbox]").trigger("click");
     expect(picking.emitted("toggle")).toEqual([[12], [12]]);
@@ -92,7 +92,7 @@ describe("picker", () => {
     const w = mountWith(ForwardDialog, { open: true, cid: "c1", ids: [40, 41], messages: [], threads });
     await nextTick();
     const options = [...document.body.querySelectorAll<HTMLButtonElement>("[role=option]")];
-    expect(options.map((o) => o.textContent?.trim())).toEqual(["新建讨论串", "#1 登录页", "✓#2 暗色模式", "#3 旧需求"]);
+    expect(options.map((o) => o.textContent?.trim())).toEqual(["新建任务", "#1 登录页", "✓#2 暗色模式", "#3 旧需求"]);
     expect(options[3].disabled).toBe(true);
     options[2].click();
     await nextTick();
@@ -104,7 +104,7 @@ describe("picker", () => {
     expect(await req.json()).toEqual({ message_ids: [40, 41], thread_no: 2 });
     expect(w.emitted("done")?.[0]).toEqual([body]);
   });
-  it("新建讨论串 sends the title (defaulting to the first line)", async () => {
+  it("新建任务 sends the title (defaulting to the first line)", async () => {
     document.cookie = "agent_teams_csrf=tok";
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ thread_no: 4, created: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
     const w = mountWith(ForwardDialog, { open: false, cid: "c1", ids: [40], messages: [message("40", { role: "user", content: "做个暗色模式\n细节见图" })], threads });
@@ -112,12 +112,12 @@ describe("picker", () => {
     await nextTick();
     document.body.querySelector<HTMLButtonElement>("[role=option]")!.click();
     await nextTick();
-    expect(document.body.querySelector<HTMLInputElement>("input[aria-label=新讨论串的标题]")!.value).toBe("做个暗色模式");
+    expect(document.body.querySelector<HTMLInputElement>("input[aria-label=新任务的标题]")!.value).toBe("做个暗色模式");
     document.body.querySelector<HTMLFormElement>("form")!.requestSubmit();
     await flushPromises();
     expect(await posted(fetch)).toEqual({ message_ids: [40], new_thread: { title: "做个暗色模式" } });
   });
-  it("新建讨论串 can give its lead a role agent a node can run (组长方案)", async () => {
+  it("新建任务 can give its lead a role agent a node can run (组长方案)", async () => {
     document.cookie = "agent_teams_csrf=tok";
     const roles = { roles: [{ role: "lead", tier: "lead", agents: [{ id: "a1", runtime: "claude", model: "", enabled: true }, { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false }, { id: "a3", runtime: "antigravity", model: "", enabled: true }] }], runtimes: [], warnings: [] };
     const cli = (runtime: string) => ({ runtime, installed: true, auth: "ok", ready: true });
@@ -157,7 +157,7 @@ describe("forwarded copies in a thread chat", () => {
     expect(link.text()).toBe("已从项目对话转发 2 条消息");
     expect(link.attributes("href")).toBe("/projects/p1?msg=40");
     expect(w.text()).toContain("附言：补充");
-    expect(w.find("button[aria-label=转发到讨论串]").exists()).toBe(false);
+    expect(w.find("button[aria-label=转发到任务]").exists()).toBe(false);
   });
   it("links keep the thread panel on the board, and leave the full page", () => {
     expect(backLink("/projects/p1/threads/3", "p1", 40)).toEqual({ path: "/projects/p1/threads/3", query: { msg: "40" } });

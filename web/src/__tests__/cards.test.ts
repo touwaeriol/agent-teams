@@ -29,6 +29,7 @@ import { readScroll, restoredTop, scrollMarkOf, writeScroll } from "@/lib/persis
 import { checkLook, taskLook, threadLook } from "@/lib/present";
 import { LEAD_TIMEOUTS, leadTimeoutLabel } from "@/pages/projectSettings/logic";
 import { thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 function html(c: Component, props: Record<string, unknown>): string {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -124,7 +125,7 @@ describe("chat cards", () => {
     expect(html(ResumedNote, { message: msg("4", { kind: "resumed", content: "会话已恢复" }) })).toContain("会话已恢复");
     const switched = msg("6", { kind: "model_switched", meta: { employee: "组长", model_switch: { from: { runtime: "claude", model: "claude-opus-5-5" }, to: { runtime: "antigravity", model: "gemini-3-pro" }, how: "handoff" } } });
     expect(chatBlocks([switched]).map((b) => b.kind)).toEqual(["card"]);
-    expect(html(ModelSwitchedNote, { message: switched })).toContain("组长 已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
+    expect(html(ModelSwitchedNote, { message: switched })).toContain("组长已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
   });
 
   it("keeps an employee's uploaded screenshots as an image card with author, line and thumbnails", () => {
@@ -182,7 +183,7 @@ describe("in-progress marks spin", () => {
     const busy = thread(1, { status: "running", counts: { ...thread(1).counts, tasks_open: 1 } });
     expect(spins(ThreadMark, { thread: busy })).toBe(true);
     // The lead ended its round and nothing else is going: 等组长收尾, not a spinner.
-    expect(spins(ThreadMark, { thread: thread(1, { status: "running", lead_last: { text: "好了", at: "" } }) })).toBe(false);
+    expect(spins(ThreadMark, { thread: thread(1, { status: "running", phase: serverPhase("idle after lead spoke") }) })).toBe(false);
     expect(spins(ThreadMark, { thread: thread(2, { status: "queued" }) })).toBe(false);
     const look = threadLook(busy);
     expect(spins(StatusPill, { tone: look.tone, label: look.label, spin: look.spin })).toBe(true);

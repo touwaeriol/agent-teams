@@ -57,6 +57,9 @@ func (o *Orchestrator) checkOpened(ctx context.Context, tx *core.Tx, e core.Empl
 	if ok, bad := ToolsAllowed(e, tools, memoryFiles); !ok {
 		return o.policyViolation(ctx, tx, e, s, bad)
 	}
+	if missing, err := missingTools(e, reportedTools(tools)); err == nil && len(missing) > 0 {
+		o.log.Warn("session opened without some platform tools", "session_id", s.ID, "employee", e.Name, "runtime", s.Runtime, "tools", missing)
+	}
 	o.touch(tx, e.ID, "session.opened")
 	_, err = o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionRelease,
 		Body:      protocol.SessionRelease{SessionID: protocol.SessionID(s.ID), OpenGen: protocol.OpenGen(s.OpenGen)},
@@ -81,6 +84,10 @@ func (o *Orchestrator) policyViolation(ctx context.Context, tx *core.Tx, e core.
 // postError records an error message in the employee's conversation; meta.text is the message for
 // the web (i18n), content its Chinese.
 func (o *Orchestrator) postError(ctx context.Context, tx *core.Tx, e core.Employee, text msg.Text) error {
+	if e.Observer() { // its check says how it ended
+		o.log.Warn("observer session", "run_id", e.ID, "project_id", e.ProjectID, "text", text.String())
+		return nil
+	}
 	conv, err := o.conversationOf(ctx, tx, e)
 	if err != nil {
 		return err
@@ -274,6 +281,9 @@ func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.Age
 	}
 	if s.State == "crashed" && e.IsRun() && core.RunFinal(e.Run.Status) {
 		return nil // nothing left to do there: a message to the run reopens it (deliverRun)
+	}
+	if e.Observer() {
+		return o.observerLost(ctx, tx, *e.Run)
 	}
 	if err := o.reopenInFlight(ctx, tx, e, s); err != nil {
 		return err

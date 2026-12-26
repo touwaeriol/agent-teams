@@ -228,7 +228,7 @@ func (e *Engine) Report(ctx context.Context, tx *core.Tx, run core.AgentRun, in 
 	if !working(run.Status) {
 		return protocol.ReportResultResult{}, ErrFinal
 	}
-	res := protocol.AgentResult{Handle: protocol.AgentHandle(run.Handle), Status: protocol.AgentFinalStatusCompleted,
+	res := protocol.AgentResult{Handle: resultHandle(run), Status: protocol.AgentFinalStatusCompleted,
 		Summary: optional(clip(in.Summary, summaryLimit)), Data: in.Data, Checks: in.Checks, Deliverables: in.Deliverables}
 	if in.Status == protocol.ReportResultInputStatusFailed {
 		res.Status = protocol.AgentFinalStatusFailed

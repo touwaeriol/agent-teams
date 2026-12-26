@@ -4462,6 +4462,14 @@ export interface ThreadSummary {
   plan_total: number;
   waiting: number;
   parent_no?: ThreadNo1;
+  /**
+   * What the thread is for, in one sentence (absent: the title says it).
+   */
+  goal?: string;
+  /**
+   * Title of the milestone it belongs to (absent: none).
+   */
+  milestone?: string;
 }
 /**
  * List the project's threads, one line each: number, title, status, main-task progress, how many items wait for the user and the parent thread of a subthread.
@@ -5207,6 +5215,14 @@ export interface OpenThreadInput {
    * Model of the thread lead's first session; default: the chosen agent's.
    */
   lead_model?: string;
+  /**
+   * What the thread is for, in one sentence the user reads on its card (the result, not the steps); default: the title.
+   */
+  goal?: string;
+  /**
+   * The project milestone it belongs to: an id (ms_…) or exact title from update_milestones; omit for small work that belongs to none.
+   */
+  milestone?: string;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -7791,6 +7807,66 @@ export interface ThreadStatusInput {
   no: ThreadNo;
 }
 /**
+ * A milestone; status omitted keeps it (todo for a new one).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MilestoneInput".
+ */
+export interface MilestoneInput {
+  /**
+   * An existing milestone (ms_…), needed to rename it.
+   */
+  id?: string;
+  title: string;
+  /**
+   * What makes it done, in one sentence the user can check; omit to keep it.
+   */
+  done_when?: string;
+  status?: PlanStepStatus;
+  /**
+   * Numbers of the threads that belong to it, all of them; omit to leave them as they are.
+   *
+   * @maxItems 200
+   */
+  threads?: ThreadNo[];
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MilestoneState".
+ */
+export interface MilestoneState {
+  id: string;
+  title: string;
+  status: PlanStepStatus;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "UpdateMilestonesResult".
+ */
+export interface UpdateMilestonesResult {
+  /**
+   * They wait for the user's confirmation.
+   */
+  draft: boolean;
+  milestones: MilestoneState[];
+}
+/**
+ * Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page, or in the chat (confirmed). When the user changed them since you last saw them, the call changes nothing and returns the current list: call again from that. Mark one done only when what done_when says holds: threads ending does not do it by itself.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "UpdateMilestonesInput".
+ */
+export interface UpdateMilestonesInput {
+  /**
+   * @maxItems 30
+   */
+  milestones: MilestoneInput[];
+  /**
+   * The user agreed to the milestones in the chat, or told you to just start: the draft counts as confirmed. Never set it on your own judgement. It cannot be taken back; omit it otherwise.
+   */
+  confirmed?: boolean;
+}
+/**
  * Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -7798,6 +7874,23 @@ export interface ThreadStatusInput {
  */
 export interface UpdatePlanInput {
   steps: PlanStep[];
+  /**
+   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser (only the user can). Omit to leave them as they are.
+   *
+   * @maxItems 10
+   */
+  flows?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema

@@ -239,9 +239,6 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
                 <el-option v-for="s in ['read-only', 'workspace-write', 'danger-full-access']" :key="s" :value="s" :label="s" />
               </el-select>
             </Field>
-            <Field v-if="member" v-slot="{ id }" :label="$t('可领的任务类型')" :hint="$t('回车添加，例如 dev、test')">
-              <TagInput :id="id" :model-value="role.task_kinds ?? []" @update:model-value="(v: string[]) => set({ task_kinds: v })" />
-            </Field>
           </div>
           <Field v-slot="{ id }" :label="$t('压缩时要保留什么')" :hint="$t('拼进压缩指令，例如任务 id、分支、改过的文件、没做完的事')">
             <el-input :id="id" :model-value="role.compact_focus" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" @update:model-value="(compact_focus: string) => set({ compact_focus })" />

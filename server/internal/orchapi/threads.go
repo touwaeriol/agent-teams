@@ -3,6 +3,7 @@ package orchapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -34,6 +35,8 @@ type threadsInput struct {
 	PID    string `path:"pid" maxLength:"64"`
 	Status string `query:"status" doc:"Comma separated statuses"`
 	Group  string `query:"group" enum:"waiting,active,done,"`
+	// MilestoneID keeps one milestone's threads.
+	MilestoneID string `query:"milestone_id" maxLength:"64" doc:"Only the threads of this milestone"`
 }
 
 type threadsOutput struct{ Body []core.ThreadView }
@@ -64,6 +67,9 @@ type patchThreadInput struct {
 		Status      *string `json:"status,omitempty" enum:"paused,running,archived"`
 		AutoApprove *bool   `json:"auto_approve,omitempty" doc:"Allow everything in this thread (needs sandbox isolation)"`
 		Pinned      *bool   `json:"pinned,omitempty" doc:"Pin the thread to the top of its group, or unpin it"`
+		Goal        *string `json:"goal,omitempty" maxLength:"300" doc:"What it is for, in one sentence; '' = the title says it"`
+		MilestoneID *string `json:"milestone_id,omitempty" maxLength:"64" doc:"The milestone it belongs to; '' = none"`
+		Delivery    *string `json:"delivery,omitempty" enum:",pr,auto,manual,report" doc:"How this thread is delivered, ahead of its workflows and the project; '' = by them again"`
 	}
 }
 
@@ -245,6 +251,9 @@ func (a *API) listThreads(ctx context.Context, in *threadsInput) (*threadsOutput
 	if err != nil {
 		return nil, err
 	}
+	if in.MilestoneID != "" {
+		threads = slices.DeleteFunc(threads, func(t core.Thread) bool { return t.MilestoneID == nil || *t.MilestoneID != in.MilestoneID })
+	}
 	views, err := a.listViews(ctx, threads)
 	return &threadsOutput{Body: views}, err
 }
@@ -256,7 +265,7 @@ func (a *API) getThreadByNo(ctx context.Context, in *threadByNoInput) (*threadOu
 	}
 	t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, in.No)
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	v, err := a.threadView(ctx, t)
 	return &threadOutput{Body: v}, err
@@ -308,7 +317,7 @@ func (a *API) updateThread(ctx context.Context, in *patchThreadInput) (*threadOu
 	}
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error { return a.patchThread(ctx, tx, u.ID, t, in) })
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	t, err = core.ThreadByID(ctx, a.e.Core.Pool, t.ID)
 	if err != nil {
@@ -326,6 +335,9 @@ func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t cor
 		if err := tx.EmitThread(ctx, t.ID); err != nil {
 			return err
 		}
+	}
+	if err := a.placeThread(ctx, tx, userID, t, in); err != nil {
+		return err
 	}
 	if in.Body.Pinned != nil && *in.Body.Pinned != (t.PinnedAt != nil) {
 		if err := core.SetThreadPinned(ctx, tx, t.ID, *in.Body.Pinned); err != nil {
@@ -351,6 +363,47 @@ func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t cor
 	return a.changeStatus(ctx, tx, cur, *in.Body.Status)
 }
 
+// placeThread changes what the thread is for, its milestone and how it is delivered.
+func (a *API) placeThread(ctx context.Context, tx *core.Tx, userID string, t core.Thread, in *patchThreadInput) error {
+	set := map[string]any{}
+	if in.Body.Goal != nil {
+		set["goal"] = strings.TrimSpace(*in.Body.Goal)
+	}
+	if id := in.Body.MilestoneID; id != nil {
+		// Locked before the milestone is looked up and referenced: its delete holds the project.
+		if err := core.LockThreads(ctx, tx, "id = ?", t.ID); err != nil {
+			return err
+		}
+		if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+			return err
+		}
+		set["milestone_id"] = nil
+		if *id != "" {
+			m, err := core.MilestoneByRef(ctx, tx, t.ProjectID, *id)
+			if err != nil {
+				return err
+			}
+			set["milestone_id"] = m.ID
+		}
+	}
+	if len(set) == 0 && in.Body.Delivery == nil {
+		return nil
+	}
+	if len(set) > 0 {
+		if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
+			return err
+		}
+	}
+	if in.Body.Delivery != nil {
+		if err := core.SetThreadDelivery(ctx, tx, t.ID, *in.Body.Delivery); err != nil {
+			return err
+		}
+		auditTx(ctx, tx, userID, "thread_delivery", t.ID, map[string]any{"from": t.Delivery, "to": *in.Body.Delivery})
+		tx.AfterCommit(a.e.Delivery.Kick) // PRs whose checks passed already
+	}
+	return tx.EmitThread(ctx, t.ID)
+}
+
 func (a *API) changeStatus(ctx context.Context, tx *core.Tx, t core.Thread, next string) error {
 	switch {
 	case next == t.Status:
@@ -362,7 +415,7 @@ func (a *API) changeStatus(ctx context.Context, tx *core.Tx, t core.Thread, next
 	case next == "archived":
 		return a.e.Orch.Archive(ctx, tx, t)
 	}
-	return httpapi.Failf(http.StatusConflict, "bad_state", "讨论串现在是 {status}，不能改成 {next}", "status", t.Status, "next", next)
+	return httpapi.Failf(http.StatusConflict, "bad_state", "任务现在是 {status}，不能改成 {next}", "status", t.Status, "next", next)
 }
 
 func (a *API) archiveThread(ctx context.Context, in *tidInput) (*threadOutput, error) {
@@ -404,7 +457,7 @@ func (a *API) lifecycle(ctx context.Context, tid, action string, change func(con
 		return change(ctx, tx, cur)
 	})
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	if t, err = core.ThreadByID(ctx, a.e.Core.Pool, t.ID); err != nil {
 		return nil, err
@@ -419,14 +472,14 @@ func (a *API) deleteThread(ctx context.Context, in *tidInput) (*struct{}, error)
 		return nil, err
 	}
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error {
-		cur, err := core.LockThread(ctx, tx, t.ID)
+		cur, err := core.LockThreadForDelete(ctx, tx, t.ID)
 		if err != nil {
 			return err
 		}
 		auditTx(ctx, tx, u.ID, "thread_delete", t.ID, map[string]any{"no": cur.No, "title": cur.Title, "status": cur.Status})
 		return a.e.Orch.DeleteThread(ctx, tx, cur, func() error { return a.e.Delivery.PurgeThread(ctx, tx, cur) })
 	})
-	return nil, fail(err, "没有这个讨论串")
+	return nil, fail(err, "没有这个任务")
 }
 
 func auditTx(ctx context.Context, tx *core.Tx, userID, action, target string, detail map[string]any) {
@@ -458,7 +511,7 @@ func (a *API) updateMain(ctx context.Context, in *patchMainInput) (*mainTasksOut
 		return tx.EmitThread(ctx, t.ID)
 	})
 	if err != nil {
-		return nil, fail(err, "没有这个主任务")
+		return nil, fail(err, "没有这个步骤")
 	}
 	views, err := core.MainTaskViews(ctx, a.e.Core.Pool, t.ID)
 	return &mainTasksOutput{Body: views}, err
@@ -559,7 +612,7 @@ func (a *API) openPR(ctx context.Context, in *openPRInput) (*threadOutput, error
 	}
 	t, err = a.e.Delivery.OpenPR(ctx, t.ID, delivery.PRRequest{Title: in.Body.Title, Body: in.Body.Body, Force: in.Body.Force, By: "user"})
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	v, err := a.threadView(ctx, t)
 	return &threadOutput{Body: v}, err
@@ -571,7 +624,7 @@ func (a *API) accept(ctx context.Context, in *tidInput) (*threadOutput, error) {
 		return nil, err
 	}
 	if _, err := a.e.Delivery.Accept(ctx, u.ID, t.ID); err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	t, err = core.ThreadByID(ctx, a.e.Core.Pool, t.ID)
 	if err != nil {
@@ -588,7 +641,7 @@ func (a *API) reject(ctx context.Context, in *rejectInput) (*threadOutput, error
 	}
 	t, err = a.e.Delivery.Reject(ctx, u.ID, t.ID, in.Body.Reason)
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	v, err := a.threadView(ctx, t)
 	return &threadOutput{Body: v}, err

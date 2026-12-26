@@ -20,7 +20,7 @@ desktop/
     permissions.ts   放行哪些权限
     menu.ts          应用菜单模板、开发者工具快捷键
     copyImage.ts     站点“复制图片”的 host:copy-image 校验（同源、Uint8Array、≤64 MB）和写剪贴板
-    contextMenu.ts   右键菜单模板与 [data-ctx] 同源校验（消息/讨论串/交付物业务项 + 编辑、拼写建议、选中文字、链接、图片、开发期检查元素）
+    contextMenu.ts   右键菜单模板与 [data-ctx] 同源校验（消息/任务/交付物业务项 + 编辑、拼写建议、选中文字、链接、图片、开发期检查元素）
     windowState.ts   窗口大小和位置（纯逻辑），windowStore.ts 负责读写文件
     offline.ts       本地页面路径、什么样的加载失败显示离线页、哪些地址算本地页面
     updater.ts       electron-updater
@@ -57,12 +57,12 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | --- | --- |
 | 窗口 | 记住大小、位置和是否最大化（保存在 userData/window-state.json；显示器拔掉后位置作废，只保留大小）。只允许一个实例，再次启动会聚焦已有窗口。Mac 关窗口只是隐藏（页面继续运行，提醒和通知照常），点 Dock 图标重新显示；Windows 关掉所有窗口就退出。 |
 | 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`，以及把 PNG 字节交给 `.copyImage()` 写进剪贴板（主进程再校验发送方同源、大小，并用 `nativeImage` 解码，解不出图片就不写）。拼写检查在本地比对，输入内容不外发：Mac 用系统拼写检查；Windows / Linux 用 `en-US` Hunspell 词典，词典文件不随应用打包，首次使用时由 Electron 从 Google 的 CDN 下载，连不上时只是不标红、没有拼写建议，其他功能不受影响。 |
-| 链接 | 同源（与加载的站点同协议、同域名、同端口）的跳转留在 App 里；`window.open` 打开同源地址（比如讨论串菜单里的“在新窗口中打开”）会在 App 里开新窗口。其他 http/https 链接和 mailto: 交给系统浏览器 / 邮件程序打开；其他协议（file:、javascript: 等）直接拒绝。 |
+| 链接 | 同源（与加载的站点同协议、同域名、同端口）的跳转留在 App 里；`window.open` 打开同源地址（比如任务菜单里的“在新窗口中打开”）会在 App 里开新窗口。其他 http/https 链接和 mailto: 交给系统浏览器 / 邮件程序打开；其他协议（file:、javascript: 等）直接拒绝。 |
 | 跳到 GitHub 的流程 | 设置里的“连接 GitHub”、安装 GitHub App、创建 App：这些表单在 github.com 和站点之间来回提交，所以在 App 窗口里走完（`navigation.ts` 的 `FLOW_ORIGINS`），结束时 GitHub 跳回站点。GitHub 页面里点开的其他链接仍交给系统浏览器。 |
 | 权限 | 只对当前服务器放行：麦克风（只要音频，摄像头拒绝）、通知、剪贴板写入。其他权限（定位、摄像头、剪贴板读取、MIDI、USB 等）和其他来源（比如交付物 iframe）一律拒绝。 |
 | 深链接 | 注册 `agentteams://` 协议。`agentteams://projects/<pid>/threads/12` 打开当前服务器上的 `/projects/<pid>/threads/12`，其他路径同理（`/sessions/new`、`/projects/<pid>/deliverables` 等，见 web/src/router.ts）。只接受站点上的路径：带协议的（`agentteams://https://…`）、带反斜杠或控制字符的、超过 2048 字符的都会被忽略。Mac 走 open-url 事件，Windows 走第二个实例的命令行参数。 |
 | 菜单 | Mac：应用菜单、文件、编辑（没有它 Cmd+C/V 不能用）、显示（重新加载、缩放、全屏）、窗口、帮助。Windows：同样的菜单，菜单栏一直显示。客户端自己的配置都在菜单里（文件 → 更换服务器… / 设置…，帮助 → 检查更新…；Mac 在应用菜单），网页里不加客户端的入口。 |
-| 右键菜单 | 所有窗口与本地页面共用 `contextMenu.ts`。同源页面的消息、讨论串、交付物通过 `data-ctx` 标注由 `preload.ts` 在捕获阶段上报，主进程校验发送方与目标地址同源后置顶显示业务项（用完即清）：消息提供“复制消息”（仅含 `[data-ctx-body]` 正文时）和“复制消息链接”（仅统筹对话等可定位消息带链接）；讨论串提供“在新窗口中打开”（打开 `/full` 独立页）、“复制讨论串链接”、“在浏览器中打开”；交付物提供“在新窗口中打开”、“复制链接”、“在浏览器中打开”（与业务地址相同的底层链接项自动去重，不同地址如外链交付物则以“复制链接地址 / 在浏览器中打开链接地址”区分）。通用项紧随其后：输入框提供拼写建议、“添加到词典”及撤销/重做、剪切/复制/粘贴/（Mac 粘贴并匹配样式）/全选（按 `editFlags` 置灰）；只读区有选中文字时提供复制和全选；`http`/`https`/`mailto` 链接提供“复制链接”和“在浏览器中打开”（`file:`、`javascript:` 等非安全协议不出链接菜单项）；图片提供“复制图片”、“图片另存为…”（`http`/`https`/`data`/`blob`，排除 `blob:file:`）和“复制图片地址”（仅 `http`/`https`）；子 frame（如交付物预览的跨源 iframe）里不出“复制图片”，因为 `copyImageAt` 只能命中主 frame，另存为和复制地址照常；开发模式末尾带“检查元素”，打包版不显示；空菜单不弹。开启拼写检查（Windows / Linux 设为 `en-US`，中文等 CJK 自动跳过）。 |
+| 右键菜单 | 所有窗口与本地页面共用 `contextMenu.ts`。同源页面的消息、任务、交付物通过 `data-ctx` 标注由 `preload.ts` 在捕获阶段上报，主进程校验发送方与目标地址同源后置顶显示业务项（用完即清）：消息提供“复制消息”（仅含 `[data-ctx-body]` 正文时）和“复制消息链接”（仅统筹对话等可定位消息带链接）；任务提供“在新窗口中打开”（打开 `/full` 独立页）、“复制任务链接”、“在浏览器中打开”；交付物提供“在新窗口中打开”、“复制链接”、“在浏览器中打开”（与业务地址相同的底层链接项自动去重，不同地址如外链交付物则以“复制链接地址 / 在浏览器中打开链接地址”区分）。通用项紧随其后：输入框提供拼写建议、“添加到词典”及撤销/重做、剪切/复制/粘贴/（Mac 粘贴并匹配样式）/全选（按 `editFlags` 置灰）；只读区有选中文字时提供复制和全选；`http`/`https`/`mailto` 链接提供“复制链接”和“在浏览器中打开”（`file:`、`javascript:` 等非安全协议不出链接菜单项）；图片提供“复制图片”、“图片另存为…”（`http`/`https`/`data`/`blob`，排除 `blob:file:`）和“复制图片地址”（仅 `http`/`https`）；子 frame（如交付物预览的跨源 iframe）里不出“复制图片”，因为 `copyImageAt` 只能命中主 frame，另存为和复制地址照常；开发模式末尾带“检查元素”，打包版不显示；空菜单不弹。开启拼写检查（Windows / Linux 设为 `en-US`，中文等 CJK 自动跳过）。 |
 | 服务器 | 服务器页填的地址先过 `servers.js`（补 https://、去掉路径），再由主进程请求 `/healthz`（不受页面 CORS 限制，跟随 http→https 重定向并记下最终的 origin），确认是 Agent Teams 才保存并打开；换服务器时先 `clearStorageData({ origin: 旧服务器 })` + 清缓存。http 且不是本机的地址会提示：密码明文传输、语音输入不可用。导航、权限、深链接都只认**当前**服务器；没选服务器时深链接打开服务器页。 |
 | 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地提示页（四种语言），带“重试”和“更换服务器”；网络恢复（online 事件）时自动重新加载原来的地址。 |
 | 下载 | 用 Electron 默认行为：附件、共享文件的下载会弹出系统保存对话框。附件的下载按钮是普通链接，会被 302 重定向到对象存储（rustfs.prophey.ai）的预签名地址，所以壳**不拦截跨域重定向**（will-redirect），否则下载会被打断。 |

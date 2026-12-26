@@ -67,6 +67,9 @@ func (o *Orchestrator) ReopenInFlight(ctx context.Context, sessionID string, gen
 		if err != nil {
 			return err
 		}
+		if e.Observer() && s.State != "closed" {
+			return o.observerLost(ctx, tx, *e.Run)
+		}
 		if ended, err := o.threadEnded(ctx, tx, e); err != nil || ended {
 			return err
 		}

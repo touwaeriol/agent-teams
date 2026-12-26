@@ -33,7 +33,7 @@ const status = computed(() =>
     <span class="flex items-center gap-2 text-[13px]">
       <LiveDot :color="asking ? '#B4530B' : memberTone(member)" :on="working" />
       <span class="font-mono font-medium">{{ member.name }}</span>
-      <span class="rounded bg-[#EFEDE8] px-1.5 py-px text-[11px] text-[#4A4843]">{{ member.tier === "lead" ? TIER_LABEL.lead : member.title || member.role }}</span>
+      <span class="rounded bg-raised px-1.5 py-px text-[11px] text-foreground/80">{{ member.tier === "lead" ? TIER_LABEL.lead : member.title || member.role }}</span>
       <button
         v-if="working"
         type="button"
@@ -46,7 +46,7 @@ const status = computed(() =>
       </button>
     </span>
     <span class="text-xs text-muted-foreground">{{ where }}</span>
-    <span class="text-xs text-[#4A4843]">{{ status }}</span>
+    <span class="text-xs text-foreground/80">{{ status }}</span>
     <span v-if="reason" class="text-xs text-[hsl(var(--warn))]" data-queue-reason>{{ reason }}</span>
   </div>
 </template>

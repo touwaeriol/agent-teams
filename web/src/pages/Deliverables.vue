@@ -5,10 +5,9 @@ import { $t } from "@/i18n";
 import { ArrowLeft } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { useMe, useProject } from "@/api/queries";
+import { useProject } from "@/api/queries";
 import BackLink from "@/components/common/BackLink.vue";
 import LibraryBrowser from "@/components/app/deliverables/LibraryBrowser.vue";
-import { boardLink } from "@/components/shell/lastBoard";
 import NavButton from "@/components/shell/NavButton.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { deliverableKind } from "@/lib/present";
@@ -18,9 +17,6 @@ const MAKE = ["design", "doc", "slides", "dashboard", "board"].map((k) => ({ kin
 const route = useRoute();
 const pid = computed(() => String(route.params.pid ?? ""));
 const project = useProject(pid);
-const me = useMe();
-/** 返回 without in-app history: the project as the user left it (lastBoard). */
-const up = computed(() => boardLink(me.data.value?.id, `/projects/${pid.value}`));
 const making = ref<string | null>(null);
 </script>
 
@@ -30,16 +26,16 @@ const making = ref<string | null>(null);
       <div class="mx-auto flex w-full max-w-[1080px] flex-1 flex-col gap-5">
         <div class="flex items-start gap-1">
           <NavButton class="shrink-0 single:hidden" />
-          <BackLink :fallback="up" :aria-label="$t('返回')" class="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-raised single:hidden md:-ml-2">
+          <BackLink :fallback="`/projects/${pid}/overview`" :aria-label="$t('返回')" class="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-raised single:hidden md:-ml-2">
             <ArrowLeft class="size-5" :stroke-width="1.8" />
           </BackLink>
           <div class="flex min-w-0 flex-col gap-1">
-            <RouterLink :to="`/projects/${pid}`" class="truncate text-xs text-muted-foreground hover:text-foreground">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
+            <RouterLink :to="`/projects/${pid}/overview`" class="truncate text-xs text-muted-foreground hover:text-foreground">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
             <h1 class="text-[22px] font-semibold single:hidden">{{ $t("资料库") }}</h1>
           </div>
         </div>
       <section class="flex flex-col gap-2">
-        <span class="text-xs text-muted-foreground">{{ $t("让团队做一个新的（交给项目统筹，它会开讨论串去做）") }}</span>
+        <span class="text-xs text-muted-foreground">{{ $t("让团队做一个新的（交给项目统筹，它会开任务去做）") }}</span>
         <div class="flex flex-wrap gap-2">
           <button
             v-for="m in MAKE"

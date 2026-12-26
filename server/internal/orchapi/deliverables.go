@@ -106,7 +106,7 @@ func (a *API) listDeliverables(ctx context.Context, in *deliverablesInput) (*del
 	if in.Thread > 0 {
 		t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, in.Thread)
 		if err != nil {
-			return nil, fail(err, "没有这个讨论串")
+			return nil, fail(err, "没有这个任务")
 		}
 		f.ThreadID = t.ID
 	}
@@ -134,7 +134,7 @@ func (a *API) addDeliverable(ctx context.Context, in *newDeliverableInput) (*del
 	if in.Body.ThreadNo != nil {
 		t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, *in.Body.ThreadNo)
 		if err != nil {
-			return nil, fail(err, "没有这个讨论串")
+			return nil, fail(err, "没有这个任务")
 		}
 		threadID = &t.ID
 	}

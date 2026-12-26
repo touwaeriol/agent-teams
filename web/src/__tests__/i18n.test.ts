@@ -38,7 +38,8 @@ describe("locale files", () => {
     const i18n = createI18n({
       legacy: false,
       locale: "zh-CN",
-      messages: { "zh-CN": zh, en, ko, ja },
+      // By name only: a locale that still misses keys is for the test above to report, not a type error.
+      messages: { "zh-CN": zh, ...(LOCALES as unknown as Record<"en" | "ko" | "ja", typeof zh>) },
       warnHtmlMessage: false,
       messageResolver: (obj, p) => ((obj as Record<string, unknown>)[p] as string | undefined) ?? null,
     });
@@ -89,12 +90,12 @@ describe("choosing the language", () => {
 
   it("speaks of sessions in each language", async () => {
     await setLocale("zh-CN");
-    expect(sessionText("组长在讨论串里")).toBe("员工在会话里");
+    expect(sessionText("组长正在阅读任务…")).toBe("员工正在阅读任务…");
     await setLocale("en");
     expect(currentLocale()).toBe("en");
-    expect(sessionText("The lead opened two threads")).toBe("The employee opened two sessions");
+    expect(sessionText("The lead is reading the task…")).toBe("The employee is reading the task…");
     await setLocale("ja");
-    expect(sessionText("リーダーがスレッドを開く")).toBe("スタッフがセッションを開く");
+    expect(sessionText("リーダーがタスクを読んでいます…")).toBe("スタッフがタスクを読んでいます…");
   });
 });
 
@@ -106,6 +107,8 @@ describe("server messages", () => {
     const text = { key: "{who}取消了定时任务「{name}」。", params: { who: "组长", name: "daily" }, nested: { who: { key: "组长" } } };
     expect(messageText({ content: "组长取消了定时任务「daily」。", meta: { text } })).toBe('Lead cancelled the schedule "daily".'.replace("Lead", en["组长"]));
     expect(messageText({ content: "旧的提示", meta: {} })).toBe("旧的提示");
+    const renamed = { key: "已转发 {n} 条消息，新开讨论串 #{no} · {title}", params: { n: "2", no: "7", title: "Login" } };
+    expect(messageText({ content: "", meta: { text: renamed } })).toBe("Forwarded 2 messages to a new task #7 · Login");
   });
 
   it("translates platform bubbles and mode labels, leaving employee text alone", async () => {

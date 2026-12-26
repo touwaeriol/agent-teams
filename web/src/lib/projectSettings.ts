@@ -1,28 +1,61 @@
-// 项目设置 dialog: sections, the instructions limit, worktree choice, model and effort choices, usage numbers.
+// 项目设置 dialog: the sections in their two groups, the instructions limit, worktree choice, model and effort choices, usage numbers.
 import { $t } from "@/i18n";
 import { modelName } from "./models";
 import { runtimeSpec } from "./runtimes";
 
-export const SETTINGS_SECTIONS = [
-  { id: "general", label: $t("通用") },
-  { id: "memory", label: $t("记忆") },
-  { id: "environment", label: $t("环境") },
-  { id: "usage", label: $t("使用情况") },
-  { id: "advanced", label: $t("高级") },
+export const SETTINGS_GROUPS = [
+  {
+    title: $t("完成项目必需"),
+    items: [
+      { id: "general", label: $t("目标和名称") },
+      { id: "environment", label: $t("代码和环境") },
+      { id: "delivery", label: $t("流程和交付") },
+      { id: "notifications", label: $t("通知和确认") },
+    ],
+  },
+  {
+    title: $t("增强"),
+    items: [
+      { id: "models", label: $t("模型和并发") },
+      { id: "roles", label: $t("岗位") },
+      { id: "memory", label: $t("记忆") },
+      { id: "usage", label: $t("用量和记录") },
+    ],
+  },
 ] as const;
 
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
+export type SettingsSection = (typeof SETTINGS_GROUPS)[number]["items"][number]["id"];
+
+const SECTIONS: readonly { id: SettingsSection; label: string }[] = SETTINGS_GROUPS.flatMap((g) => [...g.items]);
+
+/** Sections of before the regrouping whose address is gone, and where most of what they held is now. */
+const MOVED: Record<string, SettingsSection> = { advanced: "delivery" };
 
 export function sectionOf(value: string | undefined): SettingsSection {
-  return SETTINGS_SECTIONS.find((s) => s.id === value)?.id ?? "general";
+  const id = MOVED[value ?? ""] ?? value;
+  return SECTIONS.find((s) => s.id === id)?.id ?? "general";
 }
+
+export const sectionLabel = (id: SettingsSection): string => SECTIONS.find((s) => s.id === id)!.label;
+
+export const settingsPath = (pid: string, section?: SettingsSection): string => `/projects/${pid}/settings${section ? `/${section}` : ""}`;
+
+/** Where a global settings page opened from a project's settings goes back to (its ?from=); null for anything else. */
+export function settingsReturn(from: unknown): { path: string; pid: string; section: SettingsSection } | null {
+  const m = typeof from === "string" ? /^\/projects\/([\w-]+)\/settings\/([a-z]+)$/.exec(from) : null;
+  const section = SECTIONS.find((s) => s.id === m?.[2])?.id;
+  return m && section ? { path: settingsPath(m[1]!, section), pid: m[1]!, section } : null;
+}
+
+/** The project's goal counts to 2,000 characters, like the API. */
+export const GOAL_MAX = 2000;
 
 /** 项目指令 (the project's `context`) counts to 16,000 characters, like the API. */
 export const INSTRUCTIONS_MAX = 16000;
 
 /** 环境 → 工作树: the two work modes the daemon implements (git worktree, or a full clone each). */
 export const WORKTREE_CHOICES = [
-  { value: "worktree" as const, label: $t("开启，使用工作树"), desc: $t("每个节点克隆一份仓库，讨论串和每个成员各开一个 worktree：省磁盘、开工快，并行互不干扰。") },
+  { value: "worktree" as const, label: $t("开启，使用工作树"), desc: $t("每个节点克隆一份仓库，任务和每个成员各开一个 worktree：省磁盘、开工快，并行互不干扰。") },
   { value: "clone" as const, label: $t("关闭，直接在检出目录工作"), desc: $t("不用 worktree：每个员工一份完整克隆，直接在自己的检出目录里工作。最稳，但占磁盘。") },
 ];
 

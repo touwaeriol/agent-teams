@@ -75,8 +75,10 @@ type ThreadCounts struct {
 	MainTotal     int `json:"main_total"`
 	MainDone      int `json:"main_done"`
 	Deliverables  int `json:"deliverables" doc:"Deliverables the thread published"`
-	// MergePolicy is the project's (pr | auto | manual), read with the counts for AwaitsUser.
+	// MergePolicy is the project's (pr | auto | manual), read with the counts for ThreadView.MergePolicy and DeliveryOfThread.
 	MergePolicy string `json:"-"`
+	// AIRequests counts unanswered notify_user requests in the thread, read with the counts for PhaseOf.
+	AIRequests int `json:"-"`
 }
 
 // LeadLast is the lead's latest reply.
@@ -102,7 +104,7 @@ type ThreadView struct {
 	PRURL         *string          `json:"pr_url"`
 	PRState       string           `json:"pr_state"`
 	MergeError    *string          `json:"merge_error" doc:"Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge"`
-	MergePolicy   string           `json:"merge_policy" enum:"pr,auto,manual" doc:"The project's: how the thread ends once its PRs are open (architecture.md §8.4)"`
+	MergePolicy   string           `json:"merge_policy" enum:"pr,auto,manual" doc:"Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report"`
 	Summary       string           `json:"summary"`
 	AutoApprove   bool             `json:"auto_approve"`
 	OpenedBy      string           `json:"opened_by" doc:"coordinator | user | lead (a subthread opened with open_subthread)"`
@@ -129,6 +131,13 @@ type ThreadView struct {
 	Solo              bool             `json:"solo" doc:"The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly"`
 	Truncated         bool             `json:"truncated" doc:"Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)"`
 	Session           *ThreadSession   `json:"session" doc:"A session's (solo) employee's latest agent session on its node: working directory and context use. Null for other threads and before the employee's first session"`
+
+	Phase       ThreadPhase    `json:"phase" doc:"The thread's state in words: the one place it is worked out"`
+	StatusSince time.Time      `json:"status_since" doc:"When the thread got its current status"`
+	Goal        string         `json:"goal" doc:"What the thread is for, in one sentence (the title when none was given)"`
+	MilestoneID *string        `json:"milestone_id"`
+	Flows       []ThreadFlow   `json:"flows" doc:"The workflows its lead works by, as they were when it recorded them"`
+	Delivery    ThreadDelivery `json:"delivery"`
 
 	LeadBackgroundTasks int `json:"lead_background_tasks" doc:"Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons"`
 }

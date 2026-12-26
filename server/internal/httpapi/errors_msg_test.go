@@ -46,8 +46,8 @@ func TestInvalidFieldCarriesText(t *testing.T) {
 // The helpers for extension routes (orchapi) carry the message key too.
 func TestExportedHelpersCarryText(t *testing.T) {
 	var e *APIError
-	if !errors.As(Invalidf("refs", "没有讨论串 #{no}", "no", 3), &e) || e.Message.Key != "没有讨论串 #{no}" ||
-		e.Detail != "没有讨论串 #3" || e.Fields[0].Text == nil {
+	if !errors.As(Invalidf("refs", "没有任务 #{no}", "no", 3), &e) || e.Message.Key != "没有任务 #{no}" ||
+		e.Detail != "没有任务 #3" || e.Fields[0].Text == nil {
 		t.Fatalf("Invalidf = %+v", e)
 	}
 	sentinel := msg.Err("节点不在线")

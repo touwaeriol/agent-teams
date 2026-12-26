@@ -41,9 +41,9 @@ describe("subthreads in the list", () => {
   it("indents nested rows, tags a subthread whose parent is elsewhere, and folds the subthreads", async () => {
     const w = mountWith(ThreadList, { threads: [thread(1, paused), thread(2, { ...paused, parent_no: 1 }), thread(3, { status: "done", parent_no: 1 })] });
     expect(w.get("[data-group=idle] [data-subthread='1']").classes()).toContain("ml-3");
-    expect(w.get("[data-group=done] [data-parent-tag]").text()).toBe("#1 的子讨论串");
+    expect(w.get("[data-group=done] [data-parent-tag]").text()).toBe("#1 的子任务");
     const toggle = w.get("[data-subs-toggle]");
-    expect(toggle.text()).toBe("1 个子讨论串");
+    expect(toggle.text()).toBe("1 个子任务");
     await toggle.trigger("click");
     expect(w.find("[data-group=idle] [data-subthread='1']").exists()).toBe(false);
     await w.get("[data-subs-toggle]").trigger("click");
@@ -58,9 +58,9 @@ describe("relay cards", () => {
     expect(relayHeader(r({}))).toBe("来自 #3 登录 的 1 条消息");
     expect(relayHeader(r({ peer: "coordinator", no: undefined }))).toBe("来自 项目统筹 的 1 条消息");
     expect(relayHeader(r({ dir: "out", peer: "coordinator", no: undefined }))).toBe("已向 项目统筹 发送 1 条消息");
-    expect(relayHeader(r({ kind: "report", no: 7, title: "缓存", status: "done" }))).toBe("子讨论串 #7 缓存 · 已完成");
-    expect(relayHeader(r({ kind: "opened", dir: "out", no: 7, title: "缓存" }))).toBe("开了子讨论串 #7 缓存");
-    expect(relayHeader(r({ kind: "opened", no: 1, sub_no: 7, sub_title: "缓存" }))).toBe("#1 开了子讨论串 #7 缓存");
+    expect(relayHeader(r({ kind: "report", no: 7, title: "缓存", status: "done" }))).toBe("子任务 #7 缓存 · 已完成");
+    expect(relayHeader(r({ kind: "opened", dir: "out", no: 7, title: "缓存" }))).toBe("开了子任务 #7 缓存");
+    expect(relayHeader(r({ kind: "opened", no: 1, sub_no: 7, sub_title: "缓存" }))).toBe("#1 开了子任务 #7 缓存");
     expect(relayThreadNo(r({ kind: "opened", no: 1, sub_no: 7 }))).toBe(7);
     expect(relayThreadNo(r({ peer: "coordinator", no: undefined }))).toBeNull();
   });

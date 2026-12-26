@@ -231,9 +231,12 @@ func openControls(open protocol.SessionOpen) core.SessionControls {
 	return c
 }
 
-// recordOpenControls keeps the mode, model and effort a session opens with.
+// recordOpenControls keeps the mode, model, effort and platform tools a session opens with.
 func recordOpenControls(ctx context.Context, tx *core.Tx, sessionID string, open protocol.SessionOpen) error {
 	c := openControls(open)
+	for _, t := range open.PlatformTools {
+		c.Tools = append(c.Tools, t.Name)
+	}
 	return tx.Gorm(ctx).Table("at_agent_sessions").Where("id = ?", sessionID).
 		Updates(map[string]any{"permission_mode": openMode(open), "controls": jsonOf(c)}).Error
 }

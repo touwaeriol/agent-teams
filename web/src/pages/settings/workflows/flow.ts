@@ -4,6 +4,8 @@ import { $t, serverText } from "@/i18n";
 import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
 
 export type StepKind = NonNullable<FlowStep["kind"]>;
+/** A box on the canvas: a step's kind, or the flow's delivery drawn as its fixed last step. */
+export type BoxKind = StepKind | "delivery";
 export type EdgeKind = NonNullable<FlowEdge["kind"]>;
 
 export const STEP_KINDS: { value: StepKind; label: string; hint: string }[] = [
@@ -12,6 +14,17 @@ export const STEP_KINDS: { value: StepKind; label: string; hint: string }[] = [
   { value: "decision", label: $t("决策"), hint: $t("拍板选方案，不通过可以退回") },
   { value: "approval", label: $t("等我确认"), hint: $t("组长问你，你确认后才继续") },
 ];
+
+export const DELIVERY_BOX = $t("交付");
+export const BOX_KINDS: { value: BoxKind; label: string }[] = [...STEP_KINDS, { value: "delivery", label: DELIVERY_BOX }];
+
+export const BOX_TONE: Record<BoxKind, string> = {
+  work: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  review: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  decision: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  approval: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  delivery: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
+};
 
 export const EDGE_KINDS: { value: EdgeKind; label: string }[] = [
   { value: "next", label: $t("然后") },
@@ -52,6 +65,26 @@ export function kindLabel(kind: FlowStep["kind"]): string {
   return STEP_KINDS.find((k) => k.value === (kind ?? "work"))?.label ?? $t("做事");
 }
 
+/** The delivery's id on the canvas. It is the flow's `delivery` field, not one of its steps: nothing is stored for it. */
+export const DELIVERY_ID = "__delivery__";
+
+/** Where the delivery is drawn: one column (LR) or row (TB) after the last steps, level with their middle. */
+export function deliveryPosition(steps: FlowStep[], dir: FlowDirection): { x: number; y: number } {
+  if (!steps.length) return { x: 0, y: 0 };
+  const [along, across] = dir === "TB" ? (["y", "x"] as const) : (["x", "y"] as const);
+  const end = Math.max(...steps.map((s) => s[along] ?? 0));
+  const last = steps.filter((s) => (s[along] ?? 0) === end);
+  const mid = last.reduce((sum, s) => sum + (s[across] ?? 0), 0) / last.length;
+  return dir === "TB" ? { x: mid, y: end + V_ROW } : { x: end + COL, y: mid };
+}
+
+/** The steps the delivery comes after: those no forward arrow leaves (in a loop of forward arrows, the last step). */
+export function lastSteps(steps: FlowStep[], edges: FlowEdge[]): string[] {
+  const left = new Set(edges.filter((e) => e.kind !== "reject").map((e) => e.from));
+  const out = steps.filter((s) => !left.has(s.id));
+  return (out.length ? out : steps.slice(-1)).map((s) => s.id);
+}
+
 /** A fresh step id: s1, s2… not yet in the flow. */
 export function newStepId(steps: FlowStep[]): string {
   const used = new Set(steps.map((s) => s.id));
@@ -63,8 +96,9 @@ export function edgeKey(e: FlowEdge): string {
   return `${e.from}->${e.to}:${e.kind ?? "next"}`;
 }
 
-/** Adds an edge unless it would point at its own step or repeat one already there. */
+/** Adds an edge unless it would touch the delivery (its arrows are drawn, not stored), point at its own step or repeat one already there. */
 export function addEdge(edges: FlowEdge[], e: FlowEdge): FlowEdge[] {
+  if (e.from === DELIVERY_ID || e.to === DELIVERY_ID) return edges;
   if (e.from === e.to || edges.some((x) => edgeKey(x) === edgeKey(e))) return edges;
   return [...edges, e];
 }
@@ -128,7 +162,7 @@ export function flowDirection(steps: FlowStep[], edges: FlowEdge[]): FlowDirecti
 
 /** An empty flow to start from: one step, no role (the lead decides who does it). */
 export function blankDraft(): FlowDraft {
-  return { name: $t("新流程"), steps: [{ id: "s1", name: $t("第一步"), role: "", kind: "work", instructions: "", x: 0, y: 0 }], edges: [] };
+  return { name: $t("新流程"), steps: [{ id: "s1", name: $t("第一步"), role: "", kind: "work", instructions: "", x: 0, y: 0 }], edges: [], delivery: "follow" };
 }
 
 /**
@@ -141,6 +175,7 @@ export function templateDraft(t: FlowTemplate, on: boolean, flows: Pick<FlowView
     name: freeName(tr(t.name), flows),
     description: tr(t.description),
     enabled_by_default: on,
+    delivery: t.delivery,
     steps: (t.steps ?? []).map((s) => ({ ...s, name: tr(s.name), instructions: tr(s.instructions) })),
     edges: (t.edges ?? []).map((e) => (e.label ? { ...e, label: tr(e.label) } : { ...e })),
   };
@@ -148,7 +183,7 @@ export function templateDraft(t: FlowTemplate, on: boolean, flows: Pick<FlowView
 
 /** The editable copy of a saved flow. */
 export function draftOf(f: FlowView): FlowDraft {
-  return { name: f.name, description: f.description, enabled_by_default: f.enabled_by_default, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
+  return { name: f.name, description: f.description, enabled_by_default: f.enabled_by_default, delivery: f.delivery, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
 }
 
 /** A name not used by the user's other flows ("新流程", "新流程 2"…). */
@@ -201,7 +236,7 @@ export function toggleFlow(flows: FlowDefault[], adj: FlowAdjust, flow: FlowDefa
   return next;
 }
 
-/** A flow drawn small (the hover card): steps in columns by depth, plus its reject and branch notes. */
+/** A flow drawn small (FlowCard): steps in columns by depth, plus its reject and branch notes. */
 export interface FlowPreview {
   columns: FlowStep[][];
   rejects: { from: string; to: string; label: string }[];

@@ -337,7 +337,7 @@ describe("business context menu items", () => {
 
     const withoutUrl = contextMenuTemplate(makeParams(), {
       ...opts,
-      target: { kind: "message", text: "讨论串消息" },
+      target: { kind: "message", text: "任务消息" },
     });
     expect(view(withoutUrl)).toEqual(["复制消息"]);
 
@@ -358,11 +358,11 @@ describe("business context menu items", () => {
       target: { kind: "thread", url, openUrl },
     });
     expectCleanSeparators(items);
-    expect(view(items)).toEqual(["在新窗口中打开", "复制讨论串链接", "在浏览器中打开"]);
+    expect(view(items)).toEqual(["在新窗口中打开", "复制任务链接", "在浏览器中打开"]);
 
     clickByLabel(items, "在新窗口中打开");
     expect(spies.openInNewWindow).toHaveBeenCalledWith(openUrl);
-    clickByLabel(items, "复制讨论串链接");
+    clickByLabel(items, "复制任务链接");
     expect(spies.copyText).toHaveBeenCalledWith(url);
     clickByLabel(items, "在浏览器中打开");
     expect(spies.openExternal).toHaveBeenCalledWith(url);
@@ -375,7 +375,7 @@ describe("business context menu items", () => {
     expectCleanSeparators(nestedLink);
     expect(view(nestedLink)).toEqual([
       "在新窗口中打开",
-      "复制讨论串链接",
+      "复制任务链接",
       "在浏览器中打开",
       "---",
       "复制链接地址",

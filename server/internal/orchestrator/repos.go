@@ -87,7 +87,7 @@ func (o *Orchestrator) EnsureThreadBranch(ctx context.Context, t core.Thread, r 
 	}
 	base := o.BaseFor(ctx, o.core.Pool, t, r)
 	if _, err := o.gh.EnsureBranch(ctx, r, t.Branch, base); err != nil {
-		return fmt.Errorf("在 %s 上从 %s 创建讨论串分支 %s 失败：%w", r.Slug, base, t.Branch, err)
+		return fmt.Errorf("在 %s 上从 %s 创建任务分支 %s 失败：%w", r.Slug, base, t.Branch, err)
 	}
 	return core.MarkThreadBranch(ctx, o.core.Pool, t.ID, r.Slug, base)
 }

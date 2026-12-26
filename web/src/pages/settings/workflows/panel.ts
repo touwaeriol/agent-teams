@@ -114,7 +114,7 @@ export function insertPanel(d: FlowDraft, o: PanelOptions, dir: FlowDirection, f
   const reviewers = o.mode === "cross" ? o.count : o.reviewers;
   const reviews = Array.from({ length: reviewers }, (_, i) => add({ name: $t("审核 {x}", { x: letter(i) }), kind: "review", role: o.reviewRole, instructions: "", ...pick(o.reviewAgents[i]) }));
   reviews.forEach((r, i) => (o.mode === "cross" ? [work[i]!] : work).forEach((w) => link(w, r)));
-  const merge = add({ name: $t("合并"), kind: "work", role: o.role, instructions: $t("以评分最高的候选为底，吸收其他候选的长处，合进讨论串分支") });
+  const merge = add({ name: $t("合并"), kind: "work", role: o.role, instructions: $t("以评分最高的候选为底，吸收其他候选的长处，合进任务分支") });
   reviews.forEach((r) => link(r, merge));
   return { ...d, steps: layout(steps, edges, dir), edges };
 }

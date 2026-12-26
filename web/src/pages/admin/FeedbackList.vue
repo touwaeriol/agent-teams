@@ -55,7 +55,7 @@ const TABS: [Show, string][] = [
       <p class="whitespace-pre-wrap leading-5">{{ f.text }}</p>
       <template v-if="f.content">
         <button type="button" class="self-start text-xs text-muted-foreground underline-offset-2 hover:underline" @click="expanded[f.id] = !expanded[f.id]">
-          {{ expanded[f.id] ? $t("收起讨论串内容") : $t("查看讨论串内容") }}
+          {{ expanded[f.id] ? $t("收起任务内容") : $t("查看任务内容") }}
         </button>
         <pre v-if="expanded[f.id]" class="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-raised p-2.5 font-mono text-xs leading-5">{{ f.content }}</pre>
       </template>

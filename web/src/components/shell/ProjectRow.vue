@@ -6,16 +6,14 @@ import type { ProjectView } from "@/api/views";
 import { CodeXml } from "lucide-vue-next";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import SessionMark from "@/components/app/session/SessionMark.vue";
-import { isSession, sessionMark } from "@/components/app/session/session";
+import { homeOf, isSession, sessionMark } from "@/components/app/session/session";
 import { sessionTip } from "@/lib/titles";
 import { cn } from "@/lib/utils";
-import { useBoardLink } from "./lastBoard";
 import ProjectMenu from "./ProjectMenu.vue";
 import WaitingBadge from "./WaitingBadge.vue";
 
 const props = defineProps<{ project: ProjectView; current: boolean }>();
 const emit = defineEmits<{ navigate: [] }>();
-const linkOf = useBoardLink();
 // Sessions open their own page, not a board.
 const prefetch = usePrefetchProject(() => (isSession(props.project) ? null : props.project.id));
 </script>
@@ -23,7 +21,7 @@ const prefetch = usePrefetchProject(() => (isSession(props.project) ? null : pro
 <template>
   <div :class="cn('group relative flex h-9 items-center rounded-lg', current ? 'bg-accent font-semibold' : 'hover:bg-accent/60')" v-on="prefetch">
     <RouterLink
-      :to="linkOf(project)"
+      :to="homeOf(project)"
       :aria-current="current ? 'page' : undefined"
       :title="isSession(project) ? sessionTip(project) : undefined"
       class="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2.5"

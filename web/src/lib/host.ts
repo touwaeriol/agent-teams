@@ -30,10 +30,10 @@ export interface NativeHost {
   /** Android's back button: while subscribed the page handles it; returns the unsubscribe. */
   onBackButton?: (cb: () => void) => () => void;
   exitApp?: () => void;
-  /** iOS push (APNs): permission state, asking for it (with the device token when granted), new tokens. */
-  pushStatus?: () => Promise<{ supported: boolean; permission: PushPermission; apnsEnv?: ApnsEnv }>;
-  requestPushPermission?: () => Promise<{ permission: PushPermission; token?: string; apnsEnv?: ApnsEnv; error?: string }>;
-  onPushToken?: (cb: (info: { token: string; apnsEnv: ApnsEnv }) => void) => () => void;
+  /** iOS push (APNs): permission state, asking for it (with the device token and bundleId when granted), new tokens. */
+  pushStatus?: () => Promise<{ supported: boolean; permission: PushPermission; apnsEnv?: ApnsEnv; bundleId?: string }>;
+  requestPushPermission?: () => Promise<{ permission: PushPermission; token?: string; apnsEnv?: ApnsEnv; bundleId?: string; error?: string }>;
+  onPushToken?: (cb: (info: { token: string; apnsEnv: ApnsEnv; bundleId?: string }) => void) => () => void;
   /** A tapped notification: the in-app address to open. */
   onNotificationOpen?: (cb: (url: string) => void) => () => void;
   /** Takes back a delivered notification and / or sets the app icon badge. */

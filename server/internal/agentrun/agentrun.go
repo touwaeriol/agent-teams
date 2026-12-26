@@ -18,6 +18,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
@@ -62,6 +63,8 @@ type Engine struct {
 	sessions Sessions
 	// Push pushes a run's branch when its turn hands in (nil: results carry no commits).
 	Push PushFunc
+	// Observed takes the result of an observer's run in the transaction that ends it (observer.Engine).
+	Observed func(ctx context.Context, tx *core.Tx, run core.AgentRun, res protocol.AgentResult) error
 	// Batch is how long a result waits for the thread's other results before it goes out.
 	Batch time.Duration
 	// Minute is the unit of timeout_min (tests shorten it).
@@ -72,7 +75,7 @@ type Engine struct {
 // New builds the engine (engine.New, next to the scheduler); its River workers join reg (before
 // reg.Build).
 func New(cs *core.Store, orch *orchestrator.Orchestrator, reg *jobs.Registry, log *slog.Logger) *Engine {
-	e := &Engine{cs: cs, orch: orch, jobs: reg, log: log, sessions: orch, Batch: 2 * time.Second, Minute: time.Minute, Now: time.Now}
+	e := &Engine{cs: cs, orch: orch, jobs: reg, log: log, sessions: orch, Batch: 2 * time.Second, Minute: time.Minute, Now: func() time.Time { return cs.Now() }}
 	river.AddWorker(reg.Workers(), &deliverWorker{e: e})
 	river.AddWorker(reg.Workers(), &timeoutWorker{e: e})
 	return e
@@ -112,6 +115,9 @@ func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to str
 		if err := e.sessions.ArchiveRun(ctx, tx, run); err != nil {
 			return run, err
 		}
+	}
+	if run.Observer() {
+		return run, nil
 	}
 	return run, tx.EmitThread(ctx, run.ThreadID)
 }

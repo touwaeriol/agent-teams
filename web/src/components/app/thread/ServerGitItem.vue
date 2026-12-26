@@ -8,6 +8,7 @@ import CardButton from "../cards/CardButton.vue";
 import CardFrame from "../cards/CardFrame.vue";
 import { useAnswer } from "../cards/useAnswer";
 import type { CardVariant } from "../cards/variant";
+import { personName, personPrefix } from "@/lib/people";
 
 const props = withDefaults(defineProps<{ pid: string; cid: string; q: QuestionView; variant?: CardVariant }>(), { variant: "soft" });
 const answer = useAnswer(() => props.cid, () => props.q, () => props.pid);
@@ -22,7 +23,7 @@ const send = (v: "允许" | "拒绝") => {
   <CardFrame role="alertdialog" :variant="variant" :label="$t('允许把仓库凭据发到服务器吗？')">
     <template #head>
       <span class="font-medium">
-        {{ $t("{asker} 想把仓库 {repo} 的凭据装到服务器 {server}", { asker: q.asker, repo: q.detail.server_git?.repo ?? "", server: q.detail.server_git?.server ?? "" }) }}
+        {{ $t("{who}想把仓库 {repo} 的凭据装到服务器 {server}", { who: personPrefix(personName(q.asker)), repo: q.detail.server_git?.repo ?? "", server: q.detail.server_git?.server ?? "" }) }}
       </span>
     </template>
     <p class="whitespace-pre-wrap text-xs text-muted-foreground">{{ q.text }}</p>

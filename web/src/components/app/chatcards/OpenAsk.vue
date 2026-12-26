@@ -11,16 +11,19 @@ import { answerBody, complete, emptyChoices, oneClick, toggle, typeOther } from 
 import { cn } from "@/lib/utils";
 import AskBlock from "./AskBlock.vue";
 import { CARD } from "./style";
+import { personName } from "@/lib/people";
+import { useAnswered } from "../cards/waiting";
 
 const props = defineProps<{ cid: string; pid: string; question: QuestionView; items: AskItem[]; who?: string }>();
 const choices = ref<AskChoice[]>(emptyChoices(props.items));
+const answered = useAnswered();
 const answer = useAction(
   (c: AskChoice[]) => {
     const body = answerBody(props.question, c);
     return conversations.answer(props.cid, props.question.id, body.answer, undefined, body.answers);
   },
   // A thread's conversation id is its thread id: its full view (open questions) is stale too.
-  { invalidate: () => [keys.questions(props.cid), ...waitingKeys(props.pid), ...threadKeys(props.pid, props.cid)] },
+  { invalidate: () => [keys.questions(props.cid), ...waitingKeys(props.pid), ...threadKeys(props.pid, props.cid)], onSuccess: () => answered?.(props.question) },
 );
 const quick = computed(() => oneClick(props.items));
 const set = (i: number, c: AskChoice) => (choices.value = choices.value.map((x, j) => (j === i ? c : x)));
@@ -34,7 +37,7 @@ const showSubmit = computed(() => !quick.value || Boolean(choices.value[0]?.othe
 </script>
 
 <template>
-  <section :aria-label="$t('{n} 的提问', { n: who ?? question.asker })" :class="cn(CARD, 'flex flex-col gap-4 px-4 py-3.5')">
+  <section :aria-label="$t('{n} 的提问', { n: who ?? personName(question.asker) })" :class="cn(CARD, 'flex flex-col gap-4 px-4 py-3.5')">
     <AskBlock
       v-for="(item, i) in items"
       :key="i"

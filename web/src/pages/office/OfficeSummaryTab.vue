@@ -67,7 +67,7 @@ const defColumns = computed<Column[]>(() => [
 ]);
 
 const threadColumns = computed<Column[]>(() => [
-  { key: "thread", header: $t("讨论串") },
+  { key: "thread", header: $t("任务") },
   { key: "active", header: $t("活跃") },
   { key: "completed", header: $t("完成 / 失败") },
   { key: "total", header: $t("总次数") },
@@ -89,7 +89,7 @@ const threadCostMap = computed(() => {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="m-0 text-[15px] font-semibold">{{ $t("项目运行与成本汇总") }}</h2>
-        <p class="m-0 text-xs text-muted-foreground">{{ $t("跨讨论串的子代理吞吐、完成率、并发水位与 Token 费用") }}</p>
+        <p class="m-0 text-xs text-muted-foreground">{{ $t("跨任务的子代理吞吐、完成率、并发水位与 Token 费用") }}</p>
       </div>
       <div role="group" :aria-label="$t('统计时间窗口')" class="inline-flex rounded-lg border bg-raised p-0.5 text-xs">
         <button
@@ -246,12 +246,12 @@ const threadCostMap = computed(() => {
       </Panel>
 
       <!-- By Thread Table -->
-      <Panel padding="sm" :title="$t('按讨论串统计')">
+      <Panel padding="sm" :title="$t('按任务统计')">
         <DataTable
           :columns="threadColumns"
           :rows="stats?.by_thread ?? []"
           :row-key="(r: AgentStatsByThread) => String(r.thread_no)"
-          :empty="$t('暂无讨论串运行统计')"
+          :empty="$t('暂无任务运行统计')"
           :min-width="540"
         >
           <template #cell-thread="{ row }">

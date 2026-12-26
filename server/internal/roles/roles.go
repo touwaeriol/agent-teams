@@ -607,9 +607,9 @@ func withTierDefaults(r store.Role) store.Role {
 func Defaults(looks Looks) []store.Role {
 	roles := []store.Role{
 		withTierDefaults(store.Role{Tier: Coordinator, Role: "coordinator", Title: "项目统筹", Runtime: Claude,
-			Description: "和你对话，开讨论串，跟进进度"}),
+			Description: "和你对话，开任务，跟进进度"}),
 		withTierDefaults(store.Role{Tier: Lead, Role: "lead", Title: "组长", Runtime: Claude,
-			Description: "拆任务、审查、合并、开 PR", CanDelegate: true}),
+			Description: "拆分工作、审查、合并、开 PR", CanDelegate: true}),
 		{Tier: Member, Role: "dev", Title: "开发", Runtime: Claude,
 			Description: "改代码、跑测试"},
 	}

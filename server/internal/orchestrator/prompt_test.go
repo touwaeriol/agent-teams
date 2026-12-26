@@ -28,7 +28,7 @@ func TestLeadReceiptPrompt(t *testing.T) {
 		t.Fatalf("brief %q", b)
 	}
 	b = briefText(th, store.Project{}, &core.Message{Content: "按截图修"})
-	if !strings.Contains(b, "触发这个讨论串的用户原话") || !strings.Contains(b, "按截图修") {
+	if !strings.Contains(b, "触发这个任务的用户原话") || !strings.Contains(b, "按截图修") {
 		t.Fatalf("brief with source %q", b)
 	}
 }
@@ -67,6 +67,13 @@ func TestReplyLanguagePrompt(t *testing.T) {
 		if lead := strings.Contains(without, "not a console log"); lead != (c.e.Tier != "member") {
 			t.Fatalf("%s: end-of-turn emphasis %v", c.name, lead)
 		}
+		if words := strings.Contains(without, `a thread is a "任务" to the user`); words != (c.e.Tier != "member") {
+			t.Fatalf("%s: user-facing words rule %v", c.name, words)
+		}
+	}
+	solo := core.Employee{Tier: "lead", Spec: store.Role{Solo: true}}
+	if strings.Contains(languageSection(solo, &th), "步骤") {
+		t.Fatal("a session has no 任务 or 步骤")
 	}
 }
 
@@ -221,7 +228,7 @@ func TestServersText(t *testing.T) {
 	if s := serversText(granted, []string{"ovh"}); !strings.Contains(s, "ops（ovh、dmit）") || !strings.Contains(s, "ssh 访问 ovh") || !strings.Contains(s, "自己做") {
 		t.Fatalf("lead with servers %q", s)
 	}
-	if s := serversText(granted, nil); !strings.Contains(s, "spawn_agent") || !strings.Contains(s, "不要推给统筹或别的讨论串") {
+	if s := serversText(granted, nil); !strings.Contains(s, "spawn_agent") || !strings.Contains(s, "不要推给统筹或别的任务") {
 		t.Fatalf("lead without servers %q", s)
 	}
 	if s := serversText(nil, nil); !strings.Contains(s, "还没有岗位被授权服务器") {
@@ -234,5 +241,55 @@ func TestServersText(t *testing.T) {
 	}
 	if m := mineOf(core.Employee{Tier: "lead", Role: "lead", Spec: store.Role{ReadOnly: &yes}}, byRole); m != nil {
 		t.Fatalf("read-only lead servers %v", m)
+	}
+}
+
+// TestCoordinatorMilestonesPrompt: the coordinator splits a new project's goal into a draft and waits
+// for the user, leaves an existing project alone, and sees the goal and the milestones there are;
+// with neither there is no empty section.
+func TestCoordinatorMilestonesPrompt(t *testing.T) {
+	g := guide(staff("coordinator", ""), nil)
+	for _, want := range []string{
+		"update_milestones(milestones, confirmed?)", "usually 2 to 5", "done_when", "The split is a draft", "once they confirm it",
+		"tells you to just start", "confirmed=true", "never confirm on your own", "not merely because its threads ended",
+		"Keep the titles, order and criteria the user changed", "split it only when the user asks", "goal?, milestone?",
+	} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("coordinator guide lacks %q", want)
+		}
+	}
+	if strings.Contains(guide(staff("lead", ""), &core.Thread{No: 3}), "update_milestones") {
+		t.Fatal("a lead is told of update_milestones")
+	}
+	one := core.MilestoneList{State: store.MilestonesDraft, Items: []core.Milestone{{ID: "ms_1", Title: "登录", DoneWhen: "能登录", Status: "doing"}}}
+	ready := one
+	ready.State = store.MilestonesReady
+	for _, c := range []struct {
+		goal string
+		list core.MilestoneList
+		want string
+	}{
+		{"", core.MilestoneList{}, ""},
+		{"做商城", core.MilestoneList{}, "## Project goal (written by the user)\n做商城"},
+		{"", ready, "## Milestones (as of now)\n1. ms_1 [doing] 登录 — 能登录"},
+		{"做商城", one, "## Project goal (written by the user)\n做商城\n\n## Milestones (as of now; a draft the user has not confirmed)\n1. ms_1 [doing] 登录 — 能登录"},
+	} {
+		if got := goalSection(c.goal, c.list); got != c.want {
+			t.Errorf("goal %q: %q, want %q", c.goal, got, c.want)
+		}
+	}
+}
+
+// TestLeadGuideDelivery: the wrap-up goes by how the thread is delivered, not by the project alone,
+// and a report thread ends without a PR.
+func TestLeadGuideDelivery(t *testing.T) {
+	g := guide(core.Employee{Tier: "lead"}, &core.Thread{})
+	for _, want := range []string{"its recorded workflows' last step", "Delivered as a report, it needs no PR"} {
+		if !strings.Contains(g, want) {
+			t.Errorf("lead guide lacks %q", want)
+		}
+	}
+	if strings.Contains(g, "merge_policy") {
+		t.Error("lead guide still goes by merge_policy")
 	}
 }
