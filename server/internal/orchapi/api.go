@@ -144,6 +144,7 @@ var errorMap = []struct {
 	{orchestrator.ErrNoNode, 409, "no_node"},
 	{orchestrator.ErrNoEmployee, 404, "employee_not_found"},
 	{orchestrator.ErrRoleNotFound, 422, "unknown_role"},
+	{orchestrator.ErrRoleDisabled, 422, "role_disabled"},
 	{orchestrator.ErrBadState, 409, "bad_state"},
 	{orchestrator.ErrPRAwaiting, 409, "pr_awaiting"},
 	{orchestrator.ErrMerging, 409, "merge_in_progress"},

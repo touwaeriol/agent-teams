@@ -47,6 +47,11 @@ func RunWorkedOn(ctx context.Context, q DB, runID, nodeID string) (bool, error) 
 	return n > 0, err
 }
 
+// RunNodes lists the nodes the run's sessions opened on.
+func RunNodes(ctx context.Context, q DB, runID string) ([]string, error) {
+	return store.Strings(ctx, q, `SELECT DISTINCT node_id FROM at_agent_sessions WHERE run_id = $1 AND node_id IS NOT NULL`, runID)
+}
+
 // NodeLiveSessions lists the sessions that are not closed on a node.
 func NodeLiveSessions(ctx context.Context, q DB, nodeID string) ([]AgentSession, error) {
 	return find[AgentSession](sessions(ctx, q).Where("node_id = ? AND state <> 'closed'", nodeID))

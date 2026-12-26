@@ -387,7 +387,16 @@ func (r *router) toolStarted(ctx context.Context, tx *core.Tx, sc core.SessionCo
 		return nil, err
 	}
 	text := fmt.Sprintf("%s %s", tool, o.Summary)
-	return []status.Observation{o}, tx.EmitActivity(ctx, sc.Employee.ProjectID, sc.Employee.WorkThreadID(), sc.Employee.Name, msg.Text{Key: text})
+	return []status.Observation{o}, activity(ctx, tx, sc.Employee, msg.Text{Key: text})
+}
+
+// activity records what e did on its thread's page (the coordinator's: the project's). The
+// observer's is nobody's news: its check shows what came of it.
+func activity(ctx context.Context, tx *core.Tx, e core.Employee, text msg.Text) error {
+	if e.Observer() {
+		return nil
+	}
+	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, text)
 }
 
 // turnEnded records usage and the context; a run's turn goes to the run engine, a lead's may end
@@ -468,7 +477,7 @@ func judgeTurn(ev *protocol.SessionEvent) turnVerdict {
 // also pauses the employee's thread until then (data-model.md §2.10).
 func (r *router) rateLimited(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	e := sc.Employee
-	if err := tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.T("限速中：{detail}", "detail", val(ev.Detail))); err != nil {
+	if err := activity(ctx, tx, e, msg.T("限速中：{detail}", "detail", val(ev.Detail))); err != nil {
 		return err
 	}
 	if !timers.IsUsageLimit(ev.RetryAt, time.Now()) {
@@ -530,7 +539,7 @@ func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, 
 	if e.IsRun() {
 		r.e.Runs.Reply(ctx, *e.Run, *ev.Text)
 	}
-	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})
+	return activity(ctx, tx, e, msg.Text{Key: clip(*ev.Text, 300)})
 }
 
 // segmentID is the node's id of a text event's paragraph (session.event segment_id, for streamed
