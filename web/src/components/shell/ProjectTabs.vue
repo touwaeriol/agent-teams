@@ -30,7 +30,7 @@ function open(tab: string) {
     :items="TABS"
     :fit="single"
     :aria-label="$t('项目页面')"
-    :class="[single ? 'min-w-[132px] max-w-full shrink' : 'w-auto shrink-0', android && '!border-b-0']"
+    :class="[single ? 'min-w-[132px] max-w-full shrink' : 'w-auto min-w-0 shrink', android && '!border-b-0']"
     data-project-tabs
     @update:model-value="open"
   />

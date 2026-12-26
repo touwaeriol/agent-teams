@@ -32,7 +32,8 @@ const LOOK: Record<Platform, { track: string; tab: string; on: string; off: stri
   },
   desktop: {
     track: "flex h-9 items-center rounded-full bg-raised p-[3px]",
-    tab: "h-[30px] rounded-full px-3.5 text-[13px] transition-colors",
+    // 14px beside the label, 10 of them (before / after) given up before a longer translation wraps or runs out.
+    tab: "flex h-[30px] min-w-0 items-center justify-center whitespace-nowrap rounded-full px-1 text-[13px] transition-colors before:w-2.5 before:shrink after:w-2.5 after:shrink",
     on: "bg-panel font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)]",
     off: "text-muted-foreground",
   },
