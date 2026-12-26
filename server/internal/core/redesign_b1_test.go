@@ -89,7 +89,7 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 	if items := checkInvariant("milestones draft"); !hasKind(items, WaitMilestones) {
 		t.Fatalf("missing milestones: %+v", items)
 	}
-	w.tx(func(tx *Tx) error { return ConfirmMilestones(w.ctx, tx, "p1") })
+	w.tx(func(tx *Tx) error { _, err := ConfirmMilestones(w.ctx, tx, "p1"); return err })
 	if items := checkInvariant("milestones confirmed"); hasKind(items, WaitMilestones) {
 		t.Fatalf("confirmed milestones still waiting: %+v", items)
 	}
@@ -116,7 +116,30 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 		t.Fatalf("missing card kinds: %+v", items)
 	}
 
-	// 3. Acceptance: manual review waits, pr review without error does not, pr review with merge_error does.
+	// 3. Acceptance: manual review (by flow, thread override or project) waits, pr/auto review without
+	// error does not, pr review with merge_error does.
+	tFlowReview := w.thread("flow-manual-review")
+	w.tx(func(tx *Tx) error {
+		if err := SetThreadFlows(w.ctx, tx, tFlowReview, flowsOf("manual"), "pr"); err != nil {
+			return err
+		}
+		_, err := SetThreadStatus(w.ctx, tx, tFlowReview.ID, "review", "")
+		return err
+	})
+	if items := checkInvariant("review under manual flow in pr project"); !slices.ContainsFunc(items, func(it WaitingItem) bool {
+		return deref(it.ThreadID) == tFlowReview.ID && it.Kind == WaitAcceptance
+	}) {
+		t.Fatalf("manual flow review should wait on user: %+v", items)
+	}
+	w.tx(func(tx *Tx) error {
+		return UpdateThread(w.ctx, tx, tFlowReview.ID, map[string]any{"delivery": "auto"})
+	})
+	if items := checkInvariant("thread delivery auto overrides manual flow"); slices.ContainsFunc(items, func(it WaitingItem) bool {
+		return deref(it.ThreadID) == tFlowReview.ID
+	}) {
+		t.Fatalf("auto thread override should stop waiting on user: %+v", items)
+	}
+
 	tReview := w.thread("review-thread")
 	w.tx(func(tx *Tx) error {
 		_, err := SetThreadStatus(w.ctx, tx, tReview.ID, "review", "")
@@ -484,5 +507,72 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 	inbox, err := InboxFeed(w.ctx, w.s.Pool, "u1", 0, 20)
 	if err != nil || len(inbox) != 2 || inbox[0].Kind != FeedThreadFailed || inbox[1].Kind != FeedThreadDone {
 		t.Fatalf("inbox feed: %+v %v", inbox, err)
+	}
+}
+
+// TestPerThreadDeliveryReviewAndFeed checks that core.AwaitsUser, ReviewsAwaitingUser,
+// SetThreadStatus and UpdateThread all follow DeliveryOfThread rather than the project's
+// merge_policy alone, while ThreadView.MergePolicy keeps the project's policy for older clients.
+func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
+	w := newStaffWorld(t)
+
+	// Project p1 has merge_policy = 'pr'.
+	// 1. Thread with a manual flow entering review awaits the user and records thread_review.
+	tFlow := w.thread("flow-manual")
+	w.tx(func(tx *Tx) error {
+		if err := SetThreadFlows(w.ctx, tx, tFlow, flowsOf("auto", "manual"), "pr"); err != nil {
+			return err
+		}
+		_, err := SetThreadStatus(w.ctx, tx, tFlow.ID, "review", "")
+		return err
+	})
+	curFlow, err := ThreadByID(w.ctx, w.s.Pool, tFlow.ID)
+	if err != nil || !AwaitsUser(curFlow, "pr") {
+		t.Fatalf("manual flow thread should await user: %+v %v", curFlow, err)
+	}
+	vFlow, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curFlow)
+	if err != nil || vFlow.MergePolicy != "pr" || vFlow.Delivery != (ThreadDelivery{Value: "manual", Source: "flow"}) ||
+		vFlow.Phase.ID != "acceptance" || vFlow.Phase.Group != "waiting" || vFlow.Counts.Waiting != 1 {
+		t.Fatalf("vFlow = %+v (err=%v)", vFlow, err)
+	}
+
+	// 2. Thread in review under pr switched to manual delivery records thread_review in that tx.
+	tSwitch := w.thread("switch-manual")
+	w.tx(func(tx *Tx) error {
+		_, err := SetThreadStatus(w.ctx, tx, tSwitch.ID, "review", "")
+		return err
+	})
+	w.tx(func(tx *Tx) error {
+		return UpdateThread(w.ctx, tx, tSwitch.ID, map[string]any{"delivery": "manual"})
+	})
+	revs, err := ReviewsAwaitingUser(w.ctx, w.s.Pool, "p1")
+	if err != nil || len(revs) != 2 {
+		t.Fatalf("ReviewsAwaitingUser = %+v %v", revs, err)
+	}
+
+	// 3. Switch project to manual, but give a third thread delivery = 'auto': entering review must NOT await user or record thread_review.
+	w.exec(`UPDATE at_projects SET merge_policy = 'manual' WHERE id = 'p1'`)
+	tAuto := w.thread("override-auto")
+	w.tx(func(tx *Tx) error {
+		if err := UpdateThread(w.ctx, tx, tAuto.ID, map[string]any{"delivery": "auto"}); err != nil {
+			return err
+		}
+		_, err := SetThreadStatus(w.ctx, tx, tAuto.ID, "review", "")
+		return err
+	})
+	curAuto, err := ThreadByID(w.ctx, w.s.Pool, tAuto.ID)
+	if err != nil || AwaitsUser(curAuto, "manual") {
+		t.Fatalf("auto thread in manual project must not await user: %+v %v", curAuto, err)
+	}
+	vAuto, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curAuto)
+	if err != nil || vAuto.MergePolicy != "manual" || vAuto.Delivery != (ThreadDelivery{Value: "auto", Source: "thread"}) ||
+		vAuto.Phase.ID != "checks" || vAuto.Phase.Group != "active" || vAuto.Counts.Waiting != 0 ||
+		!strings.Contains(vAuto.Phase.Note, "平台自动合并") {
+		t.Fatalf("vAuto = %+v (err=%v)", vAuto, err)
+	}
+
+	changes, err := ProjectChanges(w.ctx, w.s.Pool, "u1", "p1", time.Now().Add(-time.Hour), 20)
+	if err != nil || len(changes) != 2 || changes[0].Kind != FeedThreadReview || changes[1].Kind != FeedThreadReview {
+		t.Fatalf("expected exactly 2 thread_review entries (tFlow and tSwitch), got %+v %v", changes, err)
 	}
 }

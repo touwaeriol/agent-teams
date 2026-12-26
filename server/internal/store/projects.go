@@ -170,9 +170,9 @@ const (
 		AND NOT EXISTS (SELECT 1 FROM at_tasks x WHERE x.conversation_id = q.conversation_id
 		  AND x.id = q.task_id AND x.status IN ('done', 'failed', 'cancelled'))`
 	// ReviewAwaitsUser is a thread in review that waits on the user (alias t = at_threads, p =
-	// its at_projects row): an acceptance under merge_policy manual, or a merge that failed
-	// (core.AwaitsUser).
-	ReviewAwaitsUser = `t.status = 'review' AND (p.merge_policy = 'manual' OR t.merge_error IS NOT NULL)`
+	// its at_projects row): an acceptance under manual delivery (ThreadDelivery), or a merge that
+	// failed (core.AwaitsUser).
+	ReviewAwaitsUser = `t.status = 'review' AND ((` + ThreadDelivery + `) = 'manual' OR t.merge_error IS NOT NULL)`
 	// AIRequestOpen is an unanswered notify_user request in a live conversation whose thread (if any)
 	// has not stopped asking (alias i = at_notification_items).
 	AIRequestOpen = `i.kind = 'ai_request' AND i.status <> 'resolved'

@@ -228,7 +228,7 @@
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-还直接读 `merge_policy`、等 B1 合入后由 B3 接上的地方：`store.ReviewAwaitsUser`（换成 `store.ThreadDelivery`）、`core.AwaitsUser`、`ThreadCounts.MergePolicy`、`core.PhaseOf` 和它的 `reviewNotes`。接上之前，单独改成或由流程定为 manual 的任务不会被自动合并，但也不会出现在「等你处理」里。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 与 `ThreadView.merge_policy` 仍保留项目的默认设置供老客户端读取，新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 

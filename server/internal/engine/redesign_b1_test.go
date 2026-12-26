@@ -106,6 +106,7 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 		return th
 	}
 	tAccept := makeThread("待验收任务")
+	tFlowAccept := makeThread("按流程验收任务")
 	tRemind := makeThread("提醒任务")
 	tStall := makeThread("停住任务")
 	tFailOld := makeThread("超时失败任务")
@@ -122,6 +123,13 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 			return err
 		}
 		if err := core.UpdateThread(w.ctx, tx, tAccept.ID, map[string]any{"merge_error": "需要人工解决冲突"}); err != nil {
+			return err
+		}
+		// tFlowAccept: project merge_policy is pr, but its workflow requires manual acceptance
+		if err := core.SetThreadFlows(w.ctx, tx, tFlowAccept, []core.ThreadFlow{{ID: "wf_m", Name: "需验收", Delivery: "manual"}}, "pr"); err != nil {
+			return err
+		}
+		if _, err := core.SetThreadStatus(w.ctx, tx, tFlowAccept.ID, "review", ""); err != nil {
 			return err
 		}
 		// tRemind: running with fired reminder
@@ -294,17 +302,18 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	// Main project has all 9 kinds:
 	// thread #1: question + approval + ai_request (3)
 	// coordinator: milestones + ai_request (2)
-	// tAccept (1) + tRemind (1) + tStall (1) + tFailOld (1) + tDownOld (1) = 5
+	// tAccept (1) + tFlowAccept (1) + tRemind (1) + tStall (1) + tFailOld (1) + tDownOld (1) = 6
 	// tFailFresh (0) + tDownFresh (0) = 0
-	// Total main = 10; muted = 2 => user total = 12.
-	me := verifyAllOutlets("all 9 kinds open", 10, 2)
+	// Total main = 11; muted = 2 => user total = 13.
+	me := verifyAllOutlets("all 9 kinds open", 11, 2)
 	for _, kind := range core.WaitingKinds {
 		if !slices.ContainsFunc(me.Items, func(it core.WaitingItem) bool { return it.ProjectID == tm.projectID && it.Kind == kind }) {
 			t.Fatalf("missing kind %s in main project items: %+v", kind, me.Items)
 		}
 	}
 
-	// Reply to both conversations (clears 2 ai_requests), confirm milestones (clears 1), clear reminder (clears 1) => 10 - 4 = 6.
+	// Reply to both conversations (clears 2 ai_requests), confirm milestones (clears 1), clear reminder (clears 1),
+	// override tFlowAccept to auto (clears 1 in main => 11 - 5 = 6), and override mutedThread in manual mutedProj to pr (clears 1 in muted => 2 - 1 = 1).
 	tm.b.must(202, "POST", "/api/conversations/"+coordConv+"/messages", map[string]any{"content": "预算确认通过"}, nil)
 	tm.b.must(202, "POST", "/api/conversations/"+tm.thread.ID+"/messages", map[string]any{"content": "今晚十点上线"}, nil)
 	var ms core.MilestoneList
@@ -312,9 +321,17 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	tm.b.must(200, "PUT", "/api/projects/"+tm.projectID+"/milestones", map[string]any{
 		"rev": ms.Rev, "items": []map[string]any{{"id": ms.Items[0].ID, "title": "一期"}, {"id": ms.Items[1].ID, "title": "二期"}}}, nil)
 	tm.b.must(200, "DELETE", "/api/threads/"+tRemind.ID+"/reminder", nil, nil)
+	var patchedFlow core.ThreadView
+	tm.b.must(200, "PATCH", "/api/threads/"+tFlowAccept.ID, map[string]any{"delivery": "auto"}, &patchedFlow)
+	if patchedFlow.MergePolicy != "pr" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "thread"}) ||
+		patchedFlow.Phase.ID != "checks" || patchedFlow.Phase.Group != "active" {
+		t.Fatalf("patchedFlow = %+v", patchedFlow)
+	}
+	tm.b.must(200, "PATCH", "/api/threads/"+mutedThread.ID, map[string]any{"delivery": "pr"}, nil)
 	w.e.Notify.Sync(w.ctx, tm.projectID)
+	w.e.Notify.Sync(w.ctx, mutedProj.ID)
 
-	after := verifyAllOutlets("after resolving ai_requests, milestones, reminder", 6, 2)
+	after := verifyAllOutlets("after resolving ai_requests, milestones, reminder, per-thread deliveries", 6, 1)
 	for _, gone := range []string{core.WaitAIRequest, core.WaitMilestones, core.WaitReminder} {
 		if slices.ContainsFunc(after.Items, func(it core.WaitingItem) bool { return it.ProjectID == tm.projectID && it.Kind == gone }) {
 			t.Fatalf("kind %s still present in main project after resolution", gone)

@@ -193,11 +193,12 @@ func Slug(title string) string {
 // and start / review / done / failed transitions record a project feed entry in the same transaction.
 func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string) (string, error) {
 	var row struct {
-		Prev, ProjectID, UserID, Title, Goal, Summary, MergePolicy, ProjectKind string
-		WasStarted                                                              bool
-		No                                                                      int
-		PRNumber                                                                *int
-		MergeError                                                              *string
+		Prev, ProjectID, UserID, Title, Goal, Summary, Delivery, MergePolicy, ProjectKind string
+		Flows                                                                             []byte
+		WasStarted                                                                        bool
+		No                                                                                int
+		PRNumber                                                                          *int
+		MergeError                                                                        *string
 	}
 	err := store.QueryRow(ctx, tx, `UPDATE at_threads t SET status = $2, pause_reason = $3, updated_at = now(),
 		status_since = CASE WHEN old.status <> $2 THEN now() ELSE t.status_since END,
@@ -207,9 +208,9 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		FROM at_threads old JOIN at_projects p ON p.id = old.project_id
 		WHERE t.id = $1 AND old.id = t.id
 		RETURNING old.status, old.started_at IS NOT NULL, t.project_id, t.user_id, t.no, t.title, t.goal,
-			t.summary, t.pr_number, t.merge_error, p.merge_policy, p.kind`, id, status, pauseReason).
+			t.summary, t.pr_number, t.merge_error, t.delivery, t.flows, p.merge_policy, p.kind`, id, status, pauseReason).
 		Scan(&row.Prev, &row.WasStarted, &row.ProjectID, &row.UserID, &row.No, &row.Title, &row.Goal,
-			&row.Summary, &row.PRNumber, &row.MergeError, &row.MergePolicy, &row.ProjectKind)
+			&row.Summary, &row.PRNumber, &row.MergeError, &row.Delivery, &row.Flows, &row.MergePolicy, &row.ProjectKind)
 	if err != nil {
 		return "", MapErr(err)
 	}
@@ -219,6 +220,9 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 	if row.ProjectKind == store.KindSession {
 		return row.Prev, nil
 	}
+	var flows []ThreadFlow
+	_ = json.Unmarshal(row.Flows, &flows)
+	cur := Thread{Status: status, Delivery: row.Delivery, Flows: flows, PRNumber: row.PRNumber, MergeError: row.MergeError}
 	var feed *NewFeed
 	url := ProjectPath(row.ProjectID, false, &row.No)
 	switch {
@@ -232,7 +236,7 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		feed = &NewFeed{Kind: FeedThreadDone, Title: fmt.Sprintf("#%d %s 已完成", row.No, row.Title), Detail: feedExcerpt(row.Summary), URL: url}
 	case status == "failed" && row.Prev != "failed" && row.Prev != "archived":
 		feed = &NewFeed{Kind: FeedThreadFailed, Title: fmt.Sprintf("#%d %s 失败", row.No, row.Title), Detail: feedExcerpt(row.Summary), URL: url}
-	case status == "review" && row.Prev != "review" && row.Prev != "archived" && (row.MergePolicy == "manual" || row.MergeError != nil):
+	case status == "review" && row.Prev != "review" && row.Prev != "archived" && AwaitsUser(cur, row.MergePolicy):
 		f := reviewFeed(row.ProjectID, row.No, row.Title, row.PRNumber, row.MergeError)
 		feed = &f
 	}
@@ -271,8 +275,8 @@ func feedExcerpt(s string) string {
 	return ""
 }
 
-// UpdateThread applies column changes. Setting merge_error or stalled_at notifies the project's
-// owner (NotifyProjectWaiting), and PR open / merge / failure transitions record feed entries.
+// UpdateThread applies column changes. Setting merge_error, delivery, flows or stalled_at notifies
+// the project's owner (NotifyProjectWaiting), and PR open / merge / review transitions record feed entries.
 func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) error {
 	if len(set) == 0 {
 		return nil
@@ -280,8 +284,10 @@ func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) er
 	_, hasPRNo := set["pr_number"]
 	_, hasPRState := set["pr_state"]
 	_, mergeErr := set["merge_error"]
+	_, hasDelivery := set["delivery"]
+	_, hasFlows := set["flows"]
 	_, stalled := set["stalled_at"]
-	trackFeed := hasPRNo || hasPRState || mergeErr
+	trackFeed := hasPRNo || hasPRState || mergeErr || hasDelivery || hasFlows
 	var old Thread
 	if trackFeed {
 		old, _ = ThreadByID(ctx, tx, id)
@@ -294,7 +300,11 @@ func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) er
 			return err
 		}
 	}
-	if mergeErr || stalled {
+	if mergeErr || stalled || hasDelivery || hasFlows {
+		if old.ProjectID != "" {
+			tx.NotifyProjectWaiting(old.ProjectID)
+			return nil
+		}
 		return tx.notifyThreadWaiting(ctx, id)
 	}
 	return nil
@@ -452,10 +462,11 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 	return out, err
 }
 
-// AwaitsUser reports whether a thread in review waits on the user: an acceptance under
-// merge_policy manual, or a merge that failed. Under pr and auto it waits on its PRs' checks only.
+// AwaitsUser reports whether a thread in review waits on the user: an acceptance under manual
+// delivery (DeliveryOfThread), or a merge that failed. Under pr and auto it waits on its PRs'
+// checks only.
 func AwaitsUser(t Thread, policy string) bool {
-	return t.Status == "review" && (policy == "manual" || t.MergeError != nil)
+	return t.Status == "review" && (DeliveryOfThread(t, policy).Value == DeliverManual || t.MergeError != nil)
 }
 
 // MainTaskViews lists the plan with per-step task counts.

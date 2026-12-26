@@ -75,7 +75,7 @@ type ThreadCounts struct {
 	MainTotal     int `json:"main_total"`
 	MainDone      int `json:"main_done"`
 	Deliverables  int `json:"deliverables" doc:"Deliverables the thread published"`
-	// MergePolicy is the project's (pr | auto | manual), read with the counts for AwaitsUser.
+	// MergePolicy is the project's (pr | auto | manual), read with the counts for ThreadView.MergePolicy and DeliveryOfThread.
 	MergePolicy string `json:"-"`
 	// AIRequests counts unanswered notify_user requests in the thread, read with the counts for PhaseOf.
 	AIRequests int `json:"-"`

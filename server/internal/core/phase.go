@@ -33,8 +33,24 @@ func (p ThreadPhase) Text() string {
 var workingStates = map[string]bool{"typing": true, "reading": true, "running": true, "thinking": true, "claiming": true,
 	"walking_to_board": true, "returning": true}
 
-var reviewNotes = map[string]string{"pr": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）", "auto": "等 PR 检查通过，通过后平台自动合并",
-	"manual": "等用户验收"}
+var reviewNotes = map[string]string{
+	DeliverPR:     "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+	DeliverAuto:   "等 PR 检查通过，通过后平台自动合并",
+	DeliverManual: "等用户验收",
+	DeliverReport: "等组长写最终汇报并收尾",
+}
+
+// viewDelivery is how v is delivered: v.Delivery.Value when filled (ThreadViewsOf), else worked
+// out from v.Flows and v.MergePolicy (for ThreadView literals in tests).
+func viewDelivery(v ThreadView) string {
+	if v.Delivery.Value != "" {
+		return v.Delivery.Value
+	}
+	if len(v.Flows) == 0 && v.MergePolicy == "" {
+		return ""
+	}
+	return DeliveryOfThread(Thread{Flows: v.Flows, PRNumber: v.PRNumber}, v.MergePolicy).Value
+}
 
 var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Claude 使用限额用完，已暂停"}
 
@@ -67,7 +83,8 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("failed", "失败", "")
 	}
-	if v.Status == "review" && (v.MergePolicy == "manual" || v.MergeError != nil) {
+	delivery := viewDelivery(v)
+	if v.Status == "review" && (delivery == DeliverManual || v.MergeError != nil) {
 		if v.MergeError != nil {
 			return ph("acceptance", "待验收", "合并没有完成，等用户处理："+*v.MergeError)
 		}
@@ -106,9 +123,9 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("paused", "已暂停", note)
 	case "review":
-		note, ok := reviewNotes[v.MergePolicy]
+		note, ok := reviewNotes[delivery]
 		if !ok {
-			note = reviewNotes["pr"]
+			note = reviewNotes[DeliverPR]
 		}
 		if v.PRState == "merged" {
 			note = "PR 已合并，等收尾"
