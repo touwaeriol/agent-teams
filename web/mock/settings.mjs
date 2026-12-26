@@ -32,7 +32,7 @@ const templates = TEMPLATES.map((t) => ({ ...t, steps: t.steps.map((s) => ({ ...
 
 const PUSH = { vapid_public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", apns_configured: true };
 
-export function settingsRoutes({ json, fail, body }) {
+export function settingsRoutes({ json, fail, body, unread }) {
   let seq = 0;
   const saved = (d) => ({ delivery: "follow", description: "", enabled_by_default: true, edges: [], created_at: ago(0), ...d, id: `wf_${++seq}`, updated_at: ago(0) });
   let flows = TEMPLATES.map(({ key: _, ...d }) => saved(d));
@@ -47,7 +47,7 @@ export function settingsRoutes({ json, fail, body }) {
     { id: "dev_ios", platform: "ios", device_name: "iPhone", current_session: false, last_active_at: ago(18), created_at: ago(60 * 24 * 9) },
     { id: "dev_web", platform: "web", device_name: "Chrome · macOS", current_session: true, last_active_at: ago(2), created_at: ago(60 * 24 * 9) },
   ];
-  const mine = () => ({ settings, push: PUSH, unread_total: 3 });
+  const mine = () => ({ settings, push: PUSH, unread_total: unread() });
   return [
     ["GET", /^\/api\/workflows$/, (req, res) => json(res, 200, { workflows: flows })],
     ["GET", /^\/api\/workflow-templates$/, (req, res) => json(res, 200, { templates })],

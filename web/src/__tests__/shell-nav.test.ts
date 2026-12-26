@@ -200,7 +200,7 @@ describe("tabs and back", () => {
     expect(back.classes()).toEqual(expect.arrayContaining(["hidden", "single:flex"]));
     await back.trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    expect(router.currentRoute.value.path).toBe("/projects/p1/overview");
     await router.push("/projects");
     await flushPromises();
     expect(w.find("[data-back-button]").exists()).toBe(false);

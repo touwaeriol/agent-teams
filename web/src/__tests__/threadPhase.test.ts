@@ -1,12 +1,11 @@
 // threadPhase is the one source of a thread's state: the panel list (group, row mark, row line),
-// the open thread (header mark, the bottom line) and the overview / coordinator cards must agree.
+// the open thread (header mark, the bottom line) and the home / coordinator cards must agree.
 import { describe, expect, it } from "vitest";
 import type { EmployeeBrief, ThreadView } from "@/api/views";
 import { typingLine } from "@/components/app/thread/detail";
 import { LIST_GROUPS, MARK_LABEL, threadPhase, type ListGroupId } from "@/lib/phase";
 import { markTone, threadKind, threadLook, INK, type ThreadKind } from "@/lib/present";
 import { listGroupOf, rowLine, threadMark } from "@/lib/threadList";
-import { cardLook } from "@/pages/overview/logic";
 import { question, thread } from "./fixtures";
 
 const person = (name: string, state: string, patch: Partial<EmployeeBrief> = {}): EmployeeBrief =>
@@ -40,7 +39,6 @@ function everywhere(t: ThreadView) {
     groupLabel: LIST_GROUPS.find((g) => g.id === group)!.label,
     rowMark: threadMark(t),
     headerLabel: threadPhase(t).mark === threadMark(t) ? threadPhase(t).label : MARK_LABEL[threadMark(t)],
-    card: cardLook(t).label,
     look: threadLook(t).label,
     kindGroup: GROUP_OF_KIND[threadKind(t)],
     typing: typingLine(t),
@@ -106,9 +104,8 @@ describe("threadPhase", () => {
     const v = everywhere(t);
     expect(v.phase).toBe(want.phase);
     expect(v.group).toBe(want.group);
-    // List mark, header mark, overview card and chip look all name the state the same way.
+    // List mark, header mark, task row and chip look all name the state the same way.
     expect(v.headerLabel).toBe(want.label);
-    expect(v.card).toBe(want.label);
     expect(v.look).toBe(want.label);
     // The card / chip kind lands in the same list group.
     expect(v.kindGroup).toBe(v.group);
@@ -133,7 +130,7 @@ describe("threadPhase", () => {
     expect(v.groupLabel).toBe("进行中");
     expect(v.rowMark).toBe("idle");
     expect(v.headerLabel).toBe("等组长收尾");
-    expect(v.card).toBe("等组长收尾");
+    expect(v.look).toBe("等组长收尾");
     expect(markTone(t)).toBe(INK.gray);
     expect(threadLook(t).spin).toBeFalsy();
     expect(v.typing).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });

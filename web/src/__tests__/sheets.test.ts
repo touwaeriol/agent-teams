@@ -146,6 +146,19 @@ describe("ActionSheet and ConfirmAction on a phone", () => {
     expect(picked).toEqual(["del"]);
     expect(open.value).toBe(false);
   });
+  it("emits the choice before it closes, so the caller still knows what the sheet was about", async () => {
+    const about = ref<string | null>("p1");
+    const seen: (string | null)[] = [];
+    const w = mount(
+      { setup: () => () => h(ActionSheet, { open: about.value !== null, "onUpdate:open": (v: boolean) => v || (about.value = null), actions: [{ key: "pin", label: "置顶" }], onSelect: () => seen.push(about.value) }) },
+      { attachTo: document.body, global: { plugins: [ElementPlus] } },
+    );
+    mounted.push(w);
+    await flushPromises();
+    [...document.querySelectorAll<HTMLButtonElement>(".at-msheet-row")].find((b) => b.textContent?.includes("置顶"))!.click();
+    expect(seen).toEqual(["p1"]);
+    expect(about.value).toBeNull();
+  });
   it("ConfirmAction asks with an action sheet instead of a dialog", async () => {
     const confirmed: number[] = [];
     const w = mount(ConfirmAction, { props: { title: "删除记忆？", onConfirm: () => confirmed.push(1) }, attachTo: document.body, global: { plugins: [ElementPlus] } });

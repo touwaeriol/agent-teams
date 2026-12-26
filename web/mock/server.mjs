@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import * as F from "./fixtures.mjs";
+import { home } from "./home.mjs";
 import { serverRoutes } from "./servers.mjs";
 import { settingsRoutes } from "./settings.mjs";
 
@@ -29,12 +30,12 @@ const fail = (res, status, detail, code = "") => json(res, status, { detail, cod
 const cookies = (req) => Object.fromEntries((req.headers.cookie ?? "").split(";").map((c) => c.trim().split("=")).filter((p) => p[0]));
 const now = () => new Date().toISOString();
 const threadById = (tid) => state.threads.find((t) => t.id === tid) ?? state.sessionThreads.find((t) => t.id === tid);
-/** What the server adds to a thread in lists: its deliverable count, newest deliverable and when anything last happened. */
+/** What the server adds to a thread: its phase, delivery and milestone (home.mjs), its deliverable count, newest deliverable and when anything last happened. */
 const threadOut = (t) => {
-  const own = state.deliverables.filter((d) => d.thread_no === t.no);
+  const own = state.deliverables.filter((d) => d.project_id === t.project_id && d.thread_no === t.no);
   const latest = [...own].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null;
   const times = [t.updated_at, t.lead_last?.at, latest?.updated_at].filter(Boolean).map((x) => Date.parse(x));
-  return { ...t, counts: { ...t.counts, deliverables: own.length }, latest_deliverable: latest, last_activity_at: new Date(Math.max(...times)).toISOString() };
+  return { ...homeView.threadOut(t), counts: { ...t.counts, deliverables: own.length }, latest_deliverable: latest, last_activity_at: new Date(Math.max(...times)).toISOString() };
 };
 /** Threads whose merge already failed once in the mock (the next accept merges). */
 const mergeTried = new Set();
@@ -71,7 +72,7 @@ function switchFields(cid, tier, runtime, model, p) {
 function conversationModel(cid) {
   const t = threadById(cid);
   if (!t) {
-    const p = state.projects.find((x) => x.id === "p1");
+    const p = state.projects.find((x) => x.id === pidOf(cid));
     const sw = switchFields(cid, "coordinator", "claude", effectiveModel({ tier: "coordinator", runtime: "claude" }, p), p);
     return { scope: "coordinator", employee: state.coordinator.name, override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members: [], ...sw };
   }
@@ -84,7 +85,7 @@ function conversationModel(cid) {
 /** PUT /api/conversations/{cid}/model (#143): same runtime at once; another runtime after a running turn (MOCK_SWITCH_MS) unless when=now, else now (a model_switched card). */
 async function setConversationModel(req, res, cid) {
   const b = await body(req);
-  const pid = threadById(cid)?.project_id ?? "p1";
+  const pid = pidOf(cid);
   const tier = threadById(cid) ? "lead" : "coordinator";
   const before = conversationModel(cid);
   if (b.reset && tier === "coordinator") return fail(res, 422, "统筹必须指定一个方案", "coordinator_pick_required");
@@ -119,7 +120,9 @@ async function setConversationModel(req, res, cid) {
   } else done(how);
   json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: to.runtime, how }, state: conversationModel(cid) });
 }
-const threadByNo = (no) => state.threads.find((t) => t.no === Number(no));
+const threadsOf = (pid) => [...state.threads, ...state.sessionThreads].filter((t) => t.project_id === pid);
+/** The project of a conversation: a thread's, or the coordinator's (c0 is p1's, the others c_<pid>). */
+const pidOf = (cid) => threadById(cid)?.project_id ?? (cid.startsWith("c_") ? cid.slice(2) : "p1");
 
 function body(req) {
   return new Promise((resolve) => {
@@ -151,6 +154,16 @@ function openStream(req, res, pid) {
     streams.delete(s);
   });
 }
+
+/** The user says something to a project's coordinator. */
+function post(pid, content) {
+  const cid = pid === "p1" ? "c0" : `c_${pid}`;
+  const message = { id: String(Date.now()), role: "user", author: state.me.display_name, kind: "chat", content, meta: {}, created_at: now() };
+  (state.messages[cid] ??= []).push(message);
+  emit("message", { conversation_id: cid, message }, pid);
+}
+
+const homeView = home(state, { json, fail, body, emit, now, threadsOf, listThread: (t) => threadOut(t), waiting: (pid) => waiting(pid), post });
 
 // Looping office script: who does what, every 2.5 s.
 const SCRIPT = [
@@ -269,7 +282,7 @@ function completeUpload(res, uid, b) {
 
 // Coordinator + thread leads; work is tracked by agent runs (#127/#128).
 function officeRoster() {
-  const live = state.threads.filter((t) => ["running", "waiting", "review", "queued"].includes(t.status)).sort((a, b) => a.no - b.no);
+  const live = threadsOf("p1").filter((t) => ["running", "waiting", "review", "queued"].includes(t.status)).sort((a, b) => a.no - b.no);
   const leads = live.flatMap((t) => t.members.filter((m) => m.tier === "lead").map((m) => ({ ...m, thread_no: t.no, sort: 1, instance: 1 })));
   return [{ ...state.coordinator, thread_no: null, sort: 0, instance: 1 }, ...leads];
 }
@@ -281,7 +294,7 @@ function toRunView(r) {
 
 function officeSnapshot() {
   return {
-    threads: state.threads.filter((t) => !["done", "archived"].includes(t.status)),
+    threads: threadsOf("p1").filter((t) => !["done", "archived"].includes(t.status)),
     employees: officeRoster(),
     runs: (state.agentRuns ?? []).map(toRunView),
     nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, isolation: n.isolation, slots: n.max_active_sessions, active_sessions: n.active_sessions, parked_sessions: n.parked_sessions, queued: n.queued })),
@@ -366,7 +379,7 @@ function syncSession(t) {
 const setLead = (t, state, bubble = "") => t.members[0] && (t.members[0].status = { ...t.members[0].status, state, bubble, since: now() });
 
 async function sendMessage(res, cid, req) {
-  const pid = threadById(cid)?.project_id ?? "p1";
+  const pid = pidOf(cid);
   const solo = threadById(cid)?.solo ? threadById(cid) : null;
   const b = await body(req);
   const key = req.headers["idempotency-key"] ?? "";
@@ -378,7 +391,7 @@ async function sendMessage(res, cid, req) {
   }
   const images = (b.attachments ?? []).map((id) => attachments.get(id)?.ref).filter(Boolean);
   const meta = images.length ? { attachments: images } : {};
-  const m = { id: String(Date.now()), role: "user", author: "liu", kind: b.interrupt ? "interrupt" : "chat", content: b.content ?? "", meta, created_at: now() };
+  const m = { id: String(Date.now()), role: "user", author: "lin", kind: b.interrupt ? "interrupt" : "chat", content: b.content ?? "", meta, created_at: now() };
   if (key) sent.set(key, m);
   (state.messages[cid] ??= []).push(m);
   const sseMs = Number(process.env.MOCK_SSE_MS ?? 0);
@@ -390,10 +403,11 @@ async function sendMessage(res, cid, req) {
     setLead(solo, "typing", "回复中");
     syncSession(solo);
   }
+  if (!threadById(cid) && m.content.includes("里程碑")) homeView.split(pid);
   setTimeout(() => {
     const said = images.length ? `${images.length} 张图片${b.content ? `和「${b.content}」` : ""}` : `「${b.content}」`;
-    const reply = { id: String(Date.now() + 1), role: "leader", author: cid === "c0" ? "leader" : threadById(cid)?.members[0]?.name ?? "lead", kind: "chat", content: `收到 ${said}。我来安排。`, meta: {}, created_at: now() };
-    state.messages[cid].push(reply);
+    const reply = { id: String(Date.now() + 1), role: "leader", author: !threadById(cid) ? "统筹" : threadById(cid)?.members[0]?.name ?? "lead", kind: "chat", content: `收到 ${said}。我来安排。`, meta: {}, created_at: now() };
+    (state.messages[cid] ??= []).push(reply);
     emit("message", { conversation_id: cid, message: reply }, pid);
     if (solo) {
       solo.lead_last = { text: reply.content, at: reply.created_at };
@@ -413,7 +427,7 @@ async function answer(res, cid, qid, req) {
   const items = q.detail?.questions ?? [];
   const answers = Array.isArray(b.answers) ? items.map((it, i) => ({ question: it.question, header: it.header, selected: b.answers[i]?.selected ?? [], ...(b.answers[i]?.other ? { other: b.answers[i].other } : {}) })) : null;
   const text = answers ? answers.map((a) => [...a.selected, ...(a.other ? [a.other] : [])].join("、")).join("\n") : b.answer;
-  Object.assign(q, { status: "answered", answer: text, answered_at: now(), decided_by: "liu", ...(answers ? { detail: { ...q.detail, answers } } : {}) });
+  Object.assign(q, { status: "answered", answer: text, answered_at: now(), decided_by: "lin", ...(answers ? { detail: { ...q.detail, answers } } : {}) });
   const t = threadById(cid);
   if (t) {
     t.counts.waiting = Math.max(0, t.counts.waiting - 1);
@@ -444,7 +458,7 @@ const routes = [
   }],
   ["DELETE", /^\/api\/me\/sessions\/[^/]+$/, (req, res) => json(res, 204)],
   ["GET", /^\/api\/events$/, (req, res) => openStream(req, res, "user")],
-  ["GET", /^\/api\/projects$/, (req, res) => json(res, 200, [...state.projects].sort(byOrder).map((p) => (p.id === "p1" ? { ...p, waiting: waitingCount() } : p)))],
+  ["GET", /^\/api\/projects$/, (req, res) => json(res, 200, [...state.projects].sort(byOrder).map(homeView.projectOut))],
   ["PUT", /^\/api\/projects\/order$/, async (req, res) => {
     const { ids = [] } = await body(req);
     const moved = ids.map((id) => state.projects.find((p) => p.id === id));
@@ -455,42 +469,43 @@ const routes = [
   }],
   ["POST", /^\/api\/projects$/, async (req, res) => {
     const b = await body(req);
-    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, goal: b.goal ?? "", context: b.context ?? "", merge_policy: b.merge_policy ?? "pr", repos: b.repos ?? [], observer: true, coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
+    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, goal: b.goal ?? "", context: b.context ?? "", merge_policy: b.merge_policy ?? "pr", repos: b.repos ?? [], observer: true, digest: true, roles_disabled: [], coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
-    json(res, 201, p);
+    if (p.goal) homeView.split(p.id);
+    json(res, 201, homeView.projectOut(p));
   }],
   ["GET", /^\/api\/projects\/([^/]+)$/, (req, res, [pid]) => {
     const p = state.projects.find((x) => x.id === pid);
-    return p ? json(res, 200, p) : fail(res, 404, "找不到项目", "project_not_found");
+    return p ? json(res, 200, homeView.projectOut(p)) : fail(res, 404, "找不到项目", "project_not_found");
   }],
   ["PATCH", /^\/api\/projects\/([^/]+)$/, async (req, res, [pid]) => {
     const b = await body(req);
     const p = state.projects.find((x) => x.id === pid);
     if (b.delivery) b.delivery = { ...p.delivery, ...b.delivery };
     Object.assign(p, b, { updated_at: now() });
-    json(res, 200, p);
+    json(res, 200, homeView.projectOut(p));
   }],
   ["DELETE", /^\/api\/projects\/([^/]+)$/, (req, res, [pid]) => {
     state.projects = state.projects.filter((x) => x.id !== pid);
     json(res, 204);
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/events$/, (req, res, [pid]) => openStream(req, res, pid)],
-  ["GET", /^\/api\/projects\/([^/]+)\/coordinator$/, (req, res) => json(res, 200, { conversation_id: "c0", employee: state.coordinator, session_state: "active" })],
+  ["GET", /^\/api\/projects\/([^/]+)\/coordinator$/, (req, res, [pid]) => json(res, 200, { conversation_id: pid === "p1" ? "c0" : `c_${pid}`, employee: homeView.coordinatorOf(pid), session_state: "active" })],
   // MOCK_THREADS_MS delays the list (default 0), to see a thread opened at its address before the list arrives.
-  ["GET", /^\/api\/projects\/([^/]+)\/threads$/, async (req, res, [pid]) => {
+  ["GET", /^\/api\/projects\/([^/]+)\/threads$/, async (req, res, [pid], url) => {
+    const mid = url.searchParams.get("milestone_id");
     await sleep(Number(process.env.MOCK_THREADS_MS ?? 0));
-    json(res, 200, pid === "p1" ? state.threads.map(threadOut) : state.sessionThreads.filter((t) => t.project_id === pid).map(threadOut));
+    json(res, 200, threadsOf(pid).filter((t) => !mid || t.milestone_id === mid).map(threadOut));
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/threads\/(\d+)$/, (req, res, [pid, no]) => {
-    const t = (pid === "p1" ? state.threads : state.sessionThreads.filter((x) => x.project_id === pid)).find((x) => x.no === Number(no));
+    const t = threadsOf(pid).find((x) => x.no === Number(no));
     return t ? json(res, 200, threadOut(t)) : fail(res, 404, "没有这个任务", "not_found");
   }],
-  ["GET", /^\/api\/projects\/([^/]+)\/waiting$/, (req, res, [pid]) => json(res, 200, pid === "p1" ? waiting() : { questions: [], reviews: [] })],
   ["GET", /^\/api\/projects\/([^/]+)\/overview$/, (req, res, [pid]) => {
     const p = state.projects.find((x) => x.id === pid);
-    json(res, 200, { project: p, threads: pid === "p1" ? state.threads : [], waiting: pid === "p1" ? waiting() : { questions: [], reviews: [] }, recent_deliverables: state.deliverables.slice(0, 3), memory: memoryList().slice(0, 6), usage_7d: { cost_usd_est: 12.4, by_day: [] }, nodes: [] });
+    json(res, 200, { project: homeView.projectOut(p), threads: threadsOf(pid).map(threadOut), waiting: waiting(pid), recent_deliverables: state.deliverables.filter((d) => d.project_id === pid).slice(0, 3), memory: memoryList(pid).slice(0, 6), usage_7d: { cost_usd_est: 12.4, by_day: [] }, nodes: [] });
   }],
-  ["GET", /^\/api\/projects\/([^/]+)\/deliverables$/, (req, res, _m, url) => {
+  ["GET", /^\/api\/projects\/([^/]+)\/deliverables$/, (req, res, [pid], url) => {
     const kind = url.searchParams.get("kind");
     const q = url.searchParams.get("q") ?? "";
     // no_images=true: leave out hosted images (render=image), like the real server.
@@ -500,7 +515,7 @@ const routes = [
     const ids = url.searchParams.get("ids")?.split(",").filter(Boolean);
     const thread = Number(url.searchParams.get("thread") ?? 0);
     const picked = (d) => (!ids || ids.includes(d.id)) && (!thread || d.thread_no === thread);
-    json(res, 200, { ...page(state.deliverables.filter((d) => (!kind || d.kind === kind) && d.title.includes(q) && shown(d) && picked(d)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))), storage_bytes: storageBytes() });
+    json(res, 200, { ...page(state.deliverables.filter((d) => d.project_id === pid && (!kind || d.kind === kind) && d.title.includes(q) && shown(d) && picked(d)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))), storage_bytes: storageBytes() });
   }],
   ["POST", /^\/api\/projects\/([^/]+)\/library$/, async (req, res, [pid]) => {
     const b = await body(req);
@@ -541,7 +556,7 @@ const routes = [
   ["POST", /^\/api\/projects\/([^/]+)\/deliverables\/request$/, async (req, res) => {
     const b = await body(req);
     req.body = b;
-    const m = { id: String(Date.now()), role: "user", author: "liu", kind: "chat", content: `做一个${b.kind}：${b.brief}`, meta: { request_kind: b.kind }, created_at: now() };
+    const m = { id: String(Date.now()), role: "user", author: "lin", kind: "chat", content: `做一个${b.kind}：${b.brief}`, meta: { request_kind: b.kind }, created_at: now() };
     state.messages.c0.push(m);
     json(res, 202, m);
   }],
@@ -603,7 +618,7 @@ const routes = [
     emit("shared_file", { op: "delete", path: gone.path, by: "user" }, pid);
     json(res, 204);
   }],
-  ["GET", /^\/api\/projects\/([^/]+)\/memory$/, (req, res) => json(res, 200, memoryList())],
+  ["GET", /^\/api\/projects\/([^/]+)\/memory$/, (req, res, [pid]) => json(res, 200, memoryList(pid))],
   ["GET", /^\/api\/projects\/([^/]+)\/memory\/([^/]+)$/, (req, res, [, , name]) => {
     const f = state.memory.find((x) => x.name === decodeURIComponent(name));
     return f ? json(res, 200, f) : json(res, 404, { title: "没有这个记忆文件" });
@@ -650,8 +665,8 @@ const routes = [
     const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
     if (!r) return fail(res, 404, "没有这个子代理", "not_found");
     const b = await body(req);
-    (r.timeline ??= []).push({ at: now(), kind: "message", text: b.content ?? "", actor: "liu" });
-    r.entries?.push({ id: r.entries.length + 1, kind: "message", role: "user", author: "liu", content: b.content ?? "", created_at: now() });
+    (r.timeline ??= []).push({ at: now(), kind: "message", text: b.content ?? "", actor: "lin" });
+    r.entries?.push({ id: r.entries.length + 1, kind: "message", role: "user", author: "lin", content: b.content ?? "", created_at: now() });
     json(res, 202, { ok: true });
   }],
   ["POST", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)\/cancel$/, (req, res, [tid, handle]) => {
@@ -675,7 +690,7 @@ const routes = [
   ["POST", /^\/api\/conversations\/([^/]+)\/interrupt$/, (req, res) => json(res, 202)],
   ["GET", /^\/api\/conversations\/([^/]+)\/questions$/, (req, res, [cid]) => json(res, 200, state.questions[cid] ?? [])],
   ["POST", /^\/api\/conversations\/([^/]+)\/questions\/([^/]+)\/answer$/, (req, res, [cid, qid]) => answer(res, cid, qid, req)],
-  ["GET", /^\/api\/threads\/([^/]+)$/, (req, res, [tid]) => json(res, 200, threadById(tid))],
+  ["GET", /^\/api\/threads\/([^/]+)$/, (req, res, [tid]) => (threadById(tid) ? json(res, 200, threadOut(threadById(tid))) : fail(res, 404, "没有这个任务", "not_found"))],
   // 已解决 (api.md: POST /api/threads/{tid}/complete); the next message reopens a session.
   ["POST", /^\/api\/threads\/([^/]+)\/complete$/, (req, res, [tid]) => {
     const t = threadById(tid);
@@ -806,8 +821,11 @@ const routes = [
     const b = await body(req);
     Object.assign(t, b.status ? { status: b.status } : {}, b.auto_approve !== undefined ? { auto_approve: b.auto_approve } : {}, b.title ? { title: b.title } : {});
     if (b.pinned !== undefined) t.pinned_at = b.pinned ? now() : null;
-    emit("thread", { thread: threadOut(t) });
-    json(res, 200, t);
+    if (b.goal !== undefined) t.goal = b.goal;
+    if (b.milestone_id !== undefined) t.milestone_id = b.milestone_id || null;
+    if (b.delivery !== undefined) t.set_delivery = b.delivery;
+    emit("thread", { thread: threadOut(t) }, t.project_id);
+    json(res, 200, threadOut(t));
   }],
   ["PUT", /^\/api\/threads\/([^/]+)\/reminder$/, async (req, res, [tid]) => {
     const t = threadById(tid);
@@ -824,7 +842,7 @@ const routes = [
   ["POST", /^\/api\/threads\/([^/]+)\/feedback$/, async (req, res, [tid]) => {
     const t = threadById(tid);
     const b = await body(req);
-    const f = { id: `fb_${Date.now()}`, user_id: "u1", user_email: "admin@prophey.ai", project_id: t.project_id, thread_id: t.id, thread_no: t.no,
+    const f = { id: `fb_${Date.now()}`, user_id: "u1", user_email: "admin@example.com", project_id: t.project_id, thread_id: t.id, thread_no: t.no,
       thread_title: t.title, text: b.text, content: b.include_content ? `#${t.no} ${t.title}\n\n[对话内容]` : "", handled_at: null, handled_by: "", created_at: now() };
     state.feedback.unshift(f);
     json(res, 201, f);
@@ -833,7 +851,7 @@ const routes = [
   ["PATCH", /^\/api\/admin\/feedback\/([^/]+)$/, async (req, res, [id]) => {
     const f = state.feedback.find((x) => x.id === id);
     const b = await body(req);
-    Object.assign(f, b.handled ? { handled_at: now(), handled_by: "admin@prophey.ai" } : { handled_at: null, handled_by: "" });
+    Object.assign(f, b.handled ? { handled_at: now(), handled_by: "admin@example.com" } : { handled_at: null, handled_by: "" });
     json(res, 200, f);
   }],
   ["PATCH", /^\/api\/threads\/([^/]+)\/main-tasks\/([^/]+)$/, async (req, res, [tid, mid]) => {
@@ -855,7 +873,7 @@ const routes = [
   ["GET", /^\/api\/threads\/([^/]+)\/members$/, (req, res, [tid]) => json(res, 200, threadById(tid)?.members ?? [])],
   ["POST", /^\/api\/threads\/([^/]+)\/members\/([^/]+)\/message$/, async (req, res, [tid]) => {
     const b = await body(req);
-    json(res, 202, { id: String(Date.now()), role: "user", author: "liu", kind: "chat", content: b.content, meta: {}, created_at: now(), tid });
+    json(res, 202, { id: String(Date.now()), role: "user", author: "lin", kind: "chat", content: b.content, meta: {}, created_at: now(), tid });
   }],
   ["GET", /^\/api\/threads\/([^/]+)\/activity$/, (req, res, [tid]) => json(res, 200, page(state.activity[tid] ?? []))],
   ["GET", /^\/api\/threads\/([^/]+)\/mail$/, (req, res) => json(res, 200, page([]))],
@@ -867,16 +885,16 @@ const routes = [
     // The first try of a thread fails (to show merge_error and 重试合并), a retry merges.
     if (op === "accept") {
       Object.assign(t, { pr_state: "accepting", merge_error: null });
-      const fail = !mergeTried.has(tid);
+      const failed = !mergeTried.has(tid);
       mergeTried.add(tid);
       setTimeout(() => {
-        if (fail) Object.assign(t, { pr_state: "open", merge_error: "与基准分支 develop 有冲突，请让组长先解决冲突" });
+        if (failed) Object.assign(t, { pr_state: "open", merge_error: "与基准分支 develop 有冲突，请让组长先解决冲突" });
         else Object.assign(t, { status: "done", pr_state: "merged", merge_error: null });
         emit("thread", { thread: threadOut(t) });
       }, Number(process.env.MOCK_MERGE_MS ?? 3000));
     }
     if (op === "reject") Object.assign(t, { status: "running", merge_error: null });
-    if (op === "open-pr") Object.assign(t, { status: "review", pr_number: 42, pr_url: "https://github.com/touwaeriol/agent-teams/pull/42" });
+    if (op === "open-pr") Object.assign(t, { status: "review", pr_number: 42, pr_url: "https://github.com/acme/crew-console/pull/42" });
     emit("thread", { thread: threadOut(t) });
     json(res, 200, threadOut(t));
   }],
@@ -951,7 +969,7 @@ const routes = [
     json(res, 200, { items: state.repos.filter((r) => r.full_name.includes(q)), next_cursor: null });
   }],
   ["GET", /^\/api\/git\/connections\/([^/]+)\/branches$/, (req, res) => json(res, 200, ["main", "develop", "release/2.0"])],
-  ["GET", /^\/api\/git\/github-app$/, (req, res) => json(res, 200, { configured: true, install_url: "https://github.com/apps/agent-teams-mock/installations/new", app: { slug: "agent-teams-mock", name: "Agent Teams (mock)", owner: "touwaeriol", html_url: "https://github.com/apps/agent-teams-mock", permissions: { contents: "write", pull_requests: "write", checks: "read" }, webhook_active: true } })],
+  ["GET", /^\/api\/git\/github-app$/, (req, res) => json(res, 200, { configured: true, install_url: "https://github.com/apps/agent-teams-mock/installations/new", app: { slug: "agent-teams-mock", name: "Agent Teams (mock)", owner: "acme", html_url: "https://github.com/apps/agent-teams-mock", permissions: { contents: "write", pull_requests: "write", checks: "read" }, webhook_active: true } })],
   ["GET", /^\/api\/skills$/, (req, res) => json(res, 200, { skills: state.skills })],
   ["GET", /^\/api\/roles\/presets$/, (req, res) => json(res, 200, { roles: F.rolePresets })],
   ["GET", /^\/api\/plugins$/, (req, res) => json(res, 200, { plugins: state.plugins })],
@@ -977,11 +995,47 @@ const routes = [
   ["POST", /^\/api\/admin\/users\/([^/]+)\/password-reset$/, (req, res) => json(res, 200, { temp_password: "tmp-7f3k-9q2m" })],
   ["GET", /^\/api\/admin\/settings$/, (req, res) => json(res, 200, state.adminSettings)],
   ["PUT", /^\/api\/admin\/settings$/, async (req, res) => json(res, 200, Object.assign(state.adminSettings, await body(req)))],
-  ["GET", /^\/api\/admin\/audit$/, (req, res) => json(res, 200, { items: [{ id: 1, action: "login", actor: "admin@prophey.ai", created_at: F.ago(5), detail: {}, ip: "127.0.0.1", target_id: "u1", target_type: "user", user_id: "u1" }], next_cursor: null })],
+  ["GET", /^\/api\/admin\/audit$/, (req, res) => json(res, 200, { items: [{ id: 1, action: "login", actor: "admin@example.com", created_at: F.ago(5), detail: {}, ip: "127.0.0.1", target_id: "u1", target_type: "user", user_id: "u1" }], next_cursor: null })],
 ];
 
+// Reads the other pages make that have nothing special to show (they would answer 404 otherwise).
+const zero = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+const commandsBody = () => (state.commands ??= { commands: [], platform: ["stop", "compact", "model"] });
+const fixed = (path, body) => ["GET", path, (req, res) => json(res, 200, typeof body === "function" ? body() : body)];
+routes.push(
+  fixed(/^\/api\/me\/memory$/, []),
+  fixed(/^\/api\/git\/(repos|credentials)$/, []),
+  fixed(/^\/api\/ssh-keys$/, []),
+  fixed(/^\/api\/mcp-servers$/, { ready: true, servers: [] }),
+  fixed(/^\/api\/commands$/, commandsBody),
+  ["GET", /^\/api\/conversations\/([^/]+)\/commands$/, (req, res, [cid]) => json(res, 200, { commands: [], custom: commandsBody().commands, employee: threadById(cid)?.members[0]?.name ?? "统筹", from: "", hidden: [], runtime: "claude", tier: threadById(cid) ? "lead" : "coordinator" })],
+  ["GET", /^\/api\/conversations\/([^/]+)\/context$/, (req, res, [cid]) => json(res, 200, { employee: threadById(cid)?.members[0]?.name ?? "统筹", instructions_chars: 1200, memory_files: 4, memory_index_chars: 640, message_chars: 18_400, messages: (state.messages[cid] ?? []).length, runtime: "claude",
+    session: { cost_usd: 1.86, model: "claude-opus-5-6", state: "active", turns: 14, last_turn: { ...zero, input: 42_000, output: 1_900 }, total: { ...zero, input: 310_000, output: 26_000 } } })],
+  fixed(/^\/api\/nodes\/guide$/, { url: "/node-docker.md" }),
+  ["GET", /^\/api\/projects\/([^/]+)\/files$/, (req, res, [pid], url) => {
+    const dir = url.searchParams.get("dir") ?? "";
+    json(res, 200, { available: true, dir, reason: "", entries: pid === "p1" ? projectFiles.filter((f) => f.path.slice(0, Math.max(0, f.path.lastIndexOf("/"))) === dir) : [] });
+  }],
+  ["GET", /^\/api\/projects\/([^/]+)\/references$/, (req, res, [pid]) => json(res, 200, { items: threadsOf(pid).slice(0, 8).map((t) => ({ kind: "thread", id: t.id, no: t.no, label: `#${t.no} ${t.title}`, name: t.title })), files_note: "" })],
+  ["GET", /^\/api\/projects\/([^/]+)\/search$/, (req, res, [pid], url) => {
+    const s = url.searchParams.get("q") ?? "";
+    json(res, 200, { threads: threadsOf(pid).filter((t) => t.title.includes(s)).map(threadOut), tasks: [], messages: [], deliverables: state.deliverables.filter((d) => d.project_id === pid && d.title.includes(s)) });
+  }],
+  fixed(/^\/api\/schedules\/[^/]+\/runs$/, []),
+  fixed(/^\/api\/skill-files$/, { files: [] }),
+  fixed(/^\/api\/storage\/fs$/, { configured: false, project_dir: "", shared_dir: "" }),
+  ["GET", /^\/api\/threads\/([^/]+)\/main-tasks$/, (req, res, [tid]) => json(res, 200, threadById(tid)?.main_tasks ?? [])],
+  fixed(/^\/api\/threads\/[^/]+\/usage$/, { cost_usd_est: 4.2, tokens: { input: 310_000, output: 26_000, cache_read: 930_000, cache_write: 77_000 }, by_employee: [] }),
+  fixed(/^\/api\/voice\/config$/, { enabled: false, provider: "" }),
+  fixed(/^\/api\/admin\/jobs$/, []),
+  fixed(/^\/api\/admin\/push$/, { apns_enabled: false, bundle_id: "", default_env: "production", key_id: "", key_set: false, team_id: "", usable: false, vapid_public_key: "", updated_at: null }),
+  fixed(/^\/api\/admin\/voice$/, { enabled: false, usable: false, channels: [], types: [], route: { channel_id: "", model: "" }, updated_at: null }),
+  ["GET", /^\/api\/projects\/([^/]+)\/ci\/detect$/, (req, res, [pid]) => json(res, 200, { repo: state.projects.find((p) => p.id === pid)?.repo ?? "", branch: "main", app_has_checks_permission: true, covers_mq_branches: true, covers_thread_branches: true, workflows: [], ruleset: { present: false, recommended: {} } })],
+);
+
+routes.push(...homeView.routes);
 // Remote servers (api.md §3.9.1): mock/servers.mjs.
-routes.push(...settingsRoutes({ json, fail, body }));
+routes.push(...settingsRoutes({ json, fail, body, unread: homeView.waitingTotal }));
 routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles, projects: () => state.projects }));
 
 // Sessions (多仓库会话, #53; sessions.md, api.md): session-controls, session-options, POST
@@ -1104,7 +1158,7 @@ routes.push(
     const mode = b.permission_mode || (runtime === "claude" ? (m && !m.supports_auto ? "default" : "auto") : r.permission_mode === "ask" ? "default" : "bypassPermissions");
     state.sessionPicks[t.id] = { permission_mode: mode, model, effort: b.effort ?? "" };
     const refs = (b.attachments ?? []).map((aid) => attachments.get(aid)?.ref).filter(Boolean);
-    state.messages[t.id] = [{ id: String(Date.now()), role: "user", author: "liu", kind: "chat", content: b.message ?? "", meta: refs.length ? { attachments: refs } : {}, created_at: now() }];
+    state.messages[t.id] = [{ id: String(Date.now()), role: "user", author: "lin", kind: "chat", content: b.message ?? "", meta: refs.length ? { attachments: refs } : {}, created_at: now() }];
     json(res, 201, { project: p, thread_id: t.id, thread_no: 1 });
   }],
   ["GET", /^\/api\/conversations\/([^/]+)\/context\/detail$/, (req, res, [cid]) => {
@@ -1137,18 +1191,25 @@ routes.push(
   }],
 );
 
-/** p1's sidebar count, as the server counts it: open cards to the user + threads in review waiting on the user (#92). */
-function waitingCount() {
-  const w = waiting();
-  return w.questions.length + w.reviews.length;
-}
+/** p1's shared folder. */
+const file = (path, size, min, content_type = "text/markdown") => ({ name: path.split("/").pop(), path, dir: size < 0, size: Math.max(0, size), mod_time: F.ago(min), ...(size < 0 ? {} : { content_type }) });
+const projectFiles = [
+  file("验收记录", -1, 60),
+  file("参考资料", -1, 60 * 26),
+  file("里程碑和目标.md", 3_180, 95),
+  file("发布前检查.md", 1_940, 51),
+  file("审批耗时统计.csv", 18_600, 60 * 20, "text/csv"),
+  file("验收记录/项目菜单.md", 2_260, 60),
+  file("验收记录/仓库下拉.md", 1_720, 60 * 5),
+  file("参考资料/员工通信约定.md", 9_400, 60 * 26),
+];
 
-/** p1's waiting items (GET /waiting): open cards to the user, threads in review under merge_policy manual or with a merge_error. */
-function waiting() {
-  const policy = state.projects.find((p) => p.id === "p1")?.merge_policy;
+/** A project's open cards to the user and threads in review waiting on them (GET /waiting, for older clients). */
+function waiting(pid) {
+  const policy = state.projects.find((p) => p.id === pid)?.merge_policy;
   return {
-    questions: [...state.questions.t12, ...state.questions.t13].filter((q) => q.status === "open" && q.audience === "user"),
-    reviews: state.threads.filter((t) => t.status === "review" && (policy === "manual" || t.merge_error)),
+    questions: Object.entries(state.questions).filter(([cid]) => pidOf(cid) === pid).flatMap(([, list]) => list).filter((q) => q.status === "open" && q.audience === "user"),
+    reviews: threadsOf(pid).filter((t) => t.status === "review" && (policy === "manual" || t.merge_error)).map(threadOut),
   };
 }
 
@@ -1239,7 +1300,8 @@ function parseMultipart(buf, contentType) {
 }
 
 /** Memory files without content, MEMORY.md first (GET /memory, the overview box). */
-function memoryList() {
+function memoryList(pid) {
+  if (pid !== "p1") return [];
   const brief = ({ name, description, content, updated_by, updated_at }) => ({ name, description, size: content.length, updated_by, updated_at });
   return [...state.memory].sort((a, b) => (a.name === "MEMORY.md" ? -1 : b.name === "MEMORY.md" ? 1 : a.name.localeCompare(b.name))).map(brief);
 }

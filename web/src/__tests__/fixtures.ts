@@ -1,5 +1,5 @@
 import type { components } from "@/api/schema";
-import type { MessageView, QuestionView, TaskView, ThreadView } from "@/api/views";
+import type { FeedEntry, Finding, MessageView, Milestone, MilestoneList, ProjectHome, ProjectView, QuestionView, TaskView, ThreadView, WaitingItem } from "@/api/views";
 import { trackPane } from "@/lib/layout";
 
 type ContextDetailView = components["schemas"]["ContextDetailView"];
@@ -29,6 +29,34 @@ export function task(id: string, patch: Partial<TaskView> = {}): TaskView {
     id, thread_no: 12, main_task_id: "m1", assignee: "", role: "dev", claimed_by: "", kind: "dev", instruction: `do ${id}\nmore`, status: "pending", depends_on: [],
     parent: "", priority: 0, attempt: 1, summary: "", branch: "", head_sha: "", created_at: "", claimed_at: null, finished_at: null, ...patch,
   };
+}
+
+export function project(id: string, patch: Partial<ProjectView> = {}): ProjectView {
+  return { id, kind: "project", name: "口袋记账", description: "", goal: "", archived: false, pinned: false, waiting: 0, repos: [], work_mode: "clone", created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", ...patch } as ProjectView;
+}
+
+export function milestone(id: string, patch: Partial<Milestone> = {}): Milestone {
+  return { id, pos: 0, title: `里程碑 ${id}`, done_when: "", status: "todo", tasks_total: 0, tasks_done: 0, done_at: null, created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", ...patch };
+}
+
+export function milestones(items: Milestone[] = [], state: MilestoneList["state"] = items.length ? "ready" : "none", rev = "r1"): MilestoneList {
+  return { items, state, rev } as MilestoneList;
+}
+
+export function waitingItem(id: string, patch: Partial<WaitingItem> = {}): WaitingItem {
+  return { id, kind: "question", project_id: "p1", project_name: "口袋记账", thread_no: 12, thread_title: "T12", conversation_id: "t12", question_id: id, title: "选哪个？", detail: "等你回答", url: `/projects/p1/threads/12?card=${id}`, at: "2026-11-14T10:00:00Z", ...patch };
+}
+
+export function finding(id: string, patch: Partial<Finding> = {}): Finding {
+  return { id, title: `提醒 ${id}`, detail: "", severity: "normal", source: "goal", status: "open", thread_no: null, created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", ...patch };
+}
+
+export function feedEntry(id: number, patch: Partial<FeedEntry> = {}): FeedEntry {
+  return { id, kind: "thread_done", project_id: "p1", project_name: "口袋记账", thread_no: 12, title: `变化 ${id}`, detail: "", url: "", created_at: `2026-11-14T10:00:0${id}.123456Z`, ...patch };
+}
+
+export function home(patch: Partial<ProjectHome> = {}): ProjectHome {
+  return { project: project("p1"), waiting: [], milestones: milestones(), threads: [], changes: { seen_at: null, items: [] }, findings: [], recent_deliverables: [], ...patch } as ProjectHome;
 }
 
 /** GET /api/conversations/{cid}/context/detail of a Claude session (the design's numbers, #53). */

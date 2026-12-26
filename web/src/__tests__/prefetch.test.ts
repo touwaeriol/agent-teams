@@ -68,14 +68,14 @@ describe("useHoverPrefetch", () => {
 });
 
 describe("usePrefetchProjects", () => {
-  it("prefetches the board of the card touched", async () => {
+  it("prefetches the home of the card touched", async () => {
     const qc = newClient();
     let of!: ReturnType<typeof usePrefetchProjects>;
     const C = defineComponent({ setup: () => ((of = usePrefetchProjects()), () => h("div")) });
     mount(C, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
     of("p2").pointerdown(pointer("touch"));
     await flushPromises();
-    expect(calls.sort()).toEqual(["/api/projects/p2/coordinator", "/api/projects/p2/threads"]);
+    expect(calls.sort()).toEqual(["/api/projects/p2/coordinator", "/api/projects/p2/home"]);
   });
 });
 
@@ -95,7 +95,7 @@ describe("prefetchThread / prefetchProject", () => {
     qc.setQueryData(keys.questions("t2"), []);
     qc.setQueryData(keys.conversationModel("t2"), {});
     qc.setQueryData(keys.messages("t2"), { pages: [{ items: [], next_cursor: null }], pageParams: [undefined] });
-    qc.setQueryData(keys.threads("p1"), []);
+    qc.setQueryData(keys.home("p1"), {});
     await prefetchThread(qc, "t2");
     await prefetchProject(qc, "p1");
     expect(calls).toEqual(["/api/projects/p1/coordinator"]);
