@@ -38,7 +38,7 @@
 | 规则 | 定义 | 谁读 |
 |---|---|---|
 | 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目；宽限期 `core.WaitingGrace`（10 分钟） | 首页、项目角标、`ThreadCounts.waiting`、`/waiting`、`/api/me/waiting`、通知 |
-| 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note` | `ThreadView.phase`、thread_status |
+| 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note`、`note_text` | `ThreadView.phase`、thread_status |
 | 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾、验收、自动合并（`delivery` 的 `howDelivered`）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
 | 哪些事进动态、哪些推送 | `core.FeedKinds`、`core.AddFeed`、`notify.Engine.Sweep` | `InboxFeed`、内置后台任务 `notifications`（里程碑完成、观察员严重偏离每项目每天最多 3 条、免打扰结束后合并补发、按用户时区的每日摘要） |
 
@@ -72,6 +72,12 @@
 | `ai_request` | 统筹或组长用 notify_user 发的请求，回复前一直在 | 可用 |
 | `milestones` | 里程碑草稿等确认 | 可用 |
 | `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管（过 `WaitingGrace`）；组长离线/出错/无可用节点过久（过 `WaitingGrace`） | 可用 |
+
+**文案**：`phase.note_text`、`WaitingItem.title_text` / `detail_text` 是可翻译的消息（`msg.Text`），网页一律用 `serverText` 显示；`note`、`title`、`detail` 是同一句话的中文，给老客户端。措辞对着用户说（「等你处理」）；统筹从 `ThreadPhase.Text()` 看到的是「等用户处理」，两种说法的对应在 `core/phase.go` 的 `agentNotes`。谁在问用 `asker`，不要从句子里拆。
+
+**地址**：`url` 打开的页面要有处理它的操作：提问、审批、验收带 `?card=`，请你回复带 `?msg=`，里程碑草稿是 `/projects/{pid}/overview`，提醒、停住、失败、组长离线打开任务详情。组长离线在宽限期内 `group` 是 `active`，网页按进行中显示。
+
+**网页测试和 mock 用的状态文案**来自 `web/src/__tests__/server/*.json`，由 Go 测试生成；改了文案就跑 `UPDATE_GOLDEN=1 go test ./internal/core -run 'TestPhaseOf|TestWaitingItemsAllKindsAndPhase'`。
 
 加一种 = 在 `WaitingItems` 的列表里加一个查询函数。`id` 同时是通知的去重源，换写法会重发通知。
 
@@ -108,7 +114,7 @@
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
 | `POST /api/me/push-devices` | `bundle_id` |
 
-`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给项目的设置。新页面只读 `delivery`。
+`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给项目的设置。新页面只读 `delivery`；连上没有 `phase` 和 `delivery` 的旧服务端时，才用它判断待验收（`lib/phase.ts` 的 `deliveryMode`）。
 
 交付步骤是流程的一个字段，不是 `steps` 里的一项：它必须唯一且在最后，做成字段就不用校验，老页面也不会遇到不认识的步骤。编辑器把它画成固定的最后一步，不存坐标。
 

@@ -10,7 +10,7 @@ const filled = (text, params) => {
 };
 const pick = (all, name) => {
   if (!all[name]) throw new Error(`the Go tests give no "${name}"`);
-  return structuredClone(all[name]);
+  return { ...all[name] };
 };
 
 /** The phase of the Go case `name`, its note with other values in it. */
