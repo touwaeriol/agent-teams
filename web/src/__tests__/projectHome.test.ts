@@ -105,6 +105,17 @@ describe("the page", () => {
     expect(w.find("aside").exists()).toBe(false);
   });
 
+  it("?finding= scrolls to the finding and marks it", async () => {
+    serve({});
+    const scrolled: (string | undefined)[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.finding);
+    };
+    const { w } = await open(home({ findings: [finding("f1"), finding("f2")] }), "?finding=f2");
+    expect(scrolled).toEqual(["f2"]);
+    expect(w.findAll("[data-finding][aria-current]").map((f) => f.attributes("data-finding"))).toEqual(["f2"]);
+  });
+
   it("?edit=1 opens the milestones for editing; closing takes it off the address", async () => {
     serve({});
     const { w, router } = await open(home({ milestones: milestones([milestone("a")]) }), "?edit=1");

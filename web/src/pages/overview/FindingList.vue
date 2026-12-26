@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The observer's open findings: each is handed to the coordinator (posted as the user's message) or ignored for good.
+// ?finding=<id> (a feed entry or push) scrolls to one and marks it.
 import { $t } from "@/i18n";
-import { RouterLink, useRouter } from "vue-router";
+import { computed, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import type { Finding } from "@/api/views";
 import { toast } from "@/lib/toast";
 import { useMoveFinding } from "./useMoveFinding";
@@ -9,6 +11,10 @@ import { useMoveFinding } from "./useMoveFinding";
 const props = defineProps<{ pid: string; findings: Finding[] }>();
 const router = useRouter();
 const move = useMoveFinding();
+const route = useRoute();
+const linked = computed(() => String(route.query.finding ?? ""));
+const list = ref<HTMLElement | null>(null);
+watch([linked, list], ([id, el]) => id && [...(el?.querySelectorAll<HTMLElement>("[data-finding]") ?? [])].find((f) => f.dataset.finding === id)?.scrollIntoView({ block: "center" }), { flush: "post", immediate: true });
 
 function hand(f: Finding) {
   const { pid } = props;
@@ -22,8 +28,8 @@ function ignore(f: Finding) {
 
 <template>
   <p v-if="!findings.length" class="text-[13px] leading-5 text-muted-foreground">{{ $t("暂时没有偏离目标或卡住的提醒。") }}</p>
-  <div v-else class="flex flex-col divide-y divide-border/70">
-    <div v-for="f in findings" :key="f.id" class="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0" :data-finding="f.id">
+  <div v-else ref="list" class="flex flex-col divide-y divide-border/70">
+    <div v-for="f in findings" :key="f.id" :class="['flex flex-col gap-1.5 py-2.5', f.id === linked ? '-mx-2 rounded-lg bg-warn/10 px-2' : 'first:pt-0 last:pb-0']" :data-finding="f.id" :aria-current="f.id === linked || undefined">
       <div class="flex items-baseline justify-between gap-2">
         <span class="at-wrap text-[13.5px] font-medium leading-5">{{ f.title }}</span>
         <RouterLink v-if="f.thread_no" :to="`/projects/${pid}/threads/${f.thread_no}`" class="tap-area shrink-0 font-mono text-xs text-muted-foreground hover:text-foreground hover:underline">#{{ f.thread_no }}</RouterLink>

@@ -13,10 +13,10 @@ import Callout from "@/components/common/Callout.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
-import { shortDate, timeAgo } from "@/lib/utils";
+import { shortDate } from "@/lib/utils";
 import FindingList from "./overview/FindingList.vue";
 import GoalItems from "./overview/GoalItems.vue";
-import { isMissing } from "./overview/observer";
+import { checkLine, isMissing } from "./overview/observer";
 import SideBox from "./overview/SideBox.vue";
 import { useMoveFinding } from "./overview/useMoveFinding";
 
@@ -36,11 +36,6 @@ const handled = computed(() => o.value?.findings.filter((f) => f.status !== "ope
 const move = useMoveFinding();
 const restore = (f: Finding) => move.mutate({ pid: pid.value, fid: f.id, status: "open" });
 
-const state = computed(() => {
-  if (o.value?.running) return $t("正在检查");
-  const at = o.value?.check?.finished_at;
-  return at ? $t("上次检查：{at}", { at: timeAgo(at) }) : $t("还没有检查过");
-});
 const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13px] text-muted-foreground";
 </script>
 
@@ -59,7 +54,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           <div class="flex min-w-0 flex-1 flex-col gap-1">
             <RouterLink :to="homePath" class="self-start text-xs text-muted-foreground hover:text-foreground hover:underline">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
             <h1 class="text-xl font-semibold tracking-tight page-sm:text-[22px]">{{ $t("对照目标检查") }}</h1>
-            <p class="text-[13px] text-muted-foreground">{{ state }} · {{ $t("独立对照项目目标检查，只提醒、不派活") }}</p>
+            <p class="text-[13px] text-muted-foreground">{{ checkLine(o) }} · {{ $t("独立对照项目目标检查，只提醒、不派活") }}</p>
           </div>
         </header>
 
@@ -67,6 +62,8 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           {{ $t("这个项目没有打开每天的对照检查，卡住的任务仍然会提醒。") }}
           <RouterLink :to="`/projects/${pid}/settings`">{{ $t("去项目设置打开") }}</RouterLink>
         </Callout>
+
+        <Callout v-if="!o.running && o.latest?.status === 'failed'" tone="warn" data-observer-failed>{{ $t("最近一次检查没跑成：{error}", { error: o.latest.error }) }}</Callout>
 
         <section v-if="project.data.value?.goal" class="flex flex-col gap-1 rounded-xl border bg-raised/45 px-4 py-3">
           <h2 class="text-xs font-medium text-muted-foreground">{{ $t("项目目标") }}</h2>

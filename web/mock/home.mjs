@@ -210,7 +210,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
       changed(pid);
       json(res, 200, milestones(pid));
     }],
-    ["GET", /^\/api\/projects\/([^/]+)\/observer$/, (req, res, [pid]) => json(res, 200, { enabled: projectOf(pid)?.observer ?? false, running: false, ...observerOf(pid) })],
+    ["GET", /^\/api\/projects\/([^/]+)\/observer$/, (req, res, [pid]) => json(res, 200, { enabled: projectOf(pid)?.observer ?? false, running: false, ...observerOf(pid), latest: observerOf(pid).check })],
     ["PATCH", /^\/api\/projects\/([^/]+)\/observer\/findings\/([^/]+)$/, async (req, res, [pid, fid]) => {
       const f = observerOf(pid).findings.find((x) => x.id === fid);
       if (!f) return fail(res, 404, "没有这条提醒", "not_found");

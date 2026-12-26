@@ -1,6 +1,14 @@
 // The observer's page: how each point of the goal reads. Pure.
 import { $t } from "@/i18n";
-import type { GoalItem } from "@/api/views";
+import type { GoalItem, ObserverView } from "@/api/views";
+import { timeAgo } from "@/lib/utils";
+
+/** When it last looked (nothing changed counts, a failed try does not), or that it is looking now. */
+export function checkLine({ running, check, latest }: Pick<ObserverView, "running" | "check" | "latest">): string {
+  if (running) return $t("正在检查");
+  const at = (latest?.status === "skipped" ? latest : check)?.finished_at;
+  return at ? $t("上次检查：{at}", { at: timeAgo(at) }) : $t("还没有检查过");
+}
 
 /** A point nobody works on, whatever status the check gave it. */
 export const isMissing = (item: GoalItem): boolean => item.status === "missing" || !item.threads.length;
