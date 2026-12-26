@@ -114,7 +114,7 @@ func TestMilestones(t *testing.T) {
 	if m := l.Items[1]; m.DoneWhen != text || m.Status != "doing" || m.TasksTotal != 2 || m.TasksDone != 1 {
 		t.Fatalf("kept %+v", m)
 	}
-	w.tx(func(tx *Tx) error { return ConfirmMilestones(w.ctx, tx, "p1") })
+	w.tx(func(tx *Tx) error { _, err := ConfirmMilestones(w.ctx, tx, "p1"); return err })
 	if l := w.milestones(); l.State != "ready" {
 		t.Fatalf("confirmed %+v", l)
 	}
@@ -143,6 +143,74 @@ func TestMilestones(t *testing.T) {
 	}
 	if _, err := MilestoneByRef(w.ctx, w.s.Pool, "p1", "登录"); err != ErrMilestoneUnknown {
 		t.Fatalf("by a gone title: %v", err)
+	}
+}
+
+// TestMilestoneRules: another milestone's title is refused, swapping two is not; writing what is
+// there keeps rev; reaching done is recorded once, as a notification unless the user did it, and not
+// for one that is new; only a draft is confirmed, and an emptied list starts over as one.
+func TestMilestoneRules(t *testing.T) {
+	w := newStaffWorld(t)
+	replace := func(ds ...MilestoneDraft) {
+		t.Helper()
+		w.tx(func(tx *Tx) error { return ReplaceMilestones(w.ctx, tx, "p1", ds) })
+	}
+	update := func(id string, ch MilestoneChange) error {
+		return w.s.InTx(w.ctx, func(tx *Tx) error { return UpdateMilestone(w.ctx, tx, "p1", id, ch) })
+	}
+	confirm := func(want bool) {
+		t.Helper()
+		w.tx(func(tx *Tx) error {
+			if got, err := ConfirmMilestones(w.ctx, tx, "p1"); got != want || err != nil {
+				t.Errorf("confirmed %v %v, want %v", got, err, want)
+			}
+			return nil
+		})
+	}
+	confirm(false) // nothing to confirm
+	replace(MilestoneDraft{Title: "登录"}, MilestoneDraft{Title: "支付"}, MilestoneDraft{Title: "调研", Status: MilestoneDone})
+	l := w.milestones()
+	login, pay := l.Items[0].ID, l.Items[1].ID
+
+	taken, own, done := " 支付 ", " 登录 ", MilestoneDone
+	if err := update(login, MilestoneChange{Title: &taken}); err != ErrMilestoneTitle {
+		t.Fatalf("a taken title: %v", err)
+	}
+	if err := update("ms_none", MilestoneChange{Status: &done}); err != ErrNotFound {
+		t.Fatalf("unknown: %v", err)
+	}
+	if err := update(login, MilestoneChange{Title: &own}); err != nil || w.milestones().Rev != l.Rev {
+		t.Fatalf("its own title: %v, rev %s, want %s", err, w.milestones().Rev, l.Rev)
+	}
+	replace(MilestoneDraft{ID: login, Title: "支付"}, MilestoneDraft{ID: pay, Title: "登录"}, MilestoneDraft{Title: "调研"})
+	if l := w.milestones(); l.Items[0].ID != login || l.Items[0].Title != "支付" || l.Items[1].Title != "登录" {
+		t.Fatalf("swapped %+v", l.Items)
+	}
+
+	for range 2 {
+		if err := update(login, MilestoneChange{Status: &done}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace(MilestoneDraft{ID: login, Title: "支付"}, MilestoneDraft{ID: pay, Title: "登录", Status: MilestoneDone}, MilestoneDraft{Title: "调研"})
+	var fed []struct {
+		Title, UserID, URL string
+		PushAt             *time.Time
+	}
+	if err := w.s.Pool.Gorm(w.ctx).Table("at_feed").Where("kind = ?", FeedMilestoneDone).Order("id").Scan(&fed).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(fed) != 2 || fed[0].Title != "支付" || fed[0].PushAt != nil || fed[1].Title != "登录" || fed[1].PushAt == nil ||
+		fed[0].UserID != "u1" || fed[0].URL != "/projects/p1" {
+		t.Fatalf("feed %+v", fed)
+	}
+
+	confirm(true)
+	confirm(false)
+	replace()
+	replace(MilestoneDraft{Title: "重来"})
+	if l := w.milestones(); l.State != "draft" {
+		t.Fatalf("after an emptied list %+v", l)
 	}
 }
 
