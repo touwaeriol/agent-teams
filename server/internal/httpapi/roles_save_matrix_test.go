@@ -128,7 +128,7 @@ func TestSaveRolesEditMatrix(t *testing.T) {
 		}},
 		{"compact_at_tokens at the bounds, off the grid and null (inherit)", func(_ ctx, r []store.Role) []store.Role {
 			r[0].CompactAtTokens, r[1].CompactAtTokens, r[2].CompactAtTokens, r[3].CompactAtTokens = ip(100000), ip(10000000), ip(256001), nil
-			r[2].CompactFocus, r[1].CompactFocus = "保留分支名", "保留讨论串进度"
+			r[2].CompactFocus, r[1].CompactFocus = "保留分支名", "保留任务进度"
 			return r
 		}, func(t *testing.T, _ ctx, got []store.Role) {
 			want := []*int{ip(100000), ip(10000000), ip(256001), nil}
@@ -137,7 +137,7 @@ func TestSaveRolesEditMatrix(t *testing.T) {
 					t.Errorf("%s compact_at_tokens %v", r.Role, r.CompactAtTokens)
 				}
 			}
-			if got[2].CompactFocus != "保留分支名" || got[1].CompactFocus != "保留讨论串进度" {
+			if got[2].CompactFocus != "保留分支名" || got[1].CompactFocus != "保留任务进度" {
 				t.Errorf("focus %q %q", got[2].CompactFocus, got[1].CompactFocus)
 			}
 		}},

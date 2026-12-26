@@ -221,7 +221,7 @@ describe("shell and main helpers", () => {
   });
   it("coordinator state", () => {
     const c = (node: object | null, state = "idle") => ({ conversation_id: "c", employee: { name: "lead", node, status: { state } } }) as never;
-    expect(coordinatorState(undefined)).toEqual({ tone: "#B7B3AA", text: "leader 待命" });
+    expect(coordinatorState(undefined)).toEqual({ tone: "#B7B3AA", text: "统筹 待命" });
     expect(coordinatorState(c({ online: false })).text).toBe("lead 离线");
     expect(coordinatorState(c({ online: true })).tone).toBe("#2E7D4F");
     expect(coordinatorBusy(c({ online: true }, "typing"))).toBe(true);

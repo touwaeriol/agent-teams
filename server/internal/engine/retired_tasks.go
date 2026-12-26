@@ -86,7 +86,7 @@ func (e *Engine) tellRetired(ctx context.Context, tx *core.Tx, r core.TaskRetire
 	if err != nil || core.ThreadEnded(t.Status) {
 		return ignoreMissing(err)
 	}
-	ev := core.SystemEvent{Type: core.EventNotice, Title: "任务机制已下线"}
+	ev := core.SystemEvent{Type: core.EventNotice, Title: "旧任务机制已下线"}
 	_, err = e.Orch.PostToLead(ctx, tx, t, retiredText(t.No, r), "next", ev, nil)
 	return ignoreMissing(err)
 }
@@ -94,7 +94,7 @@ func (e *Engine) tellRetired(ctx context.Context, tx *core.Tx, r core.TaskRetire
 // retiredText is the lead's notice: the cancelled tasks, and the member branches whose pushed
 // commits can be a spawn's repos.base.
 func retiredText(no int, r core.TaskRetirement) string {
-	text := "（平台）任务机制已下线，所有组长改用子代理。本讨论串未完成的任务 " + strings.Join(r.TaskIDs, "、") + " 已取消，请用 spawn_agent 重新派出"
+	text := "（平台）旧任务机制已下线，所有组长改用子代理。本任务未完成的旧任务 " + strings.Join(r.TaskIDs, "、") + " 已取消，请用 spawn_agent 重新派出"
 	if len(r.Members) == 0 {
 		return text + "。"
 	}

@@ -1,4 +1,4 @@
-// Remote servers for the mock API (api.md §3.9.1, 讨论串 #38): the user's servers, a project's
+// Remote servers for the mock API (api.md §3.9.1, 任务 #38): the user's servers, a project's
 // servers and role grants, test connection with host key pinning, and the access log. Kept apart
 // from server.mjs so threads editing the mock do not collide. Never returns a credential.
 //

@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 import type { QuestionView, RoleView, ThreadView } from "@/api/views";
 import type { PhaseInput } from "@/lib/phase";
 import { approvalCommand, threadKind, threadLook, type Look, type ThreadKind } from "@/lib/present";
+import { personName } from "@/lib/people";
 
 export type Filter = "all" | "doing" | "wait" | "review" | "done";
 
@@ -39,11 +40,11 @@ export function cardLook(t: PhaseInput): Look {
 /** "#12 · 权限请求" / "统筹 · dev-2 提问": where a waiting question comes from. */
 export function waitingFrom(q: Pick<QuestionView, "thread_no" | "kind" | "asker">): string {
   const where = q.thread_no ? `#${q.thread_no}` : $t("统筹");
-  return $t("{where} · {n}", { where, n: q.kind === "approval" ? $t("权限请求") : q.asker.startsWith("lead") ? $t("组长提问") : $t("{asker} 提问", { asker: q.asker }) });
+  return $t("{where} · {n}", { where, n: q.kind === "approval" ? $t("权限请求") : q.asker.startsWith("lead") ? $t("组长提问") : $t("{asker} 提问", { asker: personName(q.asker) }) });
 }
 
 export function waitingText(q: QuestionView): string {
-  return q.kind === "approval" ? $t("{asker} 想执行 {q}", { asker: q.asker, q: approvalCommand(q) }) : q.text;
+  return q.kind === "approval" ? $t("{asker} 想执行 {q}", { asker: personName(q.asker), q: approvalCommand(q) }) : q.text;
 }
 
 export function reviewText(t: Pick<ThreadView, "pr_number" | "title">): string {

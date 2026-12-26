@@ -38,7 +38,7 @@ const props = withDefaults(
     fullHref?: string;
     /** `page`: the full-page view, chat centered at reading width. */
     layout?: "panel" | "page";
-    /** 上一个 / 下一个讨论串 in the list the user came from. */
+    /** 上一个 / 下一个任务 in the list the user came from. */
     nav?: ThreadNav;
     /** Show ✕ (off on phones, where ‹ already goes back to the list). */
     closable?: boolean;

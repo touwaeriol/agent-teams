@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The 项目 tab in the one-column layout (#107 design §2, §5): a search field, 已置顶 / 会话 / 其他项目 as grouped lists
-// in the stable project order (#88), then 最近讨论串 (the sidebar's list, t6), three rows until 查看全部 (#116). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
+// in the stable project order (#88), then 最近任务 (the sidebar's list, t6), three rows until 查看全部 (#116). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
@@ -43,7 +43,7 @@ const prefetchOf = usePrefetchProjects();
 const q = ref("");
 const groups = computed(() => projectGroups(props.projects, q.value, true));
 const byId = computed(() => new Map(props.projects.map((p) => [p.id, p])));
-/** The sidebar's 最近讨论串 (threads from the query cache, nothing fetched): phones have no sidebar. */
+/** The sidebar's 最近任务 (threads from the query cache, nothing fetched): phones have no sidebar. */
 const recent = computed(() => {
   const user = currentUserId(qc);
   return sidebarThreads({ projects: props.projects, q: q.value, recents: recentThreads(user), visited: visitedAt(user), threadsOf: (pid) => qc.getQueryData<ThreadView[]>(keys.threads(pid)) });
@@ -105,8 +105,8 @@ const subtitle = (p: ProjectView) => [timeAgo(p.updated_at), p.archived ? $t("�
 /** Where 新建 is on this platform: the NavBar's + (iOS) or the FAB (Android). */
 const emptyHint = computed(() =>
   android
-    ? $t("项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。点右下角的 + 新建项目，临时的活新建一个会话就行。")
-    : $t("项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。点右上角的 + 新建项目，临时的活新建一个会话就行。"),
+    ? $t("项目适合长期协作：关联仓库，和项目统筹说需求，它会开任务让团队去做。点右下角的 + 新建项目，临时的活新建一个会话就行。")
+    : $t("项目适合长期协作：关联仓库，和项目统筹说需求，它会开任务让团队去做。点右上角的 + 新建项目，临时的活新建一个会话就行。"),
 );
 /** A drag (long press and move) owns the finger: no pull to refresh, no swipes meanwhile. */
 const dragging = computed(() => sorter.dragging.value !== null);
@@ -148,7 +148,7 @@ const dragging = computed(() => sorter.dragging.value !== null);
         </SwipeRow>
       </div>
     </GroupedList>
-    <GroupedList v-if="recent.length > 0" :header="$t('最近讨论串')" data-testid="recent-threads">
+    <GroupedList v-if="recent.length > 0" :header="$t('最近任务')" data-testid="recent-threads">
       <ListRow v-for="item in recentShown.shown" :key="`${item.pid}:${item.no}`" :to="`/projects/${item.pid}/threads/${item.no}`" :title="item.thread?.title ? `#${item.no} ${item.thread.title}` : `#${item.no}`" :subtitle="item.projectName || undefined" :inset="44">
         <template #leading>
           <span class="flex w-4 shrink-0 justify-center"><ThreadMark v-if="item.thread" :thread="item.thread" :mark="threadMark(item.thread)" class="!mt-0" /></span>
@@ -171,7 +171,7 @@ const dragging = computed(() => sorter.dragging.value !== null);
   <ConfirmAction
     v-model:open="deleting"
     :title="$t('删除项目「{name}」？', { name: target?.name ?? '' })"
-    :description="$t('会关闭全部会话，连同讨论串记录一起删掉，不能恢复。')"
+    :description="$t('会关闭全部会话，连同任务记录一起删掉，不能恢复。')"
     :confirm-label="$t('删除')"
     @confirm="target && remove.mutate(target.id)"
   />

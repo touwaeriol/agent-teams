@@ -112,7 +112,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       <header class="flex flex-wrap items-start gap-3">
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步做什么、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；打开“默认启用”的流程所有项目自动带上，其他的要在 项目设置 → 高级 里手动勾选。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步做什么、先后顺序、哪些步骤并行、审查不通过退回到哪里。组长拆分工作时会参考项目的流程；打开“默认启用”的流程所有项目自动带上，其他的要在 项目设置 → 高级 里手动勾选。") }}</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>
@@ -191,7 +191,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             <ConfirmAction
               v-if="current.id"
               :title="$t('删除流程 {name}？', { name: current.draft.name })"
-              :description="$t('所有项目都会去掉这个流程；已经在做的讨论串下次开会话时生效。')"
+              :description="$t('所有项目都会去掉这个流程；已经在做的任务下次开会话时生效。')"
               @confirm="remove.mutate(current!.id!)"
             />
             <el-button v-if="dirty && savedFlow" @click="open(savedFlow)">{{ $t("放弃修改") }}</el-button>

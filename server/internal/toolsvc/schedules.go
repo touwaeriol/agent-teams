@@ -253,7 +253,7 @@ func wakes(sc timers.Schedule) msg.Text {
 	case sc.RunID != nil && sc.Employee != nil:
 		return msg.T("唤醒子代理 {name}（子代理结束即取消）", "name", *sc.Employee)
 	case sc.Target == timers.TargetMember && sc.Employee != nil && sc.TaskID != nil:
-		return msg.T("唤醒 {name}（任务 {task}，任务结束即取消）", "name", *sc.Employee, "task", *sc.TaskID)
+		return msg.T("唤醒 {name}（旧任务 {task}，结束即取消）", "name", *sc.Employee, "task", *sc.TaskID)
 	case sc.Target == timers.TargetLead && sc.ThreadNo != nil:
 		return msg.T("唤醒 #{no} 的组长", "no", *sc.ThreadNo)
 	}

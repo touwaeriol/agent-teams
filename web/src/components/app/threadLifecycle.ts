@@ -73,7 +73,7 @@ export async function acceptThread(qc: QueryClient, t: Pick<ThreadView, "id" | "
   try {
     const view = await api.accept(t.id);
     if (view && typeof view === "object") patchThread(qc, t.project_id, t.id, (cur) => (cur.pr_state === "accepting" ? { ...cur, ...view } : cur));
-    toast.success($t("已开始合并，完成后讨论串会自动更新"));
+    toast.success($t("已开始合并，完成后任务会自动更新"));
     return true;
   } catch (e) {
     patchThread(qc, t.project_id, t.id, (cur) => (cur.pr_state === "accepting" ? { ...cur, ...before } : cur));

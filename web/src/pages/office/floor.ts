@@ -6,6 +6,7 @@ import { $t } from "@/i18n";
 import type { AgentRunView, NodeBrief, OfficeEmployeeView, QuestionView, RoleView, ThreadView } from "@/api/views";
 import { formatDurationSeconds, handleNo, isTimeoutWarn, runActive, runTimeLabel } from "@/components/app/agents/agents";
 import { statusBubble } from "@/lib/bubble";
+import { coordinatorTitle } from "@/lib/people";
 import { memberDoing } from "@/lib/present";
 import { DEFAULT_LOOKS_LAYOUT, resolveLook, type ResolvedLook } from "@/office";
 import { planFloor, RACK_SLOTS, type Desk, type FloorPlan, type LedColor, type ScreenState, type Spot } from "@/office/floorplan";
@@ -252,12 +253,12 @@ export function buildOfficeFloor(input: {
         key: "coordinator",
         kind: "coordinator",
         threadNo: null,
-        nametag: `${$t("项目统筹")} · ${coordEmp.name}`,
+        nametag: coordinatorTitle(coordEmp.name),
         subtext: coordEmp.node?.name ?? "",
         bubble: coordEmp.status?.bubble
           ? one(statusBubble(coordEmp.status.bubble))
           : threadNos.length
-            ? $t("{n} 个活跃讨论串推进中", { n: threadNos.length })
+            ? $t("{n} 个活跃任务推进中", { n: threadNos.length })
             : $t("待命中"),
         tone: SCREEN_TONE[coordScreen],
         screen: coordScreen,

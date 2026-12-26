@@ -84,7 +84,7 @@ describe("RoleDetail", () => {
     const w = detail(coord);
     await flushPromises();
     expect(w.findAll("[data-look-stage] svg")).toHaveLength(1);
-    expect(w.get("[data-look-stage]").text()).toBe("leader");
+    expect(w.get("[data-look-stage]").text()).toBe("统筹");
   });
 
   it("disables 删除岗位 for the coordinator and the lead, and lets any member (the reviewer too) be deleted", async () => {

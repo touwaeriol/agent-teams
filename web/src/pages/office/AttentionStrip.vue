@@ -7,6 +7,7 @@ import type { ThreadView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { attentionTarget, type OfficeSelection } from "./floor";
 import type { AttentionItem } from "./logic";
+import { personName } from "@/lib/people";
 
 defineProps<{ items: AttentionItem[]; threads: ThreadView[] }>();
 const emit = defineEmits<{ select: [sel: OfficeSelection] }>();
@@ -15,7 +16,7 @@ function label(item: AttentionItem): { tag: string; who: string; text: string; u
   switch (item.kind) {
     case "question": {
       const q = item.question;
-      const who = `${q.thread_no ? `#${q.thread_no} ` : ""}${item.run?.handle ?? q.asker}`;
+      const who = `${q.thread_no ? `#${q.thread_no} ` : ""}${item.run?.handle ?? personName(q.asker)}`;
       return { tag: q.kind === "approval" ? $t("等你审批") : $t("等你回复"), who, text: q.text, urgent: true };
     }
     case "review":

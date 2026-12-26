@@ -277,14 +277,14 @@ describe("ProjectSidebar component", () => {
     const { w } = await mountSidebar({
       me: ME,
       cachedThreads: {
-        p1: [thread(12, { title: "Alice 的讨论串" })],
-        p2: [thread(3, { title: "Bob 的讨论串", project_id: "p2" })],
+        p1: [thread(12, { title: "Alice 的任务" })],
+        p2: [thread(3, { title: "Bob 的任务", project_id: "p2" })],
       },
     });
 
     // u1 starts with pinned folded and Alice's recent thread
     expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
-    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#12 Alice 的讨论串");
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#12 Alice 的任务");
 
     const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
     await sessionToggle.trigger("click");
@@ -295,7 +295,7 @@ describe("ProjectSidebar component", () => {
     await nextTick();
     expect(sessionToggle.attributes("aria-pressed")).toBe("false");
     expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(true);
-    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#3 Bob 的讨论串");
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#3 Bob 的任务");
     expect(w.get("[data-testid=sidebar-recent-threads]").text()).not.toContain("#12");
   });
 

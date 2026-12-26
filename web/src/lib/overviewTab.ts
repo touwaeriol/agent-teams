@@ -1,4 +1,4 @@
-// The phone overview's tabs (?sheet=…): 讨论串 / 资料库 / 定时任务.
+// The phone overview's tabs (?sheet=…): 任务 / 资料库 / 定时任务.
 import { computed, ref, type Ref } from "vue";
 import { useRoute, useRouter, type Router } from "vue-router";
 import type { NavMode } from "./navigation";

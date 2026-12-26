@@ -22,7 +22,7 @@ watch(() => props.active, (a) => !a && (draft.value = null));
   <div v-else class="flex flex-col gap-2">
     <Loading v-if="list.isLoading.value" />
     <p v-if="list.data.value && items.length === 0" class="rounded-xl border border-dashed p-6 text-center text-[13px] text-muted-foreground">
-      {{ $t("还没有定时任务。例如每天 9:00 让统筹汇报各讨论串的进展。") }}
+      {{ $t("还没有定时任务。例如每天 9:00 让统筹汇报各任务的进展。") }}
     </p>
     <ScheduleRow v-for="s in items" :key="s.id" :pid="pid" :item="s" @edit="draft = draftOf(s)" />
     <el-button class="mt-1 self-start" @click="draft = emptyDraft()"><Plus /> {{ $t("新建定时任务") }}</el-button>

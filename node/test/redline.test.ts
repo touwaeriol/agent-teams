@@ -1,4 +1,4 @@
-// Security red lines of a session with git credentials and remote servers (讨论串 #38,
+// Security red lines of a session with git credentials and remote servers (任务 #38,
 // docs/v2/remote-servers-verification.md): real git takes a token through the credential helper,
 // and afterwards neither the environment, git's config nor any file under the node's data holds it;
 // a process without the session secret gets nothing; after the session ends the old environment

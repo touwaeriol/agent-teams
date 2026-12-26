@@ -95,14 +95,14 @@ func TestReplySegments(t *testing.T) {
 	// The coordinator's paragraph before open_thread: the user's message is still the source.
 	conv := tm.coordinatorConv(t)
 	msgs, coord := projectChat(t, tm, conv, map[string]any{"content": "修一下登录页"})
-	say(coord, "好的，我开个讨论串。", false)
-	waitLines(t, tm, conv, "coordinator", "~好的，我开个讨论串。")
+	say(coord, "好的，我开个任务。", false)
+	waitLines(t, tm, conv, "coordinator", "~好的，我开个任务。")
 	out := openThread(t, coord, map[string]any{"title": "登录页", "brief": "修登录页"})
 	if src := getDispatch(t, tm, out.ThreadID).Dispatch.Source; src == nil || src.MessageID != msgs[0].ID {
 		t.Fatalf("dispatch source after a segment %+v", src)
 	}
 	say(coord, "已开 #2。", true)
-	waitLines(t, tm, conv, "coordinator", "~好的，我开个讨论串。", "已开 #2。")
+	waitLines(t, tm, conv, "coordinator", "~好的，我开个任务。", "已开 #2。")
 
 	// With the node's segment ids (streamed drafts) the final text of the same id is the reply,
 	// whatever its text, and the id stays in meta.segment_id.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Remote server screens (讨论串 #38): the add / edit dialog (write-only password, a key picked from the
+// Remote server screens (任务 #38): the add / edit dialog (write-only password, a key picked from the
 // SSH key list, #163), the SSH key dialog and tab, the test connection result with host key reset, and
 // project grants (every role tickable, notes for risky ticks).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";

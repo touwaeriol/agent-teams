@@ -28,18 +28,18 @@ const update = useUpdate(() => props.project.id);
     <ModelFields :project="project" />
     <Divider />
     <SwitchRow
-      :title="$t('使用限额重置后自动继续讨论串')"
-      :desc="$t('Claude 使用限额用完时，受影响的讨论串会自动暂停；打开后到重置时间自动继续。')"
+      :title="$t('使用限额重置后自动继续任务')"
+      :desc="$t('Claude 使用限额用完时，受影响的任务会自动暂停；打开后到重置时间自动继续。')"
       :checked="project.auto_resume"
       @change="(v: boolean) => update.mutate({ auto_resume: v })"
     />
-    <Row :title="$t('单讨论串子代理上限')" :desc="$t('每个讨论串同时运行的子代理上限，多出来的排队；总量由节点负载把关。')">
+    <Row :title="$t('单任务子代理上限')" :desc="$t('每个任务同时运行的子代理上限，多出来的排队；总量由节点负载把关。')">
       <el-input-number
         :model-value="project.agent_runs_per_thread"
         :min="1"
         :max="50"
         size="small"
-        :aria-label="$t('单讨论串子代理上限')"
+        :aria-label="$t('单任务子代理上限')"
         @change="(v: number | undefined) => v && v !== project.agent_runs_per_thread && update.mutate({ agent_runs_per_thread: v })"
       />
     </Row>

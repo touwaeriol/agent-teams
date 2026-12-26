@@ -52,7 +52,7 @@ async function mountMain(path: string, openNo: number | null) {
   for (let i = 0; i < 5; i++) await flushPromises();
   return { w, router };
 }
-const aside = () => document.querySelector<HTMLElement>("aside[aria-label=讨论串]")!;
+const aside = () => document.querySelector<HTMLElement>("aside[aria-label=任务]")!;
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -141,8 +141,8 @@ describe("Main across a hinge", () => {
     window.dispatchEvent(new Event("resize"));
     const { w, router } = await mountMain("/projects/p1?panel=library", null);
     await flushPromises();
-    expect(document.querySelector("aside[aria-label=讨论串]")).toBeNull();
-    expect(w.find('[aria-label="显示讨论串"], [aria-label="收起讨论串"]').exists()).toBe(false);
+    expect(document.querySelector("aside[aria-label=任务]")).toBeNull();
+    expect(w.find('[aria-label="显示任务"], [aria-label="收起任务"]').exists()).toBe(false);
     expect(document.querySelector("[data-library-panel]")).toBeNull();
     expect(router.currentRoute.value.query).toEqual({ sheet: "library" });
     w.unmount();
@@ -189,7 +189,7 @@ describe("Main across a hinge", () => {
     await w.get('[data-desktop-header] [aria-label="资料库"]').trigger("click");
     for (let i = 0; i < 3; i++) await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ panel: "library" });
-    expect(w.find('[aria-label="收起讨论串"], [aria-label="显示讨论串"]').exists()).toBe(true);
+    expect(w.find('[aria-label="收起任务"], [aria-label="显示任务"]').exists()).toBe(true);
     const library = w.get("[data-library-panel]").element as HTMLElement;
     expect(library.classList).not.toContain("fixed");
     expect(library.getAttribute("style")).toBeNull();

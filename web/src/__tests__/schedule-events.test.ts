@@ -1,5 +1,5 @@
-// 定时任务的 schedule 项目事件：负责人用 schedule_cancel 取消、讨论串结束自动取消、页面上删除时，
-// 网页都重新拉定时任务列表（连同运行历史），讨论串输入框上方的待触发唤醒随之消失，不用手动点 ✕。
+// 定时任务的 schedule 项目事件：负责人用 schedule_cancel 取消、任务结束自动取消、页面上删除时，
+// 网页都重新拉定时任务列表（连同运行历史），任务输入框上方的待触发唤醒随之消失，不用手动点 ✕。
 import { QueryClient } from "@tanstack/vue-query";
 import { describe, expect, it, vi } from "vitest";
 import { applyProjectEvent, PROJECT_EVENTS } from "@/api/events";

@@ -74,7 +74,7 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
         <NavButton class="single:hidden" />
         <div class="flex flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("新建项目") }}</h1>
-          <p class="text-[13px] leading-[22px] text-muted-foreground">{{ $t("项目是入口：你和项目统筹聊需求，统筹开讨论串，组长带成员在仓库里完成。") }}</p>
+          <p class="text-[13px] leading-[22px] text-muted-foreground">{{ $t("项目是入口：你和项目统筹聊需求，统筹开任务，组长带成员在仓库里完成。") }}</p>
         </div>
       </div>
       <Card class="gap-4">
@@ -98,7 +98,7 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
           {{ $t("项目团队") }}
           <template #action><RouterLink to="/settings/team" class="text-[13px] underline-offset-2 hover:underline">{{ $t("编辑岗位模板") }}</RouterLink></template>
         </CardTitle>
-        <p class="text-[13px] text-muted-foreground">{{ $t("每个讨论串配一个组长，组长按需从下面的岗位定义启动子代理。") }}</p>
+        <p class="text-[13px] text-muted-foreground">{{ $t("每个任务配一个组长，组长按需从下面的岗位定义启动子代理。") }}</p>
         <div class="flex flex-wrap gap-2">
           <span v-for="r in chips" :key="r.name" class="flex h-[34px] items-center gap-2 rounded-lg border bg-background px-3 text-[13px]">
             {{ r.name }}
@@ -108,12 +108,12 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
       </Card>
       <Card class="gap-3" data-testid="new-project-models">
         <CardTitle>{{ $t("模型") }}</CardTitle>
-        <p class="text-[13px] text-muted-foreground">{{ $t("统筹和讨论串组长各用岗位里的哪个方案；只列出有可用节点的方案。模型留空用方案默认，也可以直接输入模型 ID；之后可在项目设置或输入框下方切换。") }}</p>
+        <p class="text-[13px] text-muted-foreground">{{ $t("统筹和任务组长各用岗位里的哪个方案；只列出有可用节点的方案。模型留空用方案默认，也可以直接输入模型 ID；之后可在项目设置或输入框下方切换。") }}</p>
         <Field :label="$t('统筹')">
           <AgentPicker v-model="coordinatorPick" tier="coordinator" :label="$t('统筹方案')" effort live />
         </Field>
-        <Field :label="$t('讨论串组长')" :hint="$t('自动：在岗位启用的方案间按负载分配。')">
-          <AgentPicker v-model="leadPick" tier="lead" :label="$t('讨论串组长方案')" :auto="$t('自动（按负载分配）')" effort live />
+        <Field :label="$t('任务组长')" :hint="$t('自动：在岗位启用的方案间按负载分配。')">
+          <AgentPicker v-model="leadPick" tier="lead" :label="$t('任务组长方案')" :auto="$t('自动（按负载分配）')" effort live />
         </Field>
       </Card>
       <Field v-slot="{ id }" :label="$t('第一件事（可选，直接发给项目统筹）')">

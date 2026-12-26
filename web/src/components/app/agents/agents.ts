@@ -48,7 +48,7 @@ const ERROR_KINDS: Record<string, string> = {
   timeout: $t("运行超时"),
   cancelled_by_lead: $t("组长取消"),
   cancelled_by_user: $t("用户取消"),
-  thread_ended: $t("讨论串已结束"),
+  thread_ended: $t("任务已结束"),
 };
 
 /** Why a run ended, in words (an unknown kind from a newer server shows as it is). */
@@ -225,7 +225,7 @@ function synthesizeTimeline(
     items.push({ actor: "", at: run.finished_at, kind: "finished", text: run.result?.summary ?? "" });
   }
   if (run.merged && run.finished_at) {
-    items.push({ actor: "", at: run.finished_at, kind: "merged", text: $t("分支已合入讨论串") });
+    items.push({ actor: "", at: run.finished_at, kind: "merged", text: $t("分支已合入任务") });
   }
   return items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

@@ -101,16 +101,16 @@ func TestRetiredTasksNoticeLeads(t *testing.T) {
 	if after := openSessions(); after != before-1 {
 		t.Fatalf("coordinator, leads and the run must stay open: %d of %d", after, before)
 	}
-	got1 := lead1.expectSend("任务机制已下线")
+	got1 := lead1.expectSend("旧任务机制已下线")
 	if !strings.Contains(got1.Text, "t1、t3 已取消") || !strings.Contains(got1.Text, fmt.Sprintf("thread/%d/dev-1", th1.No)) || strings.Contains(got1.Text, "t2") {
 		t.Fatalf("lead-1 notice %s", got1.Text)
 	}
-	if got2 := lead2.expectSend("任务机制已下线"); !strings.Contains(got2.Text, "t1 已取消") || !strings.Contains(got2.Text, fmt.Sprintf("thread/%d/dev-3", th2.No)) {
+	if got2 := lead2.expectSend("旧任务机制已下线"); !strings.Contains(got2.Text, "t1 已取消") || !strings.Contains(got2.Text, fmt.Sprintf("thread/%d/dev-3", th2.No)) {
 		t.Fatalf("lead-2 notice %s", got2.Text)
 	}
 	run()
 	notice := func(f nodetest.Frame) bool {
-		return (lead1.mine(f) || lead2.mine(f)) && strings.Contains(string(f.Body), "任务机制已下线")
+		return (lead1.mine(f) || lead2.mine(f)) && strings.Contains(string(f.Body), "旧任务机制已下线")
 	}
 	expectNone(t, tm.n, protocol.TypeSessionSend, 700*time.Millisecond, notice)
 	expectNone(t, tm.n, protocol.TypeSessionClose, 300*time.Millisecond, nil)

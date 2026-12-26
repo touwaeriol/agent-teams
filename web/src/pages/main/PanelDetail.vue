@@ -19,7 +19,7 @@ const emit = defineEmits<{ view: [view: ThreadViewId | null]; back: []; close: [
 const { thread, isLoading: loading } = useThreadByNo(() => props.pid, () => props.no);
 const full = computed(() => `/projects/${props.pid}/threads/${props.no}/full`);
 const waiting = useWaiting(() => props.pid);
-/** 上一个 / 下一个讨论串: the list as the panel shows it (groups, search, filters, folds). */
+/** 上一个 / 下一个任务: the list as the panel shows it (groups, search, filters, folds). */
 const nav = computed(() => {
   const order = listOrder(props.threads, props.no, listFilterOf(listView(props.pid)), waitingIndex(waiting.data.value?.questions), loadFolded(props.userId));
   return threadNav(order, props.no, (n) => threadPath(props.pid, n));
@@ -28,9 +28,9 @@ const nav = computed(() => {
 
 <template>
   <Loading v-if="loading" class="py-16" />
-  <EmptyState v-else-if="!thread" :title="$t('找不到讨论串 #{no}', { no })" :description="$t('它可能已被删除。')">
+  <EmptyState v-else-if="!thread" :title="$t('找不到任务 #{no}', { no })" :description="$t('它可能已被删除。')">
     <template #action>
-      <button type="button" class="text-[13px] underline-offset-2 hover:underline" @click="emit('back')">{{ $t("回到讨论串列表") }}</button>
+      <button type="button" class="text-[13px] underline-offset-2 hover:underline" @click="emit('back')">{{ $t("回到任务列表") }}</button>
     </template>
   </EmptyState>
   <ThreadDetail

@@ -31,7 +31,7 @@ function saveNodeURL() {
       {{ $t("开放注册") }}
     </label>
     <NumberSetting :label="$t('每人最多节点')" :value="settings.data.value.default_max_nodes" @save="(n: number) => put({ default_max_nodes: n })" />
-    <NumberSetting :label="$t('每人最多同时运行的讨论串（0 不限）')" :value="settings.data.value.max_running_threads" @save="(n: number) => put({ max_running_threads: n })" />
+    <NumberSetting :label="$t('每人最多同时运行的任务（0 不限）')" :value="settings.data.value.max_running_threads" @save="(n: number) => put({ max_running_threads: n })" />
     <div class="flex w-full flex-col gap-1.5" data-node-url="">
       <label class="flex flex-wrap items-center gap-2.5">
         {{ $t("节点注册地址") }}

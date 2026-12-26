@@ -28,7 +28,7 @@ func TestLeadReceiptPrompt(t *testing.T) {
 		t.Fatalf("brief %q", b)
 	}
 	b = briefText(th, store.Project{}, &core.Message{Content: "按截图修"})
-	if !strings.Contains(b, "触发这个讨论串的用户原话") || !strings.Contains(b, "按截图修") {
+	if !strings.Contains(b, "触发这个任务的用户原话") || !strings.Contains(b, "按截图修") {
 		t.Fatalf("brief with source %q", b)
 	}
 }
@@ -67,6 +67,13 @@ func TestReplyLanguagePrompt(t *testing.T) {
 		if lead := strings.Contains(without, "not a console log"); lead != (c.e.Tier != "member") {
 			t.Fatalf("%s: end-of-turn emphasis %v", c.name, lead)
 		}
+		if words := strings.Contains(without, `a thread is a "任务" to the user`); words != (c.e.Tier != "member") {
+			t.Fatalf("%s: user-facing words rule %v", c.name, words)
+		}
+	}
+	solo := core.Employee{Tier: "lead", Spec: store.Role{Solo: true}}
+	if strings.Contains(languageSection(solo, &th), "步骤") {
+		t.Fatal("a session has no 任务 or 步骤")
 	}
 }
 
@@ -221,7 +228,7 @@ func TestServersText(t *testing.T) {
 	if s := serversText(granted, []string{"ovh"}); !strings.Contains(s, "ops（ovh、dmit）") || !strings.Contains(s, "ssh 访问 ovh") || !strings.Contains(s, "自己做") {
 		t.Fatalf("lead with servers %q", s)
 	}
-	if s := serversText(granted, nil); !strings.Contains(s, "spawn_agent") || !strings.Contains(s, "不要推给统筹或别的讨论串") {
+	if s := serversText(granted, nil); !strings.Contains(s, "spawn_agent") || !strings.Contains(s, "不要推给统筹或别的任务") {
 		t.Fatalf("lead without servers %q", s)
 	}
 	if s := serversText(nil, nil); !strings.Contains(s, "还没有岗位被授权服务器") {

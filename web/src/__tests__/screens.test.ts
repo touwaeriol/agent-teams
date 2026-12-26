@@ -41,9 +41,9 @@ describe("thread panel", () => {
     // Before the lead's first word it is reading the brief.
     expect(typingLine(t("running", "idle"))).toEqual({ text: "组长正在阅读任务…", spin: true });
     // Small tasks still open (queued for members, or a member busy in another thread).
-    expect(typingLine(t("running", "idle", open))).toEqual({ text: "等成员处理任务", spin: true });
+    expect(typingLine(t("running", "idle", open))).toEqual({ text: "等成员处理旧任务", spin: true });
     expect(typingLine(thread(1, { members: [member("lead-1", "idle"), member("dev-1", "typing")] }))).toEqual({ text: "成员正在干活…", spin: true });
-    expect(typingLine(t("paused", "idle"))).toEqual({ text: "讨论串已暂停", spin: false });
+    expect(typingLine(t("paused", "idle"))).toEqual({ text: "任务已暂停", spin: false });
     expect(typingLine(t("queued", null))).toEqual({ text: "排队中，等节点空出来", spin: true });
     expect(typingLine(t("waiting", "idle"))).toBeNull();
     expect(typingLine(t("review", "idle", { merge_policy: "pr", pr_number: 7 }))).toEqual({ text: "PR #7 等检查通过", spin: true });
@@ -52,13 +52,13 @@ describe("thread panel", () => {
     expect(typingLine(t("done", null))).toBeNull();
   });
   it("shows the closed bar for resolved and archived threads (a session's done keeps its hint); failed ones reopen with a message", () => {
-    expect(closedBar({ status: "archived" })).toEqual({ kind: "archived", title: "此讨论串已归档", sub: null, step: "unarchive", action: "取消归档" });
-    expect(closedBar({ status: "done" })).toEqual({ kind: "done", title: "此讨论串已解决。", sub: "发送一条消息即可重新打开。", step: "reopen", action: "重新打开" });
+    expect(closedBar({ status: "archived" })).toEqual({ kind: "archived", title: "此任务已归档", sub: null, step: "unarchive", action: "取消归档" });
+    expect(closedBar({ status: "done" })).toEqual({ kind: "done", title: "此任务已解决。", sub: "发送一条消息即可重新打开。", step: "reopen", action: "重新打开" });
     expect(closedBar({ status: "done" }, true)).toBeNull();
     expect(closedBar({ status: "archived" }, true)?.kind).toBe("archived");
     for (const status of ["running", "failed", "paused", "review"] as const) expect(closedBar({ status })).toBeNull();
-    expect(reopenHint({ status: "done" })).toBe("发送消息会重新打开讨论串");
-    expect(reopenHint({ status: "failed" })).toBe("发送消息会重新打开讨论串");
+    expect(reopenHint({ status: "done" })).toBe("发送消息会重新打开任务");
+    expect(reopenHint({ status: "failed" })).toBe("发送消息会重新打开任务");
     expect(reopenHint({ status: "archived" })).toBeNull();
     expect(reopenHint({ status: "running" })).toBeNull();
   });
@@ -94,13 +94,13 @@ describe("交付物 view", () => {
     const t = thread(12, { branch: "thread/12" });
     const q = queueLines(t, [{ id: "mq", head_branch: "thread/12/dev-1", employee: "dev-1", task_id: "t1", error: "conflict", status: "merged", repo: "a/b" }]);
     expect(q[0]).toMatchObject({ branch: "a/b · thread/12/dev-1 → thread/12", what: "dev-1 · t1 · conflict" });
-    expect(prLines(t)).toEqual([expect.objectContaining({ branch: "thread/12 → 基准分支", what: "讨论串 PR" })]);
-    expect(prLines(thread(12, { branch: "", })).at(0)?.branch).toBe("讨论串分支 → 基准分支");
+    expect(prLines(t)).toEqual([expect.objectContaining({ branch: "thread/12 → 基准分支", what: "任务 PR" })]);
+    expect(prLines(thread(12, { branch: "", })).at(0)?.branch).toBe("任务分支 → 基准分支");
     const opened = prLines(thread(12, { pr_number: 41, pr_url: "https://github.com/a/b/pull/41", pr_state: "open" }));
     expect(opened[0]).toMatchObject({ what: "PR #41", href: "https://github.com/a/b/pull/41" });
   });
   it("member status line", () => {
-    expect(memberStatusLine("在跑", { state: "running", bubble: "", since: "s", task_id: "t5" } as never, () => "2 分")).toBe("在跑 · 2 分 · 任务 t5");
+    expect(memberStatusLine("在跑", { state: "running", bubble: "", since: "s", task_id: "t5" } as never, () => "2 分")).toBe("在跑 · 2 分 · 旧任务 t5");
     expect(memberStatusLine("空闲", null, () => "x")).toBe("空闲");
   });
 });

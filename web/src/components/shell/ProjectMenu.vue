@@ -55,7 +55,7 @@ const rename = () => patch({ name: name.value.trim() }, () => (renaming.value = 
   <ConfirmAction
     v-model:open="deleting"
     :title="$t('删除项目「{name}」？', { name: project.name })"
-    :description="$t('会关闭全部会话，连同讨论串记录一起删掉，不能恢复。')"
+    :description="$t('会关闭全部会话，连同任务记录一起删掉，不能恢复。')"
     :confirm-label="$t('删除')"
     @confirm="actions.remove.mutate(project.id)"
   />

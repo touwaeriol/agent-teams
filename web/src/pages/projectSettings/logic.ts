@@ -2,6 +2,7 @@
 import { $t } from "@/i18n";
 import type { ProjectView, ProjectUsage } from "@/api/views";
 import type { RepoRef } from "@/components/app/repo/repo";
+import { personName } from "@/lib/people";
 
 export const LEAD_TIMEOUTS = [60, 120, 300, 600];
 
@@ -31,5 +32,5 @@ export function threadRows(u: Pick<ProjectUsage, "by_thread">): UsageRow[] {
 }
 
 export function employeeRows(u: Pick<ProjectUsage, "by_employee">): UsageRow[] {
-  return (u.by_employee ?? []).map((e) => ({ key: `${e.thread_no ?? "c"}-${e.employee}`, name: e.thread_no ? `${e.employee} · #${e.thread_no}` : e.employee, cost: e.cost_usd, tokens: e.tokens }));
+  return (u.by_employee ?? []).map((e) => ({ key: `${e.thread_no ?? "c"}-${e.employee}`, name: e.thread_no ? `${e.employee} · #${e.thread_no}` : personName(e.employee), cost: e.cost_usd, tokens: e.tokens }));
 }

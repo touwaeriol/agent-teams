@@ -346,7 +346,7 @@ func serversText(granted, mine []string) string {
 	if len(mine) > 0 {
 		return head + "\n你的会话能用 ssh 访问 " + strings.Join(mine, "、") + "：部署、更新、排查等服务器操作你自己做。"
 	}
-	return head + "\n你自己没有服务器权限：部署、更新、排查等服务器操作不要推给统筹或别的讨论串，用 spawn_agent 起一个有服务器授权的岗位去做，让它做完把结果交回给你；没有这样的岗位时，用 ask_user 请用户在项目设置里给岗位授权服务器。"
+	return head + "\n你自己没有服务器权限：部署、更新、排查等服务器操作不要推给统筹或别的任务，用 spawn_agent 起一个有服务器授权的岗位去做，让它做完把结果交回给你；没有这样的岗位时，用 ask_user 请用户在项目设置里给岗位授权服务器。"
 }
 
 // ciSection tells a thread's lead and members that merges do not wait for GitHub CI, for a project
@@ -393,6 +393,10 @@ Keep code, commands, file paths, identifiers and quoted originals as they are.`
 const languageLeadRule = `
 Mind the end of each turn: the text you write last in a turn is shown in the user's chat as a message, word for word; it is not a console log or a note to yourself. Like the messages you send through tools it is written to the user and must be in the language required above: do not write the tools in Chinese and then switch to English at the end of the turn. When there is nothing to tell the user, write one short sentence, in that language too.`
 
+// languageWordsRule: the interface calls a thread 任务 and a main task 步骤 (#175); a session has neither.
+const languageWordsRule = `
+What the prompts and tools call a thread is a "任务" to the user (English: "task"), a subthread a "子任务" ("subtask"), and an item of the plan (main task) a "步骤" ("step"): use these words in everything the user reads, never "讨论串" or "主任务". Tool names and arguments stay as they are.`
+
 const languageMemberRule = `
 The lead and the user read the text at the end of your turns and the summaries in your tools, so use the language required above there too.`
 
@@ -400,7 +404,10 @@ func languageSection(e core.Employee, t *core.Thread) string {
 	if e.Tier == "member" && t != nil {
 		return languageRule + languageMemberRule
 	}
-	return languageRule + languageLeadRule
+	if e.Spec.Solo {
+		return languageRule + languageLeadRule
+	}
+	return languageRule + languageLeadRule + languageWordsRule
 }
 
 func guide(e core.Employee, t *core.Thread) string {

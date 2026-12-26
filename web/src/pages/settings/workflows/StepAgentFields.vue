@@ -25,7 +25,7 @@ function setCopyAgent(i: number, v: string) {
 </script>
 
 <template>
-  <Field v-slot="{ id }" :label="$t('用哪个 agent')" :hint="$t('不限时按岗位的方案顺序；选了是建议，组长派任务时带上。')">
+  <Field v-slot="{ id }" :label="$t('用哪个 agent')" :hint="$t('不限时按岗位的方案顺序；选了是建议，组长派子代理时带上。')">
     <el-select :placeholder="$t('不限')" :id="id" :model-value="step.agent ?? ''" @update:model-value="(v: string) => emit('patch', { agent: opt(v) })">
       <el-option v-for="a in agents" :key="a.value" :value="a.value" :label="a.label" />
     </el-select>

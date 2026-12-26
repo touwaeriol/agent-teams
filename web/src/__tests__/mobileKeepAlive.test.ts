@@ -120,7 +120,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       for (let i = 0; i < 6; i++) await flushPromises();
 
       // Narrow screen mounts MobileOverview's PanelList only (desktop SidePanel is not mounted).
-      expect(w.find("aside[aria-label=讨论串]").exists()).toBe(false);
+      expect(w.find("aside[aria-label=任务]").exists()).toBe(false);
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
 
       // Scroll the mobile list before entering a thread.
@@ -148,7 +148,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       for (let i = 0; i < 4; i++) await flushPromises();
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 2 });
       await vi.waitFor(() => expect(listScroller().scrollTop).toBe(280));
-      expect(w.text()).not.toContain("找不到讨论串");
+      expect(w.text()).not.toContain("找不到任务");
 
       w.unmount();
     } finally {
@@ -285,7 +285,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
 });
 
 describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack", () => {
-  it("kept-alive ThreadPage never renders '找不到讨论串' when route leaves, flushes drafts on deactivate, and does not block on project", async () => {
+  it("kept-alive ThreadPage never renders '找不到任务' when route leaves, flushes drafts on deactivate, and does not block on project", async () => {
     stubApi(true); // /api/projects/p1 never resolves!
     const router = createRouter({
       history: createMemoryHistory(),
@@ -317,7 +317,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     await router.push("/projects");
     await flushPromises();
     expect(w.text()).toContain("projects-index");
-    expect(w.text()).not.toContain("找不到讨论串");
+    expect(w.text()).not.toContain("找不到任务");
     // Deactivating ThreadPage flushed the pending draft to localStorage immediately.
     expect(JSON.parse(readLocal(k)!).t).toBe("未满防抖期的草稿");
 
@@ -326,7 +326,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     await router.push("/projects/p1/threads/12");
     await flushPromises();
     expect(w.text()).toContain("#12 移动端保活");
-    expect(w.text()).not.toContain("找不到讨论串");
+    expect(w.text()).not.toContain("找不到任务");
     w.unmount();
   }, 20_000);
 

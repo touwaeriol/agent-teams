@@ -5,6 +5,7 @@ import type { components } from "@/api/schema";
 import type { CoordinatorView, EmployeeBrief, OverviewView } from "@/api/views";
 import { isWorking, stateLabel, workingHere } from "@/lib/live";
 import { formatTokens } from "@/lib/projectSettings";
+import { personName } from "@/lib/people";
 
 type ComposerContext = components["schemas"]["ComposerContext"];
 
@@ -25,7 +26,7 @@ export interface StatusSummary {
 
 const ACTIVE = new Set(["running", "waiting", "queued"]);
 
-const row = (e: EmployeeBrief, where: string): BusyRow => ({ name: e.name, where, doing: statusBubble(e.status?.bubble) || stateLabel(e) });
+const row = (e: EmployeeBrief, where: string): BusyRow => ({ name: personName(e.name), where, doing: statusBubble(e.status?.bubble) || stateLabel(e) });
 
 /** /status: who is working now, open cards and reviews, nodes online. */
 export function statusSummary(o: Pick<OverviewView, "threads" | "waiting" | "nodes">, coordinator?: CoordinatorView): StatusSummary {

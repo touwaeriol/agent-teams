@@ -11,7 +11,7 @@ const props = defineProps<{ assist: ComposerAssist }>();
 const list = ref<HTMLElement | null>(null);
 const rows = computed(() => props.assist.items.value.map((item, i) => ({ item, i, head: i === 0 || props.assist.items.value[i - 1]!.group !== item.group })));
 const slash = computed(() => props.assist.trigger.value?.kind === "slash");
-const empty = computed(() => (slash.value ? $t("没有匹配的命令或技能") : $t("没有匹配的文件、讨论串、交付物或记忆")));
+const empty = computed(() => (slash.value ? $t("没有匹配的命令或技能") : $t("没有匹配的文件、任务、交付物或记忆")));
 watch(
   () => props.assist.active.value,
   async (i) => {

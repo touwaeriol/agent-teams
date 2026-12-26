@@ -73,7 +73,7 @@ async function main() {
     check(Boolean(note) && note.content.includes(String(first.summary).split("\n")[0].slice(0, 20)), "old summary kept in the reopen note");
     const coord = (await c.get(`/api/projects/${st.projectId}/coordinator`)).conversation_id;
     const told = await waitFor("coordinator told", async () =>
-      (await messages(c, coord)).find((m) => m.content.includes(`用户重新打开了讨论串 #${first.no}`)), { timeoutMs: 60_000 });
+      (await messages(c, coord)).find((m) => m.content.includes(`用户重新打开了任务 #${first.no}`)), { timeoutMs: 60_000 });
     check(Boolean(told), `coordinator told: ${told.content.slice(0, 60)}`);
     // The lead answers in its reply or, when it finishes right away, in the new summary.
     const reply = await waitFor("lead answer", async () => {

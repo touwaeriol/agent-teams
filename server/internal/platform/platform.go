@@ -242,7 +242,7 @@ func (e LogEvents) User(_ context.Context, userID, typ string, _ any) {
 	e.Log.Debug("user event", "user_id", userID, "type", typ)
 }
 
-// SSHHooks are callbacks from the remote server API (讨论串 #38) into the SSH gateway and the
+// SSHHooks are callbacks from the remote server API (任务 #38) into the SSH gateway and the
 // node gateway. The REST handlers call them after their transaction committed.
 type SSHHooks interface {
 	// CertsRevoked runs after session certificates were revoked in the database (a server deleted

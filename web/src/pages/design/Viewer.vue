@@ -17,6 +17,7 @@ import { deliverableKind } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import Comments from "./Comments.vue";
 import HostedContent from "./HostedContent.vue";
+import { personName } from "@/lib/people";
 import LinkFrame from "./LinkFrame.vue";
 import VersionPicker from "./VersionPicker.vue";
 import { approvalText, viewerSubtitle } from "./viewer";
@@ -26,7 +27,8 @@ const hosted = computed(() => isHosted(props.item));
 const version = ref(0);
 watch(() => [props.item.id, props.item.detail.version], () => (version.value = 0));
 const files = useDeliverableFiles(() => props.item, version, hosted);
-const author = computed(() => String(props.item.detail.author ?? props.item.published_by ?? ""));
+const by = computed(() => String(props.item.detail.author ?? props.item.published_by ?? ""));
+const author = computed(() => by.value && personName(by.value));
 const shown = computed<number | undefined>(() => files.data.value?.version ?? (props.item.detail.version as number | undefined));
 const label = computed(() => deliverableKind(props.item.kind).label);
 const approve = useAction(() => conversations.send(props.thread?.id ?? "", approvalText(label.value, props.item.title, shown.value)), {

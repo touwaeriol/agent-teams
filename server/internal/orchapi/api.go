@@ -239,7 +239,7 @@ func (a *API) thread(ctx context.Context, tid string) (store.User, core.Thread, 
 		return u, core.Thread{}, err
 	}
 	t, err := core.ThreadOfUser(ctx, a.e.Core.Pool, u.ID, tid)
-	return u, t, fail(err, "没有这个讨论串")
+	return u, t, fail(err, "没有这个任务")
 }
 
 // conversation loads one of the caller's conversations.

@@ -39,7 +39,7 @@ const making = ref<string | null>(null);
           </div>
         </div>
       <section class="flex flex-col gap-2">
-        <span class="text-xs text-muted-foreground">{{ $t("让团队做一个新的（交给项目统筹，它会开讨论串去做）") }}</span>
+        <span class="text-xs text-muted-foreground">{{ $t("让团队做一个新的（交给项目统筹，它会开任务去做）") }}</span>
         <div class="flex flex-wrap gap-2">
           <button
             v-for="m in MAKE"

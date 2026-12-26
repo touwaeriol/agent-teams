@@ -160,13 +160,13 @@ func threadNos(ts []core.Thread) string {
 
 // subthreadBrief heads the brief with where it comes from and how to report back.
 func subthreadBrief(parent core.Thread, brief string) string {
-	return fmt.Sprintf("（这是讨论串 #%d「%s」的组长开的子讨论串。状态变化会自动通知它；需要和它商量时用 message_thread(no: %d)。）\n\n%s",
+	return fmt.Sprintf("（这是任务 #%d「%s」的组长开的子任务。状态变化会自动通知它；需要和它商量时用 message_thread(no: %d)。）\n\n%s",
 		parent.No, parent.Title, parent.No, strings.TrimSpace(brief))
 }
 
 // noteSubthread shows the new subthread in the parent's chat and in the project chat.
 func (s *Service) noteSubthread(ctx context.Context, tx *core.Tx, c *call, parent, t core.Thread) error {
-	text := fmt.Sprintf("开了子讨论串 #%d · %s", t.No, t.Title)
+	text := fmt.Sprintf("开了子任务 #%d · %s", t.No, t.Title)
 	if err := s.recordRelay(ctx, tx, parent.ProjectID, parent.ID, &parent.ID, c.emp().Name, text,
 		relayMeta("out", "opened", threadPeer(t), nil)); err != nil {
 		return err
@@ -175,7 +175,7 @@ func (s *Service) noteSubthread(ctx context.Context, tx *core.Tx, c *call, paren
 	if err != nil {
 		return err
 	}
-	text = fmt.Sprintf("讨论串 #%d 开了子讨论串 #%d · %s", parent.No, t.No, t.Title)
+	text = fmt.Sprintf("任务 #%d 开了子任务 #%d · %s", parent.No, t.No, t.Title)
 	return s.recordRelay(ctx, tx, parent.ProjectID, conv, nil, c.emp().Name, text,
 		relayMeta("in", "opened", threadPeer(parent), map[string]any{"sub_no": t.No, "sub_title": t.Title}))
 }

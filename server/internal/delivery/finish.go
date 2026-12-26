@@ -18,14 +18,14 @@ const DefaultFinishEscalate = 30 * time.Minute
 // readyNudge reminds a lead that its thread's end conditions hold. The platform never ends a
 // thread by itself (#103): only the lead's finish, the user's page and the coordinator's
 // close_thread do.
-const readyNudge = "（平台）[Thread #%d · 可以收尾] 讨论串的结束条件已经满足（%s，没有未完成的任务，合并队列已清空）。" +
+const readyNudge = "（平台）[Thread #%d · 可以收尾] 任务的结束条件已经满足（%s，没有未完成的工作，合并队列已清空）。" +
 	"请把给用户的最终汇报写进 finish(summary)（结论、做了什么、PR/合并/部署、测试结果、遗留问题、需要用户做的事），" +
-	"平台会把它作为组长的最终汇报显示在讨论串里；finish 之后本回合只需一句很短的结尾，不要重复汇报。" +
-	"讨论串在你这一回合结束后结束。平台不会自己结束讨论串。"
+	"平台会把它作为组长的最终汇报显示在任务里；finish 之后本回合只需一句很短的结尾，不要重复汇报。" +
+	"任务在你这一回合结束后结束。平台不会自己结束任务。"
 
 // stalledFinish tells the coordinator (a subthread's parent lead) that a lead does not wrap up.
-const stalledFinish = "讨论串 #%d 的结束条件已满足，平台已提醒组长收尾，但组长 %d 分钟内没有调用 finish。" +
-	"是否结束由你决定：可以催组长（message_thread），或确认工作已完成后直接结束（close_thread；子讨论串由父讨论串组长用 close_subthread）。"
+const stalledFinish = "任务 #%d 的结束条件已满足，平台已提醒组长收尾，但组长 %d 分钟内没有调用 finish。" +
+	"是否结束由你决定：可以催组长（message_thread），或确认工作已完成后直接结束（close_thread；子任务由父任务组长用 close_subthread）。"
 
 // endBlocker says why the thread (locked) cannot end now as far as its work goes ("" when it can):
 // it must be going, with no sub-agent run or merge_branch still open, no question card waiting on

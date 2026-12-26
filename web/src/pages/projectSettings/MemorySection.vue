@@ -21,6 +21,6 @@ defineProps<{ project: ProjectView }>();
       <h3 class="font-medium">{{ $t("自动记忆") }}</h3>
       <p class="text-[13px] leading-5 text-muted-foreground">{{ $t("Claude 在此项目中工作时自行记录的笔记：做过的决定、约定、你的偏好、踩过的坑。每个新会话开始时读取 MEMORY.md，需要时再读各个记忆文件。这些文件放在共享文件夹的 .memory/ 里，员工可以直接修改；跨项目的偏好在 设置 → 我的记忆。") }}</p>
     </div>
-    <MemoryFileList :key="project.id" :pid="project.id" :label="$t('{name} 项目', { name: project.name })" :heading="$t('阅读所有讨论串')" />
+    <MemoryFileList :key="project.id" :pid="project.id" :label="$t('{name} 项目', { name: project.name })" :heading="$t('阅读所有任务')" />
   </div>
 </template>

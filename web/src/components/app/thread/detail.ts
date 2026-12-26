@@ -31,14 +31,14 @@ export interface ClosedBar {
 
 /** 已归档 (the box is hidden) or 已解决 (the box stays: a message reopens it); a session's done keeps its own hint. */
 export function closedBar(t: Pick<ThreadView, "status">, session = false): ClosedBar | null {
-  if (t.status === "archived") return { kind: "archived", title: $t("此讨论串已归档"), sub: null, step: "unarchive", action: $t("取消归档") };
+  if (t.status === "archived") return { kind: "archived", title: $t("此任务已归档"), sub: null, step: "unarchive", action: $t("取消归档") };
   if (t.status !== "done" || session) return null;
-  return { kind: "done", title: $t("此讨论串已解决。"), sub: $t("发送一条消息即可重新打开。"), step: "reopen", action: $t("重新打开") };
+  return { kind: "done", title: $t("此任务已解决。"), sub: $t("发送一条消息即可重新打开。"), step: "reopen", action: $t("重新打开") };
 }
 
 /** The quiet hint above the message box of a done or failed thread (where no closed bar says it). */
 export function reopenHint(t: Pick<ThreadView, "status">): string | null {
-  return t.status === "done" || t.status === "failed" ? $t("发送消息会重新打开讨论串") : null;
+  return t.status === "done" || t.status === "failed" ? $t("发送消息会重新打开任务") : null;
 }
 
 /** Expand / collapse button of the detail header. */
@@ -48,7 +48,7 @@ export interface ExpandLink {
   collapse?: boolean;
 }
 
-/** Where 上一个 / 下一个讨论串 go (null at either end of the list). */
+/** Where 上一个 / 下一个任务 go (null at either end of the list). */
 export interface ThreadNav {
   prev: string | null;
   next: string | null;

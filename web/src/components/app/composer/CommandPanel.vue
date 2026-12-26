@@ -15,6 +15,7 @@ import { runtimeSpec } from "@/lib/runtimes";
 import { cn } from "@/lib/utils";
 import { contextRows, statusSummary } from "./panels";
 import type { ComposerAssist, Panel } from "./useComposerAssist";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ assist: ComposerAssist; panel: Panel; pid: string; cid: string }>();
 // /effort: the lead's effort, kept on the thread with its agent pick (PUT /model, #151).
@@ -55,7 +56,7 @@ const loading = computed(
     </header>
     <Spinner v-if="loading" class="size-4" />
     <template v-else-if="panel === 'effort'">
-      <p class="mb-2 text-xs text-muted-foreground">{{ $t("本讨论串组长的思考强度，一直有效，直到再改。") }}</p>
+      <p class="mb-2 text-xs text-muted-foreground">{{ $t("本任务组长的思考强度，一直有效，直到再改。") }}</p>
       <p v-if="!efforts.length" class="text-[13px] text-muted-foreground">{{ $t("这个方案的运行时不支持设置思考强度。") }}</p>
       <div v-else class="flex flex-wrap gap-1.5">
         <button
@@ -71,7 +72,7 @@ const loading = computed(
     </template>
     <template v-else-if="panel === 'status' && status">
       <dl class="grid grid-cols-3 gap-2 text-center">
-        <div class="rounded-lg bg-raised py-2"><dt class="text-xs text-muted-foreground">{{ $t("进行中的讨论串") }}</dt><dd class="text-base font-medium">{{ status.activeThreads }}</dd></div>
+        <div class="rounded-lg bg-raised py-2"><dt class="text-xs text-muted-foreground">{{ $t("进行中的任务") }}</dt><dd class="text-base font-medium">{{ status.activeThreads }}</dd></div>
         <div class="rounded-lg bg-raised py-2"><dt class="text-xs text-muted-foreground">{{ $t("待你处理") }}</dt><dd class="text-base font-medium">{{ status.cards + status.reviews }}</dd></div>
         <div class="rounded-lg bg-raised py-2"><dt class="text-xs text-muted-foreground">{{ $t("节点在线") }}</dt><dd class="text-base font-medium">{{ status.nodesOnline }}/{{ status.nodesTotal }}</dd></div>
       </dl>
@@ -101,11 +102,11 @@ const loading = computed(
       </template>
       <p v-if="!runtimeSpec(skills.runtime).slashCommands" class="text-muted-foreground">{{ $t("{label} 员工没有斜杠技能。", { label: runtimeSpec(skills.runtime).label }) }}</p>
       <p v-else-if="skills.commands.length === 0" class="text-muted-foreground">
-        {{ $t("{employee} 的岗位没有配置技能。", { employee: skills.employee }) }}
+        {{ $t("{employee} 的岗位没有配置技能。", { employee: personName(skills.employee) }) }}
       </p>
       <template v-else>
         <p class="mb-1.5 text-xs text-muted-foreground">
-          {{ skills.from === "session" ? $t("当前会话加载的") : $t("岗位配置的（会话打开后以会话为准）") }}{{ $t("，输入 /名字 让 {employee} 使用。", { employee: skills.employee }) }}
+          {{ skills.from === "session" ? $t("当前会话加载的") : $t("岗位配置的（会话打开后以会话为准）") }}{{ $t("，输入 /名字 让 {employee} 使用。", { employee: personName(skills.employee) }) }}
         </p>
         <ul class="flex flex-col gap-1">
           <li v-for="c in skills.commands" :key="c.name" class="flex gap-2">

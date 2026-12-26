@@ -351,7 +351,7 @@ func (o *Orchestrator) forwardNote(ctx context.Context, tx *core.Tx, req Forward
 	ids := res.Sources
 	text := msg.T("已转发 {n} 条消息到 #{no} · {title}", "n", len(res.Messages), "no", res.Thread.No, "title", res.Thread.Title)
 	if res.Created {
-		text = msg.T("已转发 {n} 条消息，新开讨论串 #{no} · {title}", "n", len(res.Messages), "no", res.Thread.No, "title", res.Thread.Title)
+		text = msg.T("已转发 {n} 条消息，新开任务 #{no} · {title}", "n", len(res.Messages), "no", res.Thread.No, "title", res.Thread.Title)
 	}
 	author := "user"
 	if req.By == "coordinator" {

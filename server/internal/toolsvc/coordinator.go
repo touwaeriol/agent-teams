@@ -79,7 +79,7 @@ func (s *Service) noteOpened(ctx context.Context, tx *core.Tx, c *call, t core.T
 		return err
 	}
 	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "system", Author: c.emp().Name, Kind: "note",
-		Content: fmt.Sprintf("开了讨论串 #%d · %s", t.No, t.Title), Meta: map[string]any{"opens_thread": t.No}})
+		Content: fmt.Sprintf("开了任务 #%d · %s", t.No, t.Title), Meta: map[string]any{"opens_thread": t.No}})
 	if err != nil {
 		return err
 	}

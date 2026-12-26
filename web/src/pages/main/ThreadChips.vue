@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Narrow screens (tablets; phones have 统筹 / 讨论串 instead): active threads as chips above the chat. */
+/** Narrow screens (tablets; phones have 统筹 / 任务 instead): active threads as chips above the chat. */
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { ThreadView } from "@/api/views";

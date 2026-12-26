@@ -119,7 +119,7 @@ func TestLeadPickNewThread(t *testing.T) {
 		t.Fatalf("view %+v", v)
 	}
 	conv := tm.coordinatorConv(t)
-	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "开个讨论串"}, nil)
+	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "开个任务"}, nil)
 	coord, _ := expectOpen(t, tm.w, tm.n, "coordinator")
 	coord.mustCall("open_thread", map[string]any{"title": "Claude", "brief": "x", "lead_agent": "claude"})
 	if _, open = expectOpen(t, tm.w, tm.n, "lead-2"); open.Claude == nil {

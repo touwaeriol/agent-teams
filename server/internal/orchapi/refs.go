@@ -333,7 +333,7 @@ func (a *API) fileRef(ctx context.Context, p store.Project, r MessageRef) (strin
 func (a *API) threadRef(ctx context.Context, p store.Project, r MessageRef) (string, map[string]any, error) {
 	t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, r.No)
 	if errors.Is(err, core.ErrNotFound) {
-		return "", nil, httpapi.Invalidf("refs", "没有讨论串 #{no}", "no", r.No)
+		return "", nil, httpapi.Invalidf("refs", "没有任务 #{no}", "no", r.No)
 	}
 	if err != nil {
 		return "", nil, err
@@ -343,7 +343,7 @@ func (a *API) threadRef(ctx context.Context, p store.Project, r MessageRef) (str
 		return "", nil, err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "### 讨论串 #%d %s\n状态：%s", t.No, t.Title, core.PhaseOf(v).Text())
+	fmt.Fprintf(&b, "### 任务 #%d %s\n状态：%s", t.No, t.Title, core.PhaseOf(v).Text())
 	if t.Brief != "" {
 		body, _ := clip(t.Brief, 4000)
 		b.WriteString("\n任务说明：" + body)

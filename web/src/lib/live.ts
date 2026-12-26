@@ -42,7 +42,6 @@ const VERB: Record<string, string> = {
   reading: $t("在看"),
   running: $t("在跑"),
   thinking: $t("思考中"),
-  claiming: $t("领任务"),
   raising_hand: $t("等你审批"),
   waiting: $t("等别人"),
   queued: $t("排队等工位"),

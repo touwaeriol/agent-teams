@@ -81,7 +81,7 @@ describe("thread page states on a phone", () => {
   it("keeps the back button when the thread is not found", async () => {
     phone();
     const { w } = await open("/projects/p1/threads/9", "/projects/:pid/threads/:no", ThreadPage, (qc) => qc.setQueryData(keys.threads("p1"), []), (url) => (url.includes("/threads") ? undefined : never()));
-    expect(w.text()).toContain("找不到讨论串 #9");
+    expect(w.text()).toContain("找不到任务 #9");
     expect(hasBackButton(w)).toBe(true);
   });
 });
@@ -133,7 +133,7 @@ describe("phone thread menu", () => {
     qc.setQueryData(keys.project("p1"), project);
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
     const w = mount(MobileThreadBar, { props: { thread: t }, attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] } });
-    await w.get('button[aria-label="讨论串 #12 的操作"]').trigger("click");
+    await w.get('button[aria-label="任务 #12 的操作"]').trigger("click");
     await vi.waitFor(() => expect(document.querySelector("[data-menu-node]")).not.toBeNull());
     const line = document.querySelector("[data-menu-node]")!;
     expect(line.textContent).toContain("节点：cvp 在线");

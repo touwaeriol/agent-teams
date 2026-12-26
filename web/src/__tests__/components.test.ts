@@ -275,7 +275,7 @@ describe("ThreadList", () => {
     expect(w.text()).toContain("#1 部署");
     expect(w.text()).not.toContain("#2 T2");
     await w.setProps({ filter: { q: "没有", groups: [], withDeliverable: false } });
-    expect(w.text()).toContain("没有符合条件的讨论串");
+    expect(w.text()).toContain("没有符合条件的任务");
   });
   it("rich rows (进行中) tag the plan and the deliverables; compact rows (已暂停) are one line with the last activity", () => {
     const d = { id: "d1", project_id: "p1", thread_no: 1, kind: "doc", title: "说明", url: "https://x.dev/a", detail: {}, published_by: "dev", created_at: "", updated_at: "" };
@@ -317,7 +317,7 @@ describe("ThreadList", () => {
     expect(cardLook(t20).label).toBe("等组长收尾");
   });
   it("says what to do when there are none", () => {
-    expect(mountWith(ThreadList, { threads: [] }).text()).toContain("还没有讨论串");
+    expect(mountWith(ThreadList, { threads: [] }).text()).toContain("还没有任务");
   });
 });
 

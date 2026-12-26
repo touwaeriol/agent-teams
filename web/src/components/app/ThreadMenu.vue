@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The ⋯ menu of a thread, laid out like the Claude app's (icons left, shortcuts right in grey):
-//   上一个 / 下一个讨论串 (Alt+↑ / Alt+↓; the header only, with `nav`)
+//   上一个 / 下一个任务 (Alt+↑ / Alt+↓; the header only, with `nav`)
 //   在新窗口中打开 · 全屏打开 (with `fullHref`) · 复制链接
 //   任务 / 交付物 / 成员 (with `withViews`)
 //   重命名 · 置顶 / 取消置顶 · 添加提醒 ▸ (1 小时后 / 今天晚些时候 / 明天上午 9 点 / 下周一 9 点 / 自定义… / 取消提醒)
@@ -178,14 +178,14 @@ defineExpose({ resolve });
 </script>
 
 <template>
-  <IconMenu ref="menu" :label="$t('讨论串 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" :button-class="buttonClass" @command="run">
+  <IconMenu ref="menu" :label="$t('任务 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" :button-class="buttonClass" @command="run">
     <slot><MoreHorizontal :stroke-width="1.8" /></slot>
     <template #menu>
       <!-- Read-only lines above the commands (the phone header's node status). -->
       <slot name="info" />
       <template v-if="nav">
-        <el-dropdown-item command="prev" :disabled="!nav.prev"><ArrowUp /> {{ $t("上一个讨论串") }}<kbd class="at-kbd">{{ KEYS.prev }}</kbd></el-dropdown-item>
-        <el-dropdown-item command="next" :disabled="!nav.next"><ArrowDown /> {{ $t("下一个讨论串") }}<kbd class="at-kbd">{{ KEYS.next }}</kbd></el-dropdown-item>
+        <el-dropdown-item command="prev" :disabled="!nav.prev"><ArrowUp /> {{ $t("上一个任务") }}<kbd class="at-kbd">{{ KEYS.prev }}</kbd></el-dropdown-item>
+        <el-dropdown-item command="next" :disabled="!nav.next"><ArrowDown /> {{ $t("下一个任务") }}<kbd class="at-kbd">{{ KEYS.next }}</kbd></el-dropdown-item>
       </template>
       <el-dropdown-item command="window" :divided="Boolean(nav || $slots.info)"><ExternalLink /> {{ $t("在新窗口中打开") }}</el-dropdown-item>
       <el-dropdown-item v-if="fullHref" command="full"><Maximize2 /> {{ $t("全屏打开") }}</el-dropdown-item>
@@ -226,7 +226,7 @@ defineExpose({ resolve });
     <ConfirmAction
       :open="confirm === 'delete'"
       :title="$t('删除 #{no} {title}？', { no: thread.no, title: thread.title })"
-      :description="$t('会关掉员工的会话、取消没做完的任务、删掉节点上的工作目录（包括未推送的改动）和成员分支，对话、任务和审批记录一并删除，不能恢复。它做的交付物会留在资料库里。')"
+      :description="$t('会关掉员工的会话、停掉没做完的工作、删掉节点上的工作目录（包括未推送的改动）和成员分支，对话、工作和审批记录一并删除，不能恢复。它做的交付物会留在资料库里。')"
       :confirm-label="$t('删除')"
       @update:open="(o) => (confirm = o ? 'delete' : null)"
       @confirm="remove.mutate()"

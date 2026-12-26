@@ -51,10 +51,10 @@ const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05
 <template>
   <MobileThreadBar v-if="phone" :thread="thread" :full-href="fullHref" :nav="nav" @back="emit('back')" @view="(v) => emit('view', v)" />
   <header v-else class="flex h-14 shrink-0 items-center gap-2 border-b border-[#EFEDE8] px-2.5">
-    <el-tooltip :content="$t('讨论串列表')" placement="bottom" :show-after="300" :hide-after="0" :disabled="!active" effect="dark" :show-arrow="false">
+    <el-tooltip :content="$t('任务列表')" placement="bottom" :show-after="300" :hide-after="0" :disabled="!active" effect="dark" :show-arrow="false">
       <button
         type="button"
-        :aria-label="$t('返回讨论串列表')"
+        :aria-label="$t('返回任务列表')"
         :class="[PILL, 'flex size-9 shrink-0 items-center justify-center rounded-full text-[#4A4843] hover:bg-raised dark:text-foreground/80']"
         @click="emit('back')"
       >
@@ -64,7 +64,7 @@ const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05
     <div class="flex min-w-0 flex-1 justify-center">
       <div
         :class="[PILL, 'flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full pl-3 pr-3.5']"
-        :title="$t('#{no} {title} · {label}{n}', { no: thread.no, title: thread.title, label: look.label, n: progress ? $t(' · 主任务 {label}', { label: progress.label }) : '' })"
+        :title="$t('#{no} {title} · {label}{n}', { no: thread.no, title: thread.title, label: look.label, n: progress ? $t(' · 步骤 {label}', { label: progress.label }) : '' })"
         data-capsule="title"
         v-bind="ctxThread(thread)"
       >

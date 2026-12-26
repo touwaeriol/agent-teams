@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{ rows: SshAuditView[]; showServer?: bool
 const emit = defineEmits<{ more: [] }>();
 const columns = computed<Column[]>(() => [
   { key: "time", header: $t("时间"), class: "whitespace-nowrap" },
-  { key: "who", header: $t("谁 · 讨论串 / 会话"), class: "whitespace-nowrap" },
+  { key: "who", header: $t("谁 · 任务 / 会话"), class: "whitespace-nowrap" },
   ...(props.showServer ? [{ key: "server", header: $t("服务器"), class: "whitespace-nowrap" }] : []),
   { key: "kind", header: $t("类型"), class: "whitespace-nowrap" },
   { key: "command", header: $t("命令") },

@@ -22,7 +22,7 @@ function asPlatform(p: Platform) {
   initPlatform({ navigator: { userAgent: UA[p], maxTouchPoints: p === "desktop" ? 0 : 5 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
 }
 const ITEMS = [
-  { id: "threads", label: "讨论串" },
+  { id: "threads", label: "任务" },
   { id: "library", label: "资料库" },
   { id: "schedules", label: "定时任务" },
 ] as const;
@@ -134,7 +134,7 @@ describe("ProjectShell list column", () => {
 
   it("a tab picked in the column moves ?sheet= once it is in the address (the header's 资料库 follows it), else leaves the address alone", async () => {
     const { w, router } = await mountShell(800, "/projects/p1?sheet=library");
-    await w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "讨论串")!.trigger("click");
+    await w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "任务")!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ sheet: "threads" });
     const plain = await mountShell(800, "/projects/p1");

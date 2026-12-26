@@ -107,7 +107,7 @@ describe("row edits", () => {
     // for a pick whose agent left the role (httpapi projectPicks, orchestrator repickCoordinator), so its order counts.
     expect(scheduleOf("coordinator")).toMatchObject({ mode: "项目选定", order: expect.stringContaining("排第一的启用方案是新项目的默认方案") });
     expect(scheduleOf("coordinator").rule).toContain("不按负载分摊");
-    expect(scheduleOf("lead")).toMatchObject({ mode: "均衡·可切换", rule: expect.stringContaining("讨论串里可手动切换") });
+    expect(scheduleOf("lead")).toMatchObject({ mode: "均衡·可切换", rule: expect.stringContaining("任务里可手动切换") });
     expect(scheduleOf("member")).toMatchObject({ mode: "均衡", rule: expect.stringContaining("spawn_agent 时指定了 agent / 模型") });
     for (const t of ["lead", "member"]) expect(scheduleOf(t).order).toBe("顺序只在负载相同时起作用：靠前的优先。");
     expect(scheduleOf(undefined)).toBe(scheduleOf("member"));

@@ -41,7 +41,7 @@ export function queueLines(thread: Pick<ThreadView, "branch">, queue: QueueEntry
 /** One line per PR (per repo), or a placeholder line for the thread PR to come. */
 export function prLines(thread: ThreadView): DeliveryLine[] {
   const prs = threadPRs(thread);
-  if (prs.length === 0) return [{ key: "pr", branch: $t("{n} → 基准分支", { n: thread.branch || $t("讨论串分支") }), what: $t("讨论串 PR"), look: prLook(thread) }];
+  if (prs.length === 0) return [{ key: "pr", branch: $t("{n} → 基准分支", { n: thread.branch || $t("任务分支") }), what: $t("任务 PR"), look: prLook(thread) }];
   return prs.map((p) => ({
     key: String(p.url ?? p.number),
     branch: `${p.repo ? `${p.repo} · ` : ""}${thread.branch} → ${p.base}`,

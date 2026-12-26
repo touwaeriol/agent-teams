@@ -44,7 +44,7 @@ func TestSubthreads(t *testing.T) {
 		t.Fatalf("open_subthread %q", text(res))
 	}
 	sub, open := expectOpen(t, tm.w, tm.n, "lead-2")
-	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "讨论串 #1「Work」的组长开的子讨论串") {
+	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "任务 #1「Work」的组长开的子任务") {
 		t.Fatalf("subthread brief %+v", open.FirstMessage)
 	}
 	child, err := core.ThreadByNo(tm.w.ctx, tm.w.e.Core.Pool, tm.projectID, 2)

@@ -79,7 +79,7 @@ func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 const maxReminders = 2
 
 const reminderNote = "（平台）你的回合结束了，但还没调用 report_result，run 不会因此结束。没做完就继续做；" +
-	"做完了先 git commit + push，再调用 report_result 交付。需要等待就用后台任务（run_in_background，结束时会自动叫醒你），或先 schedule_create 设唤醒再结束回合。"
+	"做完了先 git commit + push，再调用 report_result 交付。需要等待就用后台命令（run_in_background，结束时会自动叫醒你），或先 schedule_create 设唤醒再结束回合。"
 
 // The count lives in the KV (like the last reply: short-lived, no column for it), written after
 // commit so a retried transaction counts once; report_result and a message reset it.
