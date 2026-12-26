@@ -3,7 +3,7 @@ import { reactive } from "vue";
 import type { FlowTemplate, RoleView } from "@/api/views";
 import { setLocale } from "@/i18n";
 import * as flow from "./flow";
-import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowDirection, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeEdge, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import { type FlowAdjust, DELIVERY_ID, deliveryPosition, lastSteps, addEdge, blankDraft, checkedFlows, draftOf, flowDirection, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeEdge, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -182,5 +182,41 @@ describe("workflow page logic", () => {
     expect(p.columns.map((c) => c.map((s) => s.id))).toEqual([["a"], ["b", "c"], ["d"]]);
     expect(p.rejects).toEqual([{ from: "审查", to: "开发", label: "有问题" }]);
     expect(p.branches).toEqual([{ from: "测试", to: "审查", label: "通过" }]);
+  });
+
+  describe("the delivery, drawn after the steps", () => {
+    const at = (id: string, x: number, y: number) => ({ id, name: id, x, y });
+    const steps = [at("a", 0, 0), at("b", 240, -65), at("c", 240, 65)];
+    const next = (from: string, to: string) => ({ from, to, kind: "next" as const });
+
+    it("sits one column or row after the last steps, level with their middle", () => {
+      expect(deliveryPosition(steps, "LR")).toEqual({ x: 480, y: 0 });
+      expect(deliveryPosition(steps, "TB")).toEqual({ x: 240, y: 185 });
+      expect(deliveryPosition([at("a", -500, 40)], "LR")).toEqual({ x: -260, y: 40 });
+      expect(deliveryPosition([], "LR")).toEqual({ x: 0, y: 0 });
+      for (const dir of ["LR", "TB"] as const) {
+        const placed = layout(steps, [next("a", "b"), next("a", "c")], dir);
+        const end = deliveryPosition(placed, dir);
+        expect(placed.every((s) => (dir === "LR" ? s.x! < end.x : s.y! < end.y))).toBe(true);
+        expect(dir === "LR" ? end.y : end.x).toBe(0);
+      }
+    });
+
+    it("comes after every step no forward arrow leaves", () => {
+      expect(lastSteps(steps, [next("a", "b"), next("a", "c"), { from: "c", to: "a", kind: "reject" }])).toEqual(["b", "c"]);
+      expect(lastSteps(steps.slice(0, 2), [next("a", "b"), next("b", "a")])).toEqual(["b"]);
+      expect(lastSteps([], [])).toEqual([]);
+    });
+
+    it("cannot be connected by hand", () => {
+      expect(addEdge([], next(DELIVERY_ID, "a"))).toEqual([]);
+      expect(addEdge([], next("a", DELIVERY_ID))).toEqual([]);
+    });
+
+    it("is kept by drafts of saved flows and templates, and is follow for a blank one", () => {
+      expect(blankDraft().delivery).toBe("follow");
+      expect(draftOf({ id: "f", name: "f", description: "", steps: [], edges: [], delivery: "auto", enabled_by_default: true, created_at: "", updated_at: "" }).delivery).toBe("auto");
+      expect(templateDraft({ key: "k", name: "n", description: "", steps: [], edges: [], delivery: "report", enabled_by_default: true }, true, []).delivery).toBe("report");
+    });
   });
 });
