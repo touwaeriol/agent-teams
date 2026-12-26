@@ -16,6 +16,9 @@ describe("merge_policy", () => {
     expect(awaitsAcceptance(review("auto"))).toBe(false);
     expect(awaitsAcceptance(review("auto", { merge_error: "合并失败：冲突" }))).toBe(true);
     expect(awaitsAcceptance(thread(1, { status: "running", merge_policy: "manual" }))).toBe(false);
+    // Per-thread delivery overrides project merge_policy.
+    expect(awaitsAcceptance(review("pr", { delivery: { value: "manual", source: "thread" } }))).toBe(true);
+    expect(awaitsAcceptance(review("manual", { delivery: { value: "auto", source: "flow" } }))).toBe(false);
   });
   it("pr and auto review threads are in progress, not 等你处理", () => {
     expect(listGroupOf(review("pr"))).not.toBe("waiting");
