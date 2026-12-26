@@ -82,7 +82,7 @@ function run(command: string) {
           </span>
         </span>
         <span class="mt-0.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-          <span :class="cn('group-hover/milestone:invisible group-focus-within/milestone:invisible touch:!visible touch:mr-8')"><span v-if="milestone?.done_at && !compact" class="single:hidden">{{ shortDate(milestone.done_at) }} · </span>{{ groupCount(loaded) }}</span>
+          <span :class="cn('group-hover/milestone:invisible group-has-[[aria-haspopup]:focus-visible]/milestone:invisible group-has-[[aria-haspopup][aria-expanded=true]]/milestone:invisible touch:!visible touch:mr-8')"><span v-if="milestone?.done_at && !compact" class="single:hidden">{{ shortDate(milestone.done_at) }} · </span>{{ groupCount(loaded) }}</span>
           <ChevronDown :class="cn('size-4 shrink-0 transition-transform duration-150', !open && '-rotate-90')" :stroke-width="1.8" />
         </span>
       </button>
@@ -95,7 +95,7 @@ function run(command: string) {
       />
       <IconMenu
         :label="$t('里程碑的操作')"
-        class="absolute right-9 top-1.5 opacity-0 focus-within:opacity-100 group-hover/milestone:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:opacity-100"
+        class="absolute right-9 top-1.5 opacity-0 has-[:focus-visible]:opacity-100 group-hover/milestone:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:opacity-100"
         popper-class="w-60"
         @command="run"
       >
