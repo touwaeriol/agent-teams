@@ -31,10 +31,7 @@ func summaryOf(w core.WaitingItem) string {
 		return joinLine(w.Detail, w.Title, waitFallback[w.Kind])
 	}
 	if w.Kind == core.WaitAIRequest {
-		if w.Title != "" && w.Title != w.ThreadTitle {
-			return clip(w.Title, bodyRunes)
-		}
-		return clip(cmp.Or(w.Detail, w.Title, waitFallback[w.Kind]), bodyRunes)
+		return clip(cmp.Or(w.Title, w.Detail, waitFallback[w.Kind]), bodyRunes)
 	}
 	if w.Title != "" && w.Title != w.ThreadTitle {
 		if w.Detail != "" && !strings.Contains(w.Detail, w.Title) {
@@ -109,14 +106,11 @@ func (e *Engine) coalesce(ctx context.Context, tx *core.Tx, userID, key string) 
 	if err != nil {
 		return err
 	}
-	if err := emit(ctx, tx, userID, n); err != nil {
-		return err
-	}
 	sources := make([]string, len(shown))
 	for i, r := range shown {
 		sources[i] = r.SourceID
 	}
-	return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: n, Sources: sources})
+	return e.sendNote(ctx, tx, userID, n, sources)
 }
 
 // askKinds are the items the project setting delivery.notify_on_ask switches.
