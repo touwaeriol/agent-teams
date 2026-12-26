@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ThreadPhase is a thread's state as the page shows it (web/src/lib/phase.ts threadPhase, the one
@@ -61,6 +62,9 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("done", "已完成", "")
 	case "failed":
+		if !v.StatusSince.IsZero() && time.Since(v.StatusSince) >= WaitingGrace {
+			return ThreadPhase{ID: "failed", Group: "waiting", Label: "失败", Note: "任务失败，统筹未在宽限期内处理"}
+		}
 		return ph("failed", "失败", "")
 	}
 	if v.Status == "review" && (v.MergePolicy == "manual" || v.MergeError != nil) {
@@ -69,15 +73,24 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("acceptance", "待验收", "等用户验收")
 	}
-	if v.Counts.Waiting == 0 && !v.Solo && v.FinishReadyAt != nil && v.Active() {
+	lead := leadOf(v)
+	downNote, downPastGrace := leadDownOf(lead)
+	cards := v.Counts.QuestionsOpen + v.Counts.ApprovalsOpen
+	inMemCard := cards == 0 && v.Counts.AIRequests == 0 && v.Counts.Waiting > 0 && !downPastGrace &&
+		!(v.StalledAt != nil && v.Counts.PlanOpen())
+	hasAsk := v.Status == "waiting" || cards > 0 || v.Counts.AIRequests > 0 || inMemCard
+	if !hasAsk && !v.Solo && v.FinishReadyAt != nil && v.Active() {
 		// Work done, the lead has to wrap up (only the lead, the user or the coordinator end a
-		// thread, #103) — unless the lead is down, then the user has to look.
-		if note := leadDownNote(leadOf(v)); note != "" {
-			return ph("lead_down", "等你处理", note)
+		// thread, #103) — unless the lead has been down past WaitingGrace, then the user has to look.
+		if downPastGrace {
+			return ph("lead_down", "等你处理", downNote)
 		}
 		return ph("finishing", "进行中", "工作已完成，等组长写最终汇报并收尾")
 	}
-	if v.Status == "waiting" || v.Counts.Waiting > 0 {
+	if hasAsk {
+		if cards == 0 && v.Counts.AIRequests > 0 && v.Status != "waiting" {
+			return ph("asking", "等你处理", "组长发来消息，等用户回复")
+		}
 		return ph("asking", "等你处理", "有给用户的问题或审批卡片，等用户回答")
 	}
 	switch v.Status {
@@ -122,7 +135,6 @@ func PhaseOf(v ThreadView) ThreadPhase {
 			return ph("working", "进行中", "有人在干活（"+m.Name+"）")
 		}
 	}
-	lead := leadOf(v)
 	if v.Counts.TasksOpen > 0 {
 		return ph("tasks", "进行中", fmt.Sprintf("等成员处理旧任务（%d 个未完成）", v.Counts.TasksOpen))
 	}
@@ -135,8 +147,12 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	if v.Counts.SchedulesOpen > 0 {
 		return ph("scheduled", "进行中", "组长在等定时唤醒")
 	}
-	if note := leadDownNote(lead); note != "" {
-		return ph("lead_down", "等你处理", note)
+	stalled := !v.Solo && v.LeadBackgroundTasks == 0 && v.LeadLast != nil && v.Counts.PlanOpen() && v.StalledAt != nil
+	if downPastGrace {
+		return ph("lead_down", "等你处理", downNote)
+	}
+	if downNote != "" && !stalled {
+		return ThreadPhase{ID: "lead_down", Group: "active", Label: "进行中", Note: downNote}
 	}
 	if lead != nil && lead.Status != nil {
 		switch lead.Status.State {
@@ -204,21 +220,30 @@ func leadOf(v ThreadView) *EmployeeBrief {
 	return nil
 }
 
-// leadDownNote says why the lead cannot move until the user looks (offline, crashed, or queued
-// with no node that has its runtime); "" when it is not down (web phase.ts leadDownNote).
-func leadDownNote(lead *EmployeeBrief) string {
-	if lead == nil || lead.Status == nil {
-		return ""
-	}
-	switch lead.Status.State {
+// leadDownText says why a lead in state/substate cannot move until the user looks; "" when it can.
+func leadDownText(state, substate, bubble string) string {
+	switch state {
 	case "offline":
 		return "组长离线：节点不在线，节点上线后才能继续"
 	case "broken":
 		return "组长的会话出错了，需要用户看一下"
 	case "queued":
-		if lead.Status.Substate == "no_runtime" {
-			return "组长排队中：" + lead.Status.Bubble
+		if substate == "no_runtime" {
+			return "组长排队中：" + bubble
 		}
 	}
 	return ""
+}
+
+// leadDownOf returns why the lead is down and whether it has been down for at least WaitingGrace
+// (an unset Since in unit tests counts as past the grace period).
+func leadDownOf(lead *EmployeeBrief) (string, bool) {
+	if lead == nil || lead.Status == nil {
+		return "", false
+	}
+	note := leadDownText(lead.Status.State, lead.Status.Substate, lead.Status.Bubble)
+	if note == "" {
+		return "", false
+	}
+	return note, lead.Status.Since.IsZero() || time.Since(lead.Status.Since) >= WaitingGrace
 }

@@ -77,6 +77,8 @@ type ThreadCounts struct {
 	Deliverables  int `json:"deliverables" doc:"Deliverables the thread published"`
 	// MergePolicy is the project's (pr | auto | manual), read with the counts for AwaitsUser.
 	MergePolicy string `json:"-"`
+	// AIRequests counts unanswered notify_user requests in the thread, read with the counts for PhaseOf.
+	AIRequests int `json:"-"`
 }
 
 // LeadLast is the lead's latest reply.

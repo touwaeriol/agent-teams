@@ -37,7 +37,7 @@
 
 | 规则 | 定义 | 谁读 |
 |---|---|---|
-| 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目 | 首页、`/waiting`、`/api/me/waiting`、通知；角标待 B1 接上 |
+| 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目；宽限期 `core.WaitingGrace`（10 分钟） | 首页、项目角标、`ThreadCounts.waiting`、`/waiting`、`/api/me/waiting`、通知 |
 | 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note` | `ThreadView.phase`、thread_status |
 | 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾流程待 B3 接上 |
 | 哪些事进动态、哪些推送 | `core.FeedKinds` | `InboxFeed`；推送待 B4 |
@@ -48,9 +48,9 @@
 |---|---|---|
 | `question`、`approval` | 给用户的卡片；`question_id` 有值，在 `conversation_id` 里回答 | 可用 |
 | `acceptance` | 待验收，或合并失败 | 可用 |
-| `ai_request` | 统筹或组长用 notify_user 发的请求，回复前一直在 | 待 B1 |
-| `milestones` | 里程碑草稿等确认 | 待 B1 |
-| `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管；组长离线过久 | 待 B1 |
+| `ai_request` | 统筹或组长用 notify_user 发的请求，回复前一直在 | 可用 |
+| `milestones` | 里程碑草稿等确认 | 可用 |
+| `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管（过 `WaitingGrace`）；组长离线/出错/无可用节点过久（过 `WaitingGrace`） | 可用 |
 
 加一种 = 在 `WaitingItems` 的列表里加一个查询函数。`id` 同时是通知的去重源，换写法会重发通知。
 
