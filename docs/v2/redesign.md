@@ -110,15 +110,24 @@
 | `GET /api/projects/{pid}/home` | 首页一次取齐：`project`、`waiting`、`milestones`、`threads`（未结束的全部加最近结束的 20 个，不含归档）、`changes`、`findings`（未处理的，严重的在前）、`recent_deliverables` |
 | `GET /api/projects/{pid}/changes` | 上次看过之后的变化，新的在前；没看过时给最近 7 天 |
 | `POST /api/projects/{pid}/seen` | body `at`：看到哪了。只前进不后退，未来时间按现在算。`at` 原样传回接口给的 `created_at`，不要经过 JS 的 Date（会丢微秒） |
-| `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`，不数归档的） |
+| `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`、`tasks_archived`），还有整个项目的 `archived`、`done`。计数口径见下 |
 | `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿**（空表不算），并唤醒统筹 |
 | `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表；和别的重名返回 422。不确认草稿 |
-| `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
+| `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务）；`none` = 没归到里程碑的 |
+| `POST /api/projects/{pid}/threads/batch` | 对多个任务做同一个操作，见下 |
 | `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、最近一次 `latest`、`findings`（含已交给统筹和已忽略的，严重的在前）、`digests` |
 | `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提（规则类只管这一次，见 §5），`open` = 撤销忽略。已处理过的返回 409 |
 | `GET /api/me/waiting` | 所有未归档项目的等你处理 |
 | `GET /api/me/feed?before=&limit=` | 动态，`next_cursor` 翻页，`unseen` 是新条数 |
 | `POST /api/me/feed/seen` | body `at`，同上 |
+
+**里程碑计数**（`core.ProjectMilestones`）：`tasks_total` 和 `tasks_done` 算上归档前已完成的（`status = archived` 且 `archived_from = done`），所以归档做完的任务后 8/8 还是 8/8；`tasks_archived` 是其中已归档的个数，任务列表里看不到它们。没做完就归档的都不算。`archived` 是项目里已归档的任务总数，`done` 是阶段分组为「已完成」的任务总数（`store.ThreadPhaseDone`，和 `core.PhaseOf` 的 `group = done` 一致：提醒到点的、失败超过宽限期的算等你处理），两个都不管归没归里程碑，都包含子任务。会话（kind = session）没有首页，它回合之间的「已完成」不算在 `done` 里。
+
+**批量操作**（`orchestrator.Batch`）：body `action`（complete / archive / unarchive / reopen / pin / unpin）和 `ids`（1～200 个，重复的只算一次），返回 `done: [{id, no}]` 和 `skipped: [{id, no, code, reason}]`。
+
+- 每个任务一个事务，规则、错误码、文案和审计名都和单个操作一样，一个被拒绝不影响其他。已经是目标状态的跳过，code 是 `unchanged`（没归档的取消归档、没结束的重新打开也算）；不是这个项目的和不存在的都是 `not_found`、`no` 为 0；意外错误是 `internal`。
+- 归档连带的子任务也在 `done` 里，原来就归档的不在：把 `done` 原样传给 unarchive 就能全部恢复。归档不管等不等验收，要不要跳过由页面决定。
+- 通知全部做完后再发，失败只记日志：统筹只收一条 `[Threads · n] …`，每行一个 `#编号 · 标题 · 状态`，最多列 30 个；子任务的按父任务合并，发给父任务的组长。只有 1 个时和单个操作的那条一样。归档、取消归档和置顶不通知。
 
 已有接口加的字段：
 
@@ -328,6 +337,21 @@ WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
 `store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 加锁顺序：任务（`core.LockThread`，多个按 id 顺序）→ 项目（`core.LockProject`）→ 成员和其他行；任务的 PR 行（`at_thread_repos`）在任务之后、项目之前。`AddFeed` 会锁项目，所以有任务的动态要先锁任务再记。每条事件都会更新项目行，所以要改任务的事务，在发第一条事件之前就先锁任务；网络和文件操作期间两把锁都不持有。
+
+归档会连带子任务，所以先用 `core.LockThreadTree` 把任务和它的子任务一起按 id 顺序锁好，接着锁它们的 PR 行，再开始改和发事件，状态以锁内读到的为准。已经锁了任务或项目的事务不能再调 `Orch.Archive`，除非锁的就是这一整棵（`PATCH status=archived` 在改标题之前就锁）。删除任务用 `core.LockThreadForDelete`，锁的是同样的行、同样的顺序，只有要删的任务更强（`FOR UPDATE`，等它还没提交的新行）。子任务仍是 `FOR NO KEY UPDATE`：外键 `SET NULL` 只改 `parent_id`，它不在唯一索引里，这个级别就够；用 `FOR UPDATE` 会和持有项目锁、正在给子任务加行（开会话）的事务死锁。`open_subthread` 先锁父任务，所以归档、删除期间不会漏掉新开的子任务。
+
+任务结束后的清理是 River 任务，在结束任务的那个事务里插入，请求断开、服务重启都不会丢（`delivery/cleanup_jobs.go`）：`thread_checkouts_clean` 给用过的节点发 `git.cleanup`，`thread_branches_delete` 删成员和子代理的分支。轮到它时任务已经重新进行就跳过，等下次结束再清：前者先锁任务，在锁内看状态并插入命令；后者每删一条分支前重看一次。取仓库、取令牌或删除失败都返回错误，由 River 重试（最多 `jobs.HostAttempts` 次，约一小时），分支不存在算成功。
+
+两种情况下任务分支只从记录里去掉（`branch_created=false`）：PR 已合并的任务重新打开；`finish` 发现任务分支的内容已经由别的途径进了基准分支（`delivery.ForgetAbsorbed`）。GitHub 上的分支**不删也不回退**：发出去的删除请求可能超时后才生效，加锁、事先核对都挡不住它删掉之后的新提交。规则在 `orchestrator/branches.go`，看分支头的内容在不在任务**现在的**基准分支里：
+
+- 在：有一个 head 就是它的已合并 PR，并且合进的就是现在的基准分支；或者它是基准分支的祖先、改动已全部在基准分支里（`ghops.Absorbed`，没有 PR 也算）。下次有新工作时，`EnsureThreadBranch` 用非强制更新把它快进到基准分支（squash / rebase 合并过的，用一个内容等于基准分支、父提交是两者的提交）。分支已经被别人推进时 GitHub 回 422，重新判断，最多 3 次。
+- 不在，但有已合并的 PR：PR 合进了别的分支、合并后换了任务的基准，或合并之后又推了提交。这时推进会造出一个「历史里有这些提交、内容里没有」的提交，以后互相合并时会静默丢文件，所以分支保留，重新记为任务的分支（`branch_created=true`、没有 PR，所以 `NeedsPR` 成立，`open_pr` 能交付，`finish` 不会漏掉），并通知组长 PR 合进了哪条分支。重新打开时插入的 `merged_branch_check` 负责检查，先走到 `EnsureThreadBranch` 的由它处理，只通知一次。
+- 不在，也没有已合并的 PR：接着用这条分支。
+- 读不到或改不动分支：`EnsureThreadBranch` 报错，不接着用旧分支。
+
+项目的合并方式是 rebase 时，在旧提交上重新开始的分支，GitHub 可能没法 rebase。合并被拒（405 / 409）时，报错里提示可以把合并方式改成 squash 或 merge 再试。
+
+`thread_branches_delete` 和 `merged_branch_check` 走 `jobs.HostQueue`（每个实例最多同时 2 个），GitHub 慢不影响请求和别的后台任务。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 

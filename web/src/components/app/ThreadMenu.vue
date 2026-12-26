@@ -7,6 +7,8 @@
 //   标记为已解决 (status done; Ctrl+Alt+Enter) or 重新打开 · 暂停 / 继续 · 归档 / 取消归档 — no confirm,
 //   the toast offers 撤销 (threadLifecycle)
 //   发送反馈 · 删除 (asks first)
+// In a task list (`row`): 去处理 or 去验收 · 验收通过… first, 打开, then the same, 选择 before 删除, no feedback; the list runs
+// 解决 / 归档 / … itself (`act`), as it does for several tasks. With `at` it opens at that point (right click), without a button.
 // With `shortcuts` (the open thread's header) the keys work while the thread is shown.
 import { $t } from "@/i18n";
 import {
@@ -14,11 +16,13 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   BellOff,
   BellPlus,
   Bot,
   ChevronRight,
   CircleCheck,
+  CircleCheckBig,
   ExternalLink,
   Link,
   Maximize2,
@@ -30,6 +34,7 @@ import {
   Pin,
   PinOff,
   Play,
+  SquareCheck,
   RotateCcw,
   Trash2,
   Users,
@@ -40,9 +45,10 @@ import { useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { currentUserId, keys, waitingKeys } from "@/api/queries";
-import type { ThreadView } from "@/api/views";
+import type { BatchAction, ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
+import PointMenu, { type MenuPoint } from "@/components/common/PointMenu.vue";
 import { useSubtreeActive } from "@/lib/active";
 import { askNotificationPermission } from "@/lib/reminders";
 import { useMountOnce } from "@/lib/mountOnce";
@@ -53,7 +59,7 @@ import { toast } from "@/lib/toast";
 import FeedbackDialog from "./thread/FeedbackDialog.vue";
 import ReminderDialog from "./thread/ReminderDialog.vue";
 import { pinThread, useThreadLifecycle } from "./threadLifecycle";
-import { menuItems, THREAD_VIEWS, threadFullPath, threadLink, type ThreadViewId } from "./threadMenu";
+import { menuItems, rowMenuItems, THREAD_VIEWS, threadFullPath, threadLink, type ThreadViewId } from "./threadMenu";
 
 const props = defineProps<{
   thread: ThreadView;
@@ -63,15 +69,21 @@ const props = defineProps<{
   nav?: { prev: string | null; next: string | null };
   /** Listen for Alt+↑ / Alt+↓ / Ctrl+Alt+Enter (the open thread's header). */
   shortcuts?: boolean;
+  /** A task's row in a list (see above). */
+  row?: boolean;
+  /** 选择 is offered (the list can pick several). */
+  selectable?: boolean;
+  /** Open here instead of under a button; a new point opens it again. */
+  at?: MenuPoint | null;
   class?: string;
   /** The trigger's look instead of the ⋯ icon button (the default slot then replaces the ⋯ icon). */
   buttonClass?: string;
 }>();
-const emit = defineEmits<{ deleted: []; view: [view: ThreadViewId]; rename: [] }>();
+const emit = defineEmits<{ deleted: []; view: [view: ThreadViewId]; rename: []; open: []; goto: []; accept: []; select: []; act: [action: BatchAction]; toggle: [open: boolean] }>();
 const router = useRouter();
 const qc = useQueryClient();
 const forget = () => forgetThread(currentUserId(qc), props.thread.project_id, props.thread.no);
-const menu = ref<InstanceType<typeof IconMenu> | null>(null);
+const menu = ref<{ close: () => void } | null>(null);
 const confirm = ref<"delete" | null>(null);
 const customReminder = ref(false);
 const feedback = ref(false);
@@ -93,11 +105,13 @@ const remove = useAction(() => threadActions.remove(props.thread.id), {
   },
 });
 const items = computed(() => menuItems(props.thread));
+const rowItems = computed(() => (props.row ? rowMenuItems(props.thread) : null));
 /** The submenu's times, from when it was last opened. */
 const now = ref(new Date());
 const presets = computed(() => reminderPresets(now.value));
 const VIEW_ICON = { agents: Bot, deliverables: Package, members: Users } as const;
 const KEYS = { prev: keyLabel("Alt+↑"), next: keyLabel("Alt+↓"), resolve: keyLabel("Ctrl+Alt+Enter") };
+const ACTS: readonly string[] = ["complete", "archive", "unarchive", "reopen"] satisfies BatchAction[];
 
 async function copyLink() {
   try {
@@ -121,6 +135,10 @@ function resolve() {
 }
 
 const COMMANDS: Record<string, () => void> = {
+  open: () => emit("open"),
+  goto: () => emit("goto"),
+  accept: () => emit("accept"),
+  select: () => emit("select"),
   prev: () => go(props.nav?.prev),
   next: () => go(props.nav?.next),
   window: () => window.open(threadFullPath(props.thread), "_blank", "noopener"),
@@ -140,6 +158,7 @@ const COMMANDS: Record<string, () => void> = {
 };
 function run(command: string) {
   if (command.startsWith("view:")) return emit("view", command.slice(5) as ThreadViewId);
+  if (props.row && ACTS.includes(command)) return emit("act", command as BatchAction);
   COMMANDS[command]?.();
 }
 
@@ -161,6 +180,7 @@ function onKey(e: KeyboardEvent) {
   if (!which || confirm.value) return;
   e.preventDefault();
   e.stopPropagation();
+  if (e.repeat && which === "resolve") return; // held down it would solve and reopen in turn
   SHORTCUT[which]();
 }
 const shortcutsActive = useSubtreeActive(() => Boolean(props.shortcuts));
@@ -178,7 +198,14 @@ defineExpose({ resolve });
 </script>
 
 <template>
-  <IconMenu ref="menu" :label="$t('任务 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" :button-class="buttonClass" @command="run">
+  <component
+    :is="at === undefined ? IconMenu : PointMenu"
+    ref="menu"
+    :label="$t('任务 #{no} 的操作', { no: thread.no })"
+    :popper-class="row ? 'at-task-menu w-64' : 'w-64'"
+    v-bind="at === undefined ? { class: props.class, buttonClass } : { at, onOpen: (v: boolean) => emit('toggle', v) }"
+    @command="run"
+  >
     <slot><MoreHorizontal :stroke-width="1.8" /></slot>
     <template #menu>
       <!-- Read-only lines above the commands (the phone header's node status). -->
@@ -186,6 +213,12 @@ defineExpose({ resolve });
       <template v-if="nav">
         <el-dropdown-item command="prev" :disabled="!nav.prev"><ArrowUp /> {{ $t("上一个任务") }}<kbd class="at-kbd">{{ KEYS.prev }}</kbd></el-dropdown-item>
         <el-dropdown-item command="next" :disabled="!nav.next"><ArrowDown /> {{ $t("下一个任务") }}<kbd class="at-kbd">{{ KEYS.next }}</kbd></el-dropdown-item>
+      </template>
+      <template v-if="rowItems">
+        <el-dropdown-item v-if="rowItems.decide" command="goto"><ArrowUpRight /> {{ $t("去处理") }}</el-dropdown-item>
+        <el-dropdown-item v-if="rowItems.review" command="goto"><ArrowUpRight /> {{ $t("去验收") }}</el-dropdown-item>
+        <el-dropdown-item v-if="rowItems.review" command="accept"><CircleCheckBig /> {{ $t("验收通过…") }}</el-dropdown-item>
+        <el-dropdown-item command="open" :divided="rowItems.decide || rowItems.review"><Maximize2 /> {{ $t("打开") }}<kbd class="at-kbd">Enter</kbd></el-dropdown-item>
       </template>
       <el-dropdown-item command="window" :divided="Boolean(nav || $slots.info)"><ExternalLink /> {{ $t("在新窗口中打开") }}</el-dropdown-item>
       <el-dropdown-item v-if="fullHref" command="full"><Maximize2 /> {{ $t("全屏打开") }}</el-dropdown-item>
@@ -216,12 +249,13 @@ defineExpose({ resolve });
       <el-dropdown-item v-if="items.reopen" command="reopen" divided><RotateCcw /> {{ $t("重新打开") }}<kbd class="at-kbd">{{ KEYS.resolve }}</kbd></el-dropdown-item>
       <el-dropdown-item v-if="items.pause" command="pause" :divided="!items.complete && !items.reopen"><Pause /> {{ $t("暂停") }}</el-dropdown-item>
       <el-dropdown-item v-if="items.resume" command="resume"><Play /> {{ $t("继续") }}</el-dropdown-item>
-      <el-dropdown-item v-if="items.archive" command="archive" :divided="!items.complete && !items.reopen && !items.pause"><Archive /> {{ $t("归档") }}</el-dropdown-item>
+      <el-dropdown-item v-if="items.archive" command="archive" :divided="!items.complete && !items.reopen && !items.pause"><Archive /> {{ $t("归档") }}<kbd v-if="row" class="at-kbd">E</kbd></el-dropdown-item>
       <el-dropdown-item v-if="items.unarchive" command="unarchive" divided><ArchiveRestore /> {{ $t("取消归档") }}</el-dropdown-item>
-      <el-dropdown-item command="feedback" divided><MessageSquareWarning /> {{ $t("发送反馈") }}</el-dropdown-item>
-      <el-dropdown-item command="delete" class="is-destructive"><Trash2 /> {{ $t("删除") }}</el-dropdown-item>
+      <el-dropdown-item v-if="row && selectable" command="select" divided><SquareCheck /> {{ $t("选择") }}<kbd class="at-kbd">X</kbd></el-dropdown-item>
+      <el-dropdown-item v-if="!row" command="feedback" divided><MessageSquareWarning /> {{ $t("发送反馈") }}</el-dropdown-item>
+      <el-dropdown-item command="delete" :divided="row" class="is-destructive"><Trash2 /> {{ $t("删除") }}</el-dropdown-item>
     </template>
-  </IconMenu>
+  </component>
   <template v-if="confirming">
     <ConfirmAction
       :open="confirm === 'delete'"

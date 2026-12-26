@@ -22,6 +22,13 @@ import (
 // Queue is the River queue of the tasks' runs (user schedules and other jobs use the default one).
 const Queue = "jobs"
 
+// HostQueue is the River queue of slow calls to a git host nobody waits for (branches to delete): two at
+// a time, so they hold up neither the other jobs nor the host.
+const HostQueue = "git-host"
+
+// HostAttempts is how often such a job is tried: about an hour, for a git host that is down.
+const HostAttempts = 8
+
 // RunArgs is a job_run: run task Job, for Trigger, planned at At.
 type RunArgs struct {
 	Job     string    `json:"job"`
@@ -89,6 +96,7 @@ func queues(maxConns int32) map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
 		river.QueueDefault: {MaxWorkers: clamp(maxConns/6, 1, 4)},
 		Queue:              {MaxWorkers: clamp(maxConns/4, 1, 16)},
+		HostQueue:          {MaxWorkers: clamp(maxConns/6, 1, 2)},
 	}
 }
 

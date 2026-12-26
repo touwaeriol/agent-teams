@@ -16,6 +16,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
@@ -46,6 +47,7 @@ var (
 	ErrRoleNotFound  = msg.Err("团队里没有这个岗位")
 	ErrRoleDisabled  = msg.Err("这个岗位在本项目已停用")
 	ErrPRAwaiting    = msg.Err("任务还有等待合并的 PR：请先接受（合并）或拒绝，不能直接标记为完成")
+	ErrUnchanged     = msg.Err("任务已经是这个状态，没有改动")
 	ErrMerging       = msg.Err("合并队列里还有正在合并的条目，等它们处理完再标记为完成")
 )
 
@@ -57,14 +59,15 @@ type Orchestrator struct {
 	status *status.Engine
 	gh     *ghops.GitHub
 	log    *slog.Logger
+	jobs   *jobs.Registry // UseJobs
 
 	// Vault opens the sealed env and header values of MCP servers; nil or not Ready: servers with
 	// values are left out.
 	Vault *credvault.Vault
 	// Kick asks the scheduler to look at a project's task queue (set by the engine).
 	Kick func(ctx context.Context, projectID string)
-	// ThreadEnded runs (after commit) when a thread reaches done/failed/archived: cleanup.
-	ThreadEnded func(ctx context.Context, threadID string)
+	// ThreadEnded queues the cleanup in the transaction in which a thread reaches done/failed/archived.
+	ThreadEnded func(ctx context.Context, tx *core.Tx, threadID string) error
 	// EndRuns cancels a thread's sub-agent runs in the transaction that ends it (agentrun; nil = none).
 	EndRuns func(ctx context.Context, tx *core.Tx, t core.Thread) error
 	// PauseRuns interrupts a thread's working runs when it pauses, ResumeRuns sends them on when it
@@ -108,7 +111,7 @@ func New(cs *core.Store, st *store.Store, gw *nodegw.Gateway, se *status.Engine,
 	return &Orchestrator{core: cs, store: st, gw: gw, status: se, gh: gh, log: log, BusyRetry: DefaultBusyRetry,
 		KV:          kv.NewMemory(),
 		Kick:        func(context.Context, string) {},
-		ThreadEnded: func(context.Context, string) {},
+		ThreadEnded: func(context.Context, *core.Tx, string) error { return nil },
 		Rules:       func(context.Context, core.DB, string, *string, string) ([]string, error) { return nil, nil },
 		ChatAnswers: func(context.Context, *core.Tx, core.Conversation, core.Employee, string, string) (string, error) {
 			return "", nil

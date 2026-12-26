@@ -181,6 +181,26 @@ describe("ThreadMenu shortcuts", () => {
     const req = fetch.mock.calls[1][0] as Request;
     expect([req.method, req.url.endsWith("/api/threads/th_3/reopen")]).toEqual(["POST", true]);
   });
+  it("Ctrl+Alt+Enter held down resolves once and does not reopen; pressed again it does; Alt+↑ held down goes on", async () => {
+    const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ok({}));
+    const posts = () => calls.mock.calls.map(([r]) => r as Request).filter((r) => r.method === "POST").map((r) => new URL(r.url).pathname);
+    const w = mountWith(ThreadMenu, { thread: thread(2, { id: "th_2" }), shortcuts: true, nav: { prev: "/projects/p1/threads/7", next: null } });
+    const down = { key: "Enter", altKey: true, ctrlKey: true };
+    key(down);
+    await flushPromises();
+    await w.setProps({ thread: thread(2, { id: "th_2", status: "done" }) });
+    const held = new KeyboardEvent("keydown", { ...down, repeat: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(held);
+    await flushPromises();
+    expect(held.defaultPrevented).toBe(true);
+    expect(posts()).toEqual(["/api/threads/th_2/complete"]);
+    key(down);
+    await flushPromises();
+    expect(posts()).toEqual(["/api/threads/th_2/complete", "/api/threads/th_2/reopen"]);
+    key({ key: "ArrowUp", altKey: true, repeat: true });
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1/threads/7");
+  });
   it("threadShortcut and its labels", () => {
     expect(threadShortcut(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true }))).toBe("prev");
     expect(threadShortcut(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true }))).toBe("next");

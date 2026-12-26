@@ -35,8 +35,8 @@ type threadsInput struct {
 	PID    string `path:"pid" maxLength:"64"`
 	Status string `query:"status" doc:"Comma separated statuses"`
 	Group  string `query:"group" enum:"waiting,active,done,"`
-	// MilestoneID keeps one milestone's threads.
-	MilestoneID string `query:"milestone_id" maxLength:"64" doc:"Only the threads of this milestone"`
+	// MilestoneID keeps one milestone's threads (noMilestone: those of none).
+	MilestoneID string `query:"milestone_id" maxLength:"64" doc:"Only the threads of this milestone; none = those that belong to no milestone"`
 }
 
 type threadsOutput struct{ Body []core.ThreadView }
@@ -209,6 +209,7 @@ func (a *API) registerThreads(api huma.API) {
 	huma.Register(api, op("accept-thread", "POST", "/api/threads/{tid}/accept", t), a.accept)
 	huma.Register(api, op("reject-thread", "POST", "/api/threads/{tid}/reject", t), a.reject)
 	huma.Register(api, op("thread-usage", "GET", "/api/threads/{tid}/usage", t), a.usage)
+	a.registerThreadBatch(api)
 	a.registerThreadMenu(api)
 }
 
@@ -237,6 +238,9 @@ var groups = map[string][]string{
 	"done":    {"done", "failed", "archived"},
 }
 
+// noMilestone is the milestone_id that asks for the threads of no milestone.
+const noMilestone = "none"
+
 func (a *API) listThreads(ctx context.Context, in *threadsInput) (*threadsOutput, error) {
 	_, p, err := a.project(ctx, in.PID)
 	if err != nil {
@@ -251,7 +255,11 @@ func (a *API) listThreads(ctx context.Context, in *threadsInput) (*threadsOutput
 		return nil, err
 	}
 	if in.MilestoneID != "" {
-		threads = slices.DeleteFunc(threads, func(t core.Thread) bool { return t.MilestoneID == nil || *t.MilestoneID != in.MilestoneID })
+		want := in.MilestoneID
+		if want == noMilestone {
+			want = ""
+		}
+		threads = slices.DeleteFunc(threads, func(t core.Thread) bool { return deref(t.MilestoneID) != want })
 	}
 	views, err := a.listViews(ctx, threads)
 	return &threadsOutput{Body: views}, err
@@ -330,6 +338,11 @@ func (a *API) updateThread(ctx context.Context, in *patchThreadInput) (*threadOu
 }
 
 func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t core.Thread, in *patchThreadInput) error {
+	if in.Body.Status != nil && *in.Body.Status == "archived" { // reaches its subthreads: locked before the first event
+		if _, _, err := core.LockThreadTree(ctx, tx, t.ID); err != nil {
+			return err
+		}
+	}
 	if in.Body.Title != nil {
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"title": strings.TrimSpace(*in.Body.Title)}); err != nil {
 			return err
@@ -427,13 +440,17 @@ func (a *API) changeStatus(ctx context.Context, tx *core.Tx, t core.Thread, next
 	case next == "running" && t.Status == "paused":
 		return a.e.Orch.Resume(ctx, tx, t)
 	case next == "archived":
-		return a.e.Orch.Archive(ctx, tx, t)
+		_, err := a.e.Orch.Archive(ctx, tx, t.ID)
+		return err
 	}
 	return httpapi.Failf(http.StatusConflict, "bad_state", "任务现在是 {status}，不能改成 {next}", "status", t.Status, "next", next)
 }
 
 func (a *API) archiveThread(ctx context.Context, in *tidInput) (*threadOutput, error) {
-	return a.lifecycle(ctx, in.TID, "thread_archive", a.e.Orch.Archive)
+	return a.lifecycle(ctx, in.TID, "thread_archive", func(ctx context.Context, tx *core.Tx, t core.Thread) error {
+		_, err := a.e.Orch.Archive(ctx, tx, t.ID)
+		return err
+	})
 }
 
 func (a *API) completeThread(ctx context.Context, in *completeInput) (*threadOutput, error) {
@@ -456,14 +473,15 @@ func (a *API) unarchiveThread(ctx context.Context, in *tidInput) (*threadOutput,
 	return a.lifecycle(ctx, in.TID, "thread_unarchive", a.e.Orch.Unarchive)
 }
 
-// lifecycle runs one status change under the thread lock, audits it and returns the thread.
+// lifecycle runs one status change under the lock of the thread and its subthreads (Archive reaches
+// them), audits it and returns the thread.
 func (a *API) lifecycle(ctx context.Context, tid, action string, change func(context.Context, *core.Tx, core.Thread) error) (*threadOutput, error) {
 	u, t, err := a.thread(ctx, tid)
 	if err != nil {
 		return nil, err
 	}
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error {
-		cur, err := core.LockThread(ctx, tx, t.ID)
+		cur, _, err := core.LockThreadTree(ctx, tx, t.ID)
 		if err != nil {
 			return err
 		}

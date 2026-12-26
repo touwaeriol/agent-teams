@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,8 +185,8 @@ func deliverRun(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead *
 }
 
 // reopenAfterMerge: a thread whose PR merged is reopened. The merged PR becomes history (the
-// thread has no PR, the merged thread branch is deleted on the host), the lead resumes its old
-// conversation with the user's next message, new work cuts the thread branch again from the
+// thread has no PR, the merged thread branch is forgotten), the lead resumes its old
+// conversation with the user's next message, new work starts again from the
 // base and open_pr opens a second pull request.
 func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, b *browser, tid string, lead *fakeAgent, events *sse) {
 	t.Helper()
@@ -197,7 +198,7 @@ func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, 
 	if len(got.Repos) != 1 || got.Repos[0].BranchCreated || got.Repos[0].PRNumber != nil {
 		t.Fatalf("reopened repos %+v", got.Repos)
 	}
-	eventually(t, "merged thread branch deleted", func() bool { _, ok := gh.ref("thread/1-login"); return !ok })
+	merged, _ := gh.ref("thread/1-login")
 
 	b.must(202, "POST", "/api/conversations/"+tid+"/messages", map[string]any{"content": "再加一个忘记密码链接"}, nil)
 	lead2, open := expectOpen(t, w, n, "lead-1")
@@ -212,8 +213,10 @@ func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, 
 		t.Fatalf("merge after reopening %+v", out)
 	}
 	lead2.expectSend("merged]")
-	if _, ok := gh.ref("thread/1-login"); !ok {
-		t.Fatal("thread branch not cut again")
+	if now, _ := gh.ref("thread/1-login"); !slices.ContainsFunc(gh.created(), func(sha string) bool { // on top of both, with main's tree
+		return gh.treeOf(sha) == "tree-sha-main" && gh.isAncestor(merged, sha) && gh.isAncestor(sha, now)
+	}) {
+		t.Fatalf("thread branch at %s does not start again from main", now)
 	}
 	res := lead2.call("open_pr", map[string]any{"title": "忘记密码", "body": "补充"})
 	if !res.Ok || !strings.Contains(string(*res.Structured), "pull/8") {

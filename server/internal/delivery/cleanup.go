@@ -2,8 +2,10 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	pathpkg "path"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -17,23 +19,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// ThreadEnded cleans up after done/archived/failed (§8.4): git.cleanup on every node the
-// thread used (worktrees with unpushed work are kept and reported) and the branches of the
-// members that worked there (core.ThreadWorkers: project members too; the members stay).
-func (e *Engine) ThreadEnded(ctx context.Context, threadID string) {
-	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil {
-		return
-	}
-	if localSession(ctx, e.core.Pool, t) {
-		return // 已解决 keeps a session's local folder (and what was checked out in it) until it is deleted
-	}
-	if err := e.queueCleanup(ctx, t); err != nil {
-		e.log.Warn("queue cleanup", "thread_id", threadID, "err", err)
-	}
-	e.deleteMemberBranches(ctx, t)
-}
-
 // localSession reports whether t is a session whose employee works in a local folder (Spec.Local).
 func localSession(ctx context.Context, q core.DB, t core.Thread) bool {
 	if !t.Solo() {
@@ -41,10 +26,6 @@ func localSession(ctx context.Context, q core.DB, t core.Thread) bool {
 	}
 	lead, err := core.Lead(ctx, q, t.ID)
 	return err == nil && lead.Spec.Local
-}
-
-func (e *Engine) queueCleanup(ctx context.Context, t core.Thread) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error { return e.queueCleanupTx(ctx, tx, t, true) })
 }
 
 // PurgeThread queues the removal of every checkout of a deleted thread, unpushed work
@@ -61,17 +42,14 @@ func (e *Engine) PurgeThread(ctx context.Context, tx *core.Tx, t core.Thread) er
 	if err := e.purgeThreadDirs(ctx, tx, t, emps); err != nil {
 		return err
 	}
-	runs, err := core.ListAgentRuns(ctx, tx, t.UserID, t.ID, core.RunFilter{}) // gone with the thread after the commit
+	branches, err := workBranches(ctx, tx, t) // the rows are gone with the thread after the commit
 	if err != nil {
 		return err
 	}
 	tx.AfterCommit(func(ctx context.Context) {
-		ctx = context.WithoutCancel(ctx)
-		e.deleteBranches(ctx, t, emps)
-		for _, r := range runs {
-			if r.Branch != "" {
-				e.DeleteBranch(ctx, t, r.Branch)
-			}
+		always := func() (bool, error) { return true, nil }
+		if err := e.deleteBranches(context.WithoutCancel(ctx), t, branches, always); err != nil {
+			e.log.Warn("delete the branches of a deleted thread", "thread_id", t.ID, "err", err)
 		}
 	})
 	return nil
@@ -155,72 +133,52 @@ func (e *Engine) cleanupNode(ctx context.Context, tx *core.Tx, t core.Thread, no
 	return err
 }
 
-// deleteMemberBranches deletes the branches of the members that worked in the thread in every
-// repository of the project.
-func (e *Engine) deleteMemberBranches(ctx context.Context, t core.Thread) {
-	_, repos, err := e.reposOf(ctx, t.ProjectID)
+// workBranches are the branches a thread's members and sub-agent runs (thread/<no>/agent/a<n>) worked on.
+func workBranches(ctx context.Context, q core.DB, t core.Thread) ([]string, error) {
+	emps, err := core.ThreadWorkers(ctx, q, t.ID)
 	if err != nil {
-		return
+		return nil, err
 	}
-	emps, err := core.ThreadWorkers(ctx, e.core.Pool, t.ID)
+	runs, err := core.ListAgentRuns(ctx, q, t.UserID, t.ID, core.RunFilter{})
 	if err != nil {
-		return
+		return nil, err
 	}
-	e.deleteBranchesIn(ctx, t, emps, repos)
-	e.deleteRunBranches(ctx, t, repos)
-}
-
-// deleteRunBranches deletes the one-off branches thread/<no>/agent/a<n> of the thread's runs.
-func (e *Engine) deleteRunBranches(ctx context.Context, t core.Thread, repos []ghops.Repo) {
-	runs, err := core.ListAgentRuns(ctx, e.core.Pool, t.UserID, t.ID, core.RunFilter{})
-	if err != nil {
-		e.log.Warn("list sub-agent runs", "thread_id", t.ID, "err", err)
-		return
+	var out []string
+	for _, m := range emps {
+		if b := orchestrator.MemberBranch(t.No, m.Name); m.Tier == "member" && !slices.Contains(out, b) {
+			out = append(out, b)
+		}
 	}
 	for _, r := range runs {
 		if r.Branch != "" {
-			e.deleteBranch(ctx, t, r.Branch, repos)
+			out = append(out, r.Branch)
 		}
 	}
+	return out, nil
 }
 
-// DeleteBranch deletes a branch in every repository of the thread's project (a merged run's
-// branch: merge_branch).
-func (e *Engine) DeleteBranch(ctx context.Context, t core.Thread, branch string) {
-	if _, repos, err := e.reposOf(ctx, t.ProjectID); err == nil {
-		e.deleteBranch(ctx, t, branch, repos)
-	}
-}
-
-func (e *Engine) deleteBranch(ctx context.Context, t core.Thread, branch string, repos []ghops.Repo) {
-	for _, repo := range repos {
-		if err := e.gh.DeleteRef(ctx, repo, branch); err != nil {
-			e.log.Warn("delete branch", "thread_id", t.ID, "repo", repo.Slug, "branch", branch, "err", err)
-		}
-	}
-}
-
-// deleteBranches deletes the members' branches of a thread whose rows may already be gone.
-func (e *Engine) deleteBranches(ctx context.Context, t core.Thread, emps []core.Employee) {
+// deleteBranches deletes branches in every repository of the thread's project, going on after a failure
+// (all are returned; a missing branch is none) for as long as next says so before each.
+func (e *Engine) deleteBranches(ctx context.Context, t core.Thread, branches []string, next func() (bool, error)) error {
 	_, repos, err := e.reposOf(ctx, t.ProjectID)
-	if err == nil {
-		e.deleteBranchesIn(ctx, t, emps, repos)
+	if errors.Is(err, ghops.ErrNoRepo) {
+		return nil
 	}
-}
-
-func (e *Engine) deleteBranchesIn(ctx context.Context, t core.Thread, emps []core.Employee, repos []ghops.Repo) {
+	if err != nil {
+		return err
+	}
+	var failed []error
 	for _, repo := range repos {
-		done := map[string]bool{}
-		for _, m := range emps {
-			if m.Tier != "member" || done[m.Name] {
-				continue
+		for _, branch := range branches {
+			if ok, err := next(); err != nil || !ok {
+				return errors.Join(append(failed, err)...)
 			}
-			done[m.Name] = true
-			if err := e.gh.DeleteRef(ctx, repo, orchestrator.MemberBranch(t.No, m.Name)); err != nil {
-				e.log.Warn("delete member branch", "thread_id", t.ID, "repo", repo.Slug, "member", m.Name, "err", err)
+			if err := e.gh.DeleteRef(ctx, repo, branch); err != nil {
+				failed = append(failed, fmt.Errorf("delete %s in %s: %w", branch, repo.Slug, err))
 			}
 		}
 	}
+	return errors.Join(failed...)
 }
 
 // cleaned records a cleanup result: the node is done, kept worktrees are reported.

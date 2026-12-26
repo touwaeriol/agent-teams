@@ -1,7 +1,8 @@
 // Milestones on screen: the project home and the coordinator's panel (MilestoneList), the projects' progress line.
 // Pure: milestones.test.ts.
 import { $t } from "@/i18n";
-import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
+import type { Milestone, MilestoneInput, MilestoneList, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
+import { isUnfinished } from "@/components/app/threadBatch";
 import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, threadPhase, type ListGroupId } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
@@ -13,7 +14,11 @@ const ENDED: readonly ThreadKind[] = ["done", "finished", "resolved"];
 export const isDone = (t: ThreadView): boolean => ENDED.includes(threadKind(t));
 export const liveThreads = (threads: ThreadView[]): ThreadView[] => threads.filter((t) => t.status !== "archived");
 
-export type TaskFilter = "all" | "doing" | "wait" | "review" | "done";
+export type TaskFilter = "all" | "doing" | "wait" | "review" | "done" | "archived";
+
+/** Where the page has room for TaskSelectionBar while tasks are picked (ids of empty elements). */
+export const SELECTION_TOP = "task-selection-top";
+export const SELECTION_BOTTOM = "task-selection-bottom";
 /** What each filter keeps, by the group the lists show a task in (what waits is split: a decision or the acceptance). */
 export const TASK_FILTERS: readonly { id: TaskFilter; label: string; keeps: (group: ListGroupId, kind: ThreadKind) => boolean }[] = [
   { id: "all", label: $t("全部"), keeps: () => true },
@@ -21,6 +26,7 @@ export const TASK_FILTERS: readonly { id: TaskFilter; label: string; keeps: (gro
   { id: "wait", label: $t("等你决定"), keeps: (group, kind) => group === "waiting" && kind !== "review" },
   { id: "review", label: ACCEPTANCE_LABEL, keeps: (group, kind) => group === "waiting" && kind === "review" },
   { id: "done", label: $t("已完成"), keeps: (group) => group === "done" },
+  { id: "archived", label: $t("已归档"), keeps: (group) => group === "archived" },
 ];
 
 export function filterTasks(threads: ThreadView[], filter: TaskFilter): ThreadView[] {
@@ -80,18 +86,45 @@ export interface MilestoneGroup {
   /** null: the tasks that belong to none. */
   milestone: Milestone | null;
   threads: ThreadView[];
+  /** How many it has that are not archived: more than `threads` when the page left older ones out. */
+  total: number;
 }
 
-/** The milestones in order with their threads, then the threads without one (left out when there are none). */
-export function groupByMilestone(items: Milestone[], threads: ThreadView[]): MilestoneGroup[] {
+const inDoneGroup = (t: ThreadView) => threadPhase(t).group === "done";
+
+/**
+ * How many tasks are finished, and how many there are, archived ones left out. The page has only the latest ended ones, so
+ * the server's count of those is used (an older server gives none: then what the page has). It leaves out a session's task
+ * that is done between its turns but has not ended; the page has all of these.
+ */
+export function taskTotals(list: Partial<Pick<MilestoneList, "done">> | undefined, threads: ThreadView[]): { all: number; done: number } {
+  const listed = threads.filter(inDoneGroup);
+  const ended = listed.filter((t) => !isUnfinished(t)).length;
+  const done = listed.length - ended + Math.max(list?.done ?? 0, ended);
+  return { all: threads.length - listed.length + done, done };
+}
+
+/** The milestones in order with their threads, then the threads without one (left out when there are none). `all`: how many the project has; not given, `threads` are all of them. */
+export function groupByMilestone(items: Milestone[], threads: ThreadView[], all?: number): MilestoneGroup[] {
   const known = new Set(items.map((m) => m.id));
-  const groups: MilestoneGroup[] = items.map((milestone) => ({ milestone, threads: threads.filter((t) => t.milestone_id === milestone.id) }));
+  const groups: MilestoneGroup[] = items.map((milestone) => {
+    const mine = threads.filter((t) => t.milestone_id === milestone.id);
+    return { milestone, threads: mine, total: all === undefined ? mine.length : Math.max(mine.length, milestone.tasks_total - (milestone.tasks_archived ?? 0)) };
+  });
   const loose = threads.filter((t) => !t.milestone_id || !known.has(t.milestone_id));
-  return loose.length ? [...groups, { milestone: null, threads: loose }] : groups;
+  const total = Math.max(loose.length, (all ?? 0) - groups.reduce((n, g) => n + g.total, 0));
+  return total ? [...groups, { milestone: null, threads: loose, total }] : groups;
 }
 
-/** Done / total tasks of a group: the server's count (it knows the ones that ended long ago), or the listed ones. */
-export function groupCount({ milestone, threads }: MilestoneGroup): string {
+/** Finished tasks that are still in the list: what 归档已完成的 N 个 archives (null: some are not loaded, their number is not known). */
+export function doneToArchive({ milestone, threads, total }: MilestoneGroup): number | null {
+  if (milestone) return milestone.tasks_done - (milestone.tasks_archived ?? 0);
+  return total > threads.length ? null : threads.filter((t) => t.status === "done").length;
+}
+
+/** Done / total tasks of a group: the server's count for a milestone, the listed ones for the others (their number alone while some are not loaded). */
+export function groupCount({ milestone, threads, total: listed }: MilestoneGroup): string {
+  if (!milestone && listed > threads.length) return $t("{n} 个任务", { n: listed });
   const total = milestone?.tasks_total ?? threads.length;
   const done = milestone?.tasks_done ?? threads.filter(isDone).length;
   return total ? $t("{done}/{total} 个任务", { done, total }) : $t("还没拆任务");

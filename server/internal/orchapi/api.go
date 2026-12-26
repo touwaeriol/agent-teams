@@ -148,6 +148,7 @@ var errorMap = []struct {
 	{orchestrator.ErrBadState, 409, "bad_state"},
 	{orchestrator.ErrPRAwaiting, 409, "pr_awaiting"},
 	{orchestrator.ErrMerging, 409, "merge_in_progress"},
+	{orchestrator.ErrUnchanged, 409, "unchanged"},
 	{orchestrator.ErrForwardEmpty, 422, "validation"},
 	{orchestrator.ErrForwardNotUser, 422, "validation"},
 	{orchestrator.ErrForwardTooMany, 422, "validation"},

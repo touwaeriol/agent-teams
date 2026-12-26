@@ -423,7 +423,7 @@ func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, t
 			return err
 		}
 		if err := e.gh.MergePR(ctx, repo, *tr.PRNumber, method, pr.Head.SHA); err != nil && !e.mergedMeanwhile(ctx, repo, tr) {
-			return fmt.Errorf("%s#%d：%w", tr.Repo, *tr.PRNumber, err)
+			return fmt.Errorf("%s#%d：%w%s", tr.Repo, *tr.PRNumber, err, rebaseHint(method, err))
 		}
 	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
@@ -432,6 +432,15 @@ func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, t
 		}
 		return tx.EmitThread(ctx, t.ID) // repos[].pr_state changes before the whole thread is done
 	})
+}
+
+// rebaseHint: GitHub cannot rebase some pull requests it could merge, such as one from a thread branch that
+// was started again on top of merged work (orchestrator.renewBranch).
+func rebaseHint(method string, err error) string {
+	if s := ghops.Status(err); method != "rebase" || (s != 405 && s != 409) {
+		return ""
+	}
+	return "。项目的合并方式是 rebase，可以把合并方式改成 squash 或 merge 再试"
 }
 
 // mergedMeanwhile reports a pull request someone else merged while the platform tried to
@@ -656,6 +665,10 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 
 func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed []core.CheckView) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
+		t, err := core.LockThread(ctx, tx, t.ID)
+		if err != nil || t.Status != "review" { // archived or rejected while the checks were read
+			return ignoreMissing(err)
+		}
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(v, failed, true),
 			"done_pending_at": nil}); err != nil {
 			return err
@@ -720,6 +733,9 @@ func (e *Engine) pullRequestEvent(ctx context.Context, payload json.RawMessage) 
 	}
 	state := map[bool]string{true: "merged", false: "closed"}[ev.PullRequest.Merged]
 	err = e.core.InTx(ctx, func(tx *core.Tx) error {
+		if _, err := core.LockThread(ctx, tx, tr.ThreadID); err != nil { // before its PR row: closed changes both
+			return ignoreMissing(err)
+		}
 		if err := core.SetThreadRepoPRState(ctx, tx, tr.ThreadID, tr.Repo, state); err != nil {
 			return err
 		}

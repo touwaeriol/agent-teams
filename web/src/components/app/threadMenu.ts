@@ -1,5 +1,6 @@
 import { $t } from "@/i18n";
 import type { ThreadView } from "@/api/views";
+import { awaitsAcceptance, threadPhase } from "@/lib/phase";
 import { apiOrigin } from "@/lib/runtimeOrigin";
 
 /** Views of a thread that open over the chat from the ⋯ menu. */
@@ -36,6 +37,12 @@ export function menuItems(t: Pick<ThreadView, "status"> & Partial<Pick<ThreadVie
     remind: t.status !== "archived",
     clearReminder: Boolean(t.remind_at || t.reminded_at),
   };
+}
+
+/** What a task's row in a list adds at the top of its menu: where to go for what waits on the user, and accepting it there. */
+export function rowMenuItems(t: ThreadView): { decide: boolean; review: boolean } {
+  const review = awaitsAcceptance(t) && t.pr_state !== "accepting";
+  return { decide: !review && threadPhase(t).group === "waiting", review };
 }
 
 /** The thread's link to share (the panel route; narrow screens get the thread page there). */

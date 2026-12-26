@@ -1,14 +1,18 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -44,10 +48,80 @@ func LockThreads(ctx context.Context, tx *Tx, where string, args ...any) error {
 	return tx.Gorm(ctx).Table("at_threads").Clauses(ForNoKeyUpdate).Where(where, args...).Order("id").Pluck("id", &ids).Error
 }
 
-// LockThreadForDelete is LockThread that also waits for uncommitted new rows of the thread, as the
-// delete itself will: waiting only then, with the project locked, would deadlock with their writer.
+// errTreeGrew: a subthread was opened while LockThreadTree waited for its locks.
+var errTreeGrew = errors.New("a subthread was opened meanwhile")
+
+// LockThreadTree locks a thread together with its subthreads (one level, open_subthread), by id, then
+// their pull request rows (at_thread_repos: before the project, which the first event locks), for a change
+// that may reach them; the caller holds no thread or project lock yet. open_subthread locks the parent, so
+// none is added once this returns.
+func LockThreadTree(ctx context.Context, tx *Tx, id string) (Thread, []Thread, error) {
+	return lockThreadTree(ctx, tx, id, ForNoKeyUpdate)
+}
+
+// lockThreadTree takes the thread itself with strength own, its subthreads as for an update.
+func lockThreadTree(ctx context.Context, tx *Tx, id string, own clause.Locking) (Thread, []Thread, error) {
+	const tree = "id = ? OR parent_id = ?"
+	for {
+		var all []Thread
+		err := tx.Savepoint(ctx, func(sub *Tx) error {
+			var err error
+			if all, err = lockEach(ctx, sub, id, own, threads(ctx, sub).Where(tree, id, id)); err != nil {
+				return err
+			}
+			n, err := count(threads(ctx, sub).Where(tree, id, id))
+			if err == nil && n > len(all) {
+				return errTreeGrew // the rollback gives the locks back: taking one more now would be out of order
+			}
+			if err != nil {
+				return err
+			}
+			return lockThreadRepos(ctx, sub, all)
+		})
+		if errors.Is(err, errTreeGrew) {
+			continue
+		}
+		i := slices.IndexFunc(all, func(t Thread) bool { return t.ID == id })
+		if err != nil || i < 0 {
+			return Thread{}, nil, cmp.Or(err, ErrNotFound)
+		}
+		t := all[i]
+		return t, slices.Delete(all, i, i+1), nil
+	}
+}
+
+// lockEach locks and loads the threads which selects one by one in id order: id with own, the others with
+// ForNoKeyUpdate. One deleted meanwhile is left out.
+func lockEach(ctx context.Context, tx *Tx, id string, own clause.Locking, which *gorm.DB) ([]Thread, error) {
+	var ids []string
+	if err := which.Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	var all []Thread
+	for _, next := range ids {
+		strength := ForNoKeyUpdate
+		if next == id {
+			strength = own
+		}
+		t, err := take[Thread](threads(ctx, tx).Clauses(strength).Where("id = ?", next))
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, t)
+	}
+	return all, nil
+}
+
+// LockThreadForDelete is LockThreadTree (deleting a thread frees its subthreads) that also waits for
+// uncommitted new rows of the thread, as the delete itself will: waiting only then, with the project
+// locked, would deadlock with their writer. The subthreads only lose their parent_id, which is no key: new
+// rows of theirs, whose writer may hold the project, do not wait for the delete.
 func LockThreadForDelete(ctx context.Context, tx *Tx, id string) (Thread, error) {
-	return take[Thread](threads(ctx, tx).Clauses(ForUpdate).Where("id = ?", id))
+	t, _, err := lockThreadTree(ctx, tx, id, ForUpdate)
+	return t, err
 }
 
 // Threads lists a project's threads, pinned ones first (newest pin first), then newest

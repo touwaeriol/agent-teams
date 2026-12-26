@@ -5547,12 +5547,18 @@
             ],
             "type": "string"
           },
+          "tasks_archived": {
+            "description": "The ones archived after they were done, counted in tasks_total and tasks_done",
+            "format": "int64",
+            "type": "integer"
+          },
           "tasks_done": {
+            "description": "The done ones, archived since or not",
             "format": "int64",
             "type": "integer"
           },
           "tasks_total": {
-            "description": "Threads in it, archived ones left out",
+            "description": "Threads in it; of the archived ones those that were done",
             "format": "int64",
             "type": "integer"
           },
@@ -5573,6 +5579,7 @@
           "done_at",
           "tasks_total",
           "tasks_done",
+          "tasks_archived",
           "created_at",
           "updated_at"
         ],
@@ -5605,6 +5612,16 @@
       "MilestoneList": {
         "additionalProperties": false,
         "properties": {
+          "archived": {
+            "description": "The project's archived threads, in a milestone or not",
+            "format": "int64",
+            "type": "integer"
+          },
+          "done": {
+            "description": "The project's threads in phase group done, in a milestone or not",
+            "format": "int64",
+            "type": "integer"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/Milestone"
@@ -5631,7 +5648,9 @@
         "required": [
           "state",
           "rev",
-          "items"
+          "items",
+          "archived",
+          "done"
         ],
         "type": "object"
       },
@@ -10864,6 +10883,34 @@
         ],
         "type": "object"
       },
+      "SkippedThread": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code of the single action; unchanged = it was as asked already; not_found; internal",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "no": {
+            "description": "0 when it is not a thread of the project",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why, in Chinese (also its translation key)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "no",
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SshAuditPage": {
         "additionalProperties": false,
         "properties": {
@@ -11214,6 +11261,59 @@
         },
         "required": [
           "key"
+        ],
+        "type": "object"
+      },
+      "ThreadBatchInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "complete",
+              "archive",
+              "unarchive",
+              "reopen",
+              "pin",
+              "unpin"
+            ],
+            "type": "string"
+          },
+          "ids": {
+            "description": "Thread ids; repeated ones count once",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "ids"
+        ],
+        "type": "object"
+      },
+      "ThreadBatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "description": "The threads that changed, subthreads archived with their parent included: undoing takes the same ids",
+            "items": {
+              "$ref": "#/components/schemas/ThreadRef"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedThread"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "done",
+          "skipped"
         ],
         "type": "object"
       },
@@ -11746,6 +11846,23 @@
           "group",
           "label",
           "note"
+        ],
+        "type": "object"
+      },
+      "ThreadRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "no": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "no"
         ],
         "type": "object"
       },
@@ -20756,12 +20873,12 @@
             }
           },
           {
-            "description": "Only the threads of this milestone",
+            "description": "Only the threads of this milestone; none = those that belong to no milestone",
             "explode": false,
             "in": "query",
             "name": "milestone_id",
             "schema": {
-              "description": "Only the threads of this milestone",
+              "description": "Only the threads of this milestone; none = those that belong to no milestone",
               "maxLength": 64,
               "type": "string"
             }
@@ -20853,6 +20970,58 @@
           }
         },
         "summary": "Open a thread directly (skipping the coordinator)",
+        "tags": [
+          "threads"
+        ]
+      }
+    },
+    "/api/projects/{pid}/threads/batch": {
+      "post": {
+        "operationId": "batch-threads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadBatchInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadBatchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Do one action to several threads, each on its own: one refused does not stop the others; the coordinator is told once",
         "tags": [
           "threads"
         ]

@@ -20,16 +20,17 @@ import (
 var (
 	// doneSites may pass the literal "done" to a thread status setter.
 	doneSites = []string{
-		"delivery.endThread",      // the lead's finish and the user's accepted merge (requestEnd, LeadTurnEnded)
-		"orchestrator.completeAs", // the user's complete, close_thread, close_subthread
+		"delivery.endThread",         // the lead's finish and the user's accepted merge (requestEnd, LeadTurnEnded)
+		"orchestrator.completeAs",    // the user's complete, close_thread, close_subthread
+		"orchestrator.batchComplete", // the user's complete of several threads
 	}
 	// passThroughSites pass a status they did not write as a literal (never "done" of their own).
 	passThroughSites = []string{
-		"orchestrator.setStatus", "orchestrator.setStatusLine", "orchestrator.SetStatus", // the setters themselves
-		"orchestrator.Reopen",     // running or queued
-		"orchestrator.Unarchive",  // back to the status the user archived it from
-		"approvals.refreshThread", // running ↔ waiting
-		"toolsvc.refreshThread",   // running ↔ waiting
+		"orchestrator.setStatus", "orchestrator.setStatusLine", "orchestrator.changeStatus", "orchestrator.SetStatus", // the setters themselves
+		"orchestrator.reopenThread", // running or queued
+		"orchestrator.Unarchive",    // back to the status the user archived it from
+		"approvals.refreshThread",   // running ↔ waiting
+		"toolsvc.refreshThread",     // running ↔ waiting
 	}
 	// endThreadCallers are the only callers of endThread: settling an explicit end request.
 	endThreadCallers = []string{"delivery.settleEnd"}
@@ -40,7 +41,7 @@ var (
 )
 
 // threadStatusSetter reports whether a call sets a thread's status: core.SetThreadStatus, the
-// orchestrator's setStatus / setStatusLine / SetStatus (inside the package, or through an orch field).
+// orchestrator's setStatus / setStatusLine / changeStatus / SetStatus (inside the package, or through an orch field).
 func threadStatusSetter(pkg string, call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -49,7 +50,7 @@ func threadStatusSetter(pkg string, call *ast.CallExpr) bool {
 	switch x := sel.X.(type) {
 	case *ast.Ident:
 		return (x.Name == "core" && sel.Sel.Name == "SetThreadStatus") ||
-			(pkg == "orchestrator" && x.Name == "o" && slices.Contains([]string{"setStatus", "setStatusLine", "SetStatus"}, sel.Sel.Name))
+			(pkg == "orchestrator" && x.Name == "o" && slices.Contains([]string{"setStatus", "setStatusLine", "changeStatus", "SetStatus"}, sel.Sel.Name))
 	case *ast.SelectorExpr:
 		return x.Sel.Name == "orch" && sel.Sel.Name == "SetStatus"
 	}

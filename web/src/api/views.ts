@@ -628,6 +628,8 @@ export type WaitingList = S["WaitingList"];
 export type Milestone = S["Milestone"];
 /** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */
 export type MilestoneList = Omit<S["MilestoneList"], "items"> & { items: Milestone[] };
+export type ThreadBatchResult = S["ThreadBatchResult"];
+export type BatchAction = S["ThreadBatchInputBody"]["action"];
 export type MilestonesBrief = S["MilestonesBrief"];
 export type MilestoneInput = S["MilestoneItem"];
 export type ProjectHome = {

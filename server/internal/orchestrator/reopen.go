@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 )
 
 // ReopenByCoordinator is Reopen's cause when the coordinator messages a finished thread.
@@ -27,55 +26,59 @@ const ReopenBySchedule = "schedule"
 // the old summary moves into a note in the thread chat and is cleared and finished_at is cleared.
 // Pull requests that are merged or closed are
 // history: their rows lose the PR so open_pr opens a new one and finish works again. A
-// repository whose PR merged also forgets its thread branch, and that branch is deleted on the
-// host after the commit (its work is in the base): new work cuts the thread branch again from
-// the updated base. A closed (unmerged) PR keeps its branch and its commits.
+// repository whose PR merged also forgets its thread branch (its work is in the base): new work starts
+// again from the updated base (EnsureThreadBranch). Commits pushed to it after the merge are kept, and the
+// lead is told (keepBranch). A closed (unmerged) PR keeps its branch and its commits.
 // The coordinator is told "[Thread #n · 标题 · running] 用户重新打开了任务 #n。", unless it
 // reopened the thread itself (ReopenByCoordinator).
 func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, cause string) error {
-	switch t.Status {
-	case "archived":
-		return ErrArchived
-	case "done", "failed":
-	default:
-		return nil // still going: nothing to reopen
+	next, err := o.reopenThread(ctx, tx, t, cause)
+	if err != nil || next == "" || cause == ReopenByCoordinator || cause == ReopenBySchedule || cause == ReopenByParent {
+		// The coordinator reopened it itself (message_thread), or the coordinator's or user's own
+		// scheduled task did: telling the coordinator again costs it a turn.
+		return err
+	}
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, reopenedLine(t)) }); err != nil {
+		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
+	}
+	return nil
+}
+
+// reopenedLine is the line the coordinator is told about a thread the user reopened.
+func reopenedLine(t core.Thread) string {
+	return fmt.Sprintf("用户重新打开了任务 #%d。", t.No)
+}
+
+// reopenThread is Reopen without telling the coordinator; it returns the new status ("": the thread is still
+// going, nothing to reopen).
+func (o *Orchestrator) reopenThread(ctx context.Context, tx *core.Tx, t core.Thread, cause string) (string, error) {
+	if t.Status == "archived" {
+		return "", ErrArchived
+	}
+	if !core.ThreadEnded(t.Status) {
+		return "", nil
 	}
 	merged, err := o.forgetFinishedPRs(ctx, tx, t)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := o.reopenNote(ctx, tx, t, cause); err != nil {
-		return err
+		return "", err
 	}
 	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"summary": "", "finished_at": nil, "done_pending_at": nil, "finish_nudged_at": nil, "finish_escalated_at": nil,
 		"stall_nudged_at": nil, "stalled_at": nil}); err != nil {
-		return err
+		return "", err
 	}
 	next := "running"
 	if free, err := o.threadSlotFree(ctx, tx, t.UserID); err != nil {
-		return err
+		return "", err
 	} else if !free {
 		next = "queued"
 	}
 	if err := o.setStatus(ctx, tx, t, next, ""); err != nil {
-		return err
+		return "", err
 	}
-	if cause == ReopenByCoordinator || cause == ReopenBySchedule || cause == ReopenByParent {
-		// The coordinator reopened it itself (message_thread), or the coordinator's or user's own
-		// scheduled task did: telling the coordinator again costs it a turn.
-		if len(merged) > 0 {
-			tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
-		}
-		return nil
-	}
-	line := fmt.Sprintf("用户重新打开了任务 #%d。", t.No)
-	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, line) }); err != nil {
-		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
-	}
-	if len(merged) > 0 {
-		tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
-	}
-	return nil
+	return next, o.queueMergedBranches(ctx, tx, t.ID, merged)
 }
 
 // forgetFinishedPRs clears the merged and closed pull requests of a thread (rows and the
@@ -143,27 +146,4 @@ func (o *Orchestrator) reopenNote(ctx context.Context, tx *core.Tx, t core.Threa
 		return err
 	}
 	return tx.EmitMessage(ctx, t.ProjectID, &t.ID, m)
-}
-
-// DeleteThreadBranches removes a thread's merged (or absorbed) branches on the host, so the next
-// delivery creates them again from the updated base. Failures are logged: a branch left behind
-// would be reused by EnsureThreadBranch, so the warning names it.
-func (o *Orchestrator) DeleteThreadBranches(ctx context.Context, t core.Thread, slugs []string) {
-	if o.gh == nil {
-		return
-	}
-	p, err := o.Project(ctx, t.ProjectID)
-	if err != nil {
-		return
-	}
-	repos := o.Repos(ctx, p)
-	for _, slug := range slugs {
-		r, ok := ghops.Find(repos, slug)
-		if !ok {
-			continue
-		}
-		if err := o.gh.DeleteRef(ctx, r, t.Branch); err != nil {
-			o.log.Warn("delete merged thread branch", "thread_id", t.ID, "repo", slug, "branch", t.Branch, "err", err)
-		}
-	}
 }

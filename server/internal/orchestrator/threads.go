@@ -393,32 +393,12 @@ func (o *Orchestrator) setStatus(ctx context.Context, tx *core.Tx, t core.Thread
 
 // setStatusLine is setStatus with the line the coordinator is told ("" = the lead's latest message).
 func (o *Orchestrator) setStatusLine(ctx context.Context, tx *core.Tx, t core.Thread, next, reason, line string) error {
-	if t.Status == next {
-		return nil
-	}
-	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+	report, err := o.changeStatus(ctx, tx, t, next, reason)
+	if err != nil || !report {
 		return err
-	}
-	if _, err := core.SetThreadStatus(ctx, tx, t.ID, next, reason); err != nil {
-		return err
-	}
-	if err := tx.EmitThread(ctx, t.ID); err != nil {
-		return err
-	}
-	if t.Status == "archived" {
-		// Unarchive only puts the thread back in the list: no session starts, no cleanup
-		// runs again and the coordinator is not told about a status it already heard of.
-		return nil
-	}
-	if err := o.afterStatus(ctx, tx, t, next); err != nil {
-		return err
-	}
-	if t.Solo() || !o.shouldNotify(ctx, tx, t, next) {
-		// A session has no coordinator to report to: the user watches it directly.
-		return nil
 	}
 	// Reporting upward must never block the status change itself (e.g. no node for the coordinator).
-	err := tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, line) })
+	err = tx.Savepoint(ctx, func(sub *core.Tx) error { return o.notifyCoordinator(ctx, sub, t, next, line) })
 	switch {
 	case err == nil:
 	case store.IsRetryable(err):
@@ -434,20 +414,51 @@ func (o *Orchestrator) setStatusLine(ctx context.Context, tx *core.Tx, t core.Th
 	return nil
 }
 
-// notifyAfterCommit is notifyCoordinator in a transaction of its own, run again (up to 3 tries)
-// while it is a deadlock victim or a serialization failure. It does not end with the caller's
-// context (an HTTP request or a node message that is already done).
+// changeStatus is setStatus without the report; it says whether one is due.
+func (o *Orchestrator) changeStatus(ctx context.Context, tx *core.Tx, t core.Thread, next, reason string) (bool, error) {
+	if t.Status == next {
+		return false, nil
+	}
+	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+		return false, err
+	}
+	if _, err := core.SetThreadStatus(ctx, tx, t.ID, next, reason); err != nil {
+		return false, err
+	}
+	if err := tx.EmitThread(ctx, t.ID); err != nil {
+		return false, err
+	}
+	if t.Status == "archived" {
+		// Unarchive only puts the thread back in the list: no session starts, no cleanup
+		// runs again and the coordinator is not told about a status it already heard of.
+		return false, nil
+	}
+	if err := o.afterStatus(ctx, tx, t, next); err != nil {
+		return false, err
+	}
+	// A session has no coordinator to report to: the user watches it directly.
+	return !t.Solo() && o.shouldNotify(ctx, tx, t, next), nil
+}
+
+// notifyAfterCommit is notifyCoordinator in a transaction of its own. It does not end with the
+// caller's context (an HTTP request or a node message that is already done).
 func (o *Orchestrator) notifyAfterCommit(ctx context.Context, t core.Thread, next, line string) {
 	ctx = context.WithoutCancel(ctx)
+	if err := o.inTxRetry(ctx, func(tx *core.Tx) error { return o.notifyCoordinator(ctx, tx, t, next, line) }); err != nil {
+		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
+	}
+}
+
+// inTxRetry runs fn in a transaction, again (up to 3 tries) while it is a deadlock victim or a
+// serialization failure.
+func (o *Orchestrator) inTxRetry(ctx context.Context, fn func(tx *core.Tx) error) error {
 	var err error
 	for range 3 {
-		if err = o.core.InTx(ctx, func(tx *core.Tx) error { return o.notifyCoordinator(ctx, tx, t, next, line) }); !store.IsRetryable(err) {
+		if err = o.core.InTx(ctx, fn); !store.IsRetryable(err) {
 			break
 		}
 	}
-	if err != nil {
-		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
-	}
+	return err
 }
 
 // SetStatus exposes setStatus to the other engines.
@@ -479,7 +490,7 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 		if err := core.EndLeadSchedules(ctx, tx, t.ID); err != nil {
 			return err
 		}
-		tx.AfterCommit(func(ctx context.Context) { o.ThreadEnded(ctx, t.ID) })
+		return o.ThreadEnded(ctx, tx, t.ID)
 	case "running":
 		if o.ResumeRuns != nil {
 			if err := o.ResumeRuns(ctx, tx, t); err != nil {
@@ -544,23 +555,16 @@ func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 		Scan(&rows).Error
 	o.logErr("list ended threads with leaked work", err)
 	for _, r := range rows {
-		// A deadlock victim (e.g. against a merge queue step on the same entries) is run again.
-		var err error
-		for range 3 {
-			err = o.core.InTx(ctx, func(tx *core.Tx) error {
-				if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
-					return err
-				}
-				if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
-					return err
-				}
-				return core.EndLeadSchedules(ctx, tx, r.ID)
-			})
-			if !store.IsRetryable(err) {
-				break
+		// It may be a deadlock victim (e.g. against a merge queue step on the same entries).
+		o.logErr("clean ended thread", o.inTxRetry(ctx, func(tx *core.Tx) error {
+			if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
+				return err
 			}
-		}
-		o.logErr("clean ended thread", err)
+			if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
+				return err
+			}
+			return core.EndLeadSchedules(ctx, tx, r.ID)
+		}))
 	}
 	if len(rows) > 0 {
 		o.log.Info("cleaned leaked work in ended threads", "threads", len(rows))
@@ -683,17 +687,24 @@ func (o *Orchestrator) notifyCoordinator(ctx context.Context, tx *core.Tx, t cor
 	return err
 }
 
+// reportsTo is the parent whose lead hears about a subthread; nil for a top-level thread or a parent that
+// has ended: the coordinator does.
+func reportsTo(ctx context.Context, q core.DB, t core.Thread) (*core.Thread, error) {
+	if t.ParentID == nil {
+		return nil, nil
+	}
+	parent, err := core.ThreadByID(ctx, q, *t.ParentID)
+	if errors.Is(err, core.ErrNotFound) || err == nil && core.ThreadEnded(parent.Status) {
+		return nil, nil
+	}
+	return &parent, err
+}
+
 // notifyParent posts "[Subthread #13 · title · done] <line>" to the parent thread's lead (in the
 // parent's conversation too); sent=false for a top-level thread or a parent that has ended.
 func (o *Orchestrator) notifyParent(ctx context.Context, tx *core.Tx, t core.Thread, next, line string) (bool, error) {
-	if t.ParentID == nil {
-		return false, nil
-	}
-	parent, err := core.ThreadByID(ctx, tx, *t.ParentID)
-	if errors.Is(err, core.ErrNotFound) || (err == nil && core.ThreadEnded(parent.Status)) {
-		return false, nil
-	}
-	if err != nil {
+	parent, err := reportsTo(ctx, tx, t)
+	if err != nil || parent == nil {
 		return false, err
 	}
 	lead, err := core.Lead(ctx, tx, parent.ID)

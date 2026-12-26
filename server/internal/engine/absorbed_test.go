@@ -66,7 +66,8 @@ func (c *absorbedCase) status(t *testing.T) string {
 
 // TestFinishWithChangesAlreadyInBase: the members merged their own PRs into the base, so every
 // file the thread branch changed already has the same content there: finish needs no PR, the
-// thread branch is forgotten and deleted, and the thread ends when the lead's turn does.
+// thread branch is forgotten, and the thread ends when the lead's turn does. The branch stays on GitHub and
+// new work after a reopen starts from the base.
 func TestFinishWithChangesAlreadyInBase(t *testing.T) {
 	c := newAbsorbedCase(t)
 	c.changed("src/a.go", "blob-a2", "blob-a2")
@@ -80,9 +81,11 @@ func TestFinishWithChangesAlreadyInBase(t *testing.T) {
 	if err != nil || tr.BranchCreated {
 		t.Fatalf("thread branch still recorded: %+v %v", tr, err)
 	}
-	eventually(t, "thread branch deleted", func() bool { _, ok := c.gh.refIn("o/r", c.thread.Branch); return !ok })
 	finalReply(c.lead, "最终汇报")
 	eventually(t, "thread done", func() bool { return c.status(t) == "done" })
+	if sha, _ := c.gh.ref(c.thread.Branch); sha != "sha-thread" {
+		t.Fatalf("the thread branch is at %q", sha)
+	}
 }
 
 // TestFinishWithChangesNotInBase: one file differs in the base, so the lead is still told to open

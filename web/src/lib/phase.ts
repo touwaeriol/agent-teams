@@ -122,6 +122,10 @@ const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
 /** What acceptance depends on. */
 export type ReviewInput = Pick<ThreadView, "status"> & Partial<Pick<ThreadView, "phase" | "delivery" | "merge_policy" | "merge_error">>;
 
+/** Its PR waits for the user, for checks or for the merge: the server refuses 解决, and 归档 would leave the PR behind. */
+export const prWaits = (t: { status: ThreadView["status"]; pr_state?: string | null }): boolean =>
+  t.pr_state === "accepting" || (t.status === "review" && t.pr_state !== "merged" && t.pr_state !== "closed");
+
 /** How the thread's work is delivered; a server from before `phase` and `delivery` says it in merge_policy. */
 const deliveryMode = (t: Partial<Pick<ThreadView, "phase" | "delivery" | "merge_policy">>): ThreadDelivery["value"] | undefined =>
   t.delivery?.value ?? (t.phase ? undefined : t.merge_policy);
