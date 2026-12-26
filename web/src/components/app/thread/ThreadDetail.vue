@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One task (任务详情), progress first: the header, then TaskOverview (status, goal, blocker, delivery, milestone,
+// One task (任务详情), progress first: the header, then TaskOverview (status, goal, blocker, milestone,
 // waiting cards, steps, deliverables & PRs, execution runs) with "和组长直接说" folded at the bottom. Once expanded
 // (remembered in localStorage, or auto-opened by ?msg= / answered ?card=), the full lead chat and composer take the
 // body with a compact TaskBrief docked on top. 子代理 / 交付物 / 成员 open in a dialog over either view.

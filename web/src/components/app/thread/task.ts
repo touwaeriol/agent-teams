@@ -1,8 +1,7 @@
-// Pure presentation rules for a task's detail page (TaskOverview, TaskFacts, TaskDelivery, TaskBrief):
-// status & blocker/progress/result from server ThreadView.phase, one-line goal, delivery rule & source, and milestone lookup.
-import type { Milestone, MilestoneList, ThreadDelivery, ThreadView } from "@/api/views";
+// Pure presentation rules for a task's detail page (TaskOverview, TaskFacts, TaskGoal, TaskBrief):
+// status & blocker/progress/result from server ThreadView.phase, one-line goal, and milestone lookup.
+import type { Milestone, MilestoneList, ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
-import { deliveryLabel, flowDeliveries } from "@/lib/delivery";
 import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
 import { leadOf } from "@/lib/present";
@@ -17,14 +16,6 @@ export const TONE_PILL: Record<TaskTone, string> = {
   bad: "bg-bad/10 text-bad",
   quiet: "bg-raised text-muted-foreground",
 };
-
-export type DeliveryMode = ThreadDelivery["value"];
-export const DELIVERY_MODES: DeliveryMode[] = ["manual", "auto", "pr", "report"];
-export const DELIVERY_OPTIONS = Object.fromEntries(
-  flowDeliveries()
-    .filter((c): c is { value: DeliveryMode; label: string; hint: string } => c.value !== "follow")
-    .map((c) => [c.value, { label: c.label, hint: c.hint }]),
-) as Record<DeliveryMode, { label: string; hint: string }>;
 
 export type TaskAction = { id: "reopen" | "unarchive" | "resume" | "chat" | "nodes"; label: string };
 export interface TaskState {
@@ -137,30 +128,6 @@ export const goalOf = (t: Pick<ThreadView, "goal" | "title">): string => t.goal?
 
 export const milestoneOf = (t: Pick<ThreadView, "milestone_id">, list?: MilestoneList | null): Milestone | undefined =>
   t.milestone_id ? list?.items?.find((m) => m.id === t.milestone_id) : undefined;
-
-export interface TaskDeliveryInfo {
-  mode: DeliveryMode;
-  label: string;
-  from: string;
-  own: boolean;
-  hasFlowRule: boolean;
-}
-
-/** Effective delivery mode and where it comes from: server `ThreadView.delivery` (thread override > flow > project default); null from an older server. */
-export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows">): TaskDeliveryInfo | null {
-  if (!t.delivery) return null;
-  const { value: mode, source } = t.delivery;
-  const label = deliveryLabel(mode);
-  const activeFlows = (t.flows ?? []).filter((f) => f.delivery && f.delivery !== "follow");
-  const flowNames = (activeFlows.length ? activeFlows : (t.flows ?? [])).map((f) => f.name).filter(Boolean);
-  const hasFlowRule = activeFlows.length > 0;
-  if (source === "thread") return { mode, label, from: $t("只改了这个任务"), own: true, hasFlowRule };
-  if (source === "flow") {
-    const from = flowNames.length ? $t("按“{flow}”流程", { flow: flowNames.join("、") }) : $t("按流程");
-    return { mode, label, from, own: false, hasFlowRule };
-  }
-  return { mode, label, from: $t("按项目默认"), own: false, hasFlowRule };
-}
 
 export interface TaskBranchRow {
   key: string;
