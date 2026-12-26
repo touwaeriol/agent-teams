@@ -250,8 +250,7 @@ func ConfirmMilestones(ctx context.Context, tx *Tx, projectID string) (bool, err
 // list ("" = none yet). A carrier that has not arrived does not count.
 const MilestonesUnseenMeta = "milestones_unseen"
 
-const unseenMilestones = ` conversation_id = ? AND kind = '` + EventKind + `' AND meta->>'` + MilestonesUnseenMeta + `' IS NOT NULL
-	AND NOT EXISTS (SELECT 1 FROM at_messages c WHERE c.meta->>'msg_id' = at_messages.meta->>'` + MilestonesUnseenMeta + `' AND c.delivered_at IS NOT NULL)`
+var unseenMilestones = unseenNotes(MilestonesUnseenMeta)
 
 // MilestonesNoteWaits: such a message is already there and nothing carries the list yet.
 func MilestonesNoteWaits(ctx context.Context, q DB, conversationID string) (bool, error) {
@@ -262,14 +261,14 @@ func MilestonesNoteWaits(ctx context.Context, q DB, conversationID string) (bool
 // CarryMilestones makes the delivery msgID the one that shows the coordinator the user's changes
 // of the milestones; false: it has seen them all.
 func CarryMilestones(ctx context.Context, tx *Tx, conversationID, msgID string) (bool, error) {
-	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta || jsonb_build_object('`+MilestonesUnseenMeta+`', ?::text) WHERE`+unseenMilestones,
+	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta || jsonb_build_object('`+MilestonesUnseenMeta+`', ?::text) WHERE `+unseenMilestones,
 		msgID, conversationID)
 	return res.RowsAffected > 0, res.Error
 }
 
 // SeeMilestones notes that the coordinator is shown the list now; false: it had seen every change.
 func SeeMilestones(ctx context.Context, tx *Tx, conversationID string) (bool, error) {
-	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta - '`+MilestonesUnseenMeta+`' WHERE`+unseenMilestones, conversationID)
+	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta - '`+MilestonesUnseenMeta+`' WHERE `+unseenMilestones, conversationID)
 	return res.RowsAffected > 0, res.Error
 }
 
