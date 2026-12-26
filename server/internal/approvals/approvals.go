@@ -79,6 +79,14 @@ func (e *Engine) Request(ctx context.Context, m *protocol.ApprovalRequest) error
 		if ok, err := e.reattach(ctx, tx, sc, m); ok || err != nil {
 			return err
 		}
+		if tid := sc.Employee.WorkThreadID(); tid != nil {
+			if _, err := core.LockThread(ctx, tx, *tid); err != nil {
+				return err
+			}
+		}
+		if err := core.LockProject(ctx, tx, sc.Employee.ProjectID); err != nil {
+			return err
+		}
 		q, err := e.insertCard(ctx, tx, sc, m)
 		if err != nil {
 			return err

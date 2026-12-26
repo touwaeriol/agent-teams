@@ -63,6 +63,9 @@ type NewFinding struct {
 // RaiseFinding records a problem once: raised reports a new one, or a resolved one that is back. One
 // the user handed over or ignored stays as it is.
 func RaiseFinding(ctx context.Context, tx *Tx, n NewFinding) (id string, raised bool, err error) {
+	if err := LockProject(ctx, tx, n.ProjectID); err != nil {
+		return "", false, err
+	}
 	var ids []string
 	n.Title, n.Detail = n.Words.or(n.Title, n.Detail)
 	err = store.Raw(ctx, tx, `INSERT INTO at_observer_findings (id, project_id, thread_id, source, severity, dedupe_key, title, detail, data)

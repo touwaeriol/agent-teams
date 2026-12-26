@@ -11,6 +11,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -486,6 +487,17 @@ func TestCIMissingStaysInReview(t *testing.T) {
 	expectNone(t, c.n, protocol.TypeSessionSend, 300*time.Millisecond, func(f nodetest.Frame) bool {
 		return lead.mine(f) && strings.Contains(string(f.Body), "CI 失败")
 	})
+	var ch orchapi.ProjectChanges
+	c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID+"/changes", nil, &ch)
+	var reviews []core.FeedEntry
+	for _, it := range ch.Items {
+		if it.Kind == core.FeedThreadReview {
+			reviews = append(reviews, it)
+		}
+	}
+	if len(reviews) != 1 || reviews[0].Detail != mergeError(v) || !strings.Contains(reviews[0].Title, "合并未完成") {
+		t.Fatalf("ciMissing should record exactly 1 thread_review feed entry, got %+v", reviews)
+	}
 }
 
 // TestFinishThenNewRunDoesNotEnd (#102): the lead calls finish while the end conditions hold,

@@ -74,10 +74,6 @@ type Thread struct {
 // TableName maps Thread to at_threads.
 func (Thread) TableName() string { return "at_threads" }
 
-const threadCols = `id, project_id, user_id, no, title, brief, status, pause_reason, branch, base_branch, pr_number,
-	pr_url, pr_state, merge_error, summary, auto_approve, opened_by, parent_id, source_message_id, forwarded_brief, roles_snapshot, only_roles, waiting_count, created_at, updated_at,
-	started_at, finished_at, pinned_at, remind_at, reminded_at, done_pending_at, finish_nudged_at, finish_escalated_at, brief_attachments`
-
 // Active reports whether the thread's sessions should be live.
 func (t Thread) Active() bool {
 	return t.Status == "running" || t.Status == "waiting" || t.Status == "review"
@@ -359,11 +355,6 @@ type TaskMerge struct {
 // TableName maps Task to at_tasks.
 func (Task) TableName() string { return "at_tasks" }
 
-const taskCols = `conversation_id, id, thread_id, main_task_id, assignee, role, claimed_by, kind, instruction,
-	depends_on, status, parent, priority, attempt, summary, branch, head_sha, pushed, nudges, created_by, created_at,
-	updated_at, claimed_at, finished_at, sync, sync_pending, sync_round, handoff, handoff_asked, merged,
-	reserved_for, reserved_until, ready_at, compact_id, wait_since, progress, compactions, ctx_start, ctx_end, split_hinted, downstream`
-
 // Finished reports whether the task reached a final state.
 func (t Task) Finished() bool { return finalStatus(t.Status) }
 
@@ -403,8 +394,6 @@ type MainTask struct {
 // TableName maps MainTask to at_main_tasks.
 func (MainTask) TableName() string { return "at_main_tasks" }
 
-const mainTaskCols = `id, thread_id, pos, title, status, auto_done, created_at, updated_at`
-
 // Question is a row of at_questions (questions and approval cards).
 type Question struct {
 	ConversationID string
@@ -431,9 +420,6 @@ type Question struct {
 
 // TableName maps Question to at_questions.
 func (Question) TableName() string { return "at_questions" }
-
-const questionCols = `conversation_id, id, asker, task_id, audience, kind, text, options, detail, answer, status,
-	created_at, answered_at, thread_id, project_id, session_id, approval_id, call_id, blocking, decided_by`
 
 // Message is a row of at_messages.
 type Message struct {

@@ -25,6 +25,9 @@ type NewDeliverable struct {
 
 // InsertDeliverable stores a deliverable and records its feed entry in the same transaction.
 func InsertDeliverable(ctx context.Context, tx *Tx, n NewDeliverable) (Deliverable, error) {
+	if err := LockProject(ctx, tx, n.ProjectID); err != nil {
+		return Deliverable{}, err
+	}
 	if n.Detail == nil {
 		n.Detail = map[string]any{}
 	}

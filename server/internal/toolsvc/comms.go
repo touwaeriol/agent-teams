@@ -64,6 +64,14 @@ func (s *Service) askUser(ctx context.Context, tx *core.Tx, c *call) (Result, er
 		return Result{}, err
 	}
 	blocking := spec.blocking
+	if tid := c.emp().WorkThreadID(); tid != nil {
+		if _, err := core.LockThread(ctx, tx, *tid); err != nil {
+			return Result{}, err
+		}
+	}
+	if err := core.LockProject(ctx, tx, c.emp().ProjectID); err != nil {
+		return Result{}, err
+	}
 	q, err := s.ask(ctx, tx, c, "user", spec)
 	if err != nil {
 		return Result{}, err
@@ -86,6 +94,9 @@ func (s *Service) askLead(ctx context.Context, tx *core.Tx, c *call) (Result, er
 	}
 	var in protocol.AskLeadInput
 	if err := c.decode(&in); err != nil {
+		return Result{}, err
+	}
+	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
 		return Result{}, err
 	}
 	q, err := s.ask(ctx, tx, c, "lead", askSpec{text: in.Question, detail: map[string]any{}, blocking: true})

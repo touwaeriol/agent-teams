@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -624,5 +625,178 @@ func TestEndToEndChangesAndFeed(t *testing.T) {
 	}
 	if got := strings.Join(prKinds, ","); got != "thread_opened,pr_opened,thread_review,pr_merged,thread_done" {
 		t.Fatalf("PR lifecycle changes = %s (%+v)", got, prChanges.Items)
+	}
+}
+
+// TestConcurrentSetStatusNoDeadlock flips 6 threads of the same manual-acceptance project between
+// review and running via real Orch.SetStatus transactions concurrently (each review transition writes
+// at_feed and delivers a status report to the coordinator under LockProject), and also stresses
+// concurrent InsertDeliverable calls in the same project, asserting 0 database deadlocks (40P01).
+func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
+	tm := teamIn(t, w)
+	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"merge_policy": "manual"}, nil)
+
+	const workers = 6
+	const flipsPerWorker = 50 // 6 * 50 = 300 concurrent real Orch.SetStatus flips
+	threadIDs := make([]string, workers)
+	threadIDs[0] = tm.thread.ID
+	for i := 1; i < workers; i++ {
+		var tv core.ThreadView
+		tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{
+			"title": fmt.Sprintf("并发状态任务-%d", i+1),
+			"brief": "并发压测",
+		}, &tv)
+		threadIDs[i] = tv.ID
+	}
+	// Put all 6 threads in running so flips alternate review <-> running cleanly.
+	tm.inTx(t, func(tx *core.Tx) error {
+		for _, id := range threadIDs {
+			if _, err := core.SetThreadStatus(w.ctx, tx, id, "running", ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var deadlocks, otherErrs atomic.Int64
+	var sampleErr atomic.Value
+	for i, tid := range threadIDs {
+		wg.Add(1)
+		go func(worker int, threadID string) {
+			defer wg.Done()
+			<-start
+			for step := range flipsPerWorker {
+				next := "review"
+				if step%2 == 1 {
+					next = "running"
+				}
+				err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+					cur, err := core.LockThread(w.ctx, tx, threadID)
+					if err != nil {
+						return err
+					}
+					return w.e.Orch.SetStatus(w.ctx, tx, cur, next, "")
+				})
+				if err != nil {
+					if strings.Contains(err.Error(), "40P01") || strings.Contains(strings.ToLower(err.Error()), "deadlock") {
+						deadlocks.Add(1)
+					} else {
+						otherErrs.Add(1)
+					}
+					sampleErr.CompareAndSwap(nil, fmt.Sprintf("worker %d step %d (%s): %v", worker, step, next, err))
+				}
+			}
+		}(i, tid)
+	}
+	close(start)
+	wg.Wait()
+
+	t.Logf("concurrent Orch.SetStatus (%d threads x %d flips = %d txs): deadlocks=%d otherErrs=%d",
+		workers, flipsPerWorker, workers*flipsPerWorker, deadlocks.Load(), otherErrs.Load())
+	if deadlocks.Load() > 0 || otherErrs.Load() > 0 {
+		t.Fatalf("concurrent Orch.SetStatus failed: deadlocks=%d otherErrs=%d sample=%v",
+			deadlocks.Load(), otherErrs.Load(), sampleErr.Load())
+	}
+
+	// Also stress concurrent InsertDeliverable in the same project (child table FK + AddFeed LockProject).
+	startDeliv := make(chan struct{})
+	var delivDeadlocks, delivErrs atomic.Int64
+	for i, tid := range threadIDs {
+		wg.Add(1)
+		go func(worker int, threadID string) {
+			defer wg.Done()
+			<-startDeliv
+			for step := range 20 {
+				tidCopy := threadID
+				err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+					_, err := core.InsertDeliverable(w.ctx, tx, core.NewDeliverable{
+						ProjectID: tm.projectID, ThreadID: &tidCopy, Kind: "doc",
+						Title: fmt.Sprintf("报告-%d-%d", worker, step), URL: "https://example.com/r",
+					})
+					return err
+				})
+				if err != nil {
+					if strings.Contains(err.Error(), "40P01") || strings.Contains(strings.ToLower(err.Error()), "deadlock") {
+						delivDeadlocks.Add(1)
+					} else {
+						delivErrs.Add(1)
+					}
+				}
+			}
+		}(i, tid)
+	}
+	close(startDeliv)
+	wg.Wait()
+	if delivDeadlocks.Load() > 0 || delivErrs.Load() > 0 {
+		t.Fatalf("concurrent InsertDeliverable failed: deadlocks=%d otherErrs=%d", delivDeadlocks.Load(), delivErrs.Load())
+	}
+}
+
+// TestPerThreadManualSwitchRecordsReviewFeed verifies N3: when a thread is already in review under
+// a non-manual project policy (pr), switching that single thread to manual delivery via PATCH
+// /api/threads/{tid} OR recording a stricter manual workflow via update_plan(flows) records a
+// thread_review feed entry once.
+func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
+	tm := startTeam(t) // project merge_policy defaults to "pr"
+
+	// Create a second thread and a manual-delivery workflow enabled on the project.
+	var second core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "流程转手动任务", "brief": "测试流程切换"}, &second)
+	var manualFlow struct {
+		ID string `json:"id"`
+	}
+	tm.b.must(201, "POST", "/api/workflows", map[string]any{
+		"name": "需人工验收", "description": "交付要人工确认",
+		"steps":              []map[string]any{{"id": "s1", "name": "实施", "instructions": "做完等人工确认"}},
+		"enabled_by_default": true, "delivery": "manual",
+	}, &manualFlow)
+	_ = manualFlow
+
+	// Move both threads to review while effective delivery is still "pr": 0 thread_review entries.
+	tm.inTx(t, func(tx *core.Tx) error {
+		if _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "running", ""); err != nil {
+			return err
+		}
+		if _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", ""); err != nil {
+			return err
+		}
+		if _, err := core.SetThreadStatus(tm.w.ctx, tx, second.ID, "review", ""); err != nil {
+			return err
+		}
+		return nil
+	})
+	reviewChanges := func() []core.FeedEntry {
+		t.Helper()
+		var ch orchapi.ProjectChanges
+		tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/changes", nil, &ch)
+		var out []core.FeedEntry
+		for _, it := range ch.Items {
+			if it.Kind == core.FeedThreadReview {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	if got := reviewChanges(); len(got) != 0 {
+		t.Fatalf("entering review under pr should not record thread_review, got %+v", got)
+	}
+
+	// 1. User switches thread #2 to manual delivery (twice to ensure idempotency): 1 thread_review entry.
+	tm.b.must(200, "PATCH", "/api/threads/"+second.ID, map[string]any{"delivery": "manual"}, nil)
+	tm.b.must(200, "PATCH", "/api/threads/"+second.ID, map[string]any{"delivery": "manual"}, nil)
+	if got := reviewChanges(); len(got) != 1 || got[0].ThreadNo == nil || *got[0].ThreadNo != second.No {
+		t.Fatalf("PATCH delivery=manual in review should record 1 thread_review for #%d, got %+v", second.No, got)
+	}
+
+	// 2. Lead of thread #1 (already in review under pr) records manual workflow via update_plan: +1 thread_review entry.
+	tm.lead.mustCall("update_plan", map[string]any{
+		"steps": []map[string]string{{"title": "收尾", "status": "doing"}},
+		"flows": []string{"需人工验收"},
+	})
+	if got := reviewChanges(); len(got) != 2 {
+		t.Fatalf("update_plan flows=[需人工验收] in review should add thread_review (want 2 total), got %+v", got)
 	}
 }
