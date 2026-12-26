@@ -78,7 +78,7 @@ const MERGE = [
         <span class="font-medium">{{ $t("项目默认") }}</span>
         <span class="text-[13px] leading-5 text-muted-foreground">{{ $t("没选流程，或流程图最后一步是“跟随项目默认”时，按这里的方式交付。检查没过都会交回员工修。") }}</span>
       </div>
-      <RadioCards class="sm:grid-cols-3" :options="MERGE_POLICIES" :value="project.merge_policy" :label="$t('项目默认的交付方式')" @change="(merge_policy) => update.mutate({ merge_policy })" />
+      <RadioCards class="grid-cols-[repeat(auto-fit,minmax(180px,1fr))]" :options="MERGE_POLICIES" :value="project.merge_policy" :label="$t('项目默认的交付方式')" @change="(merge_policy) => update.mutate({ merge_policy })" />
     </div>
 
     <Row

@@ -18,6 +18,7 @@ const project = (id, name, extra = {}) => ({
   work_mode: "worktree", auto_approve: false, merge_policy: "pr", delivery, waiting: 0,
   icon: "", coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
   kind: "project", goal: "", observer: false, digest: true, roles_disabled: [], workflows_enabled: [], workflows_disabled: [], agent_runs_per_thread: 8,
+  repos: extra.repo ? [{ repo: extra.repo, git_connection_id: extra.git_connection_id ?? null, base_branch: extra.branch ?? "main" }] : [],
   threads_active: 0, created_at: ago(60 * 24 * 3), updated_at: ago(30), ...extra,
 });
 

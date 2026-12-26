@@ -139,7 +139,7 @@ function cancel() {
             <CardTitle>{{ $t("项目默认的交付方式") }}</CardTitle>
             <p class="text-[13px] text-muted-foreground">{{ $t("流程图最后一步写了怎么交付的，按流程图；没选流程或写着“跟随项目默认”时，用这里的。") }}</p>
           </div>
-          <RadioCards class="sm:grid-cols-3" :options="MERGE_POLICIES" :value="form.merge_policy" :label="$t('项目默认的交付方式')" @change="(v) => (form.merge_policy = v)" />
+          <RadioCards class="grid-cols-[repeat(auto-fit,minmax(180px,1fr))]" :options="MERGE_POLICIES" :value="form.merge_policy" :label="$t('项目默认的交付方式')" @change="(v) => (form.merge_policy = v)" />
         </Card>
         <Card>
           <Field v-slot="{ id }" :label="$t('项目指令')" :hint="$t('类似 CLAUDE.md：统筹、组长和每个成员的每个新会话都会读取并遵循；各仓库的基准分支也写在这里。之后在“项目设置 → 目标和名称”里修改。')">

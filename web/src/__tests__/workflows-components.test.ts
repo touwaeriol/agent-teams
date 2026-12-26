@@ -6,17 +6,22 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Component } from "vue";
+import { defineComponent, h, ref, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import DeliverySection from "@/pages/projectSettings/DeliverySection.vue";
+import type { FlowDraft } from "@/api/views";
 import { toast } from "@/lib/toast";
+import FlowEditor from "@/pages/settings/workflows/FlowEditor.vue";
+import { panelDefaults } from "@/pages/settings/workflows/panel";
 import Workflows from "@/pages/settings/Workflows.vue";
 
-/** The page at an address the app has already gone to. */
+// The canvas (Vue Flow) needs layout APIs jsdom lacks: the editor is left out, or its canvas alone.
+const CANVAS = { VueFlow: true };
+/** The page with the editor (its canvas stubbed), at an address the app has already gone to. */
 async function mountAt(c: Component, at: string) {
   const router = newRouter();
   await router.push(at);
-  const w = mountWith(c, {}, router);
+  const w = mountWith(c, {}, router, CANVAS);
   await flushPromises();
   return w;
 }
@@ -39,10 +44,9 @@ const calls = (spy: ReturnType<typeof api>, method: string) => spy.mock.calls.fi
 
 const newRouter = () => createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
 
-function mountWith(c: Component, props: Record<string, unknown> = {}, router = newRouter()) {
+function mountWith(c: Component, props: Record<string, unknown> = {}, router = newRouter(), stubs: Record<string, boolean> = { FlowEditor: true }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // The canvas (Vue Flow) needs layout APIs jsdom lacks; it is not under test here.
-  return mount(c, { props, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[], stubs: { FlowEditor: true } }, attachTo: document.body });
+  return mount(c, { props, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[], stubs }, attachTo: document.body });
 }
 
 beforeEach(() => {
@@ -267,6 +271,60 @@ describe("Settings · 工作流程 · 交付", () => {
     await back.trigger("click");
     await flushPromises();
     expect(w.vm.$router.currentRoute.value.path).toBe(from);
+  });
+});
+
+describe("The flow editor's delivery box", () => {
+  type Box = { id: string; position: { x: number; y: number }; draggable?: boolean; connectable?: boolean; data: { delivery?: string } };
+  async function editor(draft: FlowDraft) {
+    api([]);
+    const model = ref(draft);
+    const Host = defineComponent(() => () => h(FlowEditor, { modelValue: model.value, roles: [], "onUpdate:modelValue": (d: FlowDraft) => (model.value = d) }));
+    const w = mountWith(Host, {}, newRouter(), CANVAS);
+    await flushPromises();
+    const canvas = () => w.getComponent({ name: "VueFlow" });
+    const boxes = () => canvas().props("nodes") as Box[];
+    const press = async (text: string) => {
+      await w.findAll("button").find((b) => b.text() === text)!.trigger("click");
+      await flushPromises();
+    };
+    const last = () => boxes().at(-1)!;
+    const into = () => (canvas().props("edges") as { source: string; target: string }[]).filter((e) => e.target === last().id).map((e) => e.source);
+    return { w, model, canvas, boxes, last, into, press };
+  }
+  const steps = [{ id: "a", name: "需求", x: 0, y: 0 }, { id: "b", name: "开发", x: 240, y: 0 }];
+  const edges = [{ from: "a", to: "b", kind: "next" as const }];
+
+  it("is the only box of an empty flow, and moves behind the first step", async () => {
+    const { model, boxes, last, into, press } = await editor({ name: "空", steps: [], edges: [] });
+    expect(boxes()).toHaveLength(1);
+    expect(last()).toMatchObject({ draggable: false, connectable: false, data: { delivery: "跟随项目默认" } });
+    await press("添加步骤");
+    expect(model.value.steps).toHaveLength(1);
+    expect(last().position.x).toBeGreaterThan(boxes()[0]!.position.x);
+    expect(into()).toEqual([model.value.steps![0]!.id]);
+  });
+
+  it("stays last when the chart turns, grows a panel or loses a step, and is never stored as a step", async () => {
+    const { w, model, canvas, boxes, last, into, press } = await editor({ name: "f", steps, edges, delivery: "report" });
+    expect(last()).toMatchObject({ position: { x: 480, y: 0 }, data: { delivery: "交报告，不开 PR" } });
+    w.getComponent({ name: "ElRadioGroup" }).vm.$emit("update:modelValue", "TB");
+    await flushPromises();
+    expect(last().position.y).toBeGreaterThan(Math.max(...boxes().slice(0, -1).map((b) => b.position.y)));
+
+    w.getComponent({ name: "PanelDialog" }).vm.$emit("insert", panelDefaults());
+    await flushPromises();
+    expect(boxes().length).toBeGreaterThan(3);
+    expect(last().position.y).toBeGreaterThan(Math.max(...boxes().slice(0, -1).map((b) => b.position.y)));
+
+    canvas().vm.$emit("connect", { source: last().id, target: "a" });
+    canvas().vm.$emit("node-click", { node: { id: "b" } });
+    await flushPromises();
+    await press("删除步骤");
+    expect(into()).not.toContain("b");
+    expect(into().length).toBeGreaterThan(0);
+    expect(JSON.stringify(model.value)).not.toContain(last().id);
+    expect(model.value.delivery).toBe("report");
   });
 });
 

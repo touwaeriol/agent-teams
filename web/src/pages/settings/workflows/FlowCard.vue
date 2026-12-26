@@ -45,9 +45,12 @@ const delivery = computed(() => deliveryLabel(props.flow.delivery));
         </div>
       </template>
       <span v-if="view.columns.length > 0" class="shrink-0 text-muted-foreground" aria-hidden="true">→</span>
-      <div data-flow-delivery class="w-[136px] shrink-0 rounded-lg border border-teal-500/40 bg-teal-500/[0.05] px-2 py-1.5 shadow-sm">
-        <div class="truncate text-xs font-semibold">{{ DELIVERY_BOX }}</div>
-        <div class="truncate text-[11px] font-medium text-teal-700 dark:text-teal-300" :title="delivery">{{ delivery }}</div>
+      <!-- It stays in sight when the steps do not fit: they scroll under it. -->
+      <div data-flow-delivery class="sticky right-0 -ml-1.5 shrink-0 bg-panel pl-1.5">
+        <div class="w-[128px] rounded-lg border border-teal-500/40 bg-teal-500/[0.05] px-2 py-1.5">
+          <div class="truncate text-xs font-semibold">{{ DELIVERY_BOX }}</div>
+          <div class="truncate text-[11px] font-medium text-teal-700 dark:text-teal-300" :title="delivery">{{ delivery }}</div>
+        </div>
       </div>
     </div>
     <ul v-if="notes && (view.branches.length || view.rejects.length)" class="flex flex-col gap-0.5 text-xs text-muted-foreground">

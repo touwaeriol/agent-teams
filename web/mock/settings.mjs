@@ -27,6 +27,9 @@ const TEMPLATES = [
   },
 ];
 
+/** Templates name no member role (the lead decides), the user's flows do. */
+const templates = TEMPLATES.map((t) => ({ ...t, steps: t.steps.map((s) => ({ ...s, role: s.role === "lead" ? "lead" : "" })) }));
+
 const PUSH = { vapid_public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", apns_configured: true };
 
 export function settingsRoutes({ json, fail, body }) {
@@ -47,7 +50,7 @@ export function settingsRoutes({ json, fail, body }) {
   const mine = () => ({ settings, push: PUSH, unread_total: 3 });
   return [
     ["GET", /^\/api\/workflows$/, (req, res) => json(res, 200, { workflows: flows })],
-    ["GET", /^\/api\/workflow-templates$/, (req, res) => json(res, 200, { templates: TEMPLATES })],
+    ["GET", /^\/api\/workflow-templates$/, (req, res) => json(res, 200, { templates })],
     ["POST", /^\/api\/workflows$/, async (req, res) => {
       const f = saved(await body(req));
       flows.push(f);
