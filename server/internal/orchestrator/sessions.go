@@ -69,6 +69,9 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 	if !tg.wake {
 		return m, nil // an ended thread's employee or a member without a thread: the message is only kept
 	}
+	if d.Text, err = o.withMilestones(ctx, tx, e, tg.conv, msgID, d.Text); err != nil {
+		return m, err
+	}
 	o.wake(tx, e.ID)
 	sess, err := core.LiveSession(ctx, tx, e.ID)
 	switch {

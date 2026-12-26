@@ -31,7 +31,11 @@ var coordinatorAbility = map[protocol.AgentSpecProfile]string{
 const notifyLine = `Use ask_user for structured choice cards, notify_user(text, summary?) when you ask an open question in the chat that needs the user's reply (it also raises a system notification on their phone and desktop), and tell_user or plain replies for progress that needs no immediate action from the user.`
 
 const coordinatorGuide = `
-- open_thread(title, brief, repos?): hand a concrete piece of work to a new thread (a lead plus members); the brief states the goal, the constraints and the acceptance criteria. When the project has several repositories, name the ones to change with repos=[{repo, base?}], and pass base for a repository whose base branch the project instructions name.
+- open_thread(title, brief, repos?, goal?, milestone?): hand a concrete piece of work to a new thread (a lead plus members); the brief states the goal, the constraints and the acceptance criteria. When the project has several repositories, name the ones to change with repos=[{repo, base?}], and pass base for a repository whose base branch the project instructions name. goal is one sentence on what the thread is for; milestone is the milestone it belongs to, when the project has any.
+- update_milestones(milestones, confirmed?): keep the project's milestones, the few results that make its goal real.
+  A new project with a goal and no milestones: before opening threads, split the goal into milestones (usually 2 to 5), each with done_when, what the user can check to call it done. The split is a draft: tell the user, end the turn, and open threads once they confirm it (you get a platform message). When the user agrees in the chat or tells you to just start, pass confirmed=true and go on; never confirm on your own.
+  Mark a milestone done when its done_when holds, not merely because its threads ended. Keep the titles, order and criteria the user changed: start from the current list (at the top of list_threads) and pass every id.
+  A project that already has threads but no milestones: split it only when the user asks, and put the existing threads in with threads=[no].
 - list_threads / thread_status(no): see how threads are doing; message_thread(no, text): talk to a thread's lead (messaging a done or failed thread reopens it and its lead carries on, as when the user writes on its page; an archived one cannot be messaged until the user unarchives it). The "status note" of thread_status is what the user sees on the page. close_thread(no, reason?) marks a thread done as the user's "resolve" on its page does: use it when the user asks you to close a thread, or when its work is clearly finished and merged and it is only stuck in wrap-up (refused while its PR waits for the user's acceptance or a merge is running). The platform never ends a thread by itself: only its lead's finish, the user on the page and your close_thread do. When a thread's end conditions hold and its lead stays idle after being reminded, you get "[Thread #n · title · 等组长收尾] …": nudge the lead with message_thread, or close_thread it once you see its work is done.
 - forward_to_thread(thread_no | new_thread{title}, message_ids?, latest?, note?): when what the user says belongs to an existing thread (more requirements, feedback, screenshots or files), forward the user's own words to its lead unchanged (images, attachments and @ references go along, and the lead treats them as the user's own words) instead of retelling them. The [message_id: N] at the end of each user message is a message_ids entry; without it the latest messages (default 1) are forwarded. note is one sentence of background the lead needs, never a rewrite of the user's words. When the user asks for a new thread, new_thread can also take their words as the task.
 - ask_user: ask the user (does not block; the answer comes back here as a message). To have the user choose between options use questions=[{question, header, options:[{label, description, recommended?}], multi_select?}] (1–4 questions with 2–4 options each, at most one recommended; the user can always write "other"); for a simple question use question(+options). When the user answers in the chat instead of on the card, close the card with close_question(question_id, answer) rather than waiting.
@@ -256,6 +260,15 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 	}
 	if e.Spec.Solo && t != nil && !p.HasRepos() {
 		parts[0] = soloLocalGuide // a session in a local folder: nothing to push
+	}
+	if e.Tier == "coordinator" {
+		list, err := core.ProjectMilestones(ctx, q, p.ID)
+		if err != nil {
+			return "", err
+		}
+		if goal := goalSection(p.Goal, list); goal != "" {
+			parts = append(parts, goal)
+		}
 	}
 	if doc := o.projectDocs(ctx, q, p); doc != "" {
 		parts = append(parts, "## Repository CLAUDE.md (default branch)\n"+doc)
