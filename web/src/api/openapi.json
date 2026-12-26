@@ -11296,10 +11296,7 @@
             },
             "maxItems": 200,
             "minItems": 1,
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           }
         },
         "required": [
@@ -11316,19 +11313,13 @@
             "items": {
               "$ref": "#/components/schemas/ThreadRef"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "skipped": {
             "items": {
               "$ref": "#/components/schemas/SkippedThread"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           }
         },
         "required": [

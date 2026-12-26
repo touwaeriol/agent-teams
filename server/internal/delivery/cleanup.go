@@ -17,23 +17,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// ThreadEnded cleans up after done/archived/failed (§8.4): git.cleanup on every node the
-// thread used (worktrees with unpushed work are kept and reported) and the branches of the
-// members that worked there (core.ThreadWorkers: project members too; the members stay).
-func (e *Engine) ThreadEnded(ctx context.Context, threadID string) {
-	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil {
-		return
-	}
-	if localSession(ctx, e.core.Pool, t) {
-		return // 已解决 keeps a session's local folder (and what was checked out in it) until it is deleted
-	}
-	if err := e.queueCleanup(ctx, t); err != nil {
-		e.log.Warn("queue cleanup", "thread_id", threadID, "err", err)
-	}
-	e.deleteMemberBranches(ctx, t)
-}
-
 // localSession reports whether t is a session whose employee works in a local folder (Spec.Local).
 func localSession(ctx context.Context, q core.DB, t core.Thread) bool {
 	if !t.Solo() {
@@ -41,10 +24,6 @@ func localSession(ctx context.Context, q core.DB, t core.Thread) bool {
 	}
 	lead, err := core.Lead(ctx, q, t.ID)
 	return err == nil && lead.Spec.Local
-}
-
-func (e *Engine) queueCleanup(ctx context.Context, t core.Thread) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error { return e.queueCleanupTx(ctx, tx, t, true) })
 }
 
 // PurgeThread queues the removal of every checkout of a deleted thread, unpushed work

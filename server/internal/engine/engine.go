@@ -130,6 +130,8 @@ func New(d Deps) (*Engine, error) {
 	if e.Tools, err = toolsvc.New(cs, d.Store, e.Orch, e.Delivery, e.Status, gw, d.Log); err != nil {
 		return nil, err
 	}
+	e.Orch.UseJobs(e.Jobs)
+	e.Delivery.UseJobs(e.Jobs)
 	e.Timers = timers.New(cs, e.Orch, e.Jobs, d.Log)
 	e.Notify = notify.New(cs, d.Store, e.Jobs, vault, d.Log)
 	e.Notify.Fan = fan

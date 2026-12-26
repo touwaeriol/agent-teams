@@ -50,8 +50,8 @@ func LockThreads(ctx context.Context, tx *Tx, where string, args ...any) error {
 // errTreeGrew: a subthread was opened while LockThreadTree waited for its locks.
 var errTreeGrew = errors.New("a subthread was opened meanwhile")
 
-// LockThreadTree locks a thread together with its subthreads (one level, open_subthread), by id, for a
-// change that may reach them; the caller holds no thread or project lock yet. open_subthread locks the
+// LockThreadTree locks a thread together with its subthreads (one level, open_subthread), by id, then their
+// pull request rows (at_thread_repos: before the project, which the first event locks), for a change that may reach them; the caller holds no thread or project lock yet. open_subthread locks the
 // parent, so none is added once this returns.
 func LockThreadTree(ctx context.Context, tx *Tx, id string) (Thread, []Thread, error) {
 	const tree = "id = ? OR parent_id = ?"
@@ -66,7 +66,10 @@ func LockThreadTree(ctx context.Context, tx *Tx, id string) (Thread, []Thread, e
 			if err == nil && n > len(all) {
 				return errTreeGrew // the rollback gives the locks back: taking one more now would be out of order
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			return lockThreadRepos(ctx, sub, all)
 		})
 		if errors.Is(err, errTreeGrew) {
 			continue
