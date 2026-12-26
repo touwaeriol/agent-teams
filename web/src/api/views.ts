@@ -628,8 +628,7 @@ export type WaitingList = S["WaitingList"];
 export type Milestone = S["Milestone"];
 /** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */
 export type MilestoneList = Omit<S["MilestoneList"], "items"> & { items: Milestone[] };
-/** POST /projects/{pid}/threads/batch: both lists are always arrays too. */
-export type ThreadBatchResult = { [K in keyof S["ThreadBatchResult"]]: NonNullable<S["ThreadBatchResult"][K]> };
+export type ThreadBatchResult = S["ThreadBatchResult"];
 export type BatchAction = S["ThreadBatchInputBody"]["action"];
 export type MilestonesBrief = S["MilestonesBrief"];
 export type MilestoneInput = S["MilestoneItem"];
