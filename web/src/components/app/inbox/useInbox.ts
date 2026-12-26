@@ -1,17 +1,23 @@
-// What waits on the user across projects, as the inbox lists it: the items (lib/inbox.ts inboxItems) of every live
-// project with something waiting, and their count. The one number behind every inbox badge (sidebar, TabBar, NavRail)
-// and the inbox list itself, so they always agree. Until a project's details arrive its own count stands in for them.
+// Cross-project inbox waiting items from `GET /api/me/waiting` (the single server source behind every inbox badge
+// in ProjectSidebar, TabBar, NavRail and Inbox.vue). Falls back to unarchived projects' waiting counts only while
+// `/api/me/waiting` has not resolved yet (or in legacy unit tests whose stub returns a bare `[]`).
 import { computed } from "vue";
-import { useProjects, useWaitingFor } from "@/api/queries";
-import { inboxBadge, inboxItems, projectsWaiting } from "@/lib/inbox";
+import { useMyWaiting, useProjects, useWaitingFor } from "@/api/queries";
+import type { WaitingItem, WaitingList } from "@/api/views";
+import { inboxBadge, projectsWaiting } from "@/lib/inbox";
+
+const isWaitingList = (v: unknown): v is WaitingList => Boolean(v && typeof v === "object" && !Array.isArray(v) && "items" in v);
 
 export function useInbox() {
+  const myWaiting = useMyWaiting();
   const projects = useProjects();
-  const waitingProjects = computed(() => projectsWaiting(projects.data.value ?? []));
-  const waiting = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
-  const entries = computed(() => waitingProjects.value.map((project, i) => ({ project, waiting: waiting.value[i]?.data ?? undefined })));
-  const items = computed(() => inboxItems(entries.value));
-  const loading = computed(() => projects.isLoading.value || waiting.value.some((q) => q.isLoading));
-  const count = computed(() => inboxBadge(entries.value));
+  const hasServerList = computed(() => isWaitingList(myWaiting.data.value));
+  const waitingProjects = computed(() => (hasServerList.value ? [] : projectsWaiting(projects.data.value ?? [])));
+  const perProject = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
+  const fallbackEntries = computed(() => waitingProjects.value.map((project, i) => ({ project, waiting: perProject.value[i]?.data ?? undefined })));
+
+  const items = computed<WaitingItem[]>(() => (isWaitingList(myWaiting.data.value) ? (myWaiting.data.value.items ?? []) : []));
+  const loading = computed(() => myWaiting.isLoading.value && !hasServerList.value);
+  const count = computed(() => (hasServerList.value ? items.value.length : inboxBadge(fallbackEntries.value)));
   return { items, loading, count };
 }

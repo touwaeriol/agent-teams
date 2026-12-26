@@ -7,8 +7,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import type { ProjectView, QuestionView, ThreadView } from "@/api/views";
-import type { InboxItem } from "@/lib/inbox";
+import type { ProjectView, WaitingItem } from "@/api/views";
 import InboxList from "@/components/app/inbox/InboxList.vue";
 import ProjectList from "@/components/app/projects/ProjectList.vue";
 import GroupedList from "@/components/common/GroupedList.vue";
@@ -294,34 +293,84 @@ describe("ProjectList on Android", () => {
 });
 
 describe("InboxList", () => {
-  const project = { id: "p1", name: "agent team", kind: "project" } as ProjectView;
-  const question = (id: string, kind: "question" | "approval") =>
-    ({ id, conversation_id: "c1", thread_no: 12, kind, text: `问题 ${id}`, audience: "user", status: "open", options: [], created_at: "2026-12-04T07:00:00Z" }) as unknown as QuestionView;
-  const items: InboxItem[] = [
-    { kind: "question", key: "q:a", project, at: "2026-12-04T07:00:00Z", question: question("a", "approval") },
-    { kind: "review", key: "r:t", project, at: "2026-12-04T06:00:00Z", thread: { id: "t", no: 13, title: "验收我" } as ThreadView },
+  const items: WaitingItem[] = [
+    {
+      id: "q:a",
+      kind: "approval",
+      project_id: "p1",
+      project_name: "agent team",
+      thread_no: 12,
+      thread_title: "权限",
+      conversation_id: "c1",
+      question_id: "a",
+      title: "问题 a",
+      detail: "请求权限",
+      url: "/projects/p1/threads/12?card=a",
+      at: "2026-12-04T07:00:00Z",
+    },
+    {
+      id: "r:t",
+      kind: "acceptance",
+      project_id: "p1",
+      project_name: "agent team",
+      thread_no: 13,
+      thread_title: "验收我",
+      conversation_id: "t13",
+      question_id: null,
+      title: "验收我",
+      detail: "等你验收",
+      url: "/projects/p1/threads/13?card=review",
+      at: "2026-12-04T06:00:00Z",
+    },
+    {
+      id: "s:15",
+      kind: "stalled",
+      project_id: "p1",
+      project_name: "agent team",
+      thread_no: 15,
+      thread_title: "卡住任务",
+      conversation_id: "t15",
+      question_id: null,
+      title: "任务停住",
+      detail: "组长停下了",
+      url: "/projects/p1/threads/15",
+      at: "2026-12-04T05:00:00Z",
+    },
   ];
-  const mountList = (list: InboxItem[]) =>
-    mount({ render: () => h(InboxList, { items: list, loading: false, refresh: async () => {} }) }, { global: { plugins: plugins(), stubs: { WaitingCard: { props: ["question"], template: "<div data-card>{{ question.text }}</div>" } } }, attachTo: document.body });
+  const mountList = (list: WaitingItem[]) =>
+    mount(
+      { render: () => h(InboxList, { items: list, loading: false, refresh: async () => {} }) },
+      {
+        global: {
+          plugins: plugins(),
+          stubs: { WaitingItemBody: { props: ["item"], template: "<div data-card>{{ item.title }}</div>" } },
+        },
+        attachTo: document.body,
+      },
+    );
 
-  it("lists what waits under 等你处理 · n; a question opens its card in a sheet, a review opens the thread", async () => {
+  it("opens inline items (question/approval/acceptance) in a sheet and navigates directly for non-inline items", async () => {
     const w = mountList(items);
     await flushPromises();
-    expect(w.get(".at-glist-head").text()).toBe("等你处理 · 2");
     const rows = w.findAll("[data-testid=inbox-row]");
-    expect(rows.map((r) => r.get(".at-row-title").text())).toEqual(["问题 a", "验收我"]);
+    expect(rows.map((r) => r.get(".at-row-title").text())).toEqual(["问题 a", "验收我", "任务停住"]);
     expect(rows[0].text()).toContain("审批 · agent team · #12");
+    expect(rows[1].text()).toContain("等你验收 · agent team · #13");
     await rows[0].trigger("click");
     await flushPromises();
     expect(document.querySelector("[data-card]")?.textContent).toBe("问题 a");
     await rows[1].trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/projects/p1/threads/13");
+    expect(document.querySelector("[data-card]")?.textContent).toBe("验收我");
+    await rows[2].trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1/threads/15");
+    w.unmount();
   });
   it("says so when nothing waits", async () => {
     const w = mountList([]);
     await nextTick();
-    expect(w.get(".at-glist-head").text()).toBe("等你处理");
     expect(w.text()).toContain("都处理完了");
+    w.unmount();
   });
 });
