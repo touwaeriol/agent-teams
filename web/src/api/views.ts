@@ -630,8 +630,9 @@ export type Milestone = S["Milestone"] & { tasks_archived?: number };
 /** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */
 export type MilestoneList = Omit<S["MilestoneList"], "items"> & {
   items: Milestone[];
-  /** How many of the project's threads are archived (#176; older servers leave it out). */
+  /** How many of the project's threads are archived, and how many of the others are in the 已完成 group (#176; older servers leave both out). */
   archived?: number;
+  done?: number;
 };
 /** POST /projects/{pid}/threads/batch (#176): what changed (subthreads archived along too) and what did not, with why. */
 export interface ThreadBatchResult {

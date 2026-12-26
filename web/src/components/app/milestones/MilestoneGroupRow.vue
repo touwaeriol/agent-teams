@@ -7,17 +7,19 @@ import { Archive, ChevronDown, CircleCheck, ListChecks, MoreHorizontal, RotateCc
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { milestones as milestoneActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useMilestoneThreads } from "@/api/queries";
+import { keys } from "@/api/queries";
 import type { WaitingItem } from "@/api/views";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { markdownText } from "@/lib/markdown";
 import { cn, shortDate } from "@/lib/utils";
-import { doneToArchive, filterTasks, groupCount, isDone, liveThreads, MILESTONE_LABEL, taskTone, type MilestoneGroup, type MilestoneStatus, type TaskFilter } from "./milestones";
+import { doneToArchive, filterTasks, groupCount, isDone, MILESTONE_LABEL, taskTone, type MilestoneGroup, type MilestoneStatus, type TaskFilter } from "./milestones";
+import DoneFold from "./DoneFold.vue";
 import MilestoneMark from "./MilestoneMark.vue";
 import SelectMark from "./SelectMark.vue";
 import TaskRow from "./TaskRow.vue";
 import { checkOf, DONE_SHOWN, foldDone } from "./taskSelect";
 import { useTaskList } from "./useTaskList";
+import { useWholeGroup } from "./useWholeGroup";
 
 const props = defineProps<{ pid: string; id: string; group: MilestoneGroup; filter: TaskFilter; waiting: Map<number, WaitingItem>; compact?: boolean }>();
 /** `pick`: all its tasks that the filter keeps (the list fetches the ones left out); `tidy`: archive its finished ones. */
@@ -27,22 +29,23 @@ const expanded = defineModel<boolean>("expanded", { required: true });
 const list = useTaskList();
 const milestone = computed(() => props.group.milestone);
 const archived = computed(() => props.filter === "archived");
-const older = computed(() => !archived.value && (milestone.value?.tasks_total ?? 0) - (milestone.value?.tasks_archived ?? 0) > props.group.threads.length);
-const all = useMilestoneThreads(() => props.pid, () => milestone.value?.id ?? "", () => (expanded.value || props.filter !== "all") && older.value);
-const threads = computed(() => (older.value && all.data.value ? liveThreads(all.data.value) : props.group.threads));
+/** Only finished tasks are ever left out by the page. */
+const { threads, whole, loading } = useWholeGroup(() => props.pid, () => props.group, () => (props.filter === "all" ? expanded.value : props.filter === "done"));
 const shown = computed(() => filterTasks(threads.value, props.filter));
-const open = computed(() => (props.filter === "all" ? expanded.value : shown.value.length > 0));
+const open = computed(() => (props.filter === "all" ? expanded.value : shown.value.length > 0 || loading.value));
 const unfolded = ref(false);
-const folded = computed(() => (props.filter === "all" ? foldDone(shown.value, unfolded.value) : { rows: shown.value, hidden: 0 }));
+const folded = computed(() => (props.filter === "all" ? foldDone(shown.value, unfolded.value, props.group.total) : { rows: shown.value, hidden: 0 }));
+const foldable = computed(() => props.filter === "all" && (folded.value.hidden > 0 || shown.value.filter(isDone).length > DONE_SHOWN));
 watch([threads, folded, open], () => list.show(props.id, { all: threads.value, rows: open.value ? folded.value.rows : [] }), { immediate: true });
 onBeforeUnmount(() => list.show(props.id, null));
 
-/** The tasks the milestone's checkbox stands for; not known yet to be all while older ones were left out. */
+/** The tasks the milestone's checkbox stands for; never "all" while some are not loaded. */
 const check = computed(() => {
   const state = checkOf(shown.value.map((t) => t.no), new Set(list.picked.value.map((t) => t.no)));
-  return state === "all" && older.value && !all.data.value ? "some" : state;
+  return state === "all" && !whole.value ? "some" : state;
 });
-const toArchive = computed(() => doneToArchive({ milestone: milestone.value, threads: threads.value }));
+const loaded = computed(() => ({ ...props.group, threads: threads.value }));
+const toArchive = computed(() => (archived.value ? 0 : doneToArchive(loaded.value)));
 
 const LABEL_TONE: Record<MilestoneStatus, string> = { done: "text-ok", doing: "text-info", todo: "text-muted-foreground" };
 /** The status the user can give it: a milestone is never done by itself. */
@@ -79,7 +82,7 @@ function run(command: string) {
           </span>
         </span>
         <span class="mt-0.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-          <span :class="cn('group-hover/milestone:invisible group-focus-within/milestone:invisible touch:!visible touch:mr-8')"><span v-if="milestone?.done_at && !compact" class="single:hidden">{{ shortDate(milestone.done_at) }} · </span>{{ groupCount(group) }}</span>
+          <span :class="cn('group-hover/milestone:invisible group-focus-within/milestone:invisible touch:!visible touch:mr-8')"><span v-if="milestone?.done_at && !compact" class="single:hidden">{{ shortDate(milestone.done_at) }} · </span>{{ groupCount(loaded) }}</span>
           <ChevronDown :class="cn('size-4 shrink-0 transition-transform duration-150', !open && '-rotate-90')" :stroke-width="1.8" />
         </span>
       </button>
@@ -99,28 +102,19 @@ function run(command: string) {
         <MoreHorizontal :stroke-width="1.8" />
         <template #menu>
           <el-dropdown-item v-if="list.selectable()" command="pick" :disabled="!shown.length"><ListChecks /> {{ filter === "all" ? $t("选择全部任务") : $t("选择筛选出的任务") }}</el-dropdown-item>
-          <el-dropdown-item command="tidy" :disabled="!toArchive"><Archive /> {{ $t("归档已完成的 {n} 个", { n: toArchive }) }}</el-dropdown-item>
+          <el-dropdown-item command="tidy" :disabled="toArchive === 0"><Archive /> {{ toArchive === null ? $t("归档已完成的任务") : $t("归档已完成的 {n} 个", { n: toArchive }) }}</el-dropdown-item>
           <el-dropdown-item v-if="milestone" command="status" divided><component :is="next === 'done' ? CircleCheck : RotateCcw" /> {{ next === "done" ? $t("标为完成") : $t("改回进行中") }}</el-dropdown-item>
         </template>
       </IconMenu>
     </div>
     <div v-if="open" class="divide-y divide-border/50 border-t border-border/70 bg-background/45">
-      <p v-if="all.isLoading.value" class="px-4 py-2 text-xs text-muted-foreground">{{ $t("正在取更早的任务…") }}</p>
+      <p v-if="loading" class="px-4 py-2 text-xs text-muted-foreground">{{ $t("正在取更早的任务…") }}</p>
       <p v-else-if="!shown.length && milestone?.tasks_archived" class="px-4 py-3 text-xs text-muted-foreground">
         {{ $t("{n} 个任务都已完成并归档。", { n: milestone.tasks_archived }) }}<button type="button" class="font-medium text-info hover:underline" @click="emit('showArchived')">{{ $t("查看已归档") }}</button>
       </p>
       <p v-else-if="!shown.length" class="px-4 py-3 text-xs text-muted-foreground">{{ $t("这个里程碑还没有拆出任务。") }}</p>
       <TaskRow v-for="t in folded.rows" :key="t.id" :thread="t" :waiting="waiting.get(t.no)" :compact="compact" />
-      <button
-        v-if="folded.hidden || (unfolded && filter === 'all' && shown.filter(isDone).length > DONE_SHOWN)"
-        type="button"
-        :aria-expanded="unfolded"
-        class="flex w-full items-center gap-2 py-2 pl-[15px] pr-3.5 text-left text-xs text-muted-foreground transition-colors hover:bg-raised/60 hover:text-foreground"
-        data-done-fold
-        @click="unfolded = !unfolded"
-      >
-        <ChevronDown :class="cn('size-3.5 transition-transform duration-150', unfolded && 'rotate-180')" :stroke-width="1.8" />{{ unfolded ? $t("只看最近完成的") : $t("还有 {n} 个已完成", { n: folded.hidden }) }}
-      </button>
+      <DoneFold v-if="foldable" v-model="unfolded" :hidden="folded.hidden" />
       <div v-if="milestone && filter === 'all'" class="flex justify-end px-3 py-1.5">
         <el-button size="small" text :loading="setStatus.isPending.value" data-milestone-status @click="setStatus.mutate({ mid: milestone.id, status: next })">
           {{ next === "done" ? $t("标为完成") : $t("改回进行中") }}

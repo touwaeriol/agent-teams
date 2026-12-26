@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/", "dist-design/", "node_modules/", "src/api/schema.d.ts", "src/components.d.ts", "mock/"] },
+  { ignores: ["dist/", "node_modules/", "src/api/schema.d.ts", "src/components.d.ts", "mock/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...vue.configs["flat/recommended"],
@@ -35,8 +35,6 @@ export default tseslint.config(
   { files: ["src/office/**/*.tsx", "src/**/*.test.ts"], rules: { "vue/one-component-per-file": "off" } },
   // The Web Push service worker (served as /sw.js).
   { files: ["public/sw.js"], languageOptions: { globals: globals.serviceworker } },
-  // The page around the static design demo (copied as it is).
-  { files: ["src/design/demo/host/*.js"], languageOptions: { globals: globals.browser } },
   // Node scripts (i18n codemod / extraction).
   { files: ["scripts/**/*.mjs"], languageOptions: { globals: globals.node } },
 );

@@ -290,7 +290,10 @@ export const useArchivedThreads = (pid: Arg, enabled: Arg<boolean>) =>
     { enabled: () => Boolean(toValue(pid)) && toValue(enabled) },
   );
 
-/** Every thread of a milestone, archived ones too. */
+/** `mid` of the threads that belong to no milestone. */
+export const NO_MILESTONE = "none";
+
+/** Every thread of a milestone (or of none), archived ones too. */
 export const fetchMilestoneThreads = (pid: string, mid: string) =>
   unwrap(client.GET("/api/projects/{pid}/threads", { params: { path: { pid }, query: { milestone_id: mid } } }));
 

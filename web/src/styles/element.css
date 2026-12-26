@@ -362,8 +362,8 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
   color: hsl(var(--muted-foreground));
   white-space: nowrap;
 }
-/* No key hints where there is no keyboard to speak of. */
-@media not all and (hover: hover) and (pointer: fine) { kbd.at-kbd { display: none; } }
+/* A task's menu in the home's list: no key hints where there is no keyboard to speak of. */
+@media not all and (hover: hover) and (pointer: fine) { .at-task-menu kbd.at-kbd { display: none; } }
 .at-submenu { list-style: none; }
 .at-submenu > .el-dropdown { display: block; width: 100%; }
 .at-submenu .el-dropdown-menu__item { cursor: pointer; outline: none; }

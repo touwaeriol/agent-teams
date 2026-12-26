@@ -1,7 +1,7 @@
 // Milestones on screen: the project home and the coordinator's panel (MilestoneList), the projects' progress line.
 // Pure: milestones.test.ts.
 import { $t } from "@/i18n";
-import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
+import type { Milestone, MilestoneInput, MilestoneList, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
 import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, threadPhase, type ListGroupId } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
@@ -85,22 +85,43 @@ export interface MilestoneGroup {
   /** null: the tasks that belong to none. */
   milestone: Milestone | null;
   threads: ThreadView[];
+  /** How many it has that are not archived: more than `threads` when the page left older ones out. */
+  total: number;
 }
 
-/** The milestones in order with their threads, then the threads without one (left out when there are none). */
-export function groupByMilestone(items: Milestone[], threads: ThreadView[]): MilestoneGroup[] {
+const inDoneGroup = (t: ThreadView) => threadPhase(t).group === "done";
+
+/**
+ * How many tasks are finished, and how many there are, archived ones left out. The page has every unfinished one but only
+ * the latest finished ones, so the server's count is used; an older server gives none, then it is what the page has.
+ */
+export function taskTotals(list: Pick<MilestoneList, "done"> | undefined, threads: ThreadView[]): { all: number; done: number } {
+  const listed = threads.filter(inDoneGroup).length;
+  const done = Math.max(list?.done ?? 0, listed);
+  return { all: threads.length - listed + done, done };
+}
+
+/** The milestones in order with their threads, then the threads without one (left out when there are none). `all`: how many the project has; not given, `threads` are all of them. */
+export function groupByMilestone(items: Milestone[], threads: ThreadView[], all?: number): MilestoneGroup[] {
   const known = new Set(items.map((m) => m.id));
-  const groups: MilestoneGroup[] = items.map((milestone) => ({ milestone, threads: threads.filter((t) => t.milestone_id === milestone.id) }));
+  const groups: MilestoneGroup[] = items.map((milestone) => {
+    const mine = threads.filter((t) => t.milestone_id === milestone.id);
+    return { milestone, threads: mine, total: all === undefined ? mine.length : Math.max(mine.length, milestone.tasks_total - (milestone.tasks_archived ?? 0)) };
+  });
   const loose = threads.filter((t) => !t.milestone_id || !known.has(t.milestone_id));
-  return loose.length ? [...groups, { milestone: null, threads: loose }] : groups;
+  const total = Math.max(loose.length, (all ?? 0) - groups.reduce((n, g) => n + g.total, 0));
+  return total ? [...groups, { milestone: null, threads: loose, total }] : groups;
 }
 
-/** Finished tasks of a milestone that are still in the list: what 归档已完成的 N 个 would archive. */
-export const doneToArchive = ({ milestone, threads }: MilestoneGroup): number =>
-  milestone?.tasks_archived === undefined ? threads.filter((t) => t.status === "done").length : milestone.tasks_done - milestone.tasks_archived;
+/** Finished tasks that are still in the list: what 归档已完成的 N 个 archives (null: some are not loaded, their number is not known). */
+export function doneToArchive({ milestone, threads, total }: MilestoneGroup): number | null {
+  if (milestone) return milestone.tasks_done - (milestone.tasks_archived ?? 0);
+  return total > threads.length ? null : threads.filter((t) => t.status === "done").length;
+}
 
-/** Done / total tasks of a group: the server's count (it knows the ones that ended long ago), or the listed ones. */
-export function groupCount({ milestone, threads }: MilestoneGroup): string {
+/** Done / total tasks of a group: the server's count for a milestone, the listed ones for the others (their number alone while some are not loaded). */
+export function groupCount({ milestone, threads, total: listed }: MilestoneGroup): string {
+  if (!milestone && listed > threads.length) return $t("{n} 个任务", { n: listed });
   const total = milestone?.tasks_total ?? threads.length;
   const done = milestone?.tasks_done ?? threads.filter(isDone).length;
   return total ? $t("{done}/{total} 个任务", { done, total }) : $t("还没拆任务");

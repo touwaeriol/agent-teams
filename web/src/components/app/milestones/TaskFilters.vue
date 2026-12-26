@@ -6,11 +6,15 @@ import type { ThreadView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { filterTasks, TASK_FILTERS, type TaskFilter } from "./milestones";
 
-/** `archived`: how many are archived; they are not among `threads`, and their chip shows only when there are some. */
-const props = defineProps<{ threads: ThreadView[]; archived?: number }>();
+/** `totals`: how many there are, more than `threads` when the page left older finished ones out. `archived`: how many are archived; they are not among `threads`, and their chip shows only when there are some. */
+const props = defineProps<{ threads: ThreadView[]; totals: { all: number; done: number }; archived?: number }>();
 const model = defineModel<TaskFilter>({ required: true });
+function countOf(id: TaskFilter): number {
+  if (id === "all" || id === "done") return props.totals[id];
+  return id === "archived" ? (props.archived ?? 0) : filterTasks(props.threads, id).length;
+}
 const chips = computed(() =>
-  TASK_FILTERS.map((f) => ({ ...f, n: f.id === "archived" ? (props.archived ?? 0) : filterTasks(props.threads, f.id).length })).filter((f) => f.id !== "archived" || f.n > 0 || model.value === "archived"),
+  TASK_FILTERS.map((f) => ({ ...f, n: countOf(f.id) })).filter((f) => f.id !== "archived" || f.n > 0 || model.value === "archived"),
 );
 const CHIP = "inline-flex h-[26px] shrink-0 items-center rounded-full border px-2.5 text-xs transition-colors";
 const look = (on: boolean) => (on ? "border-foreground bg-foreground font-medium text-background" : "bg-panel text-muted-foreground hover:bg-raised hover:text-foreground");

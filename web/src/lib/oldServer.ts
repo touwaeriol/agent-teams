@@ -29,6 +29,9 @@ export function tooOldText(status: number, fields: { path: string; message: stri
 /** The server has no such address (public.go's fallback), unlike a project or thread that is not there. */
 export const addressMissing = (e: unknown): boolean => e instanceof Error && (e as { status?: number }).status === 404 && e.message === "Not Found";
 
+/** The server does not know the address with this method: an older one, asked to change something it cannot yet. */
+export const routeMissing = (e: unknown): boolean => addressMissing(e) || (e instanceof Error && (e as { status?: number }).status === 405);
+
 let told = false;
 /** Once per start, not at every project opened. */
 export function tellNoHome() {

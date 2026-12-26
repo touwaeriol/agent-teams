@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterTasks, groupByMilestone, groupCount, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
+import { filterTasks, doneToArchive, groupByMilestone, groupCount, taskTotals, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
 import { groupThreads } from "@/lib/threadList";
 import { milestone, thread, waitingItem } from "./fixtures";
 import { serverPhase } from "./server/words.mjs";
@@ -36,9 +36,21 @@ describe("groups and filters", () => {
     expect(groupByMilestone([milestone("a")], [list[0]])).toHaveLength(1);
   });
   it("counts with the server's numbers, which know the tasks not listed", () => {
-    expect(groupCount({ milestone: milestone("a", { tasks_total: 30, tasks_done: 28 }), threads: [list[0]] })).toBe("28/30 个任务");
-    expect(groupCount({ milestone: null, threads: [list[0], list[2]] })).toBe("1/2 个任务");
-    expect(groupCount({ milestone: milestone("b"), threads: [] })).toBe("还没拆任务");
+    expect(groupCount({ milestone: milestone("a", { tasks_total: 30, tasks_done: 28 }), threads: [list[0]], total: 30 })).toBe("28/30 个任务");
+    expect(groupCount({ milestone: null, threads: [list[0], list[2]], total: 2 })).toBe("1/2 个任务");
+    expect(groupCount({ milestone: milestone("b"), threads: [], total: 0 })).toBe("还没拆任务");
+  });
+
+  it("counts with the server's numbers when the page left older finished tasks out, and with its own on an older server", () => {
+    const listed = [thread(1), thread(2, { status: "done" }), thread(3, { status: "failed", milestone_id: "a" })];
+    expect(taskTotals({ done: 40 }, listed)).toEqual({ all: 41, done: 40 });
+    expect(taskTotals({}, listed)).toEqual({ all: 3, done: 2 });
+    const a = milestone("a", { tasks_total: 12, tasks_done: 11, tasks_archived: 3 } as never);
+    const [first, loose] = groupByMilestone([a], listed, 41);
+    expect([first.total, loose.total, loose.threads.length]).toEqual([9, 32, 2]);
+    expect(groupCount(loose)).toBe("32 个任务");
+    expect([doneToArchive(first), doneToArchive(loose), doneToArchive({ ...loose, total: 2 })]).toEqual([8, null, 1]);
+    expect(groupByMilestone([a], [], 15).map((g) => g.total)).toEqual([9, 6]);
   });
   it("filters by state", () => {
     expect(filterTasks(list, "all")).toHaveLength(4);

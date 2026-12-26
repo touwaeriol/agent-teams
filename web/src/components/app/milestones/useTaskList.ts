@@ -6,8 +6,8 @@ import { useRouter } from "vue-router";
 import { threads as api } from "@/api/actions";
 import { errorText } from "@/api/mutations";
 import { currentUserId, keys, waitingKeys } from "@/api/queries";
-import type { ThreadView, WaitingItem } from "@/api/views";
-import { batchConfirm, batchDone, INVERSE, planBatch, type BatchAction, type BatchConfirm, type BatchPlan } from "@/components/app/threadBatch";
+import type { ThreadBatchResult, ThreadView, WaitingItem } from "@/api/views";
+import { batchDone, batchUndone, INVERSE, planBatch, stoppedOf, type BatchAction, type BatchPlan } from "@/components/app/threadBatch";
 import { STEPS } from "@/components/app/threadLifecycle";
 import { menuItems, threadLink } from "@/components/app/threadMenu";
 import type { ThreadSwipeKey } from "@/components/app/threadSwipe";
@@ -16,6 +16,7 @@ import { useSingleColumn } from "@/components/shell/nav";
 import { $t } from "@/i18n";
 import { useSubtreeActive } from "@/lib/active";
 import { haptic } from "@/lib/haptics";
+import { routeMissing } from "@/lib/oldServer";
 import { forgetThread } from "@/lib/recentNav";
 import { inTextField } from "@/lib/shortcuts";
 import { toast, type ToastAction } from "@/lib/toast";
@@ -48,6 +49,9 @@ interface Options {
 export type TaskList = ReturnType<typeof provideTaskList>;
 const KEY: InjectionKey<TaskList> = Symbol("task-list");
 export const useTaskList = (): TaskList => inject(KEY)!;
+
+/** The most ids one call takes. */
+const BATCH_MAX = 200;
 
 /** Keys pressed in a dialog or a menu are theirs. */
 const LAYERS = "[role=dialog], [role=alertdialog], [role=menu]";
@@ -92,64 +96,75 @@ export function provideTaskList(o: Options) {
 
   const renaming = ref<number | null>(null);
   const accepting = ref<ThreadView | null>(null);
-  const asking = shallowRef<{ plan: BatchPlan; text: BatchConfirm } | null>(null);
   const plan = (action: BatchAction, tasks: ThreadView[]) => planBatch(action, tasks, [...known.value.values()]);
-
-  /** Runs an action on these tasks, asking first when it stops unfinished work (`always`: in any case). */
-  function act(action: BatchAction, tasks: ThreadView[], always = false) {
-    const p = plan(action, tasks);
-    const text = batchConfirm(p, always);
-    if (text) asking.value = { plan: p, text };
-    else void run(p);
-  }
 
   function refresh(ids: string[]) {
     const pid = o.pid();
     for (const queryKey of [keys.threads(pid), keys.milestones(pid), ...waitingKeys(pid), ...ids.map(keys.thread)]) void qc.invalidateQueries({ queryKey });
   }
-  async function send(action: BatchAction, ids: string[]) {
-    try {
-      const result = await api.batch(o.pid(), action, ids);
-      refresh(result.done.map((t) => t.id));
-      return result;
-    } catch (e) {
-      toast.error(errorText(e));
-      return null;
+  const numberOf = (id: string) => [...known.value.values()].find((t) => t.id === id)?.no ?? 0;
+  /** Sends the ids, at most BATCH_MAX in a call; null when nothing was done. When a later call fails, its tasks and the rest count as skipped. */
+  async function send(action: BatchAction, ids: string[]): Promise<ThreadBatchResult | null> {
+    const sum: ThreadBatchResult = { done: [], skipped: [] };
+    for (let i = 0; i < ids.length; i += BATCH_MAX) {
+      try {
+        const { done, skipped } = await api.batch(o.pid(), action, ids.slice(i, i + BATCH_MAX));
+        sum.done.push(...done);
+        sum.skipped.push(...skipped);
+      } catch (e) {
+        toast.error(routeMissing(e) ? $t("服务端版本过旧，还不支持在这里归档、解决任务。请先更新服务端，再试一次。") : errorText(e));
+        if (!i) return null;
+        sum.skipped.push(...ids.slice(i).map((id) => ({ id, no: numberOf(id), code: "failed", reason: "" })));
+        break;
+      }
     }
+    refresh(sum.done.map((t) => t.id));
+    return sum;
+  }
+  /** What the server did not do; a task that was so already (taken along with its parent, changed by someone else) is no failure. */
+  function refusedIn({ done, skipped }: ThreadBatchResult): number[] {
+    const changed = new Set(done.map((t) => t.id));
+    return skipped.filter((t) => t.code !== "unchanged" && !changed.has(t.id)).map((t) => t.no);
   }
 
   let busy = false;
-  async function run(p: BatchPlan) {
+  /** Runs an action on these tasks at once: 撤销 is the way back. */
+  async function act(action: BatchAction, tasks: ThreadView[]) {
     if (busy) return;
-    if (!p.apply.length) return void (p.waiting.length && toast.info(batchDone(p.action, 0, p.waiting, 0), look(p.waiting)));
+    const p = plan(action, tasks);
+    if (!p.apply.length) return void (p.waiting.length && toast.info(batchDone(p, 0, 0, 0), look(p.waiting)));
     busy = true;
-    const result = await send(p.action, p.apply.map((t) => t.id)).finally(() => (busy = false));
+    const result = await send(action, p.apply.map((t) => t.id)).finally(() => (busy = false));
     if (!result) return;
-    if (p.action === "archive") result.done.forEach((t) => forgetThread(currentUserId(qc), o.pid(), t.no));
+    if (action === "archive") result.done.forEach((t) => forgetThread(currentUserId(qc), o.pid(), t.no));
     if (p.apply.some((t) => isPicked(t.no))) clear();
-    tell(p, result.done, result.skipped.map((t) => t.no));
+    tell(p, result);
   }
 
-  const look = (tasks: ThreadView[]): ToastAction => ({ label: $t("查看"), onClick: () => (o.reveal(tasks), void nextTick(() => (selection.value = setMany(NOTHING, tasks.map((t) => t.no), true)))) });
+  const look = (tasks: ThreadView[]): ToastAction[] =>
+    o.selectable() ? [{ label: $t("查看"), onClick: () => (o.reveal(tasks), void nextTick(() => (selection.value = setMany(NOTHING, tasks.map((t) => t.no), true)))) }] : [];
   const SINGLE: Partial<Record<BatchAction, (no: number) => string>> = { complete: STEPS.resolve.done, archive: STEPS.archive.done, reopen: STEPS.reopen.done, unarchive: STEPS.unarchive.done };
   /** One toast for the whole batch, with 撤销 and, for what was skipped, 查看. */
-  function tell(p: BatchPlan, done: { id: string; no: number }[], refused: number[]) {
+  function tell(p: BatchPlan, result: ThreadBatchResult) {
+    const { done } = result;
+    const refused = refusedIn(result);
+    const stopped = stoppedOf(p, new Set(done.map((t) => t.no)));
     const back = INVERSE[p.action];
     const left = [...p.waiting, ...refused.flatMap((no) => known.value.get(no) ?? [])];
-    const actions: ToastAction[] = [
-      ...(back && done.length ? [{ label: $t("撤销"), onClick: () => void undo(back, done.map((t) => t.id)) }] : []),
-      ...(left.length && o.selectable() ? [look(left)] : []),
-    ];
-    const one = done.length === 1 && !left.length ? SINGLE[p.action]?.(done[0].no) : undefined;
-    const text = one ?? batchDone(p.action, done.length, p.waiting, refused.length);
+    const undoing = back && done.length ? [{ label: $t("撤销"), onClick: () => void undo(p.action, back, done.map((t) => t.id), stopped) }] : [];
+    const alone = done.length === 1 && !left.length && !(stopped.length && p.action === "archive");
+    const text = (alone && SINGLE[p.action]?.(done[0].no)) || batchDone(p, done.length, stopped.length, refused.length);
+    const actions = [...undoing, ...(left.length ? look(left) : [])];
     if (done.length) toast.success(text, actions);
     else toast.info(text, actions);
   }
-  async function undo(action: BatchAction, ids: string[]) {
-    const result = await send(action, ids);
+  async function undo(action: BatchAction, back: BatchAction, ids: string[], stopped: ThreadView[]) {
+    const result = await send(back, ids);
     if (!result) return;
-    if (result.skipped.length) toast.info(batchDone(action, result.done.length, [], result.skipped.length));
-    else toast.success($t("已撤销"));
+    const returned = new Set(result.done.map((t) => t.no));
+    const text = batchUndone(action, returned.size, stopped.filter((t) => returned.has(t.no)), refusedIn(result).length);
+    if (returned.size) toast.success(text);
+    else toast.info(text);
   }
 
   const waitingUrl = (t: ThreadView) => o.waiting().get(t.no)?.url || `/projects/${t.project_id}/threads/${t.no}`;
@@ -160,13 +175,13 @@ export function provideTaskList(o: Options) {
     accept: () => (accepting.value = t),
     select: () => toggle(t.no),
     rename: () => (renaming.value = t.no),
-    act: (action: BatchAction) => act(action, [t]),
+    act: (action: BatchAction) => void act(action, [t]),
     toggle: (open: boolean) => (menuNo.value = open ? t.no : null),
   });
   const SWIPE: Record<Exclude<ThreadSwipeKey, "accept" | "pin">, BatchAction> = { resolve: "complete", archive: "archive", reopen: "reopen", unarchive: "unarchive" };
   function swipe(t: ThreadView, key: ThreadSwipeKey) {
     if (key === "accept") return void (accepting.value = t);
-    act(key === "pin" ? (t.pinned_at ? "unpin" : "pin") : SWIPE[key], [t]);
+    void act(key === "pin" ? (t.pinned_at ? "unpin" : "pin") : SWIPE[key], [t]);
   }
   async function copyLinks(tasks: ThreadView[]) {
     try {
@@ -206,13 +221,13 @@ export function provideTaskList(o: Options) {
     if (!tasks.length) return;
     // The menu shows the same key at 重新打开 of a finished task.
     const reopens = action === "complete" && tasks.length === 1 && menuItems(tasks[0]).reopen;
-    act(reopens ? "reopen" : action, tasks);
+    void act(reopens ? "reopen" : action, tasks);
   }
   /** Keys that work on what is picked wherever the focus is; the others need the focus in the list. */
   const ANYWHERE: readonly TaskKey[] = ["archive", "complete", "clear"];
   function onKey(e: KeyboardEvent) {
     const key = taskKey(e);
-    if (!key || e.defaultPrevented || inTextField(e.target) || (e.target as Element).closest?.(LAYERS) || asking.value) return;
+    if (!key || e.defaultPrevented || inTextField(e.target) || (e.target as Element).closest?.(LAYERS)) return;
     const row = rowOf(e.target);
     const inList = e.target instanceof Element && Boolean(o.root.value?.contains(e.target));
     if (key === "clear" ? !picking.value : !(row || (inList && key === "all") || (picking.value && ANYWHERE.includes(key)))) return;
@@ -228,8 +243,8 @@ export function provideTaskList(o: Options) {
   watch(o.pid, clear);
 
   const list = {
-    single, order, known, picked, picking, menu, menuNo, renaming, accepting, asking,
-    selectable: o.selectable, isPicked, toggle, pickMany, pickAll, clear, click, hold, openMenu, plan, act, run, menuOn, swipe, copyLinks,
+    single, order, known, picked, picking, menu, menuNo, renaming, accepting,
+    selectable: o.selectable, isPicked, toggle, pickMany, pickAll, clear, click, hold, openMenu, plan, act, menuOn, swipe, copyLinks,
     /** A group says what it shows (null: it is gone). */
     show: (group: string, s: Shown | null) => void (s ? shown.set(group, s) : shown.delete(group)),
   };

@@ -1,5 +1,5 @@
-// 解决 / 归档 / … of several tasks at once: which of them an action applies to, which it skips, whether it asks first and
-// what it says. The same rules as one task's menu (threadMenu.menuItems) plus two: a task whose PR still waits is never
+// 解决 / 归档 / … of several tasks at once: which of them an action applies to, which it skips and what it says. Nothing is
+// asked first: whatever a batch does, 撤销 brings back (删除 and 验收通过 are not batches). The same rules as one task's menu (threadMenu.menuItems) plus two: a task whose PR still waits is never
 // part of a batch, and archiving a parent takes its subtasks along. Pure: threadBatch.test.ts.
 import { $t } from "@/i18n";
 import type { ThreadView } from "@/api/views";
@@ -33,8 +33,6 @@ export interface BatchPlan {
   waiting: ThreadView[];
   /** Subtasks archived along without having been picked. */
   along: ThreadView[];
-  /** How many of apply and along are still going: their work stops. */
-  unfinished: number;
 }
 
 const STOPS: readonly BatchAction[] = ["complete", "archive"];
@@ -49,41 +47,7 @@ export function planBatch(action: BatchAction, picked: readonly ThreadView[], al
   const apply = picked.filter((t) => !waiting.includes(t) && menuItems(t)[action]);
   const chosen = new Set(apply.map((t) => t.no));
   const along = [...new Map(apply.flatMap(alongOf).map((t) => [t.no, t])).values()].filter((t) => !chosen.has(t.no));
-  return { action, picked: picked.length, apply, waiting, along, unfinished: STOPS.includes(action) ? [...apply, ...along].filter(isUnfinished).length : 0 };
-}
-
-export interface BatchConfirm {
-  title: string;
-  description: string;
-  confirmLabel: string;
-}
-
-const alongText = (n: number) => (n ? $t("会连带归档 {n} 个子任务。", { n }) : "");
-const heldText = (plan: BatchPlan) => (plan.waiting.length ? $t("另有 {n} 个{why}，不会动。", { n: plan.waiting.length, why: waitingWhy(plan.waiting) }) : "");
-
-function stopText({ action, apply, along, unfinished }: BatchPlan): string {
-  if (!unfinished) return "";
-  const back = action === "archive" ? $t("撤销后变为已暂停") : $t("撤销后会重新打开");
-  const all = unfinished === apply.length + along.length;
-  return all ? $t("都还没做完，会停掉正在做的工作；{back}。", { back }) : $t("其中 {n} 个还没做完，会停掉正在做的工作；{back}。", { n: unfinished, back });
-}
-
-/**
- * What to ask before running the plan; null = run it at once (the toast's 撤销 is enough). Asked when it stops the work
- * of a task that is not finished, except for a single task without subtasks (as its menu always did); `always` asks
- * anyway (归档已完成的 N 个, one click for many tasks).
- */
-export function batchConfirm(plan: BatchPlan, always = false): BatchConfirm | null {
-  const n = plan.apply.length;
-  const touched = n + plan.along.length;
-  if (!n || (!always && (!plan.unfinished || touched === 1))) return null;
-  const archive = plan.action === "archive";
-  const kept = archive && !plan.unfinished ? $t("归档后不再显示在列表里，里程碑进度不变；筛选「已归档」可以找回。") : "";
-  return {
-    title: archive ? $t("归档 {n} 个任务？", { n }) : $t("把 {n} 个任务标记为已解决？", { n }),
-    description: [alongText(plan.along.length), stopText(plan), kept, heldText(plan)].filter(Boolean).join(""),
-    confirmLabel: archive ? $t("归档 {n} 个", { n }) : $t("解决 {n} 个", { n }),
-  };
+  return { action, picked: picked.length, apply, waiting, along };
 }
 
 const DONE: Record<BatchAction, (n: number) => string> = {
@@ -98,11 +62,32 @@ const DONE: Record<BatchAction, (n: number) => string> = {
 /** 等你验收, or (one of them only waits for its checks) the wider reason. */
 export const waitingWhy = (waiting: readonly ThreadView[]): string => (waiting.every((t) => awaitsAcceptance(t)) ? ACCEPTANCE_LABEL : $t("还有 PR 没合并"));
 
-/** The one line after a batch: what was done, then what was skipped (`failed`: refused or failed on the server). */
-export function batchDone(action: BatchAction, done: number, waiting: readonly ThreadView[], failed: number): string {
+const join = (...parts: string[]) => parts.filter(Boolean).join($t("，"));
+const refusedText = (n: number) => (n ? $t("{n} 个没有成功", { n }) : "");
+
+/** The tasks among these numbers that were not finished before the plan ran: their work was stopped. */
+export function stoppedOf({ action, apply, along }: BatchPlan, nos: ReadonlySet<number>): ThreadView[] {
+  return STOPS.includes(action) ? [...apply, ...along].filter((t) => nos.has(t.no) && isUnfinished(t)) : [];
+}
+
+function stoppedText(action: BatchAction, done: number, stopped: number): string {
+  if (!stopped) return "";
+  if (action === "complete") return $t("没做完的工作已停下");
+  return stopped < done ? $t("其中 {n} 个没做完，已停下", { n: stopped }) : $t("都没做完，已停下");
+}
+
+/** The one line after a batch: what was done, whose work that stopped, then what was skipped (`refused`: by the server). */
+export function batchDone(plan: Pick<BatchPlan, "action" | "waiting">, done: number, stopped: number, refused: number): string {
+  const { action, waiting } = plan;
   const skipped = waiting.length ? $t("跳过 {n} 个{why}", { n: waiting.length, why: waitingWhy(waiting) }) : "";
-  const refused = failed ? $t("{n} 个没有成功", { n: failed }) : "";
-  return [done ? DONE[action](done) : "", skipped, refused].filter(Boolean).join($t("，"));
+  return join(done ? DONE[action](done) : "", stoppedText(action, done, stopped), skipped, refusedText(refused)) || $t("已经是这个状态，没有改动");
+}
+
+/** The line after 撤销 of `action`. Stopped work does not go on by itself: archived tasks come back paused, solved ones open again. */
+export function batchUndone(action: BatchAction, back: number, stopped: readonly ThreadView[], refused: number): string {
+  const changed = action === "archive" ? stopped.filter((t) => t.status !== "paused").length : stopped.length;
+  const now = !changed ? "" : action === "archive" ? $t("{n} 个变为已暂停", { n: changed }) : $t("{n} 个已重新打开", { n: changed });
+  return join(back ? $t("已撤销") : "", now, refusedText(refused)) || $t("已经是这个状态，没有改动");
 }
 
 /** Why an action applies to none of the picked tasks (the greyed button's tooltip); "" when it applies to some. */

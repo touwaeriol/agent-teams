@@ -202,10 +202,9 @@ defineExpose({ resolve });
     :is="at === undefined ? IconMenu : PointMenu"
     ref="menu"
     :label="$t('任务 #{no} 的操作', { no: thread.no })"
-    popper-class="w-64"
-    v-bind="at === undefined ? { class: props.class, buttonClass } : { at }"
+    :popper-class="row ? 'at-task-menu w-64' : 'w-64'"
+    v-bind="at === undefined ? { class: props.class, buttonClass } : { at, onOpen: (v: boolean) => emit('toggle', v) }"
     @command="run"
-    @open="(v: boolean) => emit('toggle', v)"
   >
     <slot><MoreHorizontal :stroke-width="1.8" /></slot>
     <template #menu>

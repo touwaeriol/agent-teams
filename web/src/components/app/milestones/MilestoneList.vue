@@ -5,24 +5,26 @@
 import { $t } from "@/i18n";
 import { Flag } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
-import { useQueryClient } from "@tanstack/vue-query";
 import { useRouter } from "vue-router";
 import { errorText } from "@/api/mutations";
-import { fetchMilestoneThreads, keys, useArchivedThreads, useMilestones } from "@/api/queries";
+import { useArchivedThreads, useMilestones } from "@/api/queries";
 import type { ThreadView, WaitingItem } from "@/api/views";
 import Callout from "@/components/common/Callout.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import { groupThreads } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
-import { filterTasks, groupByMilestone, liveThreads, type MilestoneGroup, type TaskFilter } from "./milestones";
+import { filterTasks, groupByMilestone, isDone, liveThreads, taskTotals, type MilestoneGroup, type TaskFilter } from "./milestones";
+import DoneFold from "./DoneFold.vue";
 import MilestoneEditor from "./MilestoneEditor.vue";
 import MilestoneGroupRow from "./MilestoneGroupRow.vue";
 import TaskFilters from "./TaskFilters.vue";
 import TaskOverlays from "./TaskOverlays.vue";
 import TaskRow from "./TaskRow.vue";
+import { DONE_SHOWN, foldDone } from "./taskSelect";
 import { useAskForMilestones, useSplitting } from "./useSplitting";
 import { provideTaskList } from "./useTaskList";
+import { useFetchGroup, useWholeGroup } from "./useWholeGroup";
 
 /** `selectable`: several tasks can be picked; the page then has the places SELECTION_TOP and SELECTION_BOTTOM for the bar, and `picking` says when it shows.
  * `waiting`: what waits on the user (the home's or GET /waiting's items), to say it under the task it blocks. */
@@ -42,13 +44,33 @@ const live = computed(() => liveThreads(props.threads));
 const archived = useArchivedThreads(() => props.pid, () => filter.value === "archived");
 /** The tasks listed now: the archived ones only under their filter, which asks for them. */
 const listed = computed(() => (filter.value === "archived" ? (archived.data.value ?? []) : live.value));
-const groups = computed(() => groupByMilestone(list.value?.items ?? [], listed.value));
-const byState = computed(() => groupThreads(filterTasks(listed.value, filter.value)));
+const totals = computed(() => taskTotals(list.value, live.value));
+const ready = computed(() => list.value?.state === "ready");
+/** How many there are; the archived ones are always all here. */
+const total = computed(() => (filter.value === "archived" ? undefined : totals.value.all));
+const groups = computed(() => groupByMilestone(list.value?.items ?? [], listed.value, total.value));
+
+// Without milestones: one group of every task, shown by state, its finished ones folded like a milestone's.
+const single = computed<MilestoneGroup>(() => ({ milestone: null, threads: listed.value, total: total.value ?? listed.value.length }));
+const unfolded = ref(false);
+const { threads: singleThreads, loading: singleLoading } = useWholeGroup(() => props.pid, single, () => list.value?.state === "none" && (filter.value === "done" || unfolded.value));
+const byState = computed(() =>
+  groupThreads(filterTasks(singleThreads.value, filter.value)).map((g) => {
+    if (g.id !== "done") return { ...g, count: g.items.length, hidden: 0 };
+    const { rows, hidden } = foldDone(g.items, unfolded.value || filter.value === "done", totals.value.done);
+    return { ...g, items: rows, count: totals.value.done, hidden };
+  }),
+);
+/** The finished tasks fold, or can be folded again. */
+const foldable = (g: { id: string; items: ThreadView[]; hidden: number }) => filter.value === "all" && g.id === "done" && (g.hidden > 0 || g.items.filter(isDone).length > DONE_SHOWN);
 const waitingOn = computed(() => new Map(props.waiting.flatMap((w) => (w.thread_no == null ? [] : [[w.thread_no, w] as const])).reverse()));
 
 // What the user opened or closed; the others follow the milestone under way.
 const toggled = ref(new Map<string, boolean>());
-watch(() => props.pid, () => (toggled.value = new Map()));
+watch(() => props.pid, () => {
+  toggled.value = new Map();
+  unfolded.value = false;
+});
 const keyOf = (g: MilestoneGroup) => g.milestone?.id ?? "";
 const isExpanded = (g: MilestoneGroup) => toggled.value.get(keyOf(g)) ?? g.milestone?.status === "doing";
 const setExpanded = (g: MilestoneGroup, on: boolean) => (toggled.value = new Map(toggled.value).set(keyOf(g), on));
@@ -56,15 +78,8 @@ const setExpanded = (g: MilestoneGroup, on: boolean) => (toggled.value = new Map
 const startEdit = () => (props.compact ? emit("edit") : void (editing.value = true));
 
 // Picking, menus and actions on the tasks (useTaskList).
-const qc = useQueryClient();
 const root = ref<HTMLElement | null>(null);
-/** Every task of a group that is not archived (or is, under that filter): the older ones are fetched first. */
-async function tasksOf(g: MilestoneGroup): Promise<ThreadView[]> {
-  const m = g.milestone;
-  if (!m || filter.value === "archived" || m.tasks_total - (m.tasks_archived ?? 0) <= g.threads.length) return g.threads;
-  const all = await qc.fetchQuery({ queryKey: keys.milestoneThreads(props.pid, m.id), queryFn: () => fetchMilestoneThreads(props.pid, m.id), staleTime: 5_000 });
-  return liveThreads(all);
-}
+const tasksOf = useFetchGroup(() => props.pid);
 const reach = <T,>(tasks: Promise<T>) => tasks.catch((e: unknown) => (toast.error(errorText(e)), null));
 const BY_STATE = "state";
 const tasks = provideTaskList({
@@ -72,10 +87,10 @@ const tasks = provideTaskList({
   threads: () => listed.value,
   waiting: () => waitingOn.value,
   selectable: () => props.selectable,
-  groups: () => (list.value?.state === "ready" ? groups.value.map(keyOf) : [BY_STATE]),
+  groups: () => (ready.value ? groups.value.map(keyOf) : [BY_STATE]),
   everything: async () => {
-    const all = list.value?.state === "ready" ? (await reach(Promise.all(groups.value.map(tasksOf))))?.flat() : listed.value;
-    return filterTasks(all ?? [], filter.value);
+    const all = await reach(Promise.all((ready.value ? groups.value : [single.value]).map(tasksOf)));
+    return filterTasks(all?.flat() ?? [], filter.value);
   },
   reveal: (found) => {
     if (found.some((t) => !filterTasks([t], filter.value).length)) filter.value = "all";
@@ -84,7 +99,7 @@ const tasks = provideTaskList({
   root,
   open: (no) => emit("open", no),
 });
-watch(() => (list.value?.state === "ready" ? null : byState.value.flatMap((g) => g.items)), (rows) => tasks.show(BY_STATE, rows && { all: listed.value, rows }), { immediate: true });
+watch(() => (ready.value ? null : { all: singleThreads.value, rows: byState.value.flatMap((g) => g.items) }), (shown) => tasks.show(BY_STATE, shown), { immediate: true });
 watch(filter, tasks.clear, { flush: "sync" });
 watch(tasks.picking, (on) => (picking.value = on));
 
@@ -94,11 +109,10 @@ async function pick(g: MilestoneGroup, on: boolean) {
   if (on) setExpanded(g, true);
   tasks.pickMany(filterTasks(found, filter.value).map((t) => t.no), on);
 }
-/** 归档已完成的 N 个: one click for many tasks, so it asks first. */
 async function tidy(g: MilestoneGroup) {
   const found = await reach(tasksOf(g));
-  await nextTick();
-  if (found) tasks.act("archive", found.filter((t) => t.status === "done"), true);
+  await nextTick(); // the group has said what it holds now: subtasks taken along are looked up there
+  if (found) void tasks.act("archive", found.filter((t) => t.status === "done"));
 }
 const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-[13px] text-muted-foreground";
 </script>
@@ -119,29 +133,31 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
     </div>
   </section>
 
-  <MilestoneEditor v-else-if="list.state === 'draft' || (editing && list.state === 'ready')" :key="`${pid}:${list.state}`" :pid="pid" :list="list" @close="editing = false" />
+  <MilestoneEditor v-else-if="list.state === 'draft' || (editing && ready)" :key="`${pid}:${list.state}`" :pid="pid" :list="list" @close="editing = false" />
 
   <section v-else ref="root" class="flex flex-col gap-2.5" :data-milestone-list="list.state">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <h2 class="text-[14px] font-semibold">{{ list.state === "ready" ? $t("里程碑") : $t("任务") }}</h2>
-        <button v-if="list.state === 'ready'" type="button" class="tap-area rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground" data-milestone-edit @click="startEdit">{{ $t("编辑") }}</button>
+        <h2 class="text-[14px] font-semibold">{{ ready ? $t("里程碑") : $t("任务") }}</h2>
+        <button v-if="ready" type="button" class="tap-area rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground" data-milestone-edit @click="startEdit">{{ $t("编辑") }}</button>
         <span v-else-if="ask.asked.value" class="flex items-center gap-1.5 text-xs text-muted-foreground" data-milestone-asked><Spinner decorative />{{ $t("统筹正在整理里程碑") }}</span>
         <el-button v-else size="small" :loading="ask.send.isPending.value" :disabled="!ask.ready.value" data-milestone-ask @click="ask.send.mutate()"><Flag class="size-3.5" :stroke-width="1.8" /> {{ $t("让统筹整理里程碑") }}</el-button>
       </div>
-      <TaskFilters v-if="live.length || list.archived" v-model="filter" :threads="live" :archived="list.archived" class="single:w-[calc(100%+2rem)]" />
+      <TaskFilters v-if="totals.all || list.archived" v-model="filter" :threads="live" :totals="totals" :archived="list.archived" class="single:w-[calc(100%+2rem)]" />
     </div>
 
-    <div v-if="list.state === 'ready'" class="divide-y overflow-hidden rounded-xl border bg-panel">
+    <div v-if="ready" class="divide-y overflow-hidden rounded-xl border bg-panel">
       <MilestoneGroupRow v-for="g in groups" :key="keyOf(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
     </div>
-    <p v-else-if="!listed.length && filter === 'all'" :class="EMPTY">{{ $t("这里还没有任务。直接跟统筹说要做什么就行。") }}</p>
+    <p v-else-if="!totals.all && filter === 'all'" :class="EMPTY">{{ $t("这里还没有任务。直接跟统筹说要做什么就行。") }}</p>
+    <Loading v-else-if="!byState.length && (singleLoading || archived.isLoading.value)" />
     <p v-else-if="!byState.length" :class="EMPTY">{{ $t("没有符合当前筛选的任务。") }}</p>
     <div v-else class="divide-y overflow-hidden rounded-xl border bg-panel">
       <div v-for="g in byState" :key="g.id" class="flex flex-col">
-        <h3 class="bg-raised/45 px-3.5 py-1.5 text-xs font-medium text-muted-foreground">{{ g.label }} · {{ g.items.length }}</h3>
+        <h3 class="bg-raised/45 px-3.5 py-1.5 text-xs font-medium text-muted-foreground">{{ g.label }} · {{ g.count }}</h3>
         <div class="divide-y divide-border/60">
           <TaskRow v-for="t in g.items" :key="t.id" :thread="t" :waiting="waitingOn.get(t.no)" :compact="compact" />
+          <DoneFold v-if="foldable(g)" v-model="unfolded" :hidden="g.hidden" />
         </div>
       </div>
     </div>

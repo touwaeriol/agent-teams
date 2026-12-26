@@ -49,11 +49,12 @@ export function checkOf(nos: readonly number[], picked: ReadonlySet<number>): Ch
 export const DONE_SHOWN = 5;
 const endedAt = (t: ThreadView) => Date.parse(t.finished_at ?? t.updated_at);
 
-/** Every task that is not done first, then the latest done ones; `hidden` = the done ones left out (none once unfolded). */
-export function foldDone(tasks: readonly ThreadView[], unfolded: boolean): { rows: ThreadView[]; hidden: number } {
+/** Every task that is not done first, then the latest done ones; `hidden` = the ones left out: folded, or not loaded (`total` is how many there are). */
+export function foldDone(tasks: readonly ThreadView[], unfolded: boolean, total = tasks.length): { rows: ThreadView[]; hidden: number } {
   const done = tasks.filter(isDone).sort((a, b) => endedAt(b) - endedAt(a) || b.no - a.no);
   const shown = unfolded ? done : done.slice(0, DONE_SHOWN);
-  return { rows: [...tasks.filter((t) => !isDone(t)), ...shown], hidden: done.length - shown.length };
+  const rows = [...tasks.filter((t) => !isDone(t)), ...shown];
+  return { rows, hidden: Math.max(total, tasks.length) - rows.length };
 }
 
 /** The row `by` places from this one; the first when this one is not shown; the same at either end. */

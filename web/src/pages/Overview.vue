@@ -126,7 +126,7 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
             <div class="flex min-w-0 flex-col gap-4">
               <WaitingCards :items="waiting" :threads="threads" collapsed />
               <MilestoneList v-model:editing="editing" v-model:picking="picking" selectable :pid="pid" :threads="threads" :waiting="waiting" @open="openTask" />
-              <p v-if="endedCut(threads)" class="text-xs text-muted-foreground">{{ $t("这里只带最近结束的 {n} 个任务，更早的在统筹页的任务列表里。", { n: HOME_ENDED }) }}</p>
+              <p v-if="milestones.data.value?.done === undefined && endedCut(threads)" class="text-xs text-muted-foreground">{{ $t("这里只带最近结束的 {n} 个任务，更早的在统筹页的任务列表里。", { n: HOME_ENDED }) }}</p>
             </div>
             <aside v-if="!splitting" class="flex min-w-0 flex-col gap-3.5">
               <SideBox :title="$t('值得关注')" :count="home.findings.length" :to="`/projects/${pid}/observer`" :link="$t('观察员')" data-findings-box><FindingList :pid="pid" :findings="home.findings" /></SideBox>
