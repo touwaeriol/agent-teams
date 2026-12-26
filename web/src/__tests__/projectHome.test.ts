@@ -67,7 +67,9 @@ describe("the page", () => {
       findings: [finding("f1")],
     }));
     expect(w.get("[data-overview-status]").text()).toContain("有 1 件事等你");
-    expect(w.get("[data-waiting-row]").attributes("href")).toBe("/projects/p1/threads/12?card=q1");
+    // The cards bring their own title and count: once on the page.
+    expect(w.get("[data-waiting-cards]").text()).toContain("选哪个？");
+    expect(w.findAll("h2").filter((x) => x.text().startsWith("等你处理"))).toHaveLength(1);
     expect(w.get("[data-task-row='12']").text()).toContain("等你回答：选哪个？");
     expect(w.find("[data-finding=f1]").exists()).toBe(true);
     expect(w.findAll("[data-change]").map((c) => c.attributes("data-change"))).toEqual(["2", "1"]);
