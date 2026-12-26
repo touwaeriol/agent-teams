@@ -137,9 +137,12 @@ export interface FabCard {
  * one task is open in the right panel (whose cards use the right panel's own anchors).
  */
 export function fabCards(items: WaitingItem[], ownQuestions: QuestionView[] | undefined, openInPanelNo: number | null = null): FabCard[] {
-  const ownIds = new Set(pendingCards(ownQuestions).map((q) => q.id));
+  const knownOwnIds = new Set([
+    ...pendingCards(ownQuestions).map((q) => q.id),
+    ...(ownQuestions ?? []).filter((q) => q.status !== "open").map((q) => q.id),
+  ]);
   return items
-    .filter((i) => !(isCoordinatorInlineCard(i) && i.question_id && ownIds.has(i.question_id)))
+    .filter((i) => !(isCoordinatorInlineCard(i) && i.question_id && knownOwnIds.has(i.question_id)))
     .slice()
     .reverse()
     .map((i) => {

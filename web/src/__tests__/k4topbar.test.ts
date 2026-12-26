@@ -63,14 +63,14 @@ describe("phone header of the project chat", () => {
     expect(w.emitted("overview")).toHaveLength(1);
   });
 
-  it("keeps the wide header as it was", async () => {
+  it("keeps the wide header with project switcher, 首页/统筹 tabs, and right-hand buttons", async () => {
     screen(false);
     const w = mountWith(MainHeader, { project, threads: [], panel: "threads", place: "panel" });
     await flushPromises();
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     const header = w.get("[data-desktop-header]");
-    // Every labelled control, in order: the project switcher, then the header's buttons.
-    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "资料库", "收起任务", "办公室", "更多"]);
+    // Every labelled control, in order: the project switcher, project tabs, then the header's buttons.
+    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "项目页面", "资料库", "收起任务面板", "办公室", "更多"]);
     expect(header.get('[aria-label="切换项目"]').text()).toContain("agent team");
     expect(header.find("[data-back-button]").exists()).toBe(false);
     expect(header.find("[data-project-capsule]").exists()).toBe(false);

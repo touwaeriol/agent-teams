@@ -274,7 +274,7 @@ describe("OverviewPane", () => {
     stubApi({ "/deliverables": { items: [], storage_bytes: 0 }, "/waiting": { questions: [], reviews: [] }, "/schedules": [], "/threads": threads });
     const w = mountWith(OverviewPane, { pid: "p1", variant: "sheet", tab: "threads", "onUpdate:tab": (t: string) => w.setProps({ tab: t }) });
     await flushPromises();
-    const tabs = w.findAll("[role=tab]");
+    const tabs = w.get('[aria-label="项目概览"]').findAll("[role=tab]");
     expect(tabs.map((t) => t.text())).toEqual(["任务", "资料库", "定时任务"]);
     expect(tabs[0].attributes("aria-selected")).toBe("true");
     expect(w.findAll("section[data-group]").map((s) => s.attributes("data-group"))).toEqual(["waiting", "done"]);

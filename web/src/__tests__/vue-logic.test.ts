@@ -211,7 +211,8 @@ describe("shell and main helpers", () => {
   });
   it("panel, paths, waiting", () => {
     expect(sidePanelOf("library")).toBe("library");
-    expect(sidePanelOf(["x"])).toBe("threads");
+    expect(sidePanelOf("milestones")).toBe("milestones");
+    expect(sidePanelOf(["x"])).toBe("none");
     expect(threadPath("p", 3, "agents")).toBe("/projects/p/threads/3/agents");
     const qs = [question("a", { thread_no: 2 }), question("b", { thread_no: 2 }), question("c", { thread_no: null })];
     expect([...waitingIndex(qs).entries()].map(([no, q]) => [no, q.id])).toEqual([[2, "a"]]);
