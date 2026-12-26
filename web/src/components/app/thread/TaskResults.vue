@@ -40,10 +40,9 @@ const check = computed(() => {
   }
   return { icon: CircleCheck, tone: "text-ok", spin: false, text: $t("{n} 项检查全部通过", { n: all.length }) };
 });
-const prTone = (label: string) => (/合并$|已合并/.test(label) ? "text-ok" : /关闭|失败|冲突/.test(label) ? "text-bad" : "text-info");
 const empty = computed(() => {
   if (["done", "failed", "archived"].includes(props.thread.status)) return $t("没有留下文件或 PR");
-  return deliveryOf(props.thread).mode === "report" ? $t("做完后报告会出现在这里") : $t("还没有。设计稿、文档和 PR 会出现在这里");
+  return deliveryOf(props.thread)?.mode === "report" ? $t("做完后报告会出现在这里") : $t("还没有。设计稿、文档和 PR 会出现在这里");
 });
 const ROW = "flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left text-sm";
 </script>
@@ -68,7 +67,7 @@ const ROW = "flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left text-
       >
         <GitPullRequest class="size-[18px] shrink-0 text-muted-foreground" :stroke-width="1.8" aria-hidden="true" />
         <span class="min-w-0 flex-1 truncate">{{ l.what }} <span class="font-mono text-xs text-muted-foreground">{{ l.branch }}</span></span>
-        <span :class="['shrink-0 text-xs', prTone(l.look.label)]">{{ l.look.label.replace(/^PR #\d+\s*/, "") }}</span>
+        <span class="shrink-0 text-xs" :style="{ color: l.look.tone }" data-pr-state>{{ l.look.label.replace(/^PR #\d+\s*/, "") }}</span>
       </component>
       <div v-for="b in branches" :key="b.key" :class="ROW" data-task-branch>
         <GitBranch class="size-[18px] shrink-0 text-muted-foreground" :stroke-width="1.8" aria-hidden="true" />

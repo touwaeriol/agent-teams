@@ -6,7 +6,14 @@ import (
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
 )
+
+// startRulesTeam is a team whose rule checks are the test's own.
+func startRulesTeam(t *testing.T) *team {
+	t.Helper()
+	return teamIn(t, newWorldWith(t, nil, func(e *engine.Engine) { observerByHand(t, e) }))
+}
 
 // ruleFindings runs the rule check and lists what is up on the project's home by title.
 func (tm *team) ruleFindings(t *testing.T) []string {
@@ -26,7 +33,7 @@ func (tm *team) ruleFindings(t *testing.T) []string {
 // is gone, also in a project that has the goal check off; what the platform reminded the lead of,
 // or what waits on purpose, is not raised.
 func TestObserverRules(t *testing.T) {
-	tm := startTeam(t)
+	tm := startRulesTeam(t)
 	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"observer": false}, nil)
 	id := tm.thread.ID
 	quiet := func(ago string) {
@@ -115,7 +122,7 @@ func TestObserverRules(t *testing.T) {
 // TestObserverRuleWaiting: cards and requests that wait on the user for a day are one problem for each
 // task; an ignored one stays down, the next one that waits too long does not.
 func TestObserverRuleWaiting(t *testing.T) {
-	tm := startTeam(t)
+	tm := startRulesTeam(t)
 	first := tm.lead.startCall("ask_user", `{"question":"用哪个库？"}`)
 	tm.lead.result(first)
 	const waits = "任务 #1「Work」一直等你处理"
@@ -144,7 +151,7 @@ func TestObserverRuleWaiting(t *testing.T) {
 
 // TestObserverRulesSkip: archived projects and sessions are left alone.
 func TestObserverRulesSkip(t *testing.T) {
-	tm := startTeam(t)
+	tm := startRulesTeam(t)
 	tm.sql(t, `DELETE FROM at_main_tasks`)
 	tm.sql(t, `UPDATE at_threads SET started_at = now() - interval '5 hours'`)
 	for _, set := range []string{`archived = TRUE`, `kind = 'session'`} {
@@ -221,7 +228,7 @@ func TestRolesDisabled(t *testing.T) {
 // TestObserverRuleIgnoredOnce: ignoring a rule's finding lasts while its problem does; when it happens
 // again it is raised, and is news, again.
 func TestObserverRuleIgnoredOnce(t *testing.T) {
-	tm := startTeam(t)
+	tm := startRulesTeam(t)
 	expect := func(what string, up, news int) {
 		t.Helper()
 		if got := tm.ruleFindings(t); len(got) != up {

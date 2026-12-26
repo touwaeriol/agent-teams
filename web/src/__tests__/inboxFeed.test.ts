@@ -206,9 +206,9 @@ describe("Inbox.vue waiting & activity feed", () => {
 
   it("keeps inbox badge count equal to the full GET /api/me/waiting total across projects (including milestone drafts and non-thread items)", async () => {
     const items: WaitingItem[] = [
-      { id: "q:c0:q8", kind: "question", project_id: "p1", project_name: "小队指挥台", thread_no: null, thread_title: "", conversation_id: "c0", question_id: "q8", title: "切掉旧令牌？", detail: "统筹 提问", url: "/projects/p1?card=q8", at: "2026-12-26T05:00:00Z" },
-      { id: "q:t12:q1", kind: "approval", project_id: "p1", project_name: "小队指挥台", thread_no: 12, thread_title: "通信", conversation_id: "t12", question_id: "q1", title: "安装依赖", detail: "a2 请求确认", url: "/projects/p1/threads/12?card=q1", at: "2026-12-26T04:55:00Z" },
-      { id: "q:t13:q2", kind: "question", project_id: "p1", project_name: "小队指挥台", thread_no: 13, thread_title: "Codex", conversation_id: "t13", question_id: "q2", title: "登录方式", detail: "lead-13 提问", url: "/projects/p1/threads/13?card=q2", at: "2026-12-26T04:50:00Z" },
+      { id: "q:c0:q8", kind: "question", project_id: "p1", project_name: "小队指挥台", thread_no: null, thread_title: "", conversation_id: "c0", question_id: "q8", title: "切掉旧令牌？", detail: "统筹 提问", asker: "统筹", url: "/projects/p1?card=q8", at: "2026-12-26T05:00:00Z" },
+      { id: "q:t12:q1", kind: "approval", project_id: "p1", project_name: "小队指挥台", thread_no: 12, thread_title: "通信", conversation_id: "t12", question_id: "q1", title: "安装依赖", detail: "a2 请求确认", asker: "a2", url: "/projects/p1/threads/12?card=q1", at: "2026-12-26T04:55:00Z" },
+      { id: "q:t13:q2", kind: "question", project_id: "p1", project_name: "小队指挥台", thread_no: 13, thread_title: "Codex", conversation_id: "t13", question_id: "q2", title: "登录方式", detail: "lead-13 提问", asker: "lead-13", url: "/projects/p1/threads/13?card=q2", at: "2026-12-26T04:50:00Z" },
       { id: "review:t11", kind: "acceptance", project_id: "p1", project_name: "小队指挥台", thread_no: 11, thread_title: "项目菜单", conversation_id: "t11", question_id: null, title: "项目菜单", detail: "PR 已就绪，等你验收合并", url: "/projects/p1/threads/11?card=review", at: "2026-12-26T04:40:00Z" },
       { id: "milestones:p2", kind: "milestones", project_id: "p2", project_name: "口袋记账", thread_no: null, thread_title: "", conversation_id: "", question_id: null, title: "里程碑草稿待确认", detail: "确认后按计划推进", url: "/projects/p2/overview", at: "2026-12-26T04:30:00Z" },
     ];

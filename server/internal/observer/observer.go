@@ -52,7 +52,7 @@ type Engine struct {
 
 // New builds the engine and takes the results of the observer's runs.
 func New(cs *core.Store, orch *orchestrator.Orchestrator, runs *agentrun.Engine, log *slog.Logger) *Engine {
-	e := &Engine{core: cs, orch: orch, runs: runs, log: log, Limits: DefaultLimits(), Now: time.Now}
+	e := &Engine{core: cs, orch: orch, runs: runs, log: log, Limits: DefaultLimits(), Now: func() time.Time { return cs.Now() }}
 	runs.Observed = e.observed
 	return e
 }

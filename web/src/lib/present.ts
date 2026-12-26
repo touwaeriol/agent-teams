@@ -3,7 +3,7 @@
 import { statusBubble } from "@/lib/bubble";
 import { $t } from "@/i18n";
 import type { EmployeeBrief, QuestionView, TaskStatus, TaskView, ThreadView } from "@/api/views";
-import { awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput } from "./phase";
+import { awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput, type ReviewInput } from "./phase";
 import { RUNTIME_SPECS } from "./runtimes";
 import { personName, speakerLabel } from "@/lib/people";
 
@@ -69,7 +69,11 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
  * one the panel list and the open thread use (an open card or approval, a fired reminder, or a
  * down lead make it 等你处理).
  */
-export const threadKind = (t: PhaseInput): ThreadKind => KIND_OF[threadPhase(t).id];
+export function threadKind(t: PhaseInput): ThreadKind {
+  const p = threadPhase(t);
+  const kind = KIND_OF[p.id];
+  return kind === "wait" && p.group !== "waiting" ? "doing" : kind;
+}
 
 export const THREAD_LOOK: Record<ThreadKind, Look> = {
   wait: { tone: INK.wait, label: $t("等你处理") },
@@ -95,9 +99,7 @@ export function markTone(t: PhaseInput): string {
 }
 
 /** The acceptance card shows while the thread waits on the user's acceptance (pr_state accepting keeps it). */
-export const showReviewCard = (
-  t: Pick<ThreadView, "status" | "pr_state"> & { phase?: ThreadView["phase"]; delivery?: ThreadView["delivery"]; merge_error?: string | null },
-): boolean => awaitsAcceptance(t) || (t.status === "review" && t.pr_state === "accepting");
+export const showReviewCard = (t: ReviewInput & Pick<ThreadView, "pr_state">): boolean => awaitsAcceptance(t) || (t.status === "review" && t.pr_state === "accepting");
 
 /** One line under a thread title: what is waiting, else the PR, else what the lead said last. */
 export function threadLine(t: ThreadView, open?: QuestionView): string {

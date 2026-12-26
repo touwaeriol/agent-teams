@@ -11,26 +11,19 @@ import {
   TASK_CARD,
   threadWaitingItems,
   WAITING_KINDS,
+  waitingDetail,
+  waitingItemUrl,
+  waitingTitle,
   waitingWhatOf,
   type WaitingKind,
 } from "@/components/app/cards/waiting";
-import { question, thread } from "./fixtures";
+import i18n from "@/i18n";
+import { question, thread, waitingItem } from "./fixtures";
+import { serverWaiting } from "./server/words.mjs";
 
-const makeItem = (kind: WaitingKind, patch: Partial<WaitingItem> = {}): WaitingItem => ({
-  id: `${kind}:1`,
-  kind,
-  project_id: "p1",
-  project_name: "小队指挥台",
-  thread_no: 12,
-  thread_title: "员工通信与审批",
-  conversation_id: "t12",
-  question_id: kind === "question" || kind === "approval" ? `q-${kind}` : null,
-  title: `${kind} 标题`,
-  detail: `${kind} 说明`,
-  url: `/projects/p1/threads/12?card=${kind}`,
-  at: "2026-12-26T04:00:00Z",
-  ...patch,
-});
+/** The server's item of a kind, on task #12. */
+const makeItem = (kind: WaitingKind, patch: Partial<WaitingItem> = {}): WaitingItem =>
+  waitingItem(`${kind}:1`, { kind, project_name: "小队指挥台", thread_title: "员工通信与审批", question_id: kind === "question" || kind === "approval" ? `q-${kind}` : null, title: `${kind} 标题`, url: `/projects/p1/threads/12?card=${kind}`, ...patch });
 
 const ALL_KINDS: WaitingKind[] = [
   "question",
@@ -81,13 +74,33 @@ describe("waiting helpers", () => {
     expect(threadWaitingItems([], t).map((i) => i.kind)).toEqual(["acceptance"]);
   });
 
-  it("normalizes raw server/mock detail strings into 统筹提问 / 组长提问 / a2 请求权限 / 等你验收 via people.ts", () => {
-    expect(waitingWhatOf(makeItem("question", { thread_no: null, detail: "统筹 提问" }))).toBe("统筹提问");
-    expect(waitingWhatOf(makeItem("question", { thread_no: null, detail: "coordinator 提问" }))).toBe("统筹提问");
-    expect(waitingWhatOf(makeItem("question", { thread_no: 13, detail: "lead-13 提问" }))).toBe("组长提问");
-    expect(waitingWhatOf(makeItem("approval", { thread_no: 12, detail: "a2 请求确认" }))).toBe("a2 请求权限");
-    expect(waitingWhatOf(makeItem("acceptance", { thread_no: 11, detail: "PR 已就绪，等你验收合并" }))).toBe("等你验收");
-    expect(waitingWhatOf(makeItem("acceptance", { thread_no: 11, detail: "合并未完成，等你处理：冲突" }))).toBe("合并未完成，等你处理：冲突");
+  it("names who asks from asker (统筹提问 / 组长提问 / a2 请求权限), not from the server's sentence", () => {
+    expect(waitingWhatOf(serverWaiting("question coordinator"))).toBe("统筹提问");
+    expect(waitingWhatOf(makeItem("question", { thread_no: null, asker: "统筹" }))).toBe("统筹提问");
+    expect(waitingWhatOf(serverWaiting("question"))).toBe("组长提问");
+    expect(waitingWhatOf(makeItem("approval", { asker: "a2" }))).toBe("a2 请求权限");
+    expect(waitingWhatOf(serverWaiting("ai_request"))).toBe("组长请你回复");
+    expect(waitingWhatOf(makeItem("ai_request", { asker: undefined, thread_no: null }))).toBe("统筹请你回复");
+    expect(waitingWhatOf(serverWaiting("acceptance"))).toBe("等你验收");
+    expect(waitingWhatOf(serverWaiting("acceptance failed"))).toBe("合并未完成，等你处理：冲突");
+    expect(waitingWhatOf(serverWaiting("stalled"))).toBe("组长停下了，计划还没完成，需要你发条消息推一下");
+  });
+
+  it("shows the server's title and reason in the interface's language", () => {
+    const item = serverWaiting("milestones coordinator", { n: 3 });
+    i18n.global.setLocaleMessage("en", { "里程碑草稿待确认": "Milestone draft to confirm", "统筹拆了 {n} 个里程碑，等你确认后生效": "{n} milestones to confirm" } as never);
+    const before = i18n.global.locale.value;
+    i18n.global.locale.value = "en";
+    try {
+      expect([waitingTitle(item), waitingDetail(item)]).toEqual(["Milestone draft to confirm", "3 milestones to confirm"]);
+      expect(waitingTitle(serverWaiting("question"))).toBe("选哪个方案？");
+    } finally {
+      i18n.global.locale.value = before;
+    }
+  });
+
+  it("去确认 opens the project's home, where the draft is confirmed", () => {
+    expect(waitingItemUrl(serverWaiting("milestones coordinator"))).toBe("/projects/p1/overview");
   });
 });
 
@@ -181,9 +194,9 @@ describe("WaitingCards component", () => {
 
   it("renders per-kind leading icons, semantic colors (orange/blue/purple) and normalized people labels in collapsed mode", () => {
     const items: WaitingItem[] = [
-      makeItem("question", { id: "q:c0:q8", thread_no: null, detail: "统筹 提问" }),
-      makeItem("approval", { id: "q:t12:q1", thread_no: 12, detail: "a2 请求确认" }),
-      makeItem("question", { id: "q:t13:q2", thread_no: 13, detail: "lead-13 提问" }),
+      makeItem("question", { id: "q:c0:q8", thread_no: null, asker: "统筹" }),
+      makeItem("approval", { id: "q:t12:q1", thread_no: 12, asker: "a2" }),
+      makeItem("question", { id: "q:t13:q2", thread_no: 13, asker: "lead-13" }),
       makeItem("acceptance", { id: "review:t11", thread_no: 11, detail: "PR 已就绪，等你验收合并" }),
     ];
     const w = mountCards({ items, collapsed: true });

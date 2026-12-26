@@ -11731,6 +11731,10 @@
           },
           "note": {
             "type": "string"
+          },
+          "note_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "note as a translatable message (absent: no note)"
           }
         },
         "required": [
@@ -13316,6 +13320,10 @@
       "WaitingItem": {
         "additionalProperties": false,
         "properties": {
+          "asker": {
+            "description": "question, approval, ai_request: who asks (an employee's name, as on the card)",
+            "type": "string"
+          },
           "at": {
             "description": "Since when it waits",
             "format": "date-time",
@@ -13328,6 +13336,10 @@
           "detail": {
             "description": "Who waits, or why",
             "type": "string"
+          },
+          "detail_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "detail as a translatable message"
           },
           "id": {
             "description": "Names the thing while it waits (also the notification's source)",
@@ -13374,6 +13386,10 @@
           "title": {
             "description": "What waits: the question, the command to approve, the thread",
             "type": "string"
+          },
+          "title_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "title as a translatable message (absent: title is somebody's own words)"
           },
           "url": {
             "description": "Page to open (a path of this site)",

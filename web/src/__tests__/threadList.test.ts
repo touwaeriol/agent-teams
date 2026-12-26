@@ -20,6 +20,7 @@ import {
   threadNodes,
 } from "@/lib/threadList";
 import { question, thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 const counts = (c: Partial<ReturnType<typeof thread>["counts"]>) => ({ ...thread(1).counts, ...c });
 const member = (state: string): EmployeeBrief => ({ id: state, name: `m-${state}`, tier: "member", status: { state } }) as unknown as EmployeeBrief;
@@ -43,12 +44,12 @@ describe("listGroupOf", () => {
     expect(listGroupOf(thread(1, { status: "paused", members: [member("typing")] }))).toBe("idle");
   });
   it("running with nobody working and no card stays in 进行中 (awaiting wrap-up), never 等你处理", () => {
-    expect(listGroupOf(thread(1, { phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" } }))).toBe("active");
-    expect(listGroupOf(thread(1, { phase: { id: "runs", group: "active", label: "进行中", note: "等子代理完成（1 个在跑）" } }))).toBe("active");
-    expect(listGroupOf(thread(1, { phase: { id: "scheduled", group: "active", label: "进行中", note: "组长在等定时唤醒" } }))).toBe("active");
-    expect(listGroupOf(thread(1, { phase: { id: "merging", group: "active", label: "进行中", note: "等 CI / 合并" } }))).toBe("active");
-    expect(rowMark(thread(1, { phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" } }), "active")).toBe("idle");
-    expect(rowMark(thread(1, { phase: { id: "tasks", group: "active", label: "进行中", note: "等成员处理旧任务" } }), "active")).toBe("working");
+    expect(listGroupOf(thread(1, { phase: serverPhase("idle after lead spoke") }))).toBe("active");
+    expect(listGroupOf(thread(1, { phase: serverPhase("runs", { n: 1 }) }))).toBe("active");
+    expect(listGroupOf(thread(1, { phase: serverPhase("scheduled") }))).toBe("active");
+    expect(listGroupOf(thread(1, { phase: serverPhase("merging") }))).toBe("active");
+    expect(rowMark(thread(1, { phase: serverPhase("idle after lead spoke") }), "active")).toBe("idle");
+    expect(rowMark(thread(1, { phase: serverPhase("tasks", { n: 2 }) }), "active")).toBe("working");
   });
   it("done and failed are 已完成, archived its own", () => {
     expect(listGroupOf(thread(1, { status: "done" }))).toBe("done");
@@ -97,10 +98,10 @@ describe("rows", () => {
     expect(rowLine(thread(1, { members: [member("typing")], summary: "总结" }))).toBe("总结");
     expect(rowLine(thread(1, { members: [member("typing")] }))).toBe("brief");
     // Nobody working, small tasks open: says so (from server ThreadView.phase).
-    expect(rowLine(thread(1, { counts: going, lead_last: { text: "派好了", at: "" }, phase: { id: "tasks", group: "active", label: "进行中", note: "等成员处理旧任务" } }))).toBe("等成员处理旧任务");
+    expect(rowLine(thread(1, { counts: going, lead_last: { text: "派好了", at: "" }, phase: serverPhase("tasks", { n: 2 }) }))).toBe("等成员处理旧任务（2 个未完成）");
     // The lead finished its round with nothing running.
-    expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" }, phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" } }))).toBe("组长这一轮做完了，等它收尾");
-    expect(rowLine(thread(1, { phase: { id: "reading", group: "active", label: "进行中", note: "组长正在阅读任务" } }))).toBe("组长正在阅读任务");
+    expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" }, phase: serverPhase("idle after lead spoke") }))).toBe("组长这一轮做完了，等它收尾");
+    expect(rowLine(thread(1, { phase: serverPhase("reading") }))).toBe("组长正在阅读任务");
   });
   it("shortAgo", () => {
     const now = Date.parse("2026-11-16T12:00:00Z");
@@ -177,7 +178,7 @@ describe("list layout (Claude app style)", () => {
   it("the header mark follows the list: spinner working, quiet ring idle, orange waiting, dashed paused, ✓ done, ✕ failed", () => {
     expect(threadMark(thread(1, { members: [member("typing")] }))).toBe("working");
     expect(threadMark(thread(1, { status: "review" }))).toBe("wait");
-    expect(threadMark(thread(1, { phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" } }))).toBe("idle");
+    expect(threadMark(thread(1, { phase: serverPhase("idle after lead spoke") }))).toBe("idle");
     expect(threadMark(thread(1, { status: "paused" }))).toBe("paused");
     expect(threadMark(thread(1, { status: "done" }))).toBe("done");
     expect(threadMark(thread(1, { status: "failed" }))).toBe("failed");

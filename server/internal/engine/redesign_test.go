@@ -217,7 +217,7 @@ func TestSeenPositions(t *testing.T) {
 // TestObserverFindings: a finding is ignored and taken back, then handed to the coordinator as the
 // user's message, once.
 func TestObserverFindings(t *testing.T) {
-	tm := startTeam(t)
+	tm := startRulesTeam(t)
 	var id string
 	tm.inTx(t, func(tx *core.Tx) (err error) {
 		id, _, err = core.RaiseFinding(tm.w.ctx, tx, core.NewFinding{ProjectID: tm.projectID, ThreadID: &tm.thread.ID, Source: core.FindingFromRule,

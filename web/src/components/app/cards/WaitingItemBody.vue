@@ -17,7 +17,7 @@ import CardFrame from "./CardFrame.vue";
 import ReviewCard from "./ReviewCard.vue";
 import type { CardVariant } from "./variant";
 import WaitingCard from "./WaitingCard.vue";
-import { waitingItemUrl, waitingKindOf } from "./waiting";
+import { waitingDetail, waitingItemUrl, waitingKindOf, waitingTitle } from "./waiting";
 
 const props = withDefaults(
   defineProps<{
@@ -32,6 +32,8 @@ const props = withDefaults(
 
 const qc = useQueryClient();
 const spec = computed(() => waitingKindOf(props.item.kind));
+const title = computed(() => waitingTitle(props.item));
+const detail = computed(() => waitingDetail(props.item));
 const isQuestionCard = computed(() => (props.item.kind === "question" || props.item.kind === "approval") && Boolean(props.item.question_id));
 const isAcceptance = computed(() => props.item.kind === "acceptance");
 
@@ -43,7 +45,7 @@ const cachedQuestion = computed<QuestionView | undefined>(() => {
   if (fromWaiting) return fromWaiting;
   return qc.getQueryData<ThreadDetail>(keys.thread(props.item.conversation_id))?.questions?.find((q) => q.id === qid);
 });
-const question = computed<QuestionView | undefined>(() => questionsQuery.data.value?.find((q) => q.id === props.item.question_id) ?? cachedQuestion.value);
+const question = computed<QuestionView | undefined>(() => (isQuestionCard.value ? (questionsQuery.data.value?.find((q) => q.id === props.item.question_id) ?? cachedQuestion.value) : undefined));
 const questionLoading = computed(() => isQuestionCard.value && !question.value && questionsQuery.isLoading.value);
 
 const matchIn = (list: ThreadView[] | undefined) =>
@@ -62,7 +64,7 @@ const cachedThread = computed<ThreadView | undefined>(() => {
   if (hit) return hit;
   return qc.getQueryData<WaitingView>(keys.waiting(props.item.project_id))?.reviews?.find((t) => t.id === props.item.conversation_id);
 });
-const reviewThread = computed<ThreadView | undefined>(() => matchedPropThread.value ?? threadQuery.data.value ?? cachedThread.value);
+const reviewThread = computed<ThreadView | undefined>(() => (isAcceptance.value ? (matchedPropThread.value ?? threadQuery.data.value ?? cachedThread.value) : undefined));
 const threadLoading = computed(() => isAcceptance.value && !reviewThread.value && threadQuery.isLoading.value);
 
 const leadName = computed(() => {
@@ -77,40 +79,15 @@ const leadName = computed(() => {
 </script>
 
 <template>
-  <template v-if="isQuestionCard">
-    <WaitingCard v-if="question" :cid="item.conversation_id" :pid="item.project_id" :question="question" :variant="variant" :lead-name="leadName" />
-    <Loading v-else-if="questionLoading" class="py-4" />
-    <CardFrame v-else :variant="variant" :label="item.title || spec.label">
-      <template #head>
-        <span class="font-medium text-foreground">{{ item.title }}</span>
-        <span :class="['shrink-0 text-xs', spec.tone]">{{ spec.label }}</span>
-      </template>
-      <p v-if="item.detail" class="text-xs leading-5 text-muted-foreground">{{ item.detail }}</p>
-      <div class="flex items-center gap-2">
-        <RouterLink :to="waitingItemUrl(item)" class="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:opacity-90" data-waiting-direct>{{ spec.actionLabel }}</RouterLink>
-      </div>
-    </CardFrame>
-  </template>
-  <template v-else-if="isAcceptance">
-    <ReviewCard v-if="reviewThread" :thread="reviewThread" :variant="variant" :anchor="anchor" />
-    <Loading v-else-if="threadLoading" class="py-4" />
-    <CardFrame v-else :variant="variant" :label="item.title || spec.label">
-      <template #head>
-        <span class="font-medium text-foreground">{{ item.title }}</span>
-        <span :class="['shrink-0 text-xs', spec.tone]">{{ spec.label }}</span>
-      </template>
-      <p v-if="item.detail" class="text-xs leading-5 text-muted-foreground">{{ item.detail }}</p>
-      <div class="flex items-center gap-2">
-        <RouterLink :to="waitingItemUrl(item)" class="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:opacity-90" data-waiting-direct>{{ spec.actionLabel }}</RouterLink>
-      </div>
-    </CardFrame>
-  </template>
-  <CardFrame v-else :variant="variant" :label="item.title || spec.label">
+  <WaitingCard v-if="question" :cid="item.conversation_id" :pid="item.project_id" :question="question" :variant="variant" :lead-name="leadName" />
+  <ReviewCard v-else-if="reviewThread" :thread="reviewThread" :variant="variant" :anchor="anchor" />
+  <Loading v-else-if="questionLoading || threadLoading" class="py-4" />
+  <CardFrame v-else :variant="variant" :label="title || spec.label">
     <template #head>
-      <span class="font-medium text-foreground">{{ item.title }}</span>
+      <span class="font-medium text-foreground">{{ title }}</span>
       <span :class="['shrink-0 text-xs', spec.tone]">{{ spec.label }}</span>
     </template>
-    <p v-if="item.detail" class="text-xs leading-5 text-muted-foreground">{{ item.detail }}</p>
+    <p v-if="detail" class="text-xs leading-5 text-muted-foreground">{{ detail }}</p>
     <div class="flex items-center gap-2">
       <RouterLink :to="waitingItemUrl(item)" class="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:opacity-90" data-waiting-direct>{{ spec.actionLabel }}</RouterLink>
     </div>

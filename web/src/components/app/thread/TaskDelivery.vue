@@ -8,27 +8,26 @@ import { threadKeys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
 import { toast } from "@/lib/toast";
-import { DELIVERY_MODES, DELIVERY_OPTIONS, deliveryOf, type DeliveryMode } from "./task";
+import { DELIVERY_MODES, DELIVERY_OPTIONS, type DeliveryMode, type TaskDeliveryInfo } from "./task";
 
-const props = defineProps<{ thread: ThreadView }>();
-const info = computed(() => deliveryOf(props.thread));
+const props = defineProps<{ thread: ThreadView; info: TaskDeliveryInfo }>();
 const ended = computed(() => ["done", "failed", "archived"].includes(props.thread.status));
 const open = ref(false);
-const resetLabel = computed(() => (info.value.hasFlowRule ? $t("改回跟着流程走") : $t("改回按项目默认")));
+const resetLabel = computed(() => (props.info.hasFlowRule ? $t("改回跟着流程走") : $t("改回按项目默认")));
 
 const update = useAction(
   (delivery: DeliveryMode | "") => threadActions.update(props.thread.id, { delivery }),
   {
     invalidate: () => [...threadKeys(props.thread.project_id, props.thread.id), ...waitingKeys(props.thread.project_id)],
     onSuccess: (_data, delivery) => {
-      toast.success(delivery === "" ? (info.value.hasFlowRule ? $t("已改回跟着流程走") : $t("已改回按项目默认")) : $t("已改，只影响这个任务"));
+      toast.success(delivery === "" ? (props.info.hasFlowRule ? $t("已改回跟着流程走") : $t("已改回按项目默认")) : $t("已改，只影响这个任务"));
     },
   },
 );
 
 function pick(mode: DeliveryMode | "") {
   open.value = false;
-  if (mode !== "" && info.value.own && info.value.mode === mode) return;
+  if (mode !== "" && props.info.own && props.info.mode === mode) return;
   update.mutate(mode);
 }
 

@@ -2,7 +2,7 @@
 // aside), `mobile` (44 px buttons in a grid).
 import { $t } from "@/i18n";
 import type { QuestionView } from "@/api/views";
-import { isLeadHandle, ownName, personAction, speakerLabel } from "@/lib/people";
+import { isLeadHandle, ownName, askLine, speakerLabel } from "@/lib/people";
 
 export type CardVariant = "soft" | "plain" | "mobile";
 
@@ -23,7 +23,7 @@ export const CODE: Record<CardVariant, string> = {
 
 export function askerTitle(q: QuestionView, leadName?: string): string {
   const who = q.thread_no == null && !ownName(q.asker) ? $t("统筹") : speakerLabel(q.asker, leadName);
-  return personAction(who, q.kind === "approval" ? $t("请求权限") : $t("提问"));
+  return askLine(who, q.kind === "approval" ? "approval" : "question");
 }
 
 /** Who asks, when it is not the person the chat is with (the lead in a thread, the coordinator). */
