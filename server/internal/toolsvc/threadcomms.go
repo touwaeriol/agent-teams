@@ -79,6 +79,12 @@ func (s *Service) openSubthread(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if err := c.decode(&in); err != nil {
 		return Result{}, err
 	}
+	if parent, err = core.LockThread(ctx, tx, parent.ID); err != nil { // the thread is not archived meanwhile (core.LockThreadTree)
+		return Result{}, err
+	}
+	if parent.Status == "archived" {
+		return Result{}, refuse("thread #%d is archived: it cannot open subthreads", parent.No)
+	}
 	if err := subthreadAllowed(ctx, tx, parent); err != nil {
 		return Result{}, err
 	}

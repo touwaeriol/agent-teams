@@ -92,15 +92,24 @@
 | `GET /api/projects/{pid}/home` | 首页一次取齐：`project`、`waiting`、`milestones`、`threads`（未结束的全部加最近结束的 20 个，不含归档）、`changes`、`findings`（未处理的，严重的在前）、`recent_deliverables` |
 | `GET /api/projects/{pid}/changes` | 上次看过之后的变化，新的在前；没看过时给最近 7 天 |
 | `POST /api/projects/{pid}/seen` | body `at`：看到哪了。只前进不后退，未来时间按现在算。`at` 原样传回接口给的 `created_at`，不要经过 JS 的 Date（会丢微秒） |
-| `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`，不数归档的） |
+| `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`、`tasks_archived`），还有整个项目的 `archived`、`done`。计数口径见下 |
 | `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿**（空表不算），并唤醒统筹 |
 | `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表；和别的重名返回 422。不确认草稿 |
-| `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
+| `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务）；`none` = 没归到里程碑的 |
+| `POST /api/projects/{pid}/threads/batch` | 对多个任务做同一个操作，见下 |
 | `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、最近一次 `latest`、`findings`（含已交给统筹和已忽略的，严重的在前）、`digests` |
 | `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提（规则类只管这一次，见 §5），`open` = 撤销忽略。已处理过的返回 409 |
 | `GET /api/me/waiting` | 所有未归档项目的等你处理 |
 | `GET /api/me/feed?before=&limit=` | 动态，`next_cursor` 翻页，`unseen` 是新条数 |
 | `POST /api/me/feed/seen` | body `at`，同上 |
+
+**里程碑计数**（`core.ProjectMilestones`）：`tasks_total` 和 `tasks_done` 算上归档前已完成的（`status = archived` 且 `archived_from = done`），所以归档做完的任务后 8/8 还是 8/8；`tasks_archived` 是其中已归档的个数，任务列表里看不到它们。没做完就归档的都不算。`archived` 是项目里已归档的任务总数，`done` 是阶段分组为「已完成」的任务总数（`store.ThreadPhaseDone`，和 `core.PhaseOf` 的 `group = done` 一致：提醒到点的、失败超过宽限期的算等你处理），两个都不管归没归里程碑，都包含子任务。会话（kind = session）没有首页，它回合之间的「已完成」不算在 `done` 里。
+
+**批量操作**（`orchestrator.Batch`）：body `action`（complete / archive / unarchive / reopen / pin / unpin）和 `ids`（1～200 个，重复的只算一次），返回 `done: [{id, no}]` 和 `skipped: [{id, no, code, reason}]`。
+
+- 每个任务一个事务，规则、错误码、文案和审计名都和单个操作一样，一个被拒绝不影响其他。已经是目标状态的跳过，code 是 `unchanged`（没归档的取消归档、没结束的重新打开也算）；不是这个项目的和不存在的都是 `not_found`、`no` 为 0；意外错误是 `internal`。
+- 归档连带的子任务也在 `done` 里，原来就归档的不在：把 `done` 原样传给 unarchive 就能全部恢复。归档不管等不等验收，要不要跳过由页面决定。
+- 通知全部做完后再发，失败只记日志：统筹只收一条 `[Threads · n] …`，每行一个 `#编号 · 标题 · 状态`，最多列 30 个；子任务的按父任务合并，发给父任务的组长。只有 1 个时和单个操作的那条一样。归档、取消归档和置顶不通知。
 
 已有接口加的字段：
 
@@ -297,6 +306,8 @@
 `store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 加锁顺序：任务（`core.LockThread`，多个按 id 顺序）→ 项目（`core.LockProject`）→ 成员和其他行；任务的 PR 行（`at_thread_repos`）在任务之后、项目之前。`AddFeed` 会锁项目，所以有任务的动态要先锁任务再记。每条事件都会更新项目行，所以要改任务的事务，在发第一条事件之前就先锁任务；网络和文件操作期间两把锁都不持有。
+
+归档会连带子任务，所以先用 `core.LockThreadTree` 把任务和它的子任务一起按 id 顺序锁好，再开始改和发事件，状态以锁内读到的为准。已经锁了任务或项目的事务不能再调 `Orch.Archive`，除非锁的就是这一整棵（`PATCH status=archived` 在改标题之前就锁）。`open_subthread` 先锁父任务，所以归档期间不会漏掉新开的子任务。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 
