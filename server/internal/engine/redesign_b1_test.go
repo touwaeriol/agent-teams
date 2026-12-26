@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -800,3 +801,120 @@ func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
 		t.Fatalf("update_plan flows=[需人工验收] in review should add thread_review (want 2 total), got %+v", got)
 	}
 }
+
+// TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock reproduces a24's scenario: opening 7 threads
+// concurrently on a project while concurrently polling GET /api/projects/{pid}/coordinator (both on
+// brand-new projects whose coordinator does not exist yet, and via the coordinator's parallel
+// open_thread tool calls), asserting zero HTTP 500s / 40P01 deadlocks.
+func TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
+	tm := teamIn(t, w)
+
+	const rounds = 25
+	const openWorkers = 7
+	const coordReaders = 4
+	var failures atomic.Int64
+	var sample atomic.Value
+
+	for round := range rounds {
+		var p httpapi.ProjectView
+		tm.b.must(201, "POST", "/api/projects", map[string]any{
+			"name": fmt.Sprintf("并发开任务-%d", round),
+			"goal": "并发开 7 个任务并读统筹",
+		}, &p)
+
+		// Phase A: open 7 threads concurrently while also polling GET /coordinator on even rounds;
+		// on odd rounds, wait until all 7 threads are open (no coordinator row yet!) and fire
+		// GET /coordinator concurrently with status transitions (matching a24's "right after opening 7 threads").
+		created := make([]string, openWorkers)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range openWorkers {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				var tv core.ThreadView
+				code, raw := tm.b.do("POST", "/api/projects/"+p.ID+"/threads", map[string]any{
+					"title": fmt.Sprintf("任务-%d", idx+1),
+					"brief": "并发创建并启动",
+				})
+				if code != 201 {
+					failures.Add(1)
+					sample.CompareAndSwap(nil, fmt.Sprintf("round %d POST /threads #%d = %d: %s", round, idx+1, code, string(raw)))
+					return
+				}
+				_ = jsonUnmarshal(raw, &tv)
+				created[idx] = tv.ID
+			}(i)
+		}
+		if round%2 == 0 {
+			for r := range coordReaders {
+				wg.Add(1)
+				go func(reader int) {
+					defer wg.Done()
+					<-start
+					for poll := range 3 {
+						code, raw := tm.b.do("GET", "/api/projects/"+p.ID+"/coordinator", nil)
+						if code != 200 {
+							failures.Add(1)
+							sample.CompareAndSwap(nil, fmt.Sprintf("round %d reader %d poll %d GET /coordinator = %d: %s", round, reader, poll, code, string(raw)))
+						}
+					}
+				}(r)
+			}
+		}
+		close(start)
+		wg.Wait()
+
+		if round%2 == 1 {
+			afterOpen := make(chan struct{})
+			var wgAfter sync.WaitGroup
+			for idx, tid := range created {
+				if tid == "" {
+					continue
+				}
+				wgAfter.Add(1)
+				go func(i int, threadID string) {
+					defer wgAfter.Done()
+					<-afterOpen
+					if i%2 == 0 {
+						code, raw := tm.b.do("POST", "/api/threads/"+threadID+"/complete", map[string]string{"summary": "完成"})
+						if code != 200 {
+							failures.Add(1)
+							sample.CompareAndSwap(nil, fmt.Sprintf("round %d complete #%d = %d: %s", round, i, code, string(raw)))
+						}
+						return
+					}
+					_ = w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+						cur, err := core.LockThread(w.ctx, tx, threadID)
+						if err != nil {
+							return err
+						}
+						return w.e.Orch.SetStatus(w.ctx, tx, cur, "review", "")
+					})
+				}(idx, tid)
+			}
+			for r := range coordReaders {
+				wgAfter.Add(1)
+				go func(reader int) {
+					defer wgAfter.Done()
+					<-afterOpen
+					code, raw := tm.b.do("GET", "/api/projects/"+p.ID+"/coordinator", nil)
+					if code != 200 {
+						failures.Add(1)
+						sample.CompareAndSwap(nil, fmt.Sprintf("round %d post-open reader %d GET /coordinator = %d: %s", round, reader, code, string(raw)))
+					}
+				}(r)
+			}
+			close(afterOpen)
+			wgAfter.Wait()
+		}
+	}
+
+	if failures.Load() > 0 {
+		t.Fatalf("concurrent open 7 threads + GET /coordinator had %d failures; sample: %v", failures.Load(), sample.Load())
+	}
+}
+
+func jsonUnmarshal(raw []byte, out any) error { return json.Unmarshal(raw, out) }
