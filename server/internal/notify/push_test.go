@@ -54,7 +54,12 @@ func engineOn(t *testing.T, db *store.Store, keys ...string) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(core.New(db.Pool, nil), db, jobs.New(db.Pool, slog.Default()), v, slog.Default())
+	reg := jobs.New(db.Pool, slog.Default())
+	e := New(core.New(db.Pool, nil), db, reg, v, slog.Default())
+	if err := reg.Build(); err != nil {
+		t.Fatal(err)
+	}
+	return e
 }
 
 func (f *pushFixture) audit(t *testing.T) string {

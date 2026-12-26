@@ -132,6 +132,7 @@ func New(d Deps) (*Engine, error) {
 	}
 	e.Timers = timers.New(cs, e.Orch, e.Jobs, d.Log)
 	e.Notify = notify.New(cs, d.Store, e.Jobs, vault, d.Log)
+	e.Notify.Fan = fan
 	cs.Waiting = e.Notify.Sync
 	e.Tools.Notify = e.Notify
 	e.wireRuns()

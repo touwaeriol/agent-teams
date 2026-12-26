@@ -21,11 +21,12 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
+	"github.com/touwaeriol/agent-teams/server/internal/fanout"
 	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Item kinds (at_notification_items.kind; Types switches those it names).
+// Item kinds (at_notification_items.kind and at_feed.kind; Types switches those it names).
 const (
 	KindQuestion      = core.WaitQuestion
 	KindApproval      = core.WaitApproval
@@ -33,6 +34,7 @@ const (
 	KindAIRequest     = core.WaitAIRequest
 	KindMilestoneDone = core.FeedMilestoneDone
 	KindObserver      = core.FeedObserver
+	KindDigest        = core.FeedDigest
 	KindTest          = "test"
 )
 
@@ -63,6 +65,10 @@ type Notification struct {
 	UnreadTotal int    `json:"unread_total"`
 }
 
+// DefaultSweepEvery is how often the notifications job checks due feed pushes, ended quiet hours
+// and daily digests.
+const DefaultSweepEvery = 30 * time.Second
+
 // Engine runs the notifications.
 type Engine struct {
 	cs    *core.Store
@@ -70,8 +76,12 @@ type Engine struct {
 	jobs  *jobs.Registry
 	vault *credvault.Vault
 	log   *slog.Logger
+	// Fan wakes the notifications job as soon as a pushable feed entry commits (optional).
+	Fan *fanout.Hub
 	// CoalesceWindow is how long a new item waits before it is notified (tests shorten it).
 	CoalesceWindow time.Duration
+	// SweepEvery is the default interval of the notifications background job.
+	SweepEvery time.Duration
 	// Subject is the VAPID contact (mailto:…), from the console's public URL.
 	Subject string
 	// HTTP sends the pushes (HTTP/2 for APNs).
@@ -86,10 +96,35 @@ type Engine struct {
 // New builds the engine; its River workers join reg (before reg.Build).
 func New(cs *core.Store, st *store.Store, reg *jobs.Registry, vault *credvault.Vault, log *slog.Logger) *Engine {
 	e := &Engine{cs: cs, st: st, jobs: reg, vault: vault, log: log, CoalesceWindow: DefaultCoalesceWindow,
-		Subject: "mailto:noreply@localhost", HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
+		SweepEvery: DefaultSweepEvery, Subject: "mailto:noreply@localhost", HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
+	core.SetFeedClock(cs, func() time.Time { return e.Now() })
 	river.AddWorker(reg.Workers(), &coalesceWorker{e: e})
 	river.AddWorker(reg.Workers(), &deliverWorker{e: e})
 	return e
+}
+
+// Hints fires when a pushable feed row commits (the notifications job then runs Sweep at once).
+func (e *Engine) Hints(ctx context.Context) <-chan struct{} {
+	if e.Fan == nil {
+		return nil
+	}
+	hints, cancel := e.Fan.Subscribe(core.FeedPushChannel)
+	out := make(chan struct{}, 1)
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hints:
+				select {
+				case out <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	return out
 }
 
 // emit sends n to the user's open streams.

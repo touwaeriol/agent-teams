@@ -36,7 +36,10 @@ public class AgentTeamsPushPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getEnvironment(_ call: CAPPluginCall) {
-        call.resolve(["apnsEnv": Self.detectAPNsEnvironment()])
+        call.resolve([
+            "apnsEnv": Self.detectAPNsEnvironment(),
+            "bundleId": Bundle.main.bundleIdentifier ?? ""
+        ])
     }
 
     static func detectAPNsEnvironment() -> String {

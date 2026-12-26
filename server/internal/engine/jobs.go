@@ -57,6 +57,10 @@ func (e *Engine) registerJobs(ctx context.Context) {
 	add(jobs.Job{Name: "ssh-key-migration", Title: msg.K("服务器私钥迁入密钥列表"), Every: 6 * time.Hour,
 		Description: msg.K("把旧服务器保存在自己行里的私钥搬进用户的 SSH 密钥列表（同一把私钥只存一份），解不开的跳过并写进摘要；迁完后再运行什么也不做"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.migrateServerKeys(ctx) }})
+	add(jobs.Job{Name: "notifications", Title: msg.K("通知与每日摘要"), Every: e.Notify.SweepEvery,
+		Description: msg.K("推送里程碑完成与观察员提醒、免打扰结束后合并补发、按用户时区发送每日摘要"),
+		Wake:        e.Notify.Hints(ctx),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Notify.Sweep(ctx) }})
 	for _, j := range e.Observer.Jobs() {
 		add(j)
 	}

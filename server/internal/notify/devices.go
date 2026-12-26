@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -73,7 +74,7 @@ var ErrBadDevice = msg.Err("设备推送地址不完整或格式不对")
 func (in DeviceInput) key() (address, string, error) {
 	switch in.Platform {
 	case PlatformIOS:
-		if _, err := hex.DecodeString(in.APNsToken); err != nil || len(in.APNsToken) < 32 {
+		if _, err := hex.DecodeString(in.APNsToken); err != nil || len(in.APNsToken) < 32 || !validBundleID(strings.TrimSpace(in.BundleID)) {
 			return address{}, "", ErrBadDevice
 		}
 		return address{APNsToken: in.APNsToken}, in.APNsToken, nil
@@ -88,6 +89,19 @@ func (in DeviceInput) key() (address, string, error) {
 		return address{FCMToken: in.FCMToken}, in.FCMToken, nonEmpty(in.FCMToken)
 	}
 	return address{}, "", ErrBadDevice
+}
+
+func validBundleID(s string) bool {
+	if len(s) > 200 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func nonEmpty(s string) error {
@@ -134,6 +148,10 @@ func (e *Engine) RegisterDevice(ctx context.Context, userID, sessionHash string,
 	if sessionHash != "" {
 		session = &sessionHash
 	}
+	bundleID := ""
+	if in.Platform == PlatformIOS {
+		bundleID = strings.TrimSpace(in.BundleID)
+	}
 	var v DeviceView
 	err = e.cs.InTx(ctx, func(tx *core.Tx) error {
 		// One physical device answers to its latest account only: after switching accounts the
@@ -144,9 +162,11 @@ func (e *Engine) RegisterDevice(ctx context.Context, userID, sessionHash string,
 		return store.Raw(ctx, tx, `INSERT INTO at_push_devices (id, user_id, session_id, platform, device_name, token_hash, apns_env, sealed, bundle_id)
 		VALUES ($1, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
 		ON CONFLICT (user_id, token_hash) DO UPDATE SET session_id = EXCLUDED.session_id, platform = EXCLUDED.platform,
-			device_name = EXCLUDED.device_name, apns_env = EXCLUDED.apns_env, bundle_id = EXCLUDED.bundle_id, sealed = EXCLUDED.sealed, disabled_at = NULL,
+			device_name = EXCLUDED.device_name, apns_env = EXCLUDED.apns_env,
+			bundle_id = CASE WHEN EXCLUDED.bundle_id <> '' THEN EXCLUDED.bundle_id ELSE at_push_devices.bundle_id END,
+			sealed = EXCLUDED.sealed, disabled_at = NULL,
 			last_error = '', last_active_at = now(), updated_at = now()
-		RETURNING `+deviceCols, core.NewID("pdev"), sessionHash, userID, session, in.Platform, in.DeviceName, hash, in.APNsEnv, jsonText(sealed), in.BundleID).
+		RETURNING `+deviceCols, core.NewID("pdev"), sessionHash, userID, session, in.Platform, in.DeviceName, hash, in.APNsEnv, jsonText(sealed), bundleID).
 			Scan(&v).Error
 	})
 	return v, err
@@ -167,8 +187,8 @@ func (e *Engine) DeleteDevice(ctx context.Context, userID, id string) error {
 
 // device is a stored device with its address opened.
 type device struct {
-	ID, UserID, Platform, TokenHash, APNsEnv string
-	addr                                     address
+	ID, UserID, Platform, TokenHash, APNsEnv, BundleID string
+	addr                                               address
 }
 
 // openDevice loads an active device and opens its address.
@@ -176,14 +196,15 @@ func (e *Engine) openDevice(ctx context.Context, q core.DB, id string) (device, 
 	var row struct {
 		ID, UserID, Platform, TokenHash string
 		APNsEnv                         string           `gorm:"column:apns_env"`
+		BundleID                        string           `gorm:"column:bundle_id"`
 		Sealed                          credvault.Sealed `gorm:"serializer:json"`
 	}
-	err := store.Raw(ctx, q, `SELECT id, user_id, platform, token_hash, apns_env, sealed FROM at_push_devices
+	err := store.Raw(ctx, q, `SELECT id, user_id, platform, token_hash, apns_env, bundle_id, sealed FROM at_push_devices
 		WHERE id = $1 AND disabled_at IS NULL`, id).Take(&row).Error
 	if err != nil {
 		return device{}, store.MapErr(err)
 	}
-	d := device{ID: row.ID, UserID: row.UserID, Platform: row.Platform, TokenHash: row.TokenHash, APNsEnv: row.APNsEnv}
+	d := device{ID: row.ID, UserID: row.UserID, Platform: row.Platform, TokenHash: row.TokenHash, APNsEnv: row.APNsEnv, BundleID: row.BundleID}
 	raw, err := e.vault.Open(credvault.PushDeviceAAD(row.UserID, row.Platform, row.TokenHash), row.Sealed)
 	if err != nil {
 		return d, err
@@ -256,8 +277,8 @@ func (e *Engine) deliver(ctx context.Context, a deliverArgs, last bool) error {
 		e.log.WarnContext(ctx, "open push device", "device_id", a.DeviceID, "err", err)
 		return nil
 	}
-	if a.Action == OpSend {
-		// A retry after the user dealt with everything under the tag would ring for nothing.
+	if a.Action == OpSend && strings.HasPrefix(a.Note.Tag, "conv:") {
+		// A retry after the user dealt with everything under the conversation tag would ring for nothing.
 		var open bool
 		if err := store.QueryRow(ctx, e.cs.Pool, `SELECT EXISTS (SELECT 1 FROM at_notification_items
 			WHERE user_id = $1 AND collapse_key = $2 AND status <> 'resolved')`, d.UserID, a.Note.Tag).Scan(&open); err != nil {

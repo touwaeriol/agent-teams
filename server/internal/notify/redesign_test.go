@@ -1,0 +1,877 @@
+package notify
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/credvault"
+	"github.com/touwaeriol/agent-teams/server/internal/jobs"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
+)
+
+func mustLoc(t *testing.T, name string) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
+
+// userSends returns every "send" notification event emitted to userID, in order.
+func (f *pushFixture) userSends(t *testing.T, userID string) []Notification {
+	t.Helper()
+	var out []Notification
+	for _, n := range f.userNotes(t, userID) {
+		if n.Op == OpSend {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// userNotes returns every "notification" user event emitted to userID, in order.
+func (f *pushFixture) userNotes(t *testing.T, userID string) []Notification {
+	t.Helper()
+	var raw []string
+	err := store.Raw(f.ctx, f.db.Pool, `SELECT payload::text FROM at_user_events WHERE user_id = $1 AND type = $2 ORDER BY seq`,
+		userID, EventType).Scan(&raw).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]Notification, len(raw))
+	for i, s := range raw {
+		if err := json.Unmarshal([]byte(s), &out[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func (f *pushFixture) seedProject(t *testing.T, userID, name string) (projectID, coordConv, threadID string) {
+	t.Helper()
+	p, err := f.db.CreateProject(f.ctx, userID, store.NewProject{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordConv = "conv_" + p.ID
+	threadID = "th_" + p.ID
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ($1, $2, '统筹', $3, 'coordinator'), ($4, $2, '登录开发', $3, 'thread')`,
+			[]any{coordConv, userID, p.ID, threadID}},
+		{`INSERT INTO at_threads (id, project_id, user_id, no, title, status) VALUES ($1, $2, $3, 1, '登录开发', 'running')`,
+			[]any{threadID, p.ID, userID}},
+	} {
+		if _, err := store.Exec(f.ctx, f.db.Pool, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p.ID, coordConv, threadID
+}
+
+// TestComposeWaitingNewKinds: B1's new waiting kinds (milestones, reminder, stalled, failed,
+// lead_down, ai_request) produce appropriate notification titles, bodies and target URLs.
+func TestComposeWaitingNewKinds(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	pid, coordConv, tid := f.seedProject(t, f.user, "商城")
+	no := 1
+	qid := "q1"
+
+	for _, c := range []struct {
+		name     string
+		item     core.WaitingItem
+		wantBody string
+		wantURL  string
+		wantHead string
+	}{
+		{
+			name: "question card",
+			item: core.WaitingItem{Kind: core.WaitQuestion, ProjectID: pid, ThreadID: &tid, ThreadNo: &no, ThreadTitle: "登录开发",
+				ConversationID: tid, QuestionID: &qid, Title: "用短信还是邮箱？", Detail: "lead-1 提问", URL: "/projects/" + pid + "/threads/1?card=q1"},
+			wantHead: "商城 · #1 登录开发",
+			wantBody: "lead-1 提问：用短信还是邮箱？",
+			wantURL:  "/projects/" + pid + "/threads/1?card=q1",
+		},
+		{
+			name: "ai_request keeps request summary without duplicating asker",
+			item: core.WaitingItem{Kind: core.WaitAIRequest, ProjectID: pid, ThreadID: &tid, ThreadNo: &no, ThreadTitle: "登录开发",
+				ConversationID: tid, Title: "选部署方案", Detail: "lead-1 请求回复", URL: "/projects/" + pid + "/threads/1?msg=9"},
+			wantHead: "商城 · #1 登录开发",
+			wantBody: "选部署方案",
+			wantURL:  "/projects/" + pid + "/threads/1?msg=9",
+		},
+		{
+			name: "milestones draft defaults URL to project overview",
+			item: core.WaitingItem{Kind: core.WaitMilestones, ProjectID: pid, ConversationID: coordConv,
+				Title: "3 个里程碑草稿", Detail: "统筹已按目标拆好里程碑，等你确认"},
+			wantHead: "商城 · 统筹",
+			wantBody: "统筹已按目标拆好里程碑，等你确认：3 个里程碑草稿",
+			wantURL:  "/projects/" + pid + "/overview",
+		},
+		{
+			name: "stalled thread with thread title in Title avoids repeating it",
+			item: core.WaitingItem{Kind: core.WaitStalled, ProjectID: pid, ThreadID: &tid, ThreadNo: &no, ThreadTitle: "登录开发",
+				ConversationID: tid, Title: "登录开发", Detail: "平台已提醒组长和统筹，任务仍停住"},
+			wantHead: "商城 · #1 登录开发",
+			wantBody: "平台已提醒组长和统筹，任务仍停住",
+			wantURL:  "/projects/" + pid + "/threads/1",
+		},
+		{
+			name: "failed thread fallback when detail is empty",
+			item: core.WaitingItem{Kind: core.WaitFailed, ProjectID: pid, ThreadID: &tid, ThreadNo: &no, ThreadTitle: "登录开发",
+				ConversationID: tid, Title: "登录开发"},
+			wantHead: "商城 · #1 登录开发",
+			wantBody: "任务执行失败，等你处理",
+			wantURL:  "/projects/" + pid + "/threads/1",
+		},
+		{
+			name: "reminder with distinct note",
+			item: core.WaitingItem{Kind: core.WaitReminder, ProjectID: pid, ThreadID: &tid, ThreadNo: &no, ThreadTitle: "登录开发",
+				ConversationID: tid, Title: "核对微信支付回调", Detail: "定时提醒到点"},
+			wantHead: "商城 · #1 登录开发",
+			wantBody: "定时提醒到点：核对微信支付回调",
+			wantURL:  "/projects/" + pid + "/threads/1",
+		},
+		{
+			name: "lead_down",
+			item: core.WaitingItem{Kind: core.WaitLeadDown, ProjectID: pid, ThreadID: &tid, ThreadNo: &no, ThreadTitle: "登录开发",
+				ConversationID: tid, Title: "登录开发", Detail: "组长离线超过宽限期"},
+			wantHead: "商城 · #1 登录开发",
+			wantBody: "组长离线超过宽限期",
+			wantURL:  "/projects/" + pid + "/threads/1",
+		},
+	} {
+		summary := summaryOf(c.item)
+		if summary != c.wantBody {
+			t.Errorf("%s: summaryOf = %q, want %q", c.name, summary, c.wantBody)
+		}
+		var n Notification
+		err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) (err error) {
+			row := openRow{ID: "ntf_1", ProjectID: c.item.ProjectID, CollapseKey: collapseKey(c.item.ConversationID),
+				Kind: c.item.Kind, SourceID: "src_1", Summary: summary, URL: c.item.URL, Status: "sent",
+				ThreadID: c.item.ThreadID, ThreadNo: c.item.ThreadNo}
+			n, err = f.e.compose(f.ctx, tx, f.user, row.CollapseKey, []openRow{row})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("%s: compose: %v", c.name, err)
+		}
+		if n.Title != c.wantHead || n.Body != c.wantBody || n.URL != c.wantURL {
+			t.Errorf("%s: compose = (%q, %q, %q), want (%q, %q, %q)", c.name, n.Title, n.Body, n.URL, c.wantHead, c.wantBody, c.wantURL)
+		}
+	}
+}
+
+// TestMilestoneAndObserverNotifications: milestone_done auto-pushes to /projects/:pid/overview;
+// observer_finding pushes only when serious (to /projects/:pid/overview?finding=<id>), respects
+// category switches, muted projects, handled status, and the 3-per-project-per-local-day cap
+// (resetting across midnight in the user's timezone even while the UTC date is unchanged).
+func TestMilestoneAndObserverNotifications(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	shanghai := mustLoc(t, "Asia/Shanghai")
+	// 2027-03-10 23:10 +08:00 is 2027-03-10 15:10 UTC; 00:05 +08:00 next day is still 2027-03-10 16:05 UTC.
+	clock := time.Date(2027, 3, 10, 23, 10, 0, 0, shanghai)
+	f.e.Now = func() time.Time { return clock }
+
+	p1, _, t1 := f.seedProject(t, f.user, "计费系统")
+	p2, _, _ := f.seedProject(t, f.user, "网关")
+
+	// 1. Milestone done: coordinator sets PushAt (pushed; empty URL defaults to /overview), whereas a
+	// user-marked milestone leaves PushAt nil (recorded in feed, not pushed).
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone,
+			Title: "用户自标完成", Detail: "不发推送"}); err != nil {
+			return err
+		}
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone,
+			Title: "能下单、能付款", Detail: "2 个任务已完成", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes := f.userNotes(t, f.user)
+	if len(notes) != 1 || notes[0].Kind != KindMilestoneDone || notes[0].Title != "计费系统 · 里程碑完成" ||
+		notes[0].Body != "能下单、能付款：2 个任务已完成" || notes[0].URL != "/projects/"+p1+"/overview" {
+		t.Fatalf("milestone note %+v", notes)
+	}
+
+	// 2. Normal observer finding (PushAt == nil) does not push; a serious finding already ignored does not push.
+	raise := func(pid string, tid *string, key, title, severity string, push bool, url string) string {
+		t.Helper()
+		var fid string
+		now := clock
+		var pushAt *time.Time
+		if push {
+			pushAt = &now
+		}
+		err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) (err error) {
+			fid, _, err = core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: pid, ThreadID: tid,
+				Source: core.FindingFromGoal, Severity: severity, DedupeKey: key, Title: title, Detail: "缺少对应步骤"})
+			if err != nil {
+				return err
+			}
+			return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pid, ThreadID: tid,
+				Kind: core.FeedObserver, Title: title, Detail: "缺少对应步骤", URL: url, PushAt: pushAt})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fid
+	}
+
+	raise(p1, nil, "norm-1", "一般提醒", core.FindingNormal, false, "")
+	ignoredID := raise(p1, nil, "ign-1", "已忽略的问题", core.FindingSerious, true, "/projects/"+p1+"/observer")
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		_, err := core.MoveFinding(f.ctx, tx, p1, ignoredID, []string{core.FindingOpen}, core.FindingIgnored)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userNotes(t, f.user)) != 1 {
+		t.Fatalf("normal or ignored finding pushed: %+v", f.userNotes(t, f.user))
+	}
+
+	// 3. Four serious findings in p1 on Day 1 (+08:00), even if caller wrote /observer: capped at 3,
+	// URL rewritten to /projects/:pid/overview?finding=<id>, while p2 still gets its own quota.
+	f1 := raise(p1, &t1, "s-1", "偏离一", core.FindingSerious, true, "/projects/"+p1+"/observer")
+	raise(p1, nil, "s-2", "偏离二", core.FindingSerious, true, "")
+	raise(p1, nil, "s-3", "偏离三", core.FindingSerious, true, "")
+	raise(p1, nil, "s-4", "偏离四（超当日上限）", core.FindingSerious, true, "")
+	fP2 := raise(p2, nil, "p2-1", "网关偏离", core.FindingSerious, true, "/projects/"+p2+"/observer")
+
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = f.userNotes(t, f.user)
+	if len(notes) != 1+3+1 {
+		t.Fatalf("expected 5 notes (1 milestone + 3 p1 observer + 1 p2 observer), got %d: %+v", len(notes), notes)
+	}
+	if notes[1].Title != "计费系统 · 值得关注 · #1 登录开发" || notes[1].URL != "/projects/"+p1+"/overview?finding="+f1 {
+		t.Fatalf("first observer note %+v", notes[1])
+	}
+	if notes[4].Title != "网关 · 值得关注" || notes[4].URL != "/projects/"+p2+"/overview?finding="+fP2 {
+		t.Fatalf("p2 observer note %+v", notes[4])
+	}
+	for _, n := range notes {
+		if strings.Contains(n.Body, "偏离四") {
+			t.Fatalf("4th observer finding of p1 on the same local day was pushed: %+v", n)
+		}
+	}
+	// Another milestone_done in p1 on the same day still pushes (only observer_finding counts toward the 3/day cap).
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "第二个里程碑", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = f.userNotes(t, f.user)
+	if len(notes) != 6 || notes[5].Kind != KindMilestoneDone || !strings.Contains(notes[5].Body, "第二个里程碑") {
+		t.Fatalf("milestone after 3 observer findings was blocked: %+v", notes)
+	}
+
+	// 4. Advance across Asia/Shanghai midnight to 2027-03-11 00:05 +08:00 (still 2027-03-10 16:05 UTC):
+	// the daily cap resets for the new local day, and the capped 4th item from yesterday is not replayed.
+	clock = time.Date(2027, 3, 11, 0, 5, 0, 0, shanghai)
+	f5 := raise(p1, nil, "s-5", "跨天后新偏离", core.FindingSerious, true, "")
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = f.userNotes(t, f.user)
+	if len(notes) != 7 || notes[6].URL != "/projects/"+p1+"/overview?finding="+f5 {
+		t.Fatalf("after local midnight reset %+v", notes)
+	}
+
+	// 4b. User timezone America/New_York (UTC-4): crossing UTC midnight (19:30 EDT = 23:30 UTC →
+	// 20:10 EDT = 00:10 UTC next day) is still the same local day in New York, so the 4th finding stays capped.
+	ny := mustLoc(t, "America/New_York")
+	nyPrefs := DefaultPrefs()
+	nyPrefs.DND.Timezone = "America/New_York"
+	if err := f.e.SavePrefs(f.ctx, f.user, nyPrefs); err != nil {
+		t.Fatal(err)
+	}
+	pNY, _, _ := f.seedProject(t, f.user, "美东项目")
+	clock = time.Date(2027, 6, 10, 19, 30, 0, 0, ny) // 2027-06-10 23:30 UTC
+	raise(pNY, nil, "ny-1", "美东一", core.FindingSerious, true, "")
+	raise(pNY, nil, "ny-2", "美东二", core.FindingSerious, true, "")
+	raise(pNY, nil, "ny-3", "美东三", core.FindingSerious, true, "")
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	clock = time.Date(2027, 6, 10, 20, 10, 0, 0, ny) // 2027-06-11 00:10 UTC (next UTC day, same NY day!)
+	raise(pNY, nil, "ny-4", "美东四（跨 UTC 零点仍同日）", core.FindingSerious, true, "")
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = f.userNotes(t, f.user)
+	if len(notes) != 10 {
+		t.Fatalf("expected 3 NY observer notes (total 10), got %d: %+v", len(notes), notes)
+	}
+	for _, n := range notes {
+		if strings.Contains(n.Body, "美东四") {
+			t.Fatalf("4th NY finding pushed across UTC midnight on same NY day: %+v", n)
+		}
+	}
+
+	// 5. Category switches and project mute block new milestone and observer pushes.
+	off := false
+	prefs := DefaultPrefs()
+	prefs.Types.MilestoneDone = &off
+	prefs.MutedProjects = []string{p2}
+	if err := f.e.SavePrefs(f.ctx, f.user, prefs); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "静音里程碑", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raise(p2, nil, "p2-muted", "静音项目偏离", core.FindingSerious, true, "")
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userNotes(t, f.user)) != 10 {
+		t.Fatalf("switched-off milestone or muted project pushed: %+v", f.userNotes(t, f.user))
+	}
+}
+
+// TestQuietHoursOvernightCatchUp: notifications arriving during cross-midnight quiet hours
+// (23:00–08:00) are held without ringing; items answered or ignored before 08:00 and muted
+// projects are omitted; at 08:00 everything still open is bundled into one catch-up notification,
+// and repeated or concurrent runs never send it twice.
+func TestQuietHoursOvernightCatchUp(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	shanghai := mustLoc(t, "Asia/Shanghai")
+	clock := time.Date(2027, 4, 1, 23, 20, 0, 0, shanghai)
+	f.e.Now = func() time.Time { return clock }
+
+	prefs := DefaultPrefs()
+	prefs.DND = DND{Enabled: true, Start: "23:00", End: "08:00", Timezone: "Asia/Shanghai"}
+	p1, _, t1 := f.seedProject(t, f.user, "主项目")
+	pMuted, _, tMuted := f.seedProject(t, f.user, "已静音")
+	pMutedLater, _, tMutedLater := f.seedProject(t, f.user, "早起静音")
+	prefs.MutedProjects = []string{pMuted}
+	if err := f.e.SavePrefs(f.ctx, f.user, prefs); err != nil {
+		t.Fatal(err)
+	}
+
+	askCard := func(pid, tid, qid, text string) {
+		t.Helper()
+		if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_questions (conversation_id, id, project_id, thread_id, asker, audience, kind, text, status)
+			VALUES ($1, $2, $3, $1, 'lead-1', 'user', 'question', $4, 'open')`, tid, qid, pid, text); err != nil {
+			t.Fatal(err)
+		}
+		f.e.Sync(f.ctx, pid)
+		if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.e.coalesce(f.ctx, tx, f.user, collapseKey(tid)) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 23:20 +08:00 (before midnight): two cards in p1, one in pMuted, one in pMutedLater, plus a serious finding in p1.
+	askCard(p1, t1, "q_keep", "保留到早上回答？")
+	askCard(p1, t1, "q_ans", "半夜就答掉？")
+	askCard(pMuted, tMuted, "q_muted", "静音项目提问？")
+	askCard(pMutedLater, tMutedLater, "q_later", "天亮前被静音？")
+
+	var fIgnored string
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) (err error) {
+		now := clock
+		fIgnored, _, err = core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: p1, Source: core.FindingFromRule,
+			Severity: core.FindingSerious, DedupeKey: "night-1", Title: "半夜忽略的偏离"})
+		if err != nil {
+			return err
+		}
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
+			Title: "半夜忽略的偏离", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// 01:30 +08:00 (after midnight, still inside 23:00–08:00 quiet hours!): milestone finishes in p1 and pMuted.
+	clock = time.Date(2027, 4, 2, 1, 30, 0, 0, shanghai)
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "支付闭环", PushAt: &now}); err != nil {
+			return err
+		}
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pMuted, Kind: core.FeedMilestoneDone, Title: "静音里程碑", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(f.userNotes(t, f.user)); got != 0 {
+		t.Fatalf("pushed during overnight DND: %d (%+v)", got, f.userNotes(t, f.user))
+	}
+
+	// 02:30 +08:00: user answers q_ans and ignores fIgnored during DND; 07:50: user mutes pMutedLater.
+	clock = time.Date(2027, 4, 2, 2, 30, 0, 0, shanghai)
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_questions SET status = 'answered' WHERE conversation_id = $1 AND id = 'q_ans'`, t1); err != nil {
+		t.Fatal(err)
+	}
+	f.e.Sync(f.ctx, p1)
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		_, err := core.MoveFinding(f.ctx, tx, p1, fIgnored, []string{core.FindingOpen}, core.FindingIgnored)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	clock = time.Date(2027, 4, 2, 7, 50, 0, 0, shanghai)
+	prefs.MutedProjects = []string{pMuted, pMutedLater}
+	if err := f.e.SavePrefs(f.ctx, f.user, prefs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(f.userSends(t, f.user)); got != 0 {
+		t.Fatalf("pushed at 07:50 before DND end: %d (%+v)", got, f.userSends(t, f.user))
+	}
+
+	// 08:00 +08:00: quiet hours end! Two replicas sweep concurrently — exactly ONE combined catch-up is emitted.
+	clock = time.Date(2027, 4, 2, 8, 0, 0, 0, shanghai)
+	replica2 := engineOn(t, f.db, "k1")
+	replica2.Now = f.e.Now
+	var wg sync.WaitGroup
+	for _, eng := range []*Engine{f.e, replica2} {
+		wg.Add(1)
+		go func(e *Engine) {
+			defer wg.Done()
+			if _, err := e.Sweep(f.ctx); err != nil {
+				t.Errorf("concurrent sweep: %v", err)
+			}
+		}(eng)
+	}
+	wg.Wait()
+	// Repeated sweep 5 minutes later sends nothing more.
+	clock = time.Date(2027, 4, 2, 8, 5, 0, 0, shanghai)
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	sends := []Notification{}
+	for _, n := range f.userNotes(t, f.user) {
+		if n.Op == OpSend {
+			sends = append(sends, n)
+		}
+	}
+	if len(sends) != 1 {
+		t.Fatalf("expected 1 bundled DND catch-up notification, got %d: %+v", len(sends), sends)
+	}
+	catchUp := sends[0]
+	if catchUp.Tag != "dnd" || catchUp.Title != "主项目 · 免打扰期间的通知" || catchUp.URL != "/projects/"+p1+"/overview" ||
+		!strings.Contains(catchUp.Body, "1 项等你处理") || !strings.Contains(catchUp.Body, "1 个里程碑完成") ||
+		strings.Contains(catchUp.Body, "值得关注") || strings.Contains(catchUp.Body, "半夜就答掉") {
+		t.Fatalf("unexpected catch-up content: %+v", catchUp)
+	}
+
+	// Next night (April 2 23:30 → April 3 08:00): when only one conversation's card was held, catch-up
+	// keeps its direct ?card= URL and conv: tag so answering it afterwards withdraws the push.
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_questions SET status = 'answered' WHERE conversation_id = $1`, t1); err != nil {
+		t.Fatal(err)
+	}
+	f.e.Sync(f.ctx, p1)
+	clock = time.Date(2027, 4, 2, 23, 30, 0, 0, shanghai)
+	askCard(p1, t1, "q_direct", "单条跨夜卡片？")
+	before := len(f.userSends(t, f.user))
+	clock = time.Date(2027, 4, 3, 8, 0, 0, 0, shanghai)
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	sends = f.userSends(t, f.user)
+	if len(sends) != before+1 || sends[before].Tag != collapseKey(t1) || !strings.HasSuffix(sends[before].URL, "?card=q_direct") {
+		t.Fatalf("single-conversation catch-up: %+v", sends[before:])
+	}
+	allBefore := len(f.userNotes(t, f.user))
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_questions SET status = 'answered' WHERE conversation_id = $1 AND id = 'q_direct'`, t1); err != nil {
+		t.Fatal(err)
+	}
+	f.e.Sync(f.ctx, p1)
+	notesAfter := f.userNotes(t, f.user)[allBefore:]
+	if len(notesAfter) == 0 || notesAfter[len(notesAfter)-1].Op != OpDismiss {
+		t.Fatalf("answering single-conversation catch-up did not dismiss: %+v", notesAfter)
+	}
+
+	// Third night (April 3 23:30 → April 4 08:00): 4 serious observer findings held during DND in p1
+	// are also capped at 3 ("3 项值得关注") when released at 08:00, and a 5th later that afternoon does not push.
+	clock = time.Date(2027, 4, 3, 23, 30, 0, 0, shanghai)
+	for _, k := range []string{"dnd-obs-1", "dnd-obs-2", "dnd-obs-3", "dnd-obs-4"} {
+		if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+			now := clock
+			if _, _, err := core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: p1, Source: core.FindingFromGoal,
+				Severity: core.FindingSerious, DedupeKey: k, Title: "跨夜偏离 " + k}); err != nil {
+				return err
+			}
+			return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
+				Title: "跨夜偏离 " + k, PushAt: &now})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	before = len(f.userSends(t, f.user))
+	clock = time.Date(2027, 4, 4, 8, 0, 0, 0, shanghai)
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	sends = f.userSends(t, f.user)
+	if len(sends) != before+1 || !strings.Contains(sends[before].Body, "3 项值得关注") {
+		t.Fatalf("DND observer cap catch-up: %+v", sends[before:])
+	}
+	clock = time.Date(2027, 4, 4, 14, 0, 0, 0, shanghai)
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
+			Title: "当天下午第 5 条偏离", PushAt: &now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userSends(t, f.user)) != before+1 {
+		t.Fatalf("afternoon observer finding pushed after DND release already used 3/day cap: %+v", f.userSends(t, f.user)[before:])
+	}
+}
+
+// TestDailyDigestTimezonesAndIdempotency: builds one digest per user at their local scheduled time
+// across unarchived, unmuted digest=true projects (even for users who never saved prefs), skips
+// unchanged days, does not backfill yesterday's missed window, and never duplicates across
+// restarts or concurrent replicas.
+func TestDailyDigestTimezonesAndIdempotency(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	shanghai := mustLoc(t, "Asia/Shanghai")
+	ny := mustLoc(t, "America/New_York")
+
+	// f.user keeps default unsaved prefs (09:00 Asia/Shanghai); nyUser uses 09:00 America/New_York.
+	nyUserRec, err := f.db.CreateUser(f.ctx, "ny@example.com", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nyUser := nyUserRec.ID
+	nyPrefs := DefaultPrefs()
+	nyPrefs.DND.Timezone = "America/New_York"
+	nyPrefs.Digest = &Digest{Enabled: true, Time: "09:00"}
+	if err := f.e.SavePrefs(f.ctx, nyUser, nyPrefs); err != nil {
+		t.Fatal(err)
+	}
+
+	var clockMu sync.RWMutex
+	// 2027-05-01 22:00 +08:00 = 2027-05-01 10:00 EDT: after May 1 09:00 in both zones.
+	clock := time.Date(2027, 5, 1, 22, 0, 0, 0, shanghai)
+	nowFn := func() time.Time {
+		clockMu.RLock()
+		defer clockMu.RUnlock()
+		return clock
+	}
+	setClock := func(ts time.Time) {
+		clockMu.Lock()
+		clock = ts
+		clockMu.Unlock()
+	}
+	f.e.Now = nowFn
+
+	pA, _, tA := f.seedProject(t, f.user, "订单中心")
+	pB, _, _ := f.seedProject(t, f.user, "会员中心")
+	pOff, _, _ := f.seedProject(t, f.user, "不进摘要")
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_projects SET digest = false WHERE id = $1`, pOff); err != nil {
+		t.Fatal(err)
+	}
+	pNY, _, tNY := f.seedProject(t, nyUser, "US Portal")
+
+	// Seed activity on May 1 evening (+08:00): thread done in pA + open card in pA, open finding in pB, thread done in pOff & pNY.
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pA, ThreadID: &tA, Kind: core.FeedThreadDone, Title: "退款流程"}); err != nil {
+			return err
+		}
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pOff, Kind: core.FeedThreadDone, Title: "忽略的任务"}); err != nil {
+			return err
+		}
+		if _, _, err := core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: pB, Source: core.FindingFromGoal,
+			DedupeKey: "goal-1", Title: "积分过期提醒没人负责"}); err != nil {
+			return err
+		}
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: nyUser, ProjectID: &pNY, ThreadID: &tNY, Kind: core.FeedThreadDone, Title: "Stripe webhook"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_questions (conversation_id, id, project_id, thread_id, asker, audience, kind, text, status)
+		VALUES ($1, 'q1', $2, $1, 'lead-1', 'user', 'question', '退款上限？', 'open')`, tA, pA); err != nil {
+		t.Fatal(err)
+	}
+
+	// May 2 08:59 Asia/Shanghai: neither user is due yet.
+	setClock(time.Date(2027, 5, 2, 8, 59, 0, 0, shanghai))
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userNotes(t, f.user)) != 0 || len(f.userNotes(t, nyUser)) != 0 {
+		t.Fatal("digest sent before 09:00")
+	}
+
+	// May 2 09:00 Asia/Shanghai (May 1 21:00 New York): run two replicas concurrently, then a
+	// fresh restarted Engine at 09:15 — f.user gets ONE combined digest, nyUser still gets 0.
+	setClock(time.Date(2027, 5, 2, 9, 0, 0, 0, shanghai))
+	replica2 := engineOn(t, f.db, "k1")
+	replica2.Now = nowFn
+	var wg sync.WaitGroup
+	for _, eng := range []*Engine{f.e, replica2} {
+		wg.Add(1)
+		go func(e *Engine) {
+			defer wg.Done()
+			if _, err := e.Sweep(f.ctx); err != nil {
+				t.Errorf("digest sweep: %v", err)
+			}
+		}(eng)
+	}
+	wg.Wait()
+
+	setClock(time.Date(2027, 5, 2, 9, 15, 0, 0, shanghai))
+	restarted := engineOn(t, f.db, "k1")
+	restarted.Now = nowFn
+	if _, err := restarted.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	shNotes := f.userNotes(t, f.user)
+	if len(shNotes) != 1 || shNotes[0].Kind != KindDigest || shNotes[0].URL != "/inbox?tab=activity" ||
+		shNotes[0].Title != "每日摘要 · 2 个项目" || !strings.Contains(shNotes[0].Body, "完成 1 个任务") ||
+		!strings.Contains(shNotes[0].Body, "1 项等你处理") || !strings.Contains(shNotes[0].Body, "有 1 处偏离") {
+		t.Fatalf("Shanghai digest %+v", shNotes)
+	}
+	if len(f.userNotes(t, nyUser)) != 0 {
+		t.Fatalf("NY user got digest at 21:00 NY time: %+v", f.userNotes(t, nyUser))
+	}
+	// ProjectDigests exposes each project's own part for /projects/:pid/observer.
+	dA, err := core.ProjectDigests(f.ctx, f.e.cs.Pool, f.user, pA, 5)
+	if err != nil || len(dA) != 1 || !strings.Contains(dA[0].Text, "退款流程") || !strings.Contains(dA[0].Text, "1 项等你处理") {
+		t.Fatalf("pA digest part %+v %v", dA, err)
+	}
+	dB, err := core.ProjectDigests(f.ctx, f.e.cs.Pool, f.user, pB, 5)
+	if err != nil || len(dB) != 1 || !strings.Contains(dB[0].Text, "有 1 处偏离") {
+		t.Fatalf("pB digest part %+v %v", dB, err)
+	}
+
+	// May 2 09:05 America/New_York (21:05 Asia/Shanghai): NY user gets their digest now.
+	setClock(time.Date(2027, 5, 2, 9, 5, 0, 0, ny))
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	nyNotes := f.userNotes(t, nyUser)
+	if len(nyNotes) != 1 || nyNotes[0].Kind != KindDigest || nyNotes[0].Title != "US Portal · 每日摘要" ||
+		!strings.Contains(nyNotes[0].Body, "Stripe webhook") {
+		t.Fatalf("NY digest %+v", nyNotes)
+	}
+
+	// May 3 09:00 Asia/Shanghai: nothing changed since May 2 09:00 (same open card & finding, 0 new events) -> nothing sent!
+	setClock(time.Date(2027, 5, 3, 9, 0, 0, 0, shanghai))
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userNotes(t, f.user)) != 1 {
+		t.Fatalf("unchanged day sent a digest: %+v", f.userNotes(t, f.user))
+	}
+
+	// Missed window test ("错过时间窗不补昨天的"):
+	// May 3 15:00 +08:00: a task finishes. May 4 09:00–10:00 server is offline; comes back at May 4 11:30 +08:00.
+	setClock(time.Date(2027, 5, 3, 15, 0, 0, 0, shanghai))
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pA, ThreadID: &tA, Kind: core.FeedThreadDone, Title: "错过的周二任务"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setClock(time.Date(2027, 5, 4, 11, 30, 0, 0, shanghai))
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	// May 5 08:30 +08:00 (next morning before 09:00): still must not backfill May 4's missed digest!
+	setClock(time.Date(2027, 5, 5, 8, 30, 0, 0, shanghai))
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userNotes(t, f.user)) != 1 {
+		t.Fatalf("missed digest window backfilled late: %+v", f.userNotes(t, f.user))
+	}
+	// May 5 09:00 +08:00: May 3's >24h-old task is outside [May 4 09:00, May 5 09:00], so with no new changes on May 4 it stays silent.
+	setClock(time.Date(2027, 5, 5, 9, 0, 0, 0, shanghai))
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.userNotes(t, f.user)) != 1 {
+		t.Fatalf("yesterday's missed window replayed 2 days later: %+v", f.userNotes(t, f.user))
+	}
+}
+
+// TestAPNsDualBundleIDAndLegacyDevice: pushes pick apns-topic per device (Global vs China), fall
+// back to the admin's BundleID for older apps without bundle_id, and keep legacy devices active on
+// DeviceTokenNotForTopic while still disabling explicitly mismatched or unregistered tokens.
+func TestAPNsDualBundleIDAndLegacyDevice(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	key, _ := p8(t)
+	if _, err := f.e.SavePushSettings(f.ctx, PushAdminInput{
+		APNsEnabled: true, TeamID: "TEAM123456", KeyID: "KEY1234567",
+		BundleID: "ai.prophey.agentteams", DefaultEnv: EnvProduction, PrivateKeyP8: key,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	topics := map[string]string{}
+	replyByToken := map[string]struct {
+		code   int
+		reason string
+	}{}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		tok := strings.TrimPrefix(r.URL.Path, "/3/device/")
+		mu.Lock()
+		topics[tok] = r.Header.Get("apns-topic")
+		ans, custom := replyByToken[tok]
+		mu.Unlock()
+		if !custom {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(ans.code)
+		if ans.reason != "" {
+			_, _ = w.Write([]byte(`{"reason":"` + ans.reason + `"}`))
+		}
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	f.e.HTTP = srv.Client()
+	f.e.APNsHosts = map[string]string{EnvProduction: srv.URL}
+
+	tokGlobal := strings.Repeat("11", 32)
+	tokCN := strings.Repeat("22", 32)
+	tokLegacy := strings.Repeat("33", 32)
+
+	if _, err := f.e.RegisterDevice(f.ctx, f.user, "", DeviceInput{
+		Platform: PlatformIOS, APNsToken: tokGlobal, BundleID: "bad/bundle id",
+	}); err == nil {
+		t.Fatal("invalid bundle_id accepted")
+	}
+	devGlobal, err := f.e.RegisterDevice(f.ctx, f.user, "", DeviceInput{
+		Platform: PlatformIOS, DeviceName: "Global iPhone", APNsToken: tokGlobal, BundleID: "ai.prophey.agentteams",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	devCN, err := f.e.RegisterDevice(f.ctx, f.user, "", DeviceInput{
+		Platform: PlatformIOS, DeviceName: "CN iPhone", APNsToken: tokCN, BundleID: "ai.prophey.agentteams.cn",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	devLegacy, err := f.e.RegisterDevice(f.ctx, f.user, "", DeviceInput{
+		Platform: PlatformIOS, DeviceName: "Old CN iPhone", APNsToken: tokLegacy,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Non-conv tag (feed:1 / digest) delivers to every device without needing an at_notification_items row.
+	note := Notification{Op: OpSend, ID: "feed:1", Tag: "feed:1", Kind: KindMilestoneDone,
+		Title: "商城 · 里程碑完成", Body: "登录闭环", URL: "/projects/p1/overview"}
+	for _, id := range []string{devGlobal.ID, devCN.ID, devLegacy.ID} {
+		if err := f.e.deliver(f.ctx, deliverArgs{DeviceID: id, Action: OpSend, Note: note}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	gotGlobal, gotCN, gotLegacy := topics[tokGlobal], topics[tokCN], topics[tokLegacy]
+	mu.Unlock()
+	if gotGlobal != "ai.prophey.agentteams" || gotCN != "ai.prophey.agentteams.cn" || gotLegacy != "ai.prophey.agentteams" {
+		t.Fatalf("topics global=%q cn=%q legacy=%q", gotGlobal, gotCN, gotLegacy)
+	}
+
+	// DeviceTokenNotForTopic: legacy device (no bundle_id) stays active; explicit bundle_id device is disabled.
+	mu.Lock()
+	replyByToken[tokLegacy] = struct {
+		code   int
+		reason string
+	}{http.StatusBadRequest, "DeviceTokenNotForTopic"}
+	replyByToken[tokCN] = struct {
+		code   int
+		reason string
+	}{http.StatusBadRequest, "DeviceTokenNotForTopic"}
+	mu.Unlock()
+
+	if err := f.e.deliver(f.ctx, deliverArgs{DeviceID: devLegacy.ID, Action: OpSend, Note: note}, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.disabled(t, devLegacy.ID) {
+		t.Fatal("legacy device without bundle_id was disabled on DeviceTokenNotForTopic")
+	}
+	if err := f.e.deliver(f.ctx, deliverArgs{DeviceID: devCN.ID, Action: OpSend, Note: note}, false); err != nil {
+		t.Fatal(err)
+	}
+	if !f.disabled(t, devCN.ID) {
+		t.Fatal("device with explicit bundle_id should be disabled on DeviceTokenNotForTopic")
+	}
+
+	// Upgrading the legacy app re-registers it WITH bundle_id, switching its topic to .cn without manual re-enable.
+	mu.Lock()
+	delete(replyByToken, tokLegacy)
+	mu.Unlock()
+	if _, err := f.e.RegisterDevice(f.ctx, f.user, "", DeviceInput{
+		Platform: PlatformIOS, DeviceName: "Upgraded CN iPhone", APNsToken: tokLegacy, BundleID: "ai.prophey.agentteams.cn",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.deliver(f.ctx, deliverArgs{DeviceID: devLegacy.ID, Action: OpSend, Note: note}, false); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	upgradedTopic := topics[tokLegacy]
+	mu.Unlock()
+	if upgradedTopic != "ai.prophey.agentteams.cn" || f.disabled(t, devLegacy.ID) {
+		t.Fatalf("after upgrade topic=%q disabled=%v", upgradedTopic, f.disabled(t, devLegacy.ID))
+	}
+
+	// BadDeviceToken still disables a legacy device without bundle_id.
+	tokBadOld := strings.Repeat("44", 32)
+	devBadOld, err := f.e.RegisterDevice(f.ctx, f.user, "", DeviceInput{Platform: PlatformIOS, APNsToken: tokBadOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	replyByToken[tokBadOld] = struct {
+		code   int
+		reason string
+	}{http.StatusBadRequest, "BadDeviceToken"}
+	mu.Unlock()
+	if err := f.e.deliver(f.ctx, deliverArgs{DeviceID: devBadOld.ID, Action: OpSend, Note: note}, false); err != nil || !f.disabled(t, devBadOld.ID) {
+		t.Fatalf("BadDeviceToken on legacy device: err=%v disabled=%v", err, f.disabled(t, devBadOld.ID))
+	}
+	_ = jobs.New(f.db.Pool, slog.Default())
+	_ = credvault.PushDeviceAAD
+}

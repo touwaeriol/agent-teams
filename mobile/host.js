@@ -258,17 +258,31 @@
     return "prompt";
   }
 
-  function getApnsEnv() {
+  function buildBundleId() {
+    return typeof BUILD.appId === "string" ? BUILD.appId : "";
+  }
+
+  function getPushEnv() {
+    var fallback = { apnsEnv: "production", bundleId: buildBundleId() };
     var ap = plugins.AgentTeamsPush;
-    if (!ap || typeof ap.getEnvironment !== "function") return Promise.resolve("production");
+    if (!ap || typeof ap.getEnvironment !== "function") return Promise.resolve(fallback);
     return Promise.resolve(ap.getEnvironment()).then(
       function (res) {
-        return res && res.apnsEnv === "sandbox" ? "sandbox" : "production";
+        return {
+          apnsEnv: res && res.apnsEnv === "sandbox" ? "sandbox" : "production",
+          bundleId: (res && typeof res.bundleId === "string" && res.bundleId) || buildBundleId(),
+        };
       },
       function () {
-        return "production";
+        return fallback;
       },
     );
+  }
+
+  function withPushEnv(base, env) {
+    var out = Object.assign({}, base, { apnsEnv: env.apnsEnv });
+    if (env.bundleId) out.bundleId = env.bundleId;
+    return out;
   }
 
   function safeNotificationUrl(raw) {
@@ -286,12 +300,12 @@
     var waiters = registrationWaiters.splice(0, registrationWaiters.length);
     var subs = tokenListeners.slice();
     if (!waiters.length && !subs.length) return;
-    getApnsEnv().then(function (apnsEnv) {
+    getPushEnv().then(function (env) {
       waiters.forEach(function (w) {
-        w.resolveToken(tok, apnsEnv);
+        w.resolveToken(tok, env);
       });
       subs.forEach(function (sub) {
-        if (sub.active) sub.cb({ token: tok, apnsEnv: apnsEnv });
+        if (sub.active) sub.cb(withPushEnv({ token: tok }, env));
       });
     });
   }
@@ -339,10 +353,10 @@
     if (!pn || typeof pn.checkPermissions !== "function") {
       return Promise.resolve({ supported: false, permission: "denied" });
     }
-    return Promise.all([Promise.resolve(pn.checkPermissions()), getApnsEnv()]).then(
+    return Promise.all([Promise.resolve(pn.checkPermissions()), getPushEnv()]).then(
       function (pair) {
         var perm = normalizePermission(pair[0] && pair[0].receive);
-        return { supported: true, permission: perm, apnsEnv: pair[1] };
+        return withPushEnv({ supported: true, permission: perm }, pair[1]);
       },
       function () {
         return { supported: false, permission: "denied" };
@@ -355,11 +369,11 @@
       var settled = false;
       var timer = null;
       var waiter = {
-        resolveToken: function (tok, apnsEnv) {
+        resolveToken: function (tok, env) {
           if (settled) return;
           settled = true;
           if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
-          resolve({ permission: "granted", token: tok, apnsEnv: apnsEnv });
+          resolve(withPushEnv({ permission: "granted", token: tok }, env));
         },
         resolveError: function (errMsg) {
           if (settled) return;
@@ -374,8 +388,8 @@
           var idx = registrationWaiters.indexOf(waiter);
           if (idx >= 0) registrationWaiters.splice(idx, 1);
           if (latestPushToken) {
-            getApnsEnv().then(function (apnsEnv) {
-              waiter.resolveToken(latestPushToken, apnsEnv);
+            getPushEnv().then(function (env) {
+              waiter.resolveToken(latestPushToken, env);
             });
             return;
           }
@@ -420,8 +434,8 @@
     tokenListeners.push(sub);
     if (latestPushToken) {
       var cached = latestPushToken;
-      getApnsEnv().then(function (apnsEnv) {
-        if (sub.active) cb({ token: cached, apnsEnv: apnsEnv });
+      getPushEnv().then(function (env) {
+        if (sub.active) cb(withPushEnv({ token: cached }, env));
       });
     }
     return function () {
