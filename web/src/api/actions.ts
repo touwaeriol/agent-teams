@@ -216,11 +216,14 @@ export const mcpServers = {
   remove: (id: string) => unwrap(client.DELETE("/api/mcp-servers/{id}", { params: { path: { id } } })),
 };
 
+/** A new flow without the default delivery (what leaving it out means): a server from before the field refuses it. */
+const newFlow = ({ delivery, ...flow }: S["FlowDraft"]): S["FlowDraft"] => (delivery && delivery !== "follow" ? { ...flow, delivery } : flow);
+
 /** Workflows (流程图): a lead follows its project's flow as a reference. */
 export const workflows = {
-  create: (body: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body })),
+  create: (draft: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body: newFlow(draft) })),
   /** All or none (one transaction). */
-  createAll: (workflows: S["FlowDraft"][]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows } })),
+  createAll: (drafts: S["FlowDraft"][]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows: drafts.map(newFlow) } })),
   update: (id: string, body: S["FlowDraft"]) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
   remove: (id: string) => unwrap(client.DELETE("/api/workflows/{id}", { params: { path: { id } } })),
 };

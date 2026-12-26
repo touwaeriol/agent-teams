@@ -50,8 +50,8 @@ export function projectInput(f: NewProjectForm): components["schemas"]["ProjectI
   const goal = f.goal.trim();
   return {
     name: f.name.trim(),
-    goal,
-    first_message: goal ? $t("{goal}\n\n这是这个项目的目标，请先按它拆里程碑，拆好给我确认。", { goal }) : undefined,
+    // Without a goal the field is left out: a server from before it refuses the field, even empty.
+    ...(goal ? { goal, first_message: $t("{goal}\n\n这是这个项目的目标，请先按它拆里程碑，拆好给我确认。", { goal }) } : {}),
     context: f.context,
     merge_policy: f.merge_policy,
     work_mode: f.work_mode,
