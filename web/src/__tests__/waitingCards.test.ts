@@ -208,7 +208,7 @@ describe("WaitingCards component", () => {
     expect(rows[1].text()).toContain("a2 请求权限");
     expect(rows[2].find("svg.text-warn").exists()).toBe(true);
     expect(rows[2].text()).toContain("组长提问");
-    expect(rows[3].find("svg").classes()).toContain("text-[#7A4FD1]");
+    expect(rows[3].find("svg").classes()).toContain("text-review");
     expect(rows[3].text()).toContain("等你验收");
     w.unmount();
   });

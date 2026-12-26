@@ -54,7 +54,7 @@ describe("thread.delivery.value & thread.phase", () => {
 
   it("an older server (no phase, no delivery): merge_policy says whether it waits on acceptance, and no delivery row is made up", () => {
     const older = (merge_policy: ThreadView["merge_policy"], patch: Partial<ThreadView> = {}) => ({ ...review("pr"), phase: undefined, delivery: undefined, merge_policy, ...patch }) as unknown as ThreadView;
-    expect(threadPhase(older("manual"))).toMatchObject({ id: "acceptance", group: "waiting", label: "待验收" });
+    expect(threadPhase(older("manual"))).toMatchObject({ id: "acceptance", group: "waiting", label: "等你验收" });
     expect(showReviewCard(older("manual"))).toBe(true);
     expect(waitingItemsOf({ questions: [], reviews: [older("manual")] }).map((i) => [i.kind, i.url])).toEqual([["acceptance", "/projects/p1/threads/1?card=review"]]);
     expect(threadPhase(older("pr"))).toMatchObject({ id: "checks", group: "active" });

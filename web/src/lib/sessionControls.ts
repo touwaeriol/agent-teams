@@ -24,7 +24,7 @@ export const MODE_LOOK: Record<ModeId, { state: string; short: string; tone: "no
 export const TONE_CLASS: Record<string, string> = {
   none: "border-[#DCD9D2] text-muted-foreground",
   info: "border-[#C9D8F3] bg-[#F1F5FD] text-[#2F6FDB]",
-  review: "border-[#D9CCF2] bg-[#F6F2FC] text-[#7A4FD1]",
+  review: "border-review/25 bg-review/10 text-review",
   warn: "border-[#EBC9AE] bg-[#FBF3EC] text-[#C2570C]",
   pending: "border-[#C9D8F3] bg-[#F7F9FE] text-[#2F6FDB]",
 };

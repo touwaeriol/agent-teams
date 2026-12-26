@@ -14,8 +14,7 @@ export function inboxTabs(waitingCount: number, unseenFeedCount = 0): { id: Inbo
   ];
 }
 
-export const inboxRowLabel = (item: WaitingItem): string =>
-  item.kind === "acceptance" ? $t("等你验收") : waitingKindOf(item.kind).label;
+export const inboxRowLabel = (item: WaitingItem): string => waitingKindOf(item.kind).label;
 
 export function inboxRowSubtitle(item: WaitingItem): string {
   return [inboxRowLabel(item), item.project_name, item.thread_no !== null ? `#${item.thread_no}` : null, timeAgo(item.at)]

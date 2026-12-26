@@ -10,20 +10,21 @@ import CardFrame from "./CardFrame.vue";
 import ReasonBox from "./ReasonBox.vue";
 import { useAnswer } from "./useAnswer";
 import type { CardVariant } from "./variant";
-import { personName } from "@/lib/people";
+import { personAction, personName, personPrefix } from "@/lib/people";
 
 const props = withDefaults(defineProps<{ cid: string; pid: string; question: QuestionView; variant?: CardVariant }>(), { variant: "soft" });
 const answer = useAnswer(() => props.cid, () => props.question, () => props.pid);
 const denying = ref(false);
 const note = computed(() => reviewNote(props.question));
+const asker = computed(() => personName(props.question.asker));
 const pending = (a: string) => answer.isPending.value && answer.variables.value?.answer === a;
 </script>
 
 <template>
-  <CardFrame :variant="variant" :code="approvalCommand(question)" :label="$t('{asker} 请求权限', { asker: personName(question.asker) })">
+  <CardFrame :variant="variant" :code="approvalCommand(question)" :label="personAction(asker, $t('请求权限'))">
     <template #head>
       <span>
-        <span class="font-mono">{{ personName(question.asker) }}</span> {{ $t("请求权限") }}<span v-if="question.detail.tool_name" class="text-muted-foreground"> · {{ question.detail.tool_name }}</span>
+        <span class="font-mono">{{ personPrefix(asker) }}</span>{{ $t("请求权限") }}<span v-if="question.detail.tool_name" class="text-muted-foreground"> · {{ question.detail.tool_name }}</span>
       </span>
       <span v-if="variant !== 'mobile'" class="shrink-0 text-xs text-warn">{{ approvalCardStatus(question) }}</span>
     </template>

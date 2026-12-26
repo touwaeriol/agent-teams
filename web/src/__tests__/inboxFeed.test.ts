@@ -7,9 +7,10 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { FeedEntry, WaitingItem } from "@/api/views";
 import { compareIsoNano, feedEntryUrl, groupFeedDays, isFeedUnread } from "@/components/app/inbox/feed";
 import { useInbox } from "@/components/app/inbox/useInbox";
+import { toast } from "@/lib/toast";
 import Inbox from "@/pages/Inbox.vue";
 import { defineComponent } from "vue";
-import { thread } from "./fixtures";
+import { question, resizeWindow, thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 
@@ -231,5 +232,194 @@ describe("Inbox.vue waiting & activity feed", () => {
     // p1 (4) + p2 milestone draft (1) = 5, never dropping p2's milestone draft to 4
     expect(w.get("[data-badge]").text()).toBe("5");
     w.unmount();
+  });
+
+  it("M4: shows 读取失败 + 重试 instead of false empty states on both tabs (desktop and mobile)", async () => {
+    let waitingOk = false;
+    let feedOk = false;
+    const errJson = (status: number, detail: string) =>
+      new Response(JSON.stringify({ detail }), { status, headers: { "Content-Type": "application/json" } });
+    const item: WaitingItem = {
+      id: "q:c0:q1",
+      kind: "question",
+      project_id: "p1",
+      project_name: "小队指挥台",
+      thread_no: null,
+      thread_title: "",
+      conversation_id: "c0",
+      question_id: "q1",
+      title: "需要先备份吗？",
+      detail: "统筹提问",
+      url: "/projects/p1?card=q1",
+      at: "2026-12-26T05:00:00Z",
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/me/waiting")) return waitingOk ? json({ items: [item] }) : errJson(500, "待办接口故障");
+      if (url.includes("/api/me/feed/seen")) return json({ ok: true });
+      if (url.includes("/api/me/feed")) {
+        return feedOk
+          ? json({ items: [{ id: 1, kind: "thread_done", project_id: "p1", project_name: "小队指挥台", thread_no: 1, title: "#1 已完成", detail: "", url: "/projects/p1/threads/1", created_at: "2026-12-26T05:00:00Z" }], next_cursor: null, seen_at: null, unseen: 0 })
+          : errJson(500, "动态接口故障");
+      }
+      if (url.includes("/api/conversations/c0/questions")) return json([question("q1", { conversation_id: "c0", thread_no: null, text: "需要先备份吗？" })]);
+      return json([]);
+    });
+
+    for (const width of [1440, 390]) {
+      waitingOk = false;
+      feedOk = false;
+      resizeWindow(width, 844);
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [{ path: "/inbox", component: Inbox }, { path: "/:p(.*)*", component: { render: () => null } }],
+      });
+      await router.push("/inbox");
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const w = mount(Inbox, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+      for (let i = 0; i < 6; i++) await flushPromises();
+
+      expect(w.text()).toContain("读取失败");
+      expect(w.text()).toContain("待办接口故障");
+      expect(w.text()).not.toContain("没有等你处理的事");
+      expect(w.text()).not.toContain("都处理完了");
+
+      waitingOk = true;
+      await w.get("[data-inbox-retry]").trigger("click");
+      for (let i = 0; i < 6; i++) await flushPromises();
+      expect(w.text()).toContain("需要先备份吗？");
+
+      await router.push("/inbox?tab=activity");
+      for (let i = 0; i < 6; i++) await flushPromises();
+      expect(w.text()).toContain("读取失败");
+      expect(w.text()).toContain("动态接口故障");
+      expect(w.text()).not.toContain("还没有动态");
+
+      feedOk = true;
+      await w.get("[data-feed-retry]").trigger("click");
+      for (let i = 0; i < 6; i++) await flushPromises();
+      expect(w.text()).toContain("#1 已完成");
+      w.unmount();
+    }
+    resizeWindow(1440, 900);
+  });
+
+  it("M4: falls back to per-project /waiting via useWaitingFor when /api/me/waiting returns 404 on an older server", async () => {
+    const q12 = question("q12", { conversation_id: "t12", thread_no: 12, asker: "lead-12", text: "旧服务端上的提问" });
+    // Old server ThreadView has neither `phase` nor `delivery`, only `status: "review"` and `merge_policy: "manual"`.
+    const oldReview = { ...thread(11, { id: "t11", title: "旧服务端验收", status: "review", merge_policy: "manual", pr_number: 41, pr_state: "open" }), phase: undefined, delivery: undefined };
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      urls.push(url);
+      if (url.includes("/api/me/waiting")) {
+        return new Response(JSON.stringify({ detail: "Not Found" }), { status: 404, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/projects/p1/waiting")) return json({ questions: [q12], reviews: [oldReview] });
+      if (url.includes("/api/projects")) {
+        return json([
+          { id: "p1", name: "小队指挥台", kind: "project", waiting: 2, archived: false },
+          { id: "p2", name: "无待办项目", kind: "project", waiting: 0, archived: false },
+          { id: "p3", name: "已归档项目", kind: "project", waiting: 3, archived: true },
+        ]);
+      }
+      if (url.includes("/api/conversations/t12/questions")) return json([q12]);
+      if (url.includes("/api/threads/t11")) return json(oldReview);
+      return json({ items: [], next_cursor: null, seen_at: null, unseen: 0 });
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/inbox", component: Inbox }, { path: "/:p(.*)*", component: { render: () => null } }],
+    });
+    await router.push("/inbox");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Inbox, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+    for (let i = 0; i < 8; i++) await flushPromises();
+
+    expect(urls.some((u) => u.includes("/api/projects/p1/waiting"))).toBe(true);
+    expect(urls.some((u) => u.includes("/api/projects/p2/waiting"))).toBe(false);
+    expect(urls.some((u) => u.includes("/api/projects/p3/waiting"))).toBe(false);
+    expect(w.text()).not.toContain("读取失败");
+    expect(w.text()).toContain("旧服务端上的提问");
+    expect(w.text()).toContain("旧服务端验收");
+    expect(w.text()).toContain("等你处理 2");
+    w.unmount();
+  });
+
+  it("S2: starts polling when 通过并合并 is clicked in Inbox and toasts '#11 已合并' once merge settles", async () => {
+    vi.useFakeTimers();
+    const okToast = vi.spyOn(toast, "success").mockImplementation(() => undefined as never);
+    let state: "open" | "accepting" | "merged" = "open";
+    const base11 = thread(11, {
+      id: "t11",
+      project_id: "p1",
+      title: "项目菜单",
+      status: "review",
+      merge_policy: "manual",
+      pr_number: 41,
+      pr_url: "https://github.com/x/y/pull/41",
+      pr_state: "open",
+      summary: "全部测试通过",
+    });
+    const accItem: WaitingItem = {
+      id: "acc:t11",
+      kind: "acceptance",
+      project_id: "p1",
+      project_name: "小队指挥台",
+      thread_no: 11,
+      thread_title: "项目菜单",
+      conversation_id: "t11",
+      question_id: null,
+      title: "项目菜单",
+      detail: "等你验收",
+      url: "/projects/p1/threads/11?card=review",
+      at: "2026-12-25T10:00:00Z",
+    };
+    let waitingPolls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = input instanceof Request ? input.method : (init?.method ?? "GET");
+      if (url.includes("/api/threads/t11/accept") && method === "POST") {
+        state = "accepting";
+        return json({ ...base11, pr_state: "accepting" });
+      }
+      if (url.includes("/api/me/waiting")) {
+        waitingPolls++;
+        return json({ items: state === "merged" ? [] : [accItem] });
+      }
+      if (url.includes("/api/threads/t11")) {
+        return json(state === "merged" ? { ...base11, status: "done", pr_state: "merged" } : { ...base11, pr_state: state });
+      }
+      return json({ items: [], next_cursor: null, seen_at: null, unseen: 0 });
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/inbox", component: Inbox }, { path: "/:p(.*)*", component: { render: () => null } }],
+    });
+    await router.push("/inbox");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Inbox, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+    for (let i = 0; i < 6; i++) await flushPromises();
+
+    const acceptBtn = w.findAll("button").find((b) => b.text().includes("通过并合并"))!;
+    await acceptBtn.trigger("click");
+    for (let i = 0; i < 4; i++) await flushPromises();
+    const pollsAfterClick = waitingPolls;
+
+    // Advance 2s: useMergeWatch's own 2s timer must actively poll while pr_state is "accepting"
+    await vi.advanceTimersByTimeAsync(2100);
+    for (let i = 0; i < 4; i++) await flushPromises();
+    expect(waitingPolls).toBeGreaterThan(pollsAfterClick);
+
+    // Backend finishes merging; next 2s poll settles it and triggers "#11 已合并" toast
+    state = "merged";
+    await vi.advanceTimersByTimeAsync(2100);
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast).toHaveBeenCalledWith("#11 已合并");
+
+    w.unmount();
+    vi.useRealTimers();
   });
 });

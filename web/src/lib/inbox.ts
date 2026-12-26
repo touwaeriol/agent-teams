@@ -64,11 +64,12 @@ function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, 
       at: q.created_at,
     });
   }
+  const fromWaiting = new Set((w.reviews ?? []).map((t) => t.id));
   const reviews = new Map<string, ThreadView>();
   for (const t of w.reviews ?? []) reviews.set(t.id, byId.get(t.id) ?? t);
   for (const t of threads) if (showReviewCard(t)) reviews.set(t.id, t);
   for (const t of reviews.values()) {
-    if (!showReviewCard(t)) continue;
+    if (!(fromWaiting.has(t.id) ? t.status === "review" : showReviewCard(t))) continue;
     items.push(reviewItem(pid ? { ...t, project_id: pid } : t, pname));
   }
   return items.sort((a, b) => b.at.localeCompare(a.at));

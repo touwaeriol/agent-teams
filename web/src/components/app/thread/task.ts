@@ -3,23 +3,15 @@
 import type { Milestone, MilestoneList, ThreadDelivery, ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
 import { deliveryLabel, flowDeliveries } from "@/lib/delivery";
-import { awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
+import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
 import { leadOf } from "@/lib/present";
 import { stepAt, threadNodes } from "@/lib/threadList";
 
 export type TaskTone = "wait" | "doing" | "review" | "done" | "bad" | "quiet";
-export const TONE_TEXT: Record<TaskTone, string> = {
-  wait: "text-warn",
-  doing: "text-info",
-  review: "text-[#7A4FD1] dark:text-[#B9A2F5]",
-  done: "text-ok",
-  bad: "text-bad",
-  quiet: "text-muted-foreground",
-};
 export const TONE_PILL: Record<TaskTone, string> = {
   wait: "bg-warn/10 text-warn",
   doing: "bg-info/10 text-info",
-  review: "bg-[#7A4FD1]/10 text-[#7A4FD1] dark:bg-[#B9A2F5]/15 dark:text-[#B9A2F5]",
+  review: "bg-review/10 text-review dark:bg-review/15",
   done: "bg-ok/10 text-ok",
   bad: "bg-bad/10 text-bad",
   quiet: "bg-raised text-muted-foreground",
@@ -95,7 +87,7 @@ export function taskState(t: ThreadView): TaskState {
     case "acceptance":
       return t.merge_error
         ? make("bad", $t("合并失败"), $t("卡点"), t.merge_error, { note: $t("可以重试，或者让组长先处理。") })
-        : make("review", $t("等你验收"), $t("结果"), resultOf(t, t.pr_number ? $t("PR #{no} 已准备好", { no: t.pr_number }) : $t("做完了")), {
+        : make("review", ACCEPTANCE_LABEL, $t("结果"), resultOf(t, t.pr_number ? $t("PR #{no} 已准备好", { no: t.pr_number }) : $t("做完了")), {
             note: $t("你通过后才会合并。"),
           });
     case "asking":

@@ -17,7 +17,7 @@ import { keys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
 import { questionAnchor, REVIEW_CARD } from "@/lib/jump";
-import { INK, threadBases, threadPRs } from "@/lib/present";
+import { ACCEPTANCE_LABEL, INK, threadBases, threadPRs } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import { toast } from "@/lib/toast";
 import CardActions from "./CardActions.vue";
@@ -94,7 +94,7 @@ const mergeError = computed(() => (!merging.value && props.thread.merge_error) |
 const prs = computed(() => threadPRs(props.thread));
 const subject = computed(() => (prs.value.length > 1 ? $t("{prsCount} 个 PR", { prsCount: prs.value.length }) : props.thread.pr_number ? `PR #${props.thread.pr_number}` : $t("任务")));
 const code = computed(() => $t("{branch} → {n}{n2}", { branch: props.thread.branch, n: threadBases(props.thread) || $t("基准分支"), n2: props.files ? $t(" · 改了 {files} 个文件", { files: props.files }) : "" }));
-const label = computed(() => (merging.value ? $t("合并中") : mergeError.value ? $t("合并失败") : $t("等你验收")));
+const label = computed(() => (merging.value ? $t("合并中") : mergeError.value ? $t("合并失败") : ACCEPTANCE_LABEL));
 </script>
 
 <template>
@@ -104,7 +104,7 @@ const label = computed(() => (merging.value ? $t("合并中") : mergeError.value
         {{ subject }} <span class="inline-flex items-center gap-1" :style="{ color: INK.merge }"><Spinner class="size-3" decorative />{{ $t("合并中…") }}</span>
       </span>
       <span v-else-if="mergeError">{{ subject }} <span class="text-destructive">{{ $t("合并失败") }}</span> · <span class="text-warn">{{ $t("等你处理") }}</span></span>
-      <span v-else>{{ subject }} <span class="text-warn">{{ $t("等你验收") }}</span></span>
+      <span v-else>{{ subject }} <span class="text-warn">{{ ACCEPTANCE_LABEL }}</span></span>
     </template>
     <p v-if="thread.summary" class="text-xs leading-5 text-foreground/80">{{ thread.summary }}</p>
     <p v-if="merging" class="text-xs leading-5 text-muted-foreground">{{ $t("平台正在检查并合并，可以先去做别的，完成后这里会自动更新。") }}</p>

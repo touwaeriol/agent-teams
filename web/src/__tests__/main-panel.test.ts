@@ -24,8 +24,26 @@ const project = {
 };
 const t12 = thread(12, { title: "员工通信" });
 /** Answers GETs by URL fragment (first match), everything else with {}. */
+const coordModel = {
+  scope: "coordinator",
+  employee: "leader",
+  runtime: "claude",
+  model: "claude-opus-5-6",
+  override: "",
+  inherited: "claude-opus-5-6",
+  session: "",
+  live: true,
+  members: [],
+  agent: { id: "a1", runtime: "claude", model: "claude-opus-5-6" },
+  pinned: false,
+  effort: "",
+  source: "project",
+  switch_pending: null,
+  choices: [{ id: "a1", runtime: "claude", model: "claude-opus-5-6", enabled: true, ready: true, reason: "" }],
+};
 const routes: [string | RegExp, unknown][] = [
   ["/coordinator", { conversation_id: "c0", employee, session_state: "active" }],
+  ["/conversations/c0/model", coordModel],
   // One thread's full view (the panel replaces the list's item with it).
   [/\/api\/threads\/[^/?]+(\?|$)|\/threads\/\d+(\?|$)/, t12],
   ["/threads", [t12]],
@@ -259,6 +277,51 @@ describe("Main across a hinge", () => {
 });
 
 describe("Main on a phone", () => {
+  it("renders coordinator composer without extra spaces and with the model switcher chip", async () => {
+    const { w } = await mountMain("/projects/p1", null);
+    const box = w.get("textarea#boss");
+    expect(box.attributes("placeholder")).toContain("说需求或问进度，统筹会开任务去做");
+    expect(w.get('[data-testid="composer-hint"]').text()).toBe("统筹只分派、不改代码");
+    expect(w.get('[data-testid="composer-model"]').text()).toContain("Opus 5.6 · Claude Code");
+    w.unmount();
+  });
+
+  it("shows the milestone flag + done/total pill inside the top-right overview button on a phone", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.assign(window, { innerHeight: 844 });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/milestones")) {
+        return json({
+          state: "ready",
+          rev: "1",
+          items: [
+            { id: "m1", pos: 1, title: "阶段一", done_when: "", status: "done", tasks_total: 2, tasks_done: 2, done_at: null, created_at: "", updated_at: "" },
+            { id: "m2", pos: 2, title: "阶段二", done_when: "", status: "doing", tasks_total: 3, tasks_done: 0, done_at: null, created_at: "", updated_at: "" },
+            { id: "m3", pos: 3, title: "阶段三", done_when: "", status: "todo", tasks_total: 0, tasks_done: 0, done_at: null, created_at: "", updated_at: "" },
+          ],
+        });
+      }
+      if (/\/api\/projects\/p1(\?|$)/.test(url)) return json({ ...project, waiting: 4, milestones: { state: "ready", done: 1, total: 3, current: "阶段二" } });
+      const hit = routes.find(([k]) => (typeof k === "string" ? url.includes(k) : k.test(url)));
+      return json(hit ? hit[1] : {});
+    });
+    const blank = { render: () => null };
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: blank }, { path: "/:p(.*)*", component: blank }] });
+    await router.push("/projects/p1");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Main, { props: { openNo: null }, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[] }, attachTo: document.body });
+    for (let i = 0; i < 6; i++) await flushPromises();
+    const btn = w.get("[data-overview-button]");
+    expect(btn.text()).toContain("1/3");
+    expect(btn.get("[data-waiting-badge]").text()).toBe("4");
+    w.unmount();
+    Object.assign(window, { innerHeight: 768 });
+    trackPane(window);
+  });
+
   it("the library covers the page from body (not inside [data-main]) and hides while the page is under another", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
     Object.assign(window, { innerHeight: 844 });

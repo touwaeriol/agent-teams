@@ -20,6 +20,7 @@ import {
 } from "lucide-vue-next";
 import { $t } from "@/i18n";
 import type { EventMeta, EventType, MessageView } from "@/api/views";
+import { ACCEPTANCE_LABEL } from "./phase";
 
 export interface EventKind {
   icon: Component;
@@ -58,7 +59,7 @@ const STATUSES: Record<string, { label: string; cls: string }> = {
   merged: { label: $t("已合并"), cls: TAG.ok },
   running: { label: $t("运行中"), cls: TAG.run },
   queued: { label: $t("排队中"), cls: TAG.run },
-  review: { label: $t("待验收"), cls: TAG.warn },
+  review: { label: ACCEPTANCE_LABEL, cls: TAG.warn },
   waiting: { label: $t("等用户处理"), cls: TAG.warn },
   blocked: { label: $t("受阻"), cls: TAG.warn },
   late: { label: $t("延迟"), cls: TAG.warn },

@@ -42,6 +42,7 @@ export default {
         info: token("info"),
         warn: token("warn"),
         bad: token("bad"),
+        review: token("review"),
       },
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
     },

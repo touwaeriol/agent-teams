@@ -3,11 +3,11 @@
 import { statusBubble } from "@/lib/bubble";
 import { $t } from "@/i18n";
 import type { EmployeeBrief, QuestionView, TaskStatus, TaskView, ThreadView } from "@/api/views";
-import { awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput, type ReviewInput } from "./phase";
+import { ACCEPTANCE_LABEL, awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput, type ReviewInput } from "./phase";
 import { RUNTIME_SPECS } from "./runtimes";
-import { personName, speakerLabel } from "@/lib/people";
+import { personAction, personName, speakerLabel } from "@/lib/people";
 
-export { awaitsAcceptance, pauseLine } from "./phase";
+export { ACCEPTANCE_LABEL, awaitsAcceptance, pauseLine } from "./phase";
 
 export const INK = {
   text: "#1F1E1C",
@@ -16,7 +16,7 @@ export const INK = {
   line: "#E7E5E0",
   wait: "#C2570C",
   doing: "#2F6FDB",
-  review: "#7A4FD1",
+  review: "hsl(var(--review))",
   done: "#2E7D4F",
   gray: "#8A877F",
   idle: "#B7B3AA",
@@ -80,7 +80,7 @@ export const THREAD_LOOK: Record<ThreadKind, Look> = {
   doing: { tone: INK.doing, label: $t("进行中"), spin: true },
   idle: { tone: INK.gray, label: $t("等组长收尾") },
   queued: { tone: INK.gray, label: $t("排队中") },
-  review: { tone: INK.review, label: $t("待验收") },
+  review: { tone: INK.review, label: ACCEPTANCE_LABEL },
   paused: { tone: INK.gray, label: $t("已暂停") },
   done: { tone: INK.done, label: $t("已完成") },
   failed: { tone: INK.bad, label: $t("失败") },
@@ -114,7 +114,7 @@ export function threadLine(t: ThreadView, open?: QuestionView): string {
 }
 
 export function questionLine(q: QuestionView): string {
-  if (q.kind === "approval") return $t("{asker} 请求执行 {q}", { asker: personName(q.asker), q: approvalCommand(q) });
+  if (q.kind === "approval") return personAction(personName(q.asker), $t("请求执行 {q}", { q: approvalCommand(q) }));
   return $t("{n}问：{text}", { n: speakerLabel(q.asker), text: q.text });
 }
 
@@ -122,8 +122,12 @@ export function questionLine(q: QuestionView): string {
 export function reviewNote(q: Pick<QuestionView, "detail">): string | null {
   const r = q.detail.review;
   if (!r || r.decision !== "ask_user") return null;
-  if (r.by.startsWith("lead:")) return $t("组长 {by} 拿不准：{reason}", { by: r.by.slice(5), reason: r.reason });
-  return $t("组长 {n} 没有及时判断，转给你", { n: q.detail.reviewer ?? "" });
+  if (r.by.startsWith("lead:")) {
+    const by = r.by.slice(5).trim();
+    return by ? $t("组长 {by} 拿不准：{reason}", { by, reason: r.reason }) : $t("组长拿不准：{reason}", { reason: r.reason });
+  }
+  const reviewer = (q.detail.reviewer ?? "").trim();
+  return reviewer ? $t("组长 {n} 没有及时判断，转给你", { n: reviewer }) : $t("组长没有及时判断，转给你");
 }
 
 /** The status in the head of a user's approval card: handed over by the lead, or plain. */
@@ -285,7 +289,7 @@ export function prLook(t: Pick<ThreadView, "pr_number" | "pr_state" | "status" |
   const what = n > 1 ? $t("{n} 个 PR", { n }) : `PR #${t.pr_number}`;
   if (t.pr_state === "merged" || t.status === "done") return { tone: INK.done, label: $t("{what} 已合并", { what }) };
   if (t.pr_state === "closed") return { tone: INK.bad, label: $t("{what} 有已关闭的", { what }) };
-  return { tone: INK.review, label: $t("{what} 等验收", { what }) };
+  return { tone: INK.review, label: `${what} ${ACCEPTANCE_LABEL}` };
 }
 
 /** One repository's PR row: its own state, not the thread's summary. */
@@ -293,7 +297,7 @@ export function onePRLook(p: Pick<ThreadPR, "state">): Look {
   if (p.state === "merged") return { tone: INK.done, label: $t("已合并") };
   if (p.state === "closed") return { tone: INK.bad, label: $t("已关闭") };
   if (p.state === "accepting") return { tone: INK.doing, label: $t("合并中") };
-  return { tone: INK.review, label: $t("等验收") };
+  return { tone: INK.review, label: ACCEPTANCE_LABEL };
 }
 
 export interface ThreadPR {

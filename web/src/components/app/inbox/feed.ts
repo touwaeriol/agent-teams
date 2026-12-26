@@ -27,8 +27,8 @@ export const FEED_KINDS: Record<FeedKind, FeedKindSpec> = {
   thread_review: {
     icon: CircleCheck,
     label: $t("进入验收"),
-    tone: "bg-[#7A4FD1]/10 text-[#7A4FD1] dark:bg-[#B9A2F5]/15 dark:text-[#B9A2F5]",
-    tile: "#7A4FD1",
+    tone: "bg-review/10 text-review dark:bg-review/15",
+    tile: "hsl(var(--review-tile))",
   },
   thread_opened: { icon: Play, label: $t("新开任务"), tone: "bg-info/10 text-info", tile: "#2F6FDB" },
   step_done: { icon: CircleCheck, label: $t("步骤完成"), tone: "bg-ok/10 text-ok", tile: "#2E7D4F" },
