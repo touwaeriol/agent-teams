@@ -50,6 +50,7 @@
 |---|---|
 | 待验收改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
 | auto 途中改成 manual（改任务或改项目） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
+| 改项目默认 | `Hooks.ProjectUpdated` 立即让跟随项目的任务重新判断：改松时继续合并，改严时停下、进「等你处理」并记一条待验收动态。用户单独定的和由流程定的不受影响 |
 | pr 已提醒收尾、甚至组长已调 finish，再改成 manual | 这一回合结束时重新判断，不结束，等验收 |
 | 用户已点验收，再改交付方式 | 验收有效，继续合并；要停就点退回 |
 | report，没有 PR | `finish` 直接结束。任务分支上有改动也不要求开 PR：分支在结束和归档后都保留，平台在最终汇报末尾写明分支和仓库。计划没做完时仍拒绝 |
@@ -223,7 +224,7 @@
 | `orchestrator/prompt.go` | B2 | B3 只改组长收尾那几行，在 B2 合入后；观察员的提示词在 `internal/observer/prompt.go` |
 | `engine/jobs.go` | B4 | B5 在末尾加自己的一行 |
 | `cmd/atctl/wire.go`、`engine/engine.go`、`toolsvc/service.go` | B5 | B4 只加接线行 |
-| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B3 改 `ReviewAwaitsUser`、`AwaitsUser` 和计数里的 merge_policy，在 B1 合入后；B5 不碰 |
+| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B5 不碰 |
 | `orchapi/redesign.go` | 按上表分段 | 改多了可以拆成 `home.go`、`observer.go` |
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |

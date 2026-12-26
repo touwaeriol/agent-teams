@@ -40,18 +40,6 @@ var reviewNotes = map[string]string{
 	DeliverReport: "等组长写最终汇报并收尾",
 }
 
-// viewDelivery is how v is delivered: v.Delivery.Value when filled (ThreadViewsOf), else worked
-// out from v.Flows and v.MergePolicy (for ThreadView literals in tests).
-func viewDelivery(v ThreadView) string {
-	if v.Delivery.Value != "" {
-		return v.Delivery.Value
-	}
-	if len(v.Flows) == 0 && v.MergePolicy == "" {
-		return ""
-	}
-	return DeliveryOfThread(Thread{Flows: v.Flows, PRNumber: v.PRNumber}, v.MergePolicy).Value
-}
-
 var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Claude 使用限额用完，已暂停"}
 
 // PhaseOf works out a thread's phase in threadPhase's order. A session's thread (Solo) is
@@ -83,8 +71,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("failed", "失败", "")
 	}
-	delivery := viewDelivery(v)
-	if v.Status == "review" && (delivery == DeliverManual || v.MergeError != nil) {
+	if v.Status == "review" && (v.Delivery.Value == DeliverManual || v.MergeError != nil) {
 		if v.MergeError != nil {
 			return ph("acceptance", "待验收", "合并没有完成，等用户处理："+*v.MergeError)
 		}
@@ -123,10 +110,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("paused", "已暂停", note)
 	case "review":
-		note, ok := reviewNotes[delivery]
-		if !ok {
-			note = reviewNotes[DeliverPR]
-		}
+		note := reviewNotes[v.Delivery.Value]
 		if v.PRState == "merged" {
 			note = "PR 已合并，等收尾"
 		}

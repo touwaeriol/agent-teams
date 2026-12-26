@@ -146,6 +146,11 @@ func TestThreadViewsOfMatchesPerThread(t *testing.T) {
 			t.Fatalf("ThreadViewOf %s differs", th.Title)
 		}
 	}
+	for _, v := range got { // PhaseOf reads it
+		if v.Delivery.Value == "" || v.Delivery.Source == "" {
+			t.Fatalf("%s: delivery not filled: %+v", v.Title, v.Delivery)
+		}
+	}
 	// The fixture reaches what it is for.
 	byTitle := map[string]ThreadView{}
 	for _, v := range got {
