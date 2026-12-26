@@ -28,12 +28,32 @@ export type UsageRow = { key: string; name: string; cost: number; tokens: Tokens
 /** Input tokens include cache reads and writes. */
 export const inputTokens = (t: Tokens): number => t.input + t.cache_read + t.cache_write;
 
-export function threadRows(u: Pick<ProjectUsage, "by_thread">): UsageRow[] {
-  return (u.by_thread ?? []).map((t) => ({ key: String(t.thread_no ?? "c"), name: t.thread_no ? `#${t.thread_no} ${t.title}` : $t("项目统筹"), cost: t.cost_usd, tokens: t.tokens }));
+/** The observer's sessions count as this employee without a thread (core.ObserverHandle). */
+const OBSERVER = "observer";
+
+const minus = (a: Tokens, b: Tokens): Tokens => ({
+  input: Math.max(0, a.input - b.input),
+  output: Math.max(0, a.output - b.output),
+  cache_read: Math.max(0, a.cache_read - b.cache_read),
+  cache_write: Math.max(0, a.cache_write - b.cache_write),
+});
+
+/** The server counts the observer in the row without a thread: it gets a row of its own here, once it has run. */
+export function threadRows(u: Pick<ProjectUsage, "by_thread"> & Partial<Pick<ProjectUsage, "observer">>): UsageRow[] {
+  const seen = u.observer?.turns ? u.observer : undefined; // an older server sends none
+  const rows = (u.by_thread ?? []).flatMap((t): UsageRow[] => {
+    if (t.thread_no) return [{ key: String(t.thread_no), name: `#${t.thread_no} ${t.title}`, cost: t.cost_usd, tokens: t.tokens }];
+    const row = { key: "c", name: $t("项目统筹"), cost: t.cost_usd, tokens: t.tokens };
+    if (!seen) return [row];
+    const own = { ...row, cost: Math.max(0, t.cost_usd - seen.cost_usd), tokens: minus(t.tokens, seen.tokens) };
+    return inputTokens(own.tokens) + own.tokens.output > 0 ? [own] : [];
+  });
+  return seen ? [...rows, { key: OBSERVER, name: $t("观察员"), cost: seen.cost_usd, tokens: seen.tokens }] : rows;
 }
 
 export function employeeRows(u: Pick<ProjectUsage, "by_employee">): UsageRow[] {
-  return (u.by_employee ?? []).map((e) => ({ key: `${e.thread_no ?? "c"}-${e.employee}`, name: e.thread_no ? `${e.employee} · #${e.thread_no}` : personName(e.employee), cost: e.cost_usd, tokens: e.tokens }));
+  const nameOf = (employee: string, no: number | null) => (no ? `${employee} · #${no}` : employee === OBSERVER ? $t("观察员") : personName(employee));
+  return (u.by_employee ?? []).map((e) => ({ key: `${e.thread_no ?? "c"}-${e.employee}`, name: nameOf(e.employee, e.thread_no), cost: e.cost_usd, tokens: e.tokens }));
 }
 
 /**

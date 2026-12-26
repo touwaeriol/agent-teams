@@ -298,10 +298,12 @@ export const usage = {
     { thread_no: 13, title: "Codex 运行时", cost_usd: 5.1, tokens: tok(380_000, 52_000) },
     { thread_no: null, title: "", cost_usd: 3.52, tokens: tok(220_000, 34_000) },
   ],
+  observer: { turns: 6, cost_usd: 0.64, tokens: tok(42_000, 5_200) },
   by_employee: [
     { employee: "dev-2", thread_no: 12, cost_usd: 5.2, tokens: tok(330_000, 51_000) },
     { employee: "lead-12", thread_no: 12, cost_usd: 3.1, tokens: tok(210_000, 30_000) },
-    { employee: "coordinator", thread_no: null, cost_usd: 3.52, tokens: tok(220_000, 34_000) },
+    { employee: "coordinator", thread_no: null, cost_usd: 2.88, tokens: tok(178_000, 28_800) },
+    { employee: "observer", thread_no: null, cost_usd: 0.64, tokens: tok(42_000, 5_200) },
     { employee: "dev-1", thread_no: 13, cost_usd: 2.9, tokens: tok(190_000, 26_000) },
   ],
 };

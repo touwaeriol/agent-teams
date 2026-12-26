@@ -22,7 +22,7 @@
 "memory_delete":[{"name":"testing.md"}],
 "set_status":[{"text":"Writing the migration"},{"text":"Need a decision","kind":"ask"}],
 "update_plan":[{"steps":[{"title":"Schema","status":"done"},{"title":"API","status":"doing"},{"title":"UI","status":"todo"}],"flows":["功能开发"]}],
-"update_milestones":[{"milestones":[{"title":"First version","done_when":"The main path works end to end","status":"doing","threads":[1,2]},{"id":"ms_02","title":"Launch"}]},{"milestones":[]}],
+"update_milestones":[{"milestones":[{"title":"First version","done_when":"The main path works end to end","status":"doing","threads":[1,2]},{"id":"ms_02","title":"Launch"}]},{"milestones":[{"title":"First version"}],"confirmed":true},{"milestones":[]}],
 "reply_to":[{"question_id":"q3","answer":"Use at_main_tasks."},{"question_id":"q3","answer":"Use at_main_tasks.","attachments":["img_01jd3v0000000000000000att1"]}],
 "review_permission":[{"request_id":"q5","decision":"allow","reason":"npm install is part of the task."},{"request_id":"q6","decision":"ask_user","reason":"It deletes the staging database."}],
 "broadcast":[{"text":"Rebase on the thread branch."}],

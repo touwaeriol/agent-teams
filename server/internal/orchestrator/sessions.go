@@ -69,6 +69,9 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 	if !tg.wake {
 		return m, nil // an ended thread's employee or a member without a thread: the message is only kept
 	}
+	if d.Text, err = o.withMilestones(ctx, tx, e, tg.conv, msgID, d.Text); err != nil {
+		return m, err
+	}
 	o.wake(tx, e.ID)
 	sess, err := core.LiveSession(ctx, tx, e.ID)
 	switch {
@@ -207,6 +210,9 @@ func (o *Orchestrator) NodeRemoved(ctx context.Context, tx *core.Tx, nodeID stri
 // recordDelivery stores the delivery in conv (its record, else a note addressed to the employee)
 // with the msg_id, and emits it on conv's thread.
 func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery, conv, msgID string) (core.Message, error) {
+	if e.Observer() {
+		return core.Message{}, nil // no conversation to keep it in
+	}
 	rec := d.Record
 	if rec == nil {
 		meta := map[string]any{"to": e.Name}
@@ -505,6 +511,9 @@ func (o *Orchestrator) placeEmployee(ctx context.Context, tx *core.Tx, e core.Em
 // queueOpen enqueues git.prepare (when the employee works in the repository) and session.open.
 func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEnv, node store.Node, sess core.AgentSession,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef, imp *protocol.SessionImport) error {
+	if env.emp.Observer() {
+		first, resume = observerStart(*env.emp.Run), nil
+	}
 	if err := turnStarts(ctx, tx, env.emp, sess.ID, first); err != nil {
 		return err
 	}
@@ -516,7 +525,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err != nil {
 		return err
 	}
-	system, err := o.systemAppend(ctx, tx, env.emp, env.thread, env.project)
+	system, err := o.systemPrompt(ctx, tx, env)
 	if err != nil {
 		return err
 	}
@@ -557,7 +566,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if open.SshServers, err = sshgw.SessionServers(ctx, o.store, tx, node.ID, sess.ID); err != nil {
 		return err
 	}
-	if o.SharedFolder != nil {
+	if o.SharedFolder != nil && !env.emp.Observer() { // a platform-only session may write the memory files in it
 		if open.Fs, err = o.SharedFolder(ctx, tx, env.project.UserID, node.ID, env.project.ID); err != nil {
 			return err
 		}
