@@ -44,7 +44,7 @@ export function prLines(thread: ThreadView): DeliveryLine[] {
   const prs = threadPRs(thread);
   if (prs.length === 0) {
     const branches = taskBranchesWithoutPr(thread);
-    const noPrExpected = ["done", "failed", "archived"].includes(thread.status) || (thread.delivery?.value ?? thread.merge_policy) === "report";
+    const noPrExpected = ["done", "failed", "archived"].includes(thread.status) || thread.delivery?.value === "report";
     if (branches.length > 0 && noPrExpected) {
       return branches.map((b) => ({
         key: b.key,

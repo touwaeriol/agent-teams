@@ -1,9 +1,9 @@
-// Display mapping for a thread's state on screen: reads `ThreadView.phase` computed by the server
-// (server/internal/core/phase.go PhaseOf) and maps it to list group, row/header mark and bottom chat line.
-// Pure and unit-tested.
+// Display mapping for a thread's state on screen: reads `ThreadView.phase` and `ThreadView.delivery.value`
+// computed by the server (server/internal/core/phase.go PhaseOf) and maps them to list group, row/header mark
+// and bottom chat line. Never derives phase or acceptance from `ThreadView.merge_policy`. Pure and unit-tested.
 import { $t } from "@/i18n";
 import type { QuestionView, ThreadPhase as ServerPhase, ThreadView } from "@/api/views";
-import { isWaking, isWorking, liveLine } from "./live";
+import { isWaking, isWorking } from "./live";
 
 export type ListGroupId = "waiting" | "active" | "idle" | "done" | "archived";
 
@@ -116,13 +116,9 @@ const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
   lead_idle: { id: "lead_idle", group: "active", mark: "working" },
 };
 
-/** Effective delivery mode: server `ThreadView.delivery.value` when present, else project `merge_policy`. */
-export const effectiveDelivery = (t: { delivery?: { value?: string } | null; merge_policy?: string }): string =>
-  t.delivery?.value || t.merge_policy || "pr";
-
-/** A thread in review waits on the user only under manual delivery or after a failed merge. */
-export const awaitsAcceptance = (t: Pick<ThreadView, "status" | "merge_policy" | "merge_error"> & { delivery?: ThreadView["delivery"] }): boolean =>
-  t.status === "review" && (effectiveDelivery(t) === "manual" || Boolean(t.merge_error));
+/** Whether the server marks this thread as waiting on the user's acceptance (`phase.id === "acceptance"`, or `delivery.value === "manual"` / `merge_error`). */
+export const awaitsAcceptance = (t: Pick<ThreadView, "status"> & { phase?: ThreadView["phase"]; delivery?: ThreadView["delivery"]; merge_error?: string | null }): boolean =>
+  t.phase ? t.phase.id === "acceptance" : t.status === "review" && (t.delivery?.value === "manual" || Boolean(t.merge_error));
 
 export const REVIEW_LINE: Record<string, string> = {
   pr: $t("等检查通过"),
@@ -131,9 +127,9 @@ export const REVIEW_LINE: Record<string, string> = {
   report: $t("交报告"),
 };
 
-export function reviewLine(t: Pick<ThreadView, "merge_policy"> & { delivery?: ThreadView["delivery"]; pr_state?: string | null }): string {
+export function reviewLine(t: { delivery?: ThreadView["delivery"]; pr_state?: string | null }): string {
   if (t.pr_state === "merged") return $t("已合并，等组长收尾");
-  return REVIEW_LINE[effectiveDelivery(t)] ?? REVIEW_LINE.pr;
+  return REVIEW_LINE[t.delivery?.value ?? "pr"] ?? REVIEW_LINE.pr;
 }
 
 const PAUSE_REASONS: Record<string, string> = { user: $t("已暂停"), rate_limit: $t("Claude 使用限额用完，已暂停") };
@@ -152,7 +148,6 @@ export type PhaseInput = Pick<ThreadView, "status"> &
       | "delivery"
       | "members"
       | "counts"
-      | "merge_policy"
       | "merge_error"
       | "queue_position"
       | "pause_reason"
@@ -170,35 +165,13 @@ const toDisplay = (d: PhaseDisplay, note: string, serverLabel?: string): ThreadP
   note,
 });
 
-/** Minimal status-only fallback when an older server or minimal fixture omitted `ThreadView.phase`. */
-function statusFallback(t: PhaseInput, hasWaitingCard: boolean): ThreadPhase {
-  if (t.status === "archived") return toDisplay(PHASE_DISPLAY.archived, "");
-  if (t.status === "done") return toDisplay(t.solo ? PHASE_DISPLAY.resolved : PHASE_DISPLAY.done, "");
-  if (t.status === "failed") return toDisplay(PHASE_DISPLAY.failed, "");
-  if (t.status === "paused") return toDisplay(PHASE_DISPLAY.paused, pauseLine(t.pause_reason ?? ""));
-  if (t.status === "queued") {
-    const note = t.queue_position ? $t("排队中，前面还有 {queue_position} 个", { queue_position: t.queue_position }) : $t("排队等节点");
-    return toDisplay(PHASE_DISPLAY.queued, note);
-  }
-  if (t.status === "review") {
-    const manual = effectiveDelivery(t) === "manual" || Boolean(t.merge_error);
-    if (manual) return toDisplay(PHASE_DISPLAY.acceptance, t.merge_error ? $t("合并失败，等你处理") : $t("等你验收"));
-    return toDisplay(PHASE_DISPLAY.checks, reviewLine({ merge_policy: t.merge_policy ?? "pr", delivery: t.delivery, pr_state: t.pr_state }));
-  }
-  if (t.status === "waiting" || (t.counts?.waiting ?? 0) > 0 || hasWaitingCard) {
-    const line =
-      t.members && t.counts
-        ? liveLine({ status: t.status, pause_reason: t.pause_reason ?? "", pr_number: t.pr_number ?? null, members: t.members, counts: t.counts })
-        : "";
-    return toDisplay(PHASE_DISPLAY.asking, line || $t("等你处理"));
-  }
-  return toDisplay(PHASE_DISPLAY.working, $t("进行中"));
-}
-
-/** Maps `ThreadView.phase` from the server to display fields (with a minimal status fallback when `phase` is absent). */
+/** Maps `ThreadView.phase` from the server directly to display fields. */
 export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>): ThreadPhase {
   const hasCard = t.no != null && Boolean(waiting?.has(t.no));
-  if (!t.phase) return statusFallback(t, hasCard);
+  if (!t.phase) {
+    const key = t.status === "done" && t.solo ? "resolved" : t.status === "waiting" || hasCard ? "asking" : t.status;
+    return toDisplay(PHASE_DISPLAY[key] ?? PHASE_DISPLAY.working, "");
+  }
   const d = PHASE_DISPLAY[t.phase.id] ?? PHASE_DISPLAY.working;
   const group = SERVER_GROUP[t.phase.group] ?? d.group;
   if ((hasCard || (t.counts?.waiting ?? 0) > 0) && group === "active") {

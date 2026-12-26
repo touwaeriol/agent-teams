@@ -129,14 +129,11 @@ describe("threadPhase (server ThreadView.phase display mapping)", () => {
     expect(threadPhase(t, new Map([[1, question("q", { thread_no: 1 })]])).group).toBe("waiting");
   });
 
-  it("falls back cleanly to basic status mapping when ThreadView.phase is omitted", () => {
-    expect(threadPhase(thread(1, { status: "archived" })).id).toBe("archived");
-    expect(threadPhase(thread(1, { status: "done" })).id).toBe("done");
-    expect(threadPhase(thread(1, { status: "done", solo: true })).id).toBe("resolved");
-    expect(threadPhase(thread(1, { status: "failed" })).id).toBe("failed");
-    expect(threadPhase(thread(1, { status: "paused", pause_reason: "rate_limit" })).note).toBe("Claude 使用限额用完，已暂停");
-    expect(threadPhase(thread(1, { status: "queued", queue_position: 2 })).note).toContain("2");
-    expect(threadPhase(thread(1, { status: "review", merge_policy: "manual" })).id).toBe("acceptance");
-    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr" })).id).toBe("checks");
+  it("honors server group override when a failed thread enters waiting after WaitingGrace", () => {
+    const t = thread(6, {
+      status: "failed",
+      phase: sp("failed", "waiting", "失败", "任务失败，统筹未在宽限期内处理"),
+    });
+    expect(threadPhase(t)).toMatchObject({ id: "failed", group: "waiting", mark: "failed", label: "失败" });
   });
 });

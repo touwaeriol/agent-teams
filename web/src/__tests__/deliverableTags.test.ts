@@ -97,9 +97,9 @@ describe("ThreadDeliverables", () => {
     ["done", "manual", true],
     ["failed", "manual", true],
     ["archived", "manual", true],
-  ] as const)("in %s (%s) shows the PR tag: %s", (status, merge_policy, shown) => {
+  ] as const)("in %s (%s) shows the PR tag: %s", (status, mode, shown) => {
     byIds.items = [dl("dl_1")];
-    const w = mount(ThreadDeliverables, { props: { pid: "p1", thread: thread(12, { status, merge_policy, ...pr }) }, global });
+    const w = mount(ThreadDeliverables, { props: { pid: "p1", thread: thread(12, { status, delivery: { value: mode, source: "flow" }, ...pr }) }, global });
     expect(w.find("[data-pr-tag]").exists()).toBe(shown);
     expect(w.find("[data-kind-tag]").exists()).toBe(true);
   });

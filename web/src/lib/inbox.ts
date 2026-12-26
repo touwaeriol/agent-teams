@@ -1,5 +1,4 @@
-// 待处理: what waits on the user across every project (server WaitingItems: questions, approvals,
-// acceptances, AI requests, milestone drafts, reminders, stalled/failed threads, down leads), newest first.
+// 待处理: server-driven WaitingItem list and landing target (GET /api/projects/{pid}/waiting, GET /api/me/waiting).
 import type { RouteLocationRaw } from "vue-router";
 import type { ProjectView, QuestionView, ThreadView, WaitingItem } from "@/api/views";
 import { homeOf } from "@/components/app/session/session";
@@ -12,14 +11,7 @@ export interface Waiting {
   items?: WaitingItem[] | null;
 }
 
-export type InboxItem =
-  | { kind: "question"; key: string; project: ProjectView; at: string; question: QuestionView }
-  | { kind: "review"; key: string; project: ProjectView; at: string; thread: ThreadView };
-
-/** Projects with something waiting (the list's own count), so only those are asked for details. */
-export const projectsWaiting = (projects: ProjectView[]) => projects.filter((p) => p.waiting > 0 && !p.archived);
-
-/** Synthesizes server-shaped WaitingItem[] when an older server or test fixture sent only questions + reviews. */
+/** Synthesizes server-shaped WaitingItem[] only when a legacy test fixture sent bare questions + reviews without `items`. */
 function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, "id" | "name" | "kind">, threads: ThreadView[] = []): WaitingItem[] {
   if (!w) return [];
   const pid = project?.id ?? "";
@@ -74,31 +66,14 @@ function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, 
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Normalized WaitingItem[] of one project's waiting payload: server items when present, else synthesized from questions + reviews. */
+/** Normalized WaitingItem[] of one project's waiting payload: server `items` when present, else synthesized for legacy fixtures. */
 export function waitingItemsOf(w: Waiting | undefined, project?: Pick<ProjectView, "id" | "name" | "kind">, threads: ThreadView[] = []): WaitingItem[] {
   if (Array.isArray(w?.items)) return w.items;
   return legacyWaitingItems(w, project, threads);
 }
 
-/** How many things wait on the user in one project's details (server items when present, else open user questions + threads to accept). */
-export const waitingCount = (w: Waiting | undefined): number =>
-  Array.isArray(w?.items) ? w.items.length : (w?.questions ?? []).filter((q) => q.audience === "user" && q.status === "open").length + (w?.reviews?.length ?? 0);
-
-/** The inbox badge: the items the inbox lists, a project whose details are not in yet counted by its own number. */
-export const inboxBadge = (entries: { project: Pick<ProjectView, "waiting">; waiting: Waiting | undefined }[]) =>
-  entries.reduce((n, e) => n + (e.waiting ? waitingCount(e.waiting) : e.project.waiting), 0);
-
-/** Every waiting item of the given projects (legacy QuestionView / ThreadView shape), newest first. */
-export function inboxItems(entries: { project: ProjectView; waiting: Waiting | undefined }[]): InboxItem[] {
-  const items: InboxItem[] = [];
-  for (const { project, waiting } of entries) {
-    for (const q of waiting?.questions ?? []) {
-      if (q.audience === "user" && q.status === "open") items.push({ kind: "question", key: `q:${q.id}`, project, at: q.created_at, question: q });
-    }
-    for (const t of waiting?.reviews ?? []) items.push({ kind: "review", key: `r:${t.id}`, project, at: t.last_activity_at ?? t.updated_at, thread: t });
-  }
-  return items.sort((a, b) => b.at.localeCompare(a.at));
-}
+/** Server waiting count of a project's waiting payload (`items.length`). */
+export const waitingCount = (w: Waiting | undefined): number => w?.items?.length ?? 0;
 
 /** Where a project's waiting badge leads: the newest server waiting item's url, else its newest card / review, else the project. */
 export function waitingLanding(project: Pick<ProjectView, "id" | "kind">, w: Waiting | undefined): RouteLocationRaw {

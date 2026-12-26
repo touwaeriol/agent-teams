@@ -95,8 +95,9 @@ export function markTone(t: PhaseInput): string {
 }
 
 /** The acceptance card shows while the thread waits on the user's acceptance (pr_state accepting keeps it). */
-export const showReviewCard = (t: Pick<ThreadView, "status" | "merge_policy" | "merge_error" | "pr_state">): boolean =>
-  awaitsAcceptance(t) || (t.status === "review" && t.pr_state === "accepting");
+export const showReviewCard = (
+  t: Pick<ThreadView, "status" | "pr_state"> & { phase?: ThreadView["phase"]; delivery?: ThreadView["delivery"]; merge_error?: string | null },
+): boolean => awaitsAcceptance(t) || (t.status === "review" && t.pr_state === "accepting");
 
 /** One line under a thread title: what is waiting, else the PR, else what the lead said last. */
 export function threadLine(t: ThreadView, open?: QuestionView): string {
@@ -314,7 +315,7 @@ export function threadBases(t: Pick<ThreadView, "base_branch" | "repos">): strin
   return bases.length > 0 ? bases.join("、") : t.base_branch;
 }
 
-/** A finished thread's PRs: merged, or (merge_policy pr) still open for a person to merge on GitHub. */
+/** A finished thread's PRs: merged, or (delivered as pr) still open for a person to merge on GitHub. */
 function mergedLine(t: ThreadView): string {
   const prs = threadPRs(t);
   if (t.pr_state === "open") return prs.length > 1 ? $t("{prsCount} 个 PR 已提交，等合并", { prsCount: prs.length }) : $t("PR #{pr_number} 已提交，等合并", { pr_number: t.pr_number });

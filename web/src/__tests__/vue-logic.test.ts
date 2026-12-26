@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { openEventStream, type StreamState } from "@/api/sse";
 import { sidebarGroups } from "@/components/shell/projects";
 import { defaultUrlTransform, markdownTree } from "@/lib/markdown";
-import { coordinatorBusy, coordinatorState, sidePanelOf, threadPath, waitingIndex, waitingSummary } from "@/pages/main/logic";
+import { coordinatorBusy, coordinatorState, sidePanelOf, threadPath, waitingIndex } from "@/pages/main/logic";
 import { guard, safeFrom } from "@/router";
-import { question, thread } from "./fixtures";
+import { question } from "./fixtures";
 
 class FakeSource {
   static all: FakeSource[] = [];
@@ -216,9 +216,6 @@ describe("shell and main helpers", () => {
     expect(threadPath("p", 3, "agents")).toBe("/projects/p/threads/3/agents");
     const qs = [question("a", { thread_no: 2 }), question("b", { thread_no: 2 }), question("c", { thread_no: null })];
     expect([...waitingIndex(qs).entries()].map(([no, q]) => [no, q.id])).toEqual([[2, "a"]]);
-    const s = waitingSummary([thread(1), thread(2, { status: "review" }), thread(3, { counts: { ...thread(3).counts, waiting: 2 } })]);
-    expect(s.count).toBe(3);
-    expect(s.first?.no).toBe(2);
   });
   it("coordinator state", () => {
     const c = (node: object | null, state = "idle") => ({ conversation_id: "c", employee: { name: "lead", node, status: { state } } }) as never;

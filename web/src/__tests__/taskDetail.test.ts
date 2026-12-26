@@ -83,7 +83,7 @@ describe("task.ts pure helpers", () => {
       ),
     ).toMatchObject({ mode: "report", label: "交报告，不开 PR", from: "只改了这个任务", own: true, hasFlowRule: true });
 
-    expect(deliveryOf(thread(12, { merge_policy: "auto" }))).toMatchObject({
+    expect(deliveryOf(thread(12, { delivery: { value: "auto", source: "project" } }))).toMatchObject({
       mode: "auto",
       label: "检查通过后自动合并",
       from: "按项目默认",

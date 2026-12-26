@@ -45,9 +45,9 @@ describe("thread panel", () => {
     expect(typingLine(t("paused", "idle"))).toEqual({ text: "任务已暂停", spin: false });
     expect(typingLine(t("queued", null))).toEqual({ text: "排队中，等节点空出来", spin: true });
     expect(typingLine(t("waiting", "idle"))).toBeNull();
-    expect(typingLine(t("review", "idle", { merge_policy: "pr", pr_number: 7 }))).toEqual({ text: "PR #7 等检查通过", spin: true });
-    expect(typingLine(t("review", "idle", { merge_policy: "auto" }))).toEqual({ text: "检查通过后自动合并", spin: true });
-    expect(typingLine(t("review", "idle", { merge_policy: "manual" }))).toBeNull();
+    expect(typingLine(t("review", "idle", { delivery: { value: "pr", source: "project" }, pr_number: 7 }))).toEqual({ text: "PR #7 等检查通过", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "auto", source: "flow" } }))).toEqual({ text: "检查通过后自动合并", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "manual", source: "flow" } }))).toBeNull();
     expect(typingLine(t("done", null))).toBeNull();
   });
   it("shows the closed bar for resolved and archived threads (a session's done keeps its hint); failed ones reopen with a message", () => {

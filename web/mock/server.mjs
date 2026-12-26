@@ -1206,10 +1206,9 @@ const projectFiles = [
 
 /** A project's open cards to the user and threads in review waiting on them (GET /waiting, for older clients). */
 function waiting(pid) {
-  const policy = state.projects.find((p) => p.id === pid)?.merge_policy;
   return {
     questions: Object.entries(state.questions).filter(([cid]) => pidOf(cid) === pid).flatMap(([, list]) => list).filter((q) => q.status === "open" && q.audience === "user"),
-    reviews: threadsOf(pid).filter((t) => t.status === "review" && (policy === "manual" || t.merge_error)).map(threadOut),
+    reviews: threadsOf(pid).map(threadOut).filter((t) => t.phase?.id === "acceptance"),
   };
 }
 

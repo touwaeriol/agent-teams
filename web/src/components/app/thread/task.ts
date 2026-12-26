@@ -144,9 +144,9 @@ export interface TaskDeliveryInfo {
   hasFlowRule: boolean;
 }
 
-/** Effective delivery mode and where it comes from: per-task override > workflow delivery > project default. */
-export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows" | "merge_policy">): TaskDeliveryInfo {
-  const mode: DeliveryMode = t.delivery?.value ?? t.merge_policy ?? "pr";
+/** Effective delivery mode and where it comes from: server `ThreadView.delivery` (thread override > flow > project default). */
+export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows">): TaskDeliveryInfo {
+  const mode: DeliveryMode = t.delivery?.value ?? "pr";
   const source = t.delivery?.source ?? "project";
   const label = deliveryLabel(mode);
   const activeFlows = (t.flows ?? []).filter((f) => f.delivery && f.delivery !== "follow");

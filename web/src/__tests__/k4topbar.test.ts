@@ -15,12 +15,13 @@ import DetailHeader from "@/components/app/thread/DetailHeader.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import { waitingCount } from "@/lib/inbox";
 import MainHeader from "@/pages/main/MainHeader.vue";
-import { question, resizeWindow, thread } from "./fixtures";
+import { question, resizeWindow, thread, waitingItem } from "./fixtures";
 
-const project = { id: "p1", name: "agent team", pinned: false, archived: false, repos: [], icon: "" } as unknown as ProjectView;
+const project = { id: "p1", name: "agent team", pinned: false, archived: false, waiting: 3, repos: [], icon: "" } as unknown as ProjectView;
 const waiting = {
   questions: [question("q1"), question("q2", { status: "answered" }), question("q3", { audience: "lead" }), question("q4")],
   reviews: [thread(7)],
+  items: [waitingItem("q1"), waitingItem("q4"), waitingItem("r7", { kind: "acceptance", thread_no: 7, question_id: null })],
 };
 
 function screen(phone: boolean) {

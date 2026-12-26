@@ -1,8 +1,7 @@
 import { $t } from "@/i18n";
-import type { CoordinatorView, QuestionView, ThreadView } from "@/api/views";
+import type { CoordinatorView, QuestionView } from "@/api/views";
 import type { ThreadViewId } from "@/components/app/threadMenu";
 import type { OverviewTab } from "@/lib/overviewTab";
-import { awaitsAcceptance } from "@/lib/present";
 import { personName } from "@/lib/people";
 
 /** Waiting questions keyed by thread number (first open one wins), for list lines. */
@@ -32,12 +31,6 @@ export function coordinatorState(c: CoordinatorView | undefined): { tone: string
   if (!c?.employee.node) return { tone: "#B7B3AA", text: $t("{name} 待命", { name }) };
   if (!c.employee.node.online) return { tone: "#B42318", text: $t("{name} 离线", { name }) };
   return { tone: "#2E7D4F", text: $t("{name} 在线", { name }) };
-}
-
-/** Threads waiting on the user (open questions + PRs to accept) and the first such thread. */
-export function waitingSummary(threads: ThreadView[]): { count: number; first: ThreadView | undefined } {
-  const count = threads.reduce((n, t) => n + t.counts.waiting + (awaitsAcceptance(t) ? 1 : 0), 0);
-  return { count, first: threads.find((t) => t.counts.waiting > 0 || awaitsAcceptance(t)) };
 }
 
 export function coordinatorBusy(c: CoordinatorView | undefined): boolean {
