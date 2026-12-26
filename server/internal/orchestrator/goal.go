@@ -20,9 +20,10 @@ func goalNote(t core.Thread, was string) string {
 }
 
 // UserChangedGoal tells the lead of t (locked, with its new goal) that the user changed what the
-// thread is for; nothing when it still says was. A paused or queued thread does not start working
-// for it, and a lead no node can run is not woken: the note then goes along with the next message
-// the lead gets (withGoal). A session has no goal.
+// thread is for; nothing when it still says was. The lead is told of the goal it goes by (GoalWas),
+// so not of one changed back before it heard. A paused or queued thread does not start working for
+// it, and a lead no node can run is not woken: the note then waits for the next message the lead
+// gets (withGoal). A session has no goal.
 func (o *Orchestrator) UserChangedGoal(ctx context.Context, tx *core.Tx, t core.Thread, was string) error {
 	if t.Solo() || t.GoalOrTitle() == was {
 		return nil
@@ -31,37 +32,45 @@ func (o *Orchestrator) UserChangedGoal(ctx context.Context, tx *core.Tx, t core.
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	text := goalNote(t, was)
-	ev := core.SystemEvent{Type: core.EventNotice, Title: goalTitle}
-	if t.Active() {
+	note := func(from string) *core.NewMessage {
+		return core.EventRecord(t.ID, goalNote(t, from), core.SystemEvent{Type: core.EventNotice, Title: goalTitle},
+			map[string]any{"to": lead.Name, core.GoalUnseenMeta: "", core.GoalWasMeta: was})
+	}
+	known, err := core.GoalWas(ctx, tx, t.ID, t.GoalOrTitle(), was)
+	if err != nil {
+		return err
+	}
+	if t.Active() && known != "" {
 		err := tx.Savepoint(ctx, func(sub *core.Tx) error {
-			_, err := o.Deliver(ctx, sub, lead, Delivery{Text: text, Kind: "system", Priority: "next", Event: &ev})
+			// No text of its own: withGoal writes it from this note and those that waited.
+			_, err := o.Deliver(ctx, sub, lead, Delivery{Kind: "system", Priority: "next", Record: note(known)})
 			return err
 		})
 		if !errors.Is(err, ErrNoNode) {
 			return err
 		}
 	}
-	_, err = o.insertEmit(ctx, tx, lead, core.EventRecord(t.ID, text, ev,
-		map[string]any{"to": lead.Name, core.GoalUnseenMeta: "", core.GoalWasMeta: was}))
+	_, err = o.insertEmit(ctx, tx, lead, note(was))
 	return err
 }
 
-// withGoal appends the thread's goal to a delivery to its lead when the user changed it since the
-// lead last knew.
+// withGoal appends the thread's goal to a delivery to its lead while a change of it waits.
 func (o *Orchestrator) withGoal(ctx context.Context, tx *core.Tx, e core.Employee, msgID, text string) (string, error) {
 	if e.Tier != "lead" || e.Spec.Solo || e.WorkThreadID() == nil {
 		return text, nil
 	}
-	was, err := core.CarryGoal(ctx, tx, *e.WorkThreadID(), msgID)
+	t, err := core.ThreadByID(ctx, tx, *e.WorkThreadID())
+	if err != nil {
+		return text, err
+	}
+	was, err := core.GoalWas(ctx, tx, t.ID, t.GoalOrTitle(), t.GoalOrTitle())
 	if err != nil || was == "" {
 		return text, err
 	}
-	t, err := core.ThreadByID(ctx, tx, *e.WorkThreadID())
-	if err != nil || t.GoalOrTitle() == was {
-		return text, err // changed back meanwhile
+	if text != "" {
+		text += "\n\n"
 	}
-	return text + "\n\n" + goalNote(t, was), nil
+	return text + goalNote(t, was), core.CarryGoal(ctx, tx, t.ID, msgID, t.GoalOrTitle(), was)
 }
 
 // threadGoalSection is what the thread is for in its lead's prompt when the session opens ("" when

@@ -4,10 +4,12 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { watch } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { ThreadView } from "@/api/views";
-import { canEditGoal, goalChange, goalDrafts, goalLength, goalSavedText, oneLine } from "@/components/app/thread/goal";
+import { canEditGoal, goalChange, goalDrafts, goalLength, oneLine } from "@/components/app/thread/goal";
 import TaskFacts from "@/components/app/thread/TaskFacts.vue";
+import { keys } from "@/api/queries";
 import { toast } from "@/lib/toast";
 import { thread } from "./fixtures";
 
@@ -36,12 +38,6 @@ describe("goal.ts", () => {
       expect(goalChange({ title: "标题", goal }, { from: "标题", text: "" })).toBeNull();
     }
   });
-
-  it("says the lead was told only when it is at work", () => {
-    expect(goalSavedText("running")).toBe("目标已更新，已通知组长");
-    expect(goalSavedText("paused")).toBe("目标已更新，组长开工后会看到");
-    expect(goalSavedText("queued")).toBe("目标已更新，组长开工后会看到");
-  });
 });
 
 describe("TaskGoal", () => {
@@ -67,9 +63,10 @@ describe("TaskGoal", () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
     const outerEsc = vi.fn();
     document.addEventListener("keydown", outerEsc);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const w = mount(TaskFacts, {
       props: { pid: "p1", thread: t },
-      global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }], router, ElementPlus] as never[] },
+      global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] },
       attachTo: document.body,
     });
     unmount = () => {
@@ -84,7 +81,7 @@ describe("TaskGoal", () => {
       await flushPromises();
       if (text !== undefined) await box().setValue(text);
     };
-    return { w, patches, box, editing, edit, outerEsc };
+    return { w, qc, patches, box, editing, edit, outerEsc };
   }
 
   it("opens on Enter with the goal selected, and Enter saves (not while composing)", async () => {
@@ -105,7 +102,7 @@ describe("TaskGoal", () => {
     await box().trigger("keydown", { key: "Enter" });
     await flushPromises();
     expect(patches).toEqual([{ url: "/api/threads/t12", body: { goal: "新目标" } }]);
-    expect(success).toHaveBeenCalledWith("目标已更新，已通知组长");
+    expect(success).toHaveBeenCalledWith("目标已更新，组长会看到");
     expect(editing()).toBe(false);
   });
 
@@ -172,6 +169,60 @@ describe("TaskGoal", () => {
     expect(error).toHaveBeenCalledWith("任务已结束");
     expect(editing() && box().element.value).toBe("新目标");
     expect(box().element.readOnly).toBe(false);
+  });
+
+  it.each([
+    ["success", 200],
+    ["failure", 409],
+  ])("stays locked when the task is left and opened again during a save (%s)", async (_name, status) => {
+    let answer = (_: Response) => {};
+    const { w, patches, box, editing, edit } = await open(task(), () => new Promise<Response>((ok) => (answer = ok)));
+    await edit("新目标");
+    await box().trigger("keydown", { key: "Enter" });
+    await w.setProps({ thread: task({}, 13) });
+    expect(editing()).toBe(false);
+    await w.setProps({ thread: task() });
+    expect(box().element.readOnly).toBe(true);
+    await box().trigger("keydown", { key: "Enter" });
+    await box().trigger("keydown", { key: "Escape" });
+    await flushPromises();
+    expect(editing()).toBe(true);
+    expect(patches).toHaveLength(1);
+    answer(Response.json(status === 200 ? task({ goal: "新目标" }) : { detail: "不能改" }, { status }));
+    await flushPromises();
+    expect(editing()).toBe(status !== 200);
+    if (status === 200) return;
+    expect(box().element.value).toBe("新目标");
+    expect(box().element.readOnly).toBe(false);
+  });
+
+  it("puts the saved goal in the cache before the box closes", async () => {
+    const { qc, box, editing, edit } = await open();
+    qc.setQueryData(keys.thread("t12"), task());
+    qc.setQueryData(keys.threads("p1"), [task(), task({}, 13)]);
+    const atClose: unknown[] = [];
+    const stop = watch(
+      () => goalDrafts.has("t12"),
+      (on) => {
+        if (!on) atClose.push(qc.getQueryData<ThreadView>(keys.thread("t12"))?.goal, qc.getQueryData<ThreadView[]>(keys.threads("p1"))?.map((t) => t.goal));
+      },
+      { flush: "sync" },
+    );
+    await edit("新目标");
+    await box().trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    stop();
+    expect(atClose).toEqual(["新目标", ["新目标", "网页直接点卡片"]]);
+    expect(editing()).toBe(false);
+  });
+
+  it("tells assistive technology the count, and that the goal is too long", async () => {
+    const { w, box, edit } = await open();
+    await edit("字".repeat(300));
+    expect(w.get(`[id="${box().attributes("aria-describedby")}"]`).text()).toBe("300 / 300");
+    expect(box().attributes("aria-invalid")).toBeUndefined();
+    await box().setValue("字".repeat(301));
+    expect(box().attributes("aria-invalid")).toBe("true");
   });
 
   it("closes without a request when nothing changed, clears back to the title, and refuses more than 300 characters", async () => {

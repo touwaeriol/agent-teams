@@ -74,10 +74,12 @@
 | 任务状态 | 组长怎么知道 |
 |---|---|
 | running / waiting / review | 立即收到平台消息「用户改了任务目标」（新目标、原目标、要它检查计划和正在跑的子代理），会叫醒它 |
-| paused / queued | 不启动也不恢复。消息只记在任务对话里（`meta.goal_unseen`、`goal_was`），随组长的下一条消息（包括第一次开始时的 brief）一起带上，直到有一条送达；期间又改回原样就不带 |
+| paused / queued | 不启动也不恢复。消息只记在任务对话里（`meta.goal_unseen`、`goal_was`），随组长的下一条消息（包括第一次开始时的 brief）一起带上，直到有一条送达 |
 | 没有任何节点能跑组长 | 目标照常保存，通知同上一行 |
 | done / failed / archived | 409 `bad_state`，不保存 |
 | 会话（Solo） | 没有组长，只保存，不通知 |
+
+一条消息里最多一段通知，「原目标」是组长知道的那个（`core.GoalWas`）：正在路上的消息说过的目标；没有就是第一次还没带过的修改之前的目标。所以暂停时改了、恢复后又改，只说一次；组长从没听说过的来回修改不说也不叫醒；已经有消息带过（即使没送达）再改回去，照常说。
 
 组长的会话打开时，`goal` 不为空的任务在系统提示词里有「Thread goal」一节；子代理和会话没有。观察员的材料里本来就有任务目标，改了以后 `inputs_hash` 随之变，下次检查不会跳过。
 
@@ -198,6 +200,18 @@
 ### 停用岗位
 
 `roles_disabled` 在 `orchestrator.MemberRoles` 一处过滤，组长看到的名单里没有停用的岗位；`spawn_agent` 和 `open_thread` 点名停用的岗位会报错并说明原因。正在跑的子代理不受影响。
+
+### 升级到 2.2.2 之前
+
+2.2.2 起忽略 `at_threads.delivery`。以前单独设成 `manual` 的任务升级后按流程或项目默认交付，可能被**自动合并**。升级前先只读查一次：
+
+```sql
+SELECT t.id, p.name, t.no, t.title, t.status, t.delivery, p.merge_policy
+FROM at_threads t JOIN at_projects p ON p.id = t.project_id
+WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
+```
+
+有结果就先让用户决定怎么处理，再升级。
 
 ### 回滚到旧镜像
 
