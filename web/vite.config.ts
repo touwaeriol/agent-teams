@@ -51,6 +51,8 @@ export default defineConfig({
       output: {
         // Long-lived vendor chunks: the app chunk changes on every release, these rarely do.
         manualChunks: (id) => {
+          // Shared by element and markdown: left to Rollup it lands in markdown, which every page would then load.
+          if (id.includes("commonjsHelpers")) return "vendor";
           if (!id.includes("node_modules")) return undefined;
           if (/remark|micromark|mdast|hast|unified|unist|vfile/.test(id)) return "markdown";
           if (/element-plus|@element-plus|@floating-ui|async-validator|dayjs|lodash/.test(id)) return "element";

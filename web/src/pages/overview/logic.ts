@@ -3,7 +3,7 @@ import { $t } from "@/i18n";
 import type { FeedEntry, MilestoneList, ProjectChanges, RoleView, ThreadView } from "@/api/views";
 import { isDone } from "@/components/app/milestones/milestones";
 import { timeAgo } from "@/lib/utils";
-import { detailOf } from "@/lib/words";
+import { plainDetailOf } from "@/lib/words";
 
 /** “组长 + 开发 + 测试” from the role templates. */
 export function teamSummary(roles: RoleView[]): string {
@@ -55,4 +55,4 @@ export function continueVisit(visit: Visit | undefined, changes: ProjectChanges,
 }
 
 /** "PR #41 · 20 分钟前" */
-export const changeNote = (e: Pick<FeedEntry, "detail" | "detail_text" | "created_at">): string => [detailOf(e), timeAgo(e.created_at)].filter(Boolean).join(" · ");
+export const changeNote = (e: Pick<FeedEntry, "detail" | "detail_text" | "created_at">): string => [plainDetailOf(e), timeAgo(e.created_at)].filter(Boolean).join(" · ");

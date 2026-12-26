@@ -1,10 +1,12 @@
 // Markdown → Vue vnodes with the same pipeline react-markdown uses (remark-parse + remark-gfm →
 // remark-rehype → hast → JSX runtime), so it renders the same HTML the React app did: raw HTML is
 // shown as text (react-markdown without skipHtml), URLs go through the same safe transform, and bare URLs followed by CJK text are
-// fenced first (autolink.ts).
+// fenced first (autolink.ts). remark-cjk-friendly closes emphasis next to Chinese punctuation (**结果：**已完成),
+// which CommonMark leaves as literal asterisks.
 import type { Element, Root, RootContent } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { urlAttributes } from "html-url-attributes";
+import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -48,8 +50,8 @@ export function remarkBreaks() {
   return (tree: MdNode) => walk(tree);
 }
 
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkRehype, { allowDangerousHtml: true });
-const breaksProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkBreaks).use(remarkRehype, { allowDangerousHtml: true });
+const processor = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).use(remarkRehype, { allowDangerousHtml: true });
+const breaksProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).use(remarkBreaks).use(remarkRehype, { allowDangerousHtml: true });
 
 export interface MarkdownOptions {
   /** Links as text, no images (see stripForPreview). */
@@ -88,6 +90,21 @@ export function markdownTree(text: string, transform: UrlTransform = defaultUrlT
   transformUrls(tree, transform);
   return tree;
 }
+
+/** Emphasis or code a cut text (server excerpts) opened and never closed. */
+const UNCLOSED = /(^|[^\w/*`])(?:\*\*|`)(?=[^\s/*`])/g;
+
+function textOf(node: Root | RootContent, inCode = false): string {
+  if (node.type === "text") return inCode ? node.value : node.value.replace(UNCLOSED, "$1");
+  if (!("children" in node)) return "";
+  const tag = node.type === "element" ? node.tagName : "";
+  if (tag !== "ol") return node.children.map((c) => textOf(c, inCode || tag === "code")).join("");
+  let no = Number((node as Element).properties.start ?? 1);
+  return node.children.map((c) => (c.type === "element" ? `${no++}. ${textOf(c).trim()}` : textOf(c))).join("");
+}
+
+/** A Markdown text as plain words for one-line places (list rows, feed entries): a line per block, no marks, no images. */
+export const markdownText = (text: string): string => textOf(markdownTree(text)).trim().replace(/\n{2,}/g, "\n");
 
 /** Wide tables scroll sideways in their own box instead of widening the chat. */
 export function wrapTables(node: Root | Element): void {

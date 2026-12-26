@@ -12,6 +12,7 @@ import { currentUserId } from "@/api/queries";
 import type { QuestionView, ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import SwipeRow from "@/components/common/SwipeRow.vue";
+import { markdownText } from "@/lib/markdown";
 import { useMountOnce } from "@/lib/mountOnce";
 import { forgetThread } from "@/lib/recentNav";
 import { filterThreads, groupThreads, isCompactGroup, NO_FILTER, rowLine, rowMark, rowNest, type Folded, type ListFilter, type ListGroupId } from "@/lib/threadList";
@@ -44,6 +45,12 @@ function toggleSubs(no: number) {
   const next = new Set(foldedSubs.value);
   if (!next.delete(no)) next.add(no);
   foldedSubs.value = next;
+}
+/** The lead writes Markdown; a card's line may hold a command, which stays as it is. */
+function lineOf(t: ThreadView): string {
+  const open = props.waitingByThread?.get(t.no);
+  const line = rowLine(t, open);
+  return open ? line : markdownText(line);
 }
 const now = ref(Date.now());
 const tick = setInterval(() => (now.value = Date.now()), 60_000);
@@ -114,7 +121,7 @@ function confirmAccept() {
             <ThreadRow
               :thread="t"
               :mark="rowMark(t, g.id, waitingByThread)"
-              :line="rowLine(t, waitingByThread?.get(t.no))"
+              :line="lineOf(t)"
               :now="now"
               :menu="menus"
               :compact="isCompactGroup(g.id)"

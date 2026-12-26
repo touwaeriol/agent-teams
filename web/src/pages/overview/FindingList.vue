@@ -6,7 +6,7 @@ import { ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import type { Finding } from "@/api/views";
 import { toast } from "@/lib/toast";
-import { detailOf, titleOf } from "@/lib/words";
+import { plainDetailOf, plainTitleOf } from "@/lib/words";
 import SeriousTag from "./SeriousTag.vue";
 import { useMoveFinding } from "./useMoveFinding";
 
@@ -56,10 +56,10 @@ function ignore(f: Finding) {
   <div v-else ref="list" class="flex flex-col divide-y divide-border/70">
     <div v-for="f in findings" :key="f.id" :class="['flex flex-col gap-1.5 py-2.5', f.id === marked ? '-mx-2 rounded-lg bg-warn/10 px-2' : 'first:pt-0 last:pb-0']" :data-finding="f.id" :aria-current="f.id === marked || undefined">
       <div class="flex items-baseline justify-between gap-2">
-        <span class="at-wrap text-[13.5px] font-medium leading-5"><SeriousTag v-if="f.severity === 'serious'" class="mr-1.5" />{{ titleOf(f) }}</span>
+        <span class="at-wrap text-[13.5px] font-medium leading-5"><SeriousTag v-if="f.severity === 'serious'" class="mr-1.5" />{{ plainTitleOf(f) }}</span>
         <RouterLink v-if="f.thread_no" :to="`/projects/${pid}/threads/${f.thread_no}`" class="tap-area shrink-0 font-mono text-xs text-muted-foreground hover:text-foreground hover:underline">#{{ f.thread_no }}</RouterLink>
       </div>
-      <p v-if="f.detail" class="at-wrap text-xs leading-[18px] text-muted-foreground">{{ detailOf(f) }}</p>
+      <p v-if="f.detail" class="at-wrap text-xs leading-[18px] text-muted-foreground">{{ plainDetailOf(f) }}</p>
       <div class="flex items-center gap-2 pt-0.5">
         <el-button size="small" :disabled="move.isPending.value" data-finding-hand @click="hand(f)">{{ $t("交给统筹") }}</el-button>
         <el-button size="small" text class="!ml-0" :disabled="move.isPending.value" data-finding-ignore @click="ignore(f)">{{ $t("忽略") }}</el-button>

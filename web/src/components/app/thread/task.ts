@@ -3,6 +3,7 @@
 import type { Milestone, MilestoneList, ThreadDelivery, ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
 import { deliveryLabel, flowDeliveries } from "@/lib/delivery";
+import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
 import { leadOf } from "@/lib/present";
 import { stepAt, threadNodes } from "@/lib/threadList";
@@ -34,6 +35,8 @@ export interface TaskState {
   /** Row label in TaskFacts: 卡点, 正在做, 结果, 原因, 进展. */
   key: string;
   text: string;
+  /** What the lead wrote as the result, in Markdown (text is the same without its marks). */
+  markdown?: string;
   /** Secondary hint: who acts next and whether the user needs to intervene. */
   note?: string;
   short: string;
@@ -41,7 +44,7 @@ export interface TaskState {
 }
 
 const resultOf = (t: ThreadView, empty: string) =>
-  t.summary || (t.pr_state === "merged" && t.pr_number ? $t("PR #{no} 已合并", { no: t.pr_number }) : empty);
+  markdownText(t.summary) || (t.pr_state === "merged" && t.pr_number ? $t("PR #{no} 已合并", { no: t.pr_number }) : empty);
 
 function stepText(t: ThreadView): string {
   const at = stepAt(t);
@@ -61,10 +64,12 @@ export function taskState(t: ThreadView): TaskState {
     short: text,
     ...more,
   });
+  const markdown = t.summary.trim() || undefined;
   const step = stepText(t);
   switch (p.id) {
     case "archived":
       return make("quiet", $t("已归档"), $t("结果"), resultOf(t, $t("归档前没有留下结论")), {
+        markdown,
         note: $t("归档后不再继续，对话和交付物都还在。"),
         action: { id: "unarchive", label: $t("取消归档") },
       });
@@ -72,10 +77,12 @@ export function taskState(t: ThreadView): TaskState {
     case "resolved":
     case "finished":
       return make("done", $t("已完成"), $t("结果"), resultOf(t, $t("已完成")), {
+        markdown,
         action: { id: "reopen", label: $t("重新打开") },
       });
     case "failed":
       return make("bad", $t("失败"), $t("原因"), resultOf(t, $t("没有留下原因")), {
+        markdown,
         note: $t("重新打开后，组长会接着做。也可以直接告诉组长换个做法。"),
         action: { id: "reopen", label: $t("重新打开") },
       });
@@ -88,6 +95,7 @@ export function taskState(t: ThreadView): TaskState {
       return t.merge_error
         ? make("bad", $t("合并失败"), $t("卡点"), t.merge_error, { note: $t("可以重试，或者让组长先处理。") })
         : make("review", ACCEPTANCE_LABEL, $t("结果"), resultOf(t, t.pr_number ? $t("PR #{no} 已准备好", { no: t.pr_number }) : $t("做完了")), {
+            markdown,
             note: $t("你通过后才会合并。"),
           });
     case "asking":
@@ -112,9 +120,9 @@ export function taskState(t: ThreadView): TaskState {
     case "lead_queued":
       return make("quiet", $t("排队中"), $t("进展"), p.note, { note: $t("轮到它会自动开始，不用管。") });
     case "checks":
-      return make("doing", $t("进行中"), $t("正在做"), t.pr_number ? $t("PR #{no} {note}", { no: t.pr_number, note: p.note }) : p.note, {
+      return make("doing", $t("进行中"), $t("正在做"), p.note, {
         spin: true,
-        note: $t("检查通过后平台会接着处理，不用管。"),
+        note: t.pr_state === "merged" ? undefined : $t("检查通过后平台会接着处理，不用管。"),
       });
     case "idle":
     case "finishing":

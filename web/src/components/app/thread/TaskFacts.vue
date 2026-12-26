@@ -6,6 +6,7 @@ import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useMilestones, useProject, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
+import Markdown from "@/components/Markdown.vue";
 import { useThreadLifecycle } from "@/components/app/threadLifecycle";
 import { $t } from "@/i18n";
 import { questionAnchor } from "@/lib/jump";
@@ -59,7 +60,8 @@ const ROW = "contents";
     <div :class="ROW">
       <dt class="text-muted-foreground">{{ state.key }}</dt>
       <dd class="at-wrap">
-        {{ state.text }}
+        <Markdown v-if="state.markdown" :source="state.markdown" />
+        <template v-else>{{ state.text }}</template>
         <span v-if="state.note" class="block text-[13px] leading-5 text-muted-foreground">{{ state.note }}</span>
       </dd>
     </div>
