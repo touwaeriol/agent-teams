@@ -13,11 +13,12 @@ import {
 import { computed, inject, provide, toValue, type Component, type InjectionKey, type MaybeRefOrGetter } from "vue";
 import { useProject, useThreads, useWaiting } from "@/api/queries";
 import type { QuestionView, ThreadView, WaitingItem } from "@/api/views";
-import { $t, serverText } from "@/i18n";
+import { $t } from "@/i18n";
 import { reviewItem, waitingItemsOf } from "@/lib/inbox";
 import { REVIEW_CARD } from "@/lib/jump";
 import { pendingCards } from "@/lib/pending";
-import { askLine, speakerLabel } from "@/lib/people";
+import { personLine, speakerLabel } from "@/lib/people";
+import { detailOf, titleOf } from "@/lib/words";
 import { ACCEPTANCE_LABEL, showReviewCard } from "@/lib/present";
 import { toast } from "@/lib/toast";
 
@@ -48,16 +49,15 @@ export const WAITING_KINDS: Record<WaitingKind, WaitingKindSpec> = {
 export const waitingKindOf = (kind: WaitingKind): WaitingKindSpec => WAITING_KINDS[kind] ?? WAITING_KINDS.question;
 
 /** What waits and why, in the interface's language (somebody's own words as they are). */
-export const waitingTitle = (item: WaitingItem): string => serverText(item.title_text, item.title);
-export const waitingDetail = (item: WaitingItem): string => serverText(item.detail_text, item.detail);
+export { titleOf as waitingTitle, detailOf as waitingDetail };
 
 /** Concise role/reason label for a WaitingItem row ("统筹提问", "组长提问", "a2 请求权限", "等你验收"). */
 export function waitingWhatOf(item: WaitingItem): string {
   if (item.kind === "question" || item.kind === "approval" || item.kind === "ai_request") {
-    return askLine(speakerLabel(item.asker || (item.thread_no === null ? "" : "lead")), item.kind);
+    return personLine(speakerLabel(item.asker || (item.thread_no === null ? "" : "lead")), item.kind);
   }
   if (item.kind === "acceptance" && !item.detail_text?.params?.error) return ACCEPTANCE_LABEL;
-  return waitingDetail(item) || waitingKindOf(item.kind).label;
+  return detailOf(item) || waitingKindOf(item.kind).label;
 }
 
 export function waitingItemUrl(item: WaitingItem): string {
@@ -175,7 +175,7 @@ export function fabCards(items: WaitingItem[], ownQuestions: QuestionView[] | un
           task_id: null,
           audience: "user",
           kind: i.kind === "approval" ? "approval" : "question",
-          text: waitingTitle(i),
+          text: titleOf(i),
           options: [],
           detail: {},
           blocking: true,

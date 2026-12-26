@@ -41,12 +41,14 @@ type Finding struct {
 	DedupeKey string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Words
 }
 
 // TableName maps Finding to at_observer_findings.
 func (Finding) TableName() string { return "at_observer_findings" }
 
-// NewFinding is what RaiseFinding stores; DedupeKey names the problem in the project.
+// NewFinding is what RaiseFinding stores; DedupeKey names the problem in the project. Title and
+// Detail are the model's, Words a rule's.
 type NewFinding struct {
 	ProjectID string
 	ThreadID  *string
@@ -55,18 +57,20 @@ type NewFinding struct {
 	DedupeKey string
 	Title     string
 	Detail    string
+	Words     Words
 }
 
 // RaiseFinding records a problem once: raised reports a new one, or a resolved one that is back. One
 // the user handed over or ignored stays as it is.
 func RaiseFinding(ctx context.Context, tx *Tx, n NewFinding) (id string, raised bool, err error) {
 	var ids []string
-	err = store.Raw(ctx, tx, `INSERT INTO at_observer_findings (id, project_id, thread_id, source, severity, dedupe_key, title, detail)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	n.Title, n.Detail = n.Words.or(n.Title, n.Detail)
+	err = store.Raw(ctx, tx, `INSERT INTO at_observer_findings (id, project_id, thread_id, source, severity, dedupe_key, title, detail, data)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
 		ON CONFLICT (project_id, dedupe_key) DO UPDATE SET status = 'open', severity = EXCLUDED.severity, title = EXCLUDED.title,
-			detail = EXCLUDED.detail, created_at = now(), updated_at = now()
+			detail = EXCLUDED.detail, data = EXCLUDED.data, created_at = now(), updated_at = now()
 		WHERE at_observer_findings.status = 'resolved' RETURNING id`, NewID("of"), n.ProjectID, n.ThreadID, n.Source,
-		orDefault(n.Severity, FindingNormal), n.DedupeKey, n.Title, n.Detail).Scan(&ids).Error
+		orDefault(n.Severity, FindingNormal), n.DedupeKey, n.Title, n.Detail, jsonb(n.Words)).Scan(&ids).Error
 	if err != nil || len(ids) == 0 {
 		return "", false, err
 	}
@@ -88,7 +92,7 @@ func ResolveFindings(ctx context.Context, tx *Tx, projectID, source string, stil
 
 // Findings lists a project's findings with these statuses, newest first.
 func Findings(ctx context.Context, q DB, projectID string, statuses []string, limit int) ([]Finding, error) {
-	return find[Finding](q.Gorm(ctx).Table("at_observer_findings f").Select("f.*, t.no AS thread_no").
+	return find[Finding](q.Gorm(ctx).Table("at_observer_findings f").Select("f.*, "+wordsOf+", t.no AS thread_no").
 		Joins("LEFT JOIN at_threads t ON t.id = f.thread_id").Where("f.project_id = ? AND f.status IN ?", projectID, statuses).
 		Order("f.created_at DESC, f.id DESC").Limit(limit))
 }
@@ -96,7 +100,7 @@ func Findings(ctx context.Context, q DB, projectID string, statuses []string, li
 // MoveFinding changes a finding's status when it is in one of from; ErrConflict when it is not,
 // ErrNotFound when the project has no such finding.
 func MoveFinding(ctx context.Context, tx *Tx, projectID, id string, from []string, to string) (Finding, error) {
-	f, err := take[Finding](tx.Gorm(ctx).Table("at_observer_findings f").Select("f.*, t.no AS thread_no").
+	f, err := take[Finding](tx.Gorm(ctx).Table("at_observer_findings f").Select("f.*, "+wordsOf+", t.no AS thread_no").
 		Joins("LEFT JOIN at_threads t ON t.id = f.thread_id").Where("f.project_id = ? AND f.id = ?", projectID, id))
 	if err != nil {
 		return f, err

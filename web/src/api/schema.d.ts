@@ -4251,6 +4251,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             detail: string;
+            /** @description detail as a translatable message (absent: detail is somebody's own words) */
+            detail_text?: components["schemas"]["Text"];
             /** Format: int64 */
             id: number;
             /** @enum {string} */
@@ -4261,6 +4263,8 @@ export interface components {
             /** Format: int64 */
             thread_no: number | null;
             title: string;
+            /** @description title as a translatable message (absent: title is somebody's own words) */
+            title_text?: components["schemas"]["Text"];
             /** @description Page to open (a path of this site; '' = none) */
             url: string;
         };
@@ -4329,6 +4333,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             detail: string;
+            /** @description detail as a translatable message (absent: detail is somebody's own words) */
+            detail_text?: components["schemas"]["Text"];
             id: string;
             /** @enum {string} */
             severity: "normal" | "serious";
@@ -4342,6 +4348,8 @@ export interface components {
             /** Format: int64 */
             thread_no: number | null;
             title: string;
+            /** @description title as a translatable message (absent: title is somebody's own words) */
+            title_text?: components["schemas"]["Text"];
             /** Format: date-time */
             updated_at: string;
         };
@@ -7372,7 +7380,7 @@ export interface components {
             conversation_id: string;
             /** @description Who waits, or why */
             detail: string;
-            /** @description detail as a translatable message */
+            /** @description detail as a translatable message (absent: detail is somebody's own words) */
             detail_text?: components["schemas"]["Text"];
             /** @description Names the thing while it waits (also the notification's source) */
             id: string;

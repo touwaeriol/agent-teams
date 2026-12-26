@@ -22,10 +22,10 @@
 | `at_threads.flows` | 组长登记的流程**快照** `[id, name, delivery]`：之后改流程不影响进行中的任务怎么结束 | 随任务 |
 | `at_threads.delivery` | 用户给这个任务单独定的交付方式，空 = 没改 | 随任务 |
 | `at_workflows.delivery` | 流程的最后一步「交付」：follow / pr / auto / manual / report，默认 follow | 随流程 |
-| `at_feed` | 发生过的事，一行一件；项目首页的「变化」和收件箱的「动态」读同一张表 | 90 天，每日维护 |
+| `at_feed` | 发生过的事，一行一件；项目首页的「变化」和收件箱的「动态」读同一张表。`data` 除了各类自己的内容，还放平台文案的 `title_text`、`detail_text` | 90 天，每日维护 |
 | `at_users.feed_seen_at` | 用户看动态看到哪了 | 随用户 |
 | `at_observer_checks` | 观察员的一次检查：触发原因、状态、输入摘要 `inputs_hash`、对照结果 `items`、结论 | 90 天，每个项目最近一次完成的一直留；每日维护 |
-| `at_observer_findings` | 观察员提的问题，`(project_id, dedupe_key)` 唯一，所以同一问题只提一次 | resolved 的 90 天；交给统筹、忽略的随项目（对照目标的删了会重提） |
+| `at_observer_findings` | 观察员提的问题，`(project_id, dedupe_key)` 唯一，所以同一问题只提一次。`data` 放规则类文案的 `title_text`、`detail_text`；对照目标的是模型写的，没有 | resolved 的 90 天；交给统筹、忽略的随项目（对照目标的删了会重提） |
 | `at_agent_runs`（`thread_id` 可空） | 观察员的会话，见 §5 | 观察员的结束 90 天后删；每日维护 |
 | `at_user_notification_prefs.digest`、`digest_at` | 每日摘要开关和时间（时区用 `dnd.timezone`）；上次做摘要或判定没变化的时间 | 随用户 |
 | `at_notification_items.held_until` | 免打扰挡下的条目补发的时间；状态仍是 suppressed，旧镜像不会误发 | 同通知条目 |
@@ -73,7 +73,7 @@
 | `milestones` | 里程碑草稿等确认 | 可用 |
 | `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管（过 `WaitingGrace`）；组长离线/出错/无可用节点过久（过 `WaitingGrace`） | 可用 |
 
-**文案**：`phase.note_text`、`WaitingItem.title_text` / `detail_text` 是可翻译的消息（`msg.Text`），网页一律用 `serverText` 显示；`note`、`title`、`detail` 是同一句话的中文，给老客户端。措辞对着用户说（「等你处理」）；统筹从 `ThreadPhase.Text()` 看到的是「等用户处理」，两种说法的对应在 `core/phase.go` 的 `agentNotes`。谁在问用 `asker`，不要从句子里拆。
+**文案**：`phase.note_text`，以及 `WaitingItem`、`FeedEntry`、`Finding` 的 `title_text` / `detail_text`（`core.Words`）是可翻译的消息（`msg.Text`），网页一律用 `serverText` 显示（标题和说明用 `lib/words.ts` 的 `titleOf`、`detailOf`）；没有它的是用户或模型写的话和旧记录，照原样显示。写动态和提醒时平台的话放进 `Words`，中文由它生成，不要另写一份；`note`、`title`、`detail` 是同一句话的中文，给老客户端。措辞对着用户说（「等你处理」）；统筹从 `ThreadPhase.Text()` 看到的是「等用户处理」，两种说法的对应在 `core/phase.go` 的 `agentNotes`。谁在问用 `asker`，不要从句子里拆。
 
 **地址**：`url` 打开的页面要有处理它的操作：提问、审批、验收带 `?card=`，请你回复带 `?msg=`，里程碑草稿是 `/projects/{pid}/overview`，提醒、停住、失败、组长离线打开任务详情。组长离线在宽限期内 `group` 是 `active`，网页按进行中显示。
 
@@ -292,6 +292,7 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 
 ## 8. 已知的边界
 
+- 系统推送和每日摘要的正文目前只有中文，不随界面语言变；页面上的动态、提醒标题和说明会翻译。
 - 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
 - 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
 - `rev` 由条数和最近修改时间算出，任务归属的变化、内容没变的保存不改变它。`PATCH` 不带 `rev`：只写给出的字段，后写的为准。

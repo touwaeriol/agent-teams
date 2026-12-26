@@ -5,7 +5,7 @@ import { $t } from "@/i18n";
 import type { EmployeeBrief, QuestionView, TaskStatus, TaskView, ThreadView } from "@/api/views";
 import { ACCEPTANCE_LABEL, awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput, type ReviewInput } from "./phase";
 import { RUNTIME_SPECS } from "./runtimes";
-import { personAction, personName, speakerLabel } from "@/lib/people";
+import { personName, personPrefix, speakerLabel } from "@/lib/people";
 
 export { ACCEPTANCE_LABEL, awaitsAcceptance, pauseLine } from "./phase";
 
@@ -114,7 +114,7 @@ export function threadLine(t: ThreadView, open?: QuestionView): string {
 }
 
 export function questionLine(q: QuestionView): string {
-  if (q.kind === "approval") return personAction(personName(q.asker), $t("请求执行 {q}", { q: approvalCommand(q) }));
+  if (q.kind === "approval") return $t("{who}请求执行 {q}", { who: personPrefix(personName(q.asker)), q: approvalCommand(q) });
   return $t("{n}问：{text}", { n: speakerLabel(q.asker), text: q.text });
 }
 

@@ -23,6 +23,9 @@ func (tm *team) ruleFindings(t *testing.T) []string {
 	}
 	out := []string{}
 	for _, f := range tm.home(t).Findings {
+		if f.TitleText == nil || f.TitleText.String() != f.Title || f.DetailText != nil && f.DetailText.String() != f.Detail {
+			t.Fatalf("not translatable: %+v", f)
+		}
 		out = append(out, f.Title)
 	}
 	slices.Sort(out)
@@ -135,7 +138,7 @@ func TestObserverRuleWaiting(t *testing.T) {
 		t.Fatalf("after a day: %v", got)
 	}
 	f := tm.home(t).Findings[0]
-	if f.Detail != "用哪个库？" || f.ThreadNo == nil || *f.ThreadNo != 1 {
+	if f.Detail != "用哪个库？" || f.DetailText != nil || f.ThreadNo == nil || *f.ThreadNo != 1 {
 		t.Fatalf("finding %+v", f)
 	}
 	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID+"/observer/findings/"+f.ID, map[string]any{"status": "ignored"}, nil)

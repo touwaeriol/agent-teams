@@ -50,8 +50,7 @@ type WaitingItem struct {
 	URL            string    `json:"url" doc:"Page to open (a path of this site)"`
 	At             time.Time `json:"at" doc:"Since when it waits"`
 
-	TitleText  *msg.Text `json:"title_text,omitempty" gorm:"-" doc:"title as a translatable message (absent: title is somebody's own words)"`
-	DetailText *msg.Text `json:"detail_text,omitempty" gorm:"-" doc:"detail as a translatable message"`
+	Words
 }
 
 // say sets why it waits, for the page to translate and in Chinese.

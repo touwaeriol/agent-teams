@@ -37,7 +37,7 @@ const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
   <div class="flex flex-col gap-3 pt-6" data-section="servers">
     <Heading>{{ $t("服务器") }}</Heading>
     <p class="-mt-2 text-[13px] leading-5 text-muted-foreground">
-      {{ $t("勾选这个项目要用的服务器，再勾选哪些岗位的员工能访问。员工在会话里用") }} <code class="font-mono">ssh 名称</code> {{ $t("连接，经主节点登录，拿不到密码或私钥。服务器在") }}
+      {{ $t("勾选这个项目要用的服务器，再勾选哪些岗位的员工能访问。员工在会话里用") }} <code class="font-mono">{{ $t("ssh 名称") }}</code> {{ $t("连接，经主节点登录，拿不到密码或私钥。服务器在") }}
       <RouterLink to="/settings/servers" class="text-foreground underline underline-offset-2">{{ $t("设置 → 服务器") }}</RouterLink> {{ $t("里添加。") }}
     </p>
     <Loading v-if="view.isLoading.value" />

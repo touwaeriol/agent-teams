@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -17,8 +18,18 @@ type problem struct {
 	ProjectID string
 	ThreadID  *string
 	Key       string
-	Title     string
-	Detail    string
+	Title     msg.Text
+	Detail    any // a msg.Text, or somebody's own words (a string)
+}
+
+func (p problem) finding() core.NewFinding {
+	n := core.NewFinding{ProjectID: p.ProjectID, ThreadID: p.ThreadID, Source: core.FindingFromRule, DedupeKey: p.Key, Words: core.Words{TitleText: &p.Title}}
+	if t, ok := p.Detail.(msg.Text); ok {
+		n.Words.DetailText = &t
+	} else {
+		n.Detail = fmt.Sprint(p.Detail)
+	}
+	return n
 }
 
 // hit is a thread a rule's query found; GroupID and GroupName are what stopped it (its node).
@@ -31,7 +42,11 @@ type hit struct {
 	GroupName string
 }
 
-func (h hit) name() string { return fmt.Sprintf("#%d「%s」", h.No, h.Title) }
+func (h hit) name() msg.Text { return taskName(h.No, h.Title) }
+
+func taskName(no int, title string) msg.Text {
+	return msg.T("#{no}「{title}」", "no", no, "title", title)
+}
 
 // hitCols and watched are the head of every rule's query: threads t of the watched projects p.
 const (
@@ -92,8 +107,7 @@ func (e *Engine) settleRules(ctx context.Context, projectID, owner string, found
 		keys := make([]string, len(found))
 		for i, p := range found {
 			keys[i] = p.Key
-			up, err := e.raise(ctx, tx, owner, core.NewFinding{ProjectID: projectID, ThreadID: p.ThreadID, Source: core.FindingFromRule,
-				DedupeKey: p.Key, Title: p.Title, Detail: p.Detail})
+			up, err := e.raise(ctx, tx, owner, p.finding())
 			if err != nil {
 				return err
 			}
@@ -128,12 +142,13 @@ func (e *Engine) scan(ctx context.Context) ([]problem, error) {
 	for _, h := range slices.Concat(offline, quota) {
 		stopped[h.ThreadID] = true
 	}
-	out := grouped(offline, func(first hit, tasks string) problem {
-		return problem{Key: "node:" + first.GroupID, Title: "节点「" + first.GroupName + "」离线，上面有任务停着",
-			Detail: "停着的任务：" + tasks + "。节点重新连上后会接着做"}
+	out := grouped(offline, func(first hit, tasks any) problem {
+		return problem{Key: "node:" + first.GroupID, Title: msg.T("节点「{node}」离线，上面有任务停着", "node", first.GroupName),
+			Detail: msg.T("停着的任务：{tasks}。节点重新连上后会接着做", "tasks", tasks)}
 	})
-	out = append(out, grouped(quota, func(_ hit, tasks string) problem {
-		return problem{Key: "quota", Title: "额度用完，有任务一直暂停着", Detail: "暂停的任务：" + tasks + "。等额度重置，或者换一个有额度的节点"}
+	out = append(out, grouped(quota, func(_ hit, tasks any) problem {
+		return problem{Key: "quota", Title: msg.T("额度用完，有任务一直暂停着"),
+			Detail: msg.T("暂停的任务：{tasks}。等额度重置，或者换一个有额度的节点", "tasks", tasks)}
 	})...)
 	for _, r := range e.threadRules(now) {
 		list, err := e.hits(ctx, r.query, r.args...)
@@ -143,7 +158,7 @@ func (e *Engine) scan(ctx context.Context) ([]problem, error) {
 		for _, h := range list {
 			if r.key != "idle" || !stopped[h.ThreadID] {
 				out = append(out, problem{ProjectID: h.ProjectID, ThreadID: &h.ThreadID, Key: r.key + ":" + h.ThreadID,
-					Title: fmt.Sprintf(r.title, h.name()), Detail: r.detail})
+					Title: msg.T(r.title, "task", h.name()), Detail: msg.T(r.detail)})
 			}
 		}
 	}
@@ -151,7 +166,7 @@ func (e *Engine) scan(ctx context.Context) ([]problem, error) {
 	return append(out, waiting...), err
 }
 
-// threadRule finds threads with a problem of their own; title takes the thread's name.
+// threadRule finds threads with a problem of their own; title (of {task}) and detail are message keys.
 type threadRule struct {
 	key, title, detail, query string
 	args                      []any
@@ -164,15 +179,15 @@ func (e *Engine) threadRules(now time.Time) []threadRule {
 		AND NOT EXISTS (SELECT 1 FROM at_schedules s WHERE s.thread_id = t.id AND s.status = 'active' AND s.enabled) `
 	const steps = `EXISTS (SELECT 1 FROM at_main_tasks m WHERE m.thread_id = t.id)`
 	return []threadRule{
-		{key: "idle", title: "任务 %s很久没有推进", detail: "进行中，但一直没有新的动静",
+		{key: "idle", title: msg.K("任务 {task}很久没有推进"), detail: msg.K("进行中，但一直没有新的动静"),
 			query: hitCols + running + `AND ` + steps + ` AND GREATEST(COALESCE(t.status_since, t.started_at, t.created_at),
 				(SELECT m.created_at FROM at_messages m WHERE m.conversation_id = t.id ORDER BY m.id DESC LIMIT 1),
 				(SELECT max(a.last_active_at) FROM at_agent_sessions a WHERE a.thread_id = t.id)) < $1`,
 			args: []any{now.Add(-e.Limits.Idle)}},
-		{key: "no_steps", title: "任务 %s一直没有步骤", detail: "已经在进行，但组长还没列出要做的步骤，看不出进度",
+		{key: "no_steps", title: msg.K("任务 {task}一直没有步骤"), detail: msg.K("已经在进行，但组长还没列出要做的步骤，看不出进度"),
 			query: hitCols + running + `AND NOT ` + steps + ` AND COALESCE(t.started_at, t.created_at) < $1`,
 			args:  []any{now.Add(-e.Limits.NoSteps)}},
-		{key: "ci", title: "任务 %s的 CI 反复失败", detail: "最近几次提交的 CI 都没有通过",
+		{key: "ci", title: msg.K("任务 {task}的 CI 反复失败"), detail: msg.K("最近几次提交的 CI 都没有通过"),
 			query: hitCols + ` FROM at_threads t` + watched + `JOIN LATERAL (SELECT bool_and(failed) AS failing, count(*) AS n, max(at) AS at
 				FROM (SELECT bool_or(c.conclusion IN ('failure', 'timed_out')) AS failed, max(c.updated_at) AS at FROM at_ci_runs c
 					WHERE c.thread_id = t.id AND c.status = 'completed' GROUP BY c.sha ORDER BY 2 DESC LIMIT $1) shas) ci ON TRUE
@@ -197,20 +212,20 @@ func (e *Engine) offline(ctx context.Context, before time.Time) ([]hit, error) {
 }
 
 // grouped makes one problem of the hits of a project with the same group.
-func grouped(hits []hit, name func(first hit, tasks string) problem) []problem {
+func grouped(hits []hit, name func(first hit, tasks any) problem) []problem {
 	var out []problem
 	for i, h := range hits {
 		same := func(o hit) bool { return o.ProjectID == h.ProjectID && o.GroupID == h.GroupID }
 		if slices.IndexFunc(hits, same) != i {
 			continue
 		}
-		var tasks []string
+		var tasks []any
 		for _, o := range hits {
 			if same(o) {
 				tasks = append(tasks, o.name())
 			}
 		}
-		p := name(h, clip(strings.Join(tasks, "、"), 300))
+		p := name(h, listed(msg.K("{list}、{item}"), tasks))
 		p.ProjectID = h.ProjectID
 		out = append(out, p)
 	}
@@ -249,21 +264,47 @@ func (e *Engine) waiting(ctx context.Context, before time.Time) ([]problem, erro
 // ignored) the next one that waits too long is a new problem.
 func waitingProblems(items []core.WaitingItem) []problem {
 	var out []problem
+	var what [][]any       // what waits in each of them
 	at := map[string]int{} // conversation → its problem
 	for _, it := range slices.Backward(items) {
-		what := clip(it.Title, 80)
-		if i, ok := at[it.ConversationID]; ok {
-			out[i].Detail = clip(out[i].Detail+"；"+what, 300)
-			continue
+		i, ok := at[it.ConversationID]
+		if !ok {
+			title := msg.T("统筹那里有事一直等你处理")
+			if it.ThreadNo != nil {
+				title = msg.T("任务 {task}一直等你处理", "task", taskName(*it.ThreadNo, it.ThreadTitle))
+			}
+			i = len(out)
+			at[it.ConversationID] = i
+			out = append(out, problem{ProjectID: it.ProjectID, ThreadID: it.ThreadID, Key: "waiting:" + it.ID, Title: title})
+			what = append(what, nil)
 		}
-		title := "统筹那里有事一直等你处理"
-		if it.ThreadNo != nil {
-			title = fmt.Sprintf("任务 #%d「%s」一直等你处理", *it.ThreadNo, it.ThreadTitle)
-		}
-		at[it.ConversationID] = len(out)
-		out = append(out, problem{ProjectID: it.ProjectID, ThreadID: it.ThreadID, Key: "waiting:" + it.ID, Title: title, Detail: what})
+		what[i] = append(what[i], waitsFor(it))
+	}
+	for i := range out {
+		out[i].Detail = listed(msg.K("{list}；{item}"), what[i])
 	}
 	return out
+}
+
+func waitsFor(it core.WaitingItem) any {
+	if it.TitleText != nil {
+		return *it.TitleText
+	}
+	return clip(it.Title, 80)
+}
+
+const maxListed = 5
+
+// listed joins items (messages, or somebody's own words) with key, the first ones when there are many.
+func listed(key string, items []any) any {
+	if len(items) > maxListed {
+		items = append(slices.Clone(items[:maxListed]), "…")
+	}
+	list := items[0]
+	for _, it := range items[1:] {
+		list = msg.T(key, "list", list, "item", it)
+	}
+	return list
 }
 
 func clip(s string, n int) string {
