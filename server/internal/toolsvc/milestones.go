@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
-	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
 
 // updateMilestones replaces the project's milestones (coordinator).
@@ -104,26 +102,4 @@ func milestoneFor(ctx context.Context, q core.DB, projectID string, ref *string)
 		return nil, refuseMilestone(err)
 	}
 	return &m.ID, nil
-}
-
-// recordFlows stores the workflows update_plan names on the thread; they must be ones the
-// project's leads follow.
-func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, names []string) error {
-	p, err := s.store.On(tx).ProjectOf(ctx, t.UserID, t.ProjectID)
-	if err != nil {
-		return err
-	}
-	followed, err := workflows.ForProject(ctx, tx, t.UserID, p.WorkflowsEnabled, p.WorkflowsDisabled)
-	if err != nil {
-		return err
-	}
-	flows := make([]core.ThreadFlow, 0, len(names))
-	for _, name := range names {
-		i := slices.IndexFunc(followed, func(w workflows.Flow) bool { return w.Name == strings.TrimSpace(name) })
-		if i < 0 {
-			return refuse("this project has no workflow %q", name)
-		}
-		flows = append(flows, core.ThreadFlow{ID: followed[i].ID, Name: followed[i].Name, Delivery: followed[i].Delivery})
-	}
-	return core.SetThreadFlows(ctx, tx, t.ID, flows)
 }

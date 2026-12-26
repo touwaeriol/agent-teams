@@ -9,40 +9,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// TestDeliveryOfThread: the user's choice for the thread, else the strictest of its flows (report
-// only when every flow says so), else the project; a pull request opened under report goes by the project.
-func TestDeliveryOfThread(t *testing.T) {
-	pr := 7
-	flows := func(ds ...string) []ThreadFlow {
-		out := []ThreadFlow{}
-		for _, d := range ds {
-			out = append(out, ThreadFlow{Delivery: d})
-		}
-		return out
-	}
-	for _, c := range []struct {
-		name   string
-		t      Thread
-		policy string
-		want   ThreadDelivery
-	}{
-		{"nothing set", Thread{}, "auto", ThreadDelivery{"auto", "project"}},
-		{"thread wins over flows", Thread{Delivery: "auto", Flows: flows("manual")}, "pr", ThreadDelivery{"auto", "thread"}},
-		{"one flow", Thread{Flows: flows("auto")}, "manual", ThreadDelivery{"auto", "flow"}},
-		{"strictest of several", Thread{Flows: flows("auto", "manual", "pr")}, "auto", ThreadDelivery{"manual", "flow"}},
-		{"report with a code flow", Thread{Flows: flows("report", "auto")}, "pr", ThreadDelivery{"auto", "flow"}},
-		{"all report", Thread{Flows: flows("report", "report")}, "pr", ThreadDelivery{"report", "flow"}},
-		{"follow is the project's", Thread{Flows: flows("follow")}, "pr", ThreadDelivery{"pr", "project"}},
-		{"follow counts with the project's policy", Thread{Flows: flows("follow", "auto")}, "manual", ThreadDelivery{"manual", "project"}},
-		{"report then a PR", Thread{Flows: flows("report"), PRNumber: &pr}, "manual", ThreadDelivery{"manual", "project"}},
-		{"thread's report then a PR", Thread{Delivery: "report", PRNumber: &pr}, "auto", ThreadDelivery{"auto", "project"}},
-	} {
-		if got := DeliveryOfThread(c.t, c.policy); got != c.want {
-			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
-		}
-	}
-}
-
 // TestPhaseGroups: every phase that waits on the user is in the waiting group.
 func TestPhaseGroups(t *testing.T) {
 	now := time.Now()

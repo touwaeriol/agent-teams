@@ -47,6 +47,7 @@ type fakeGitHub struct {
 	latency     time.Duration  // added to every request (a slow GitHub)
 	mergeFail   map[string]int // "repo#n" → HTTP status PUT .../merge answers instead of merging
 	mergeDelay  time.Duration  // added to PUT .../merge (a merge in flight)
+	mergesSent  int            // PUT .../merge requests seen on arrival (before mergeDelay)
 	mergeCalls  int            // PUT .../merge requests seen
 	requests    int            // requests seen (counted on arrival)
 	compareFail bool           // compare answers 500
@@ -358,6 +359,7 @@ func (f *fakeGitHub) mergePR(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	delay := f.mergeDelay
+	f.mergesSent++
 	f.mu.Unlock()
 	time.Sleep(delay)
 	f.mu.Lock()
