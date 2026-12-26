@@ -48,21 +48,29 @@ afterEach(() => {
 });
 
 describe("ThreadDetail", () => {
-  it("shows the capsule header, goes back, and keeps the message box of a done thread under the 已解决 bar", async () => {
+  it("starts on progress overview with folded chat bar, and keeps the message box of a done thread under the 已解决 bar when unfolded", async () => {
+    window.localStorage.removeItem("at:task-chat-open");
     stubApi({ "/messages": { items: [], next_cursor: null }, "/questions": [] });
-    const w = mountWith(ThreadDetail, { pid: "p1", thread: thread(12, { title: "员工通信", status: "done" }), view: null });
+    const w = mountWith(ThreadDetail, { pid: "p1", thread: thread(12, { title: "员工通信", goal: "让员工直接发卡片", status: "done" }), view: null });
     await flushPromises();
-    expect(w.get("[aria-current=page]").text()).toBe("#12 员工通信");
+    expect(w.get("[aria-current=page]").text()).toBe("#12");
+    expect(w.get("[data-task-overview] h1").text()).toContain("员工通信");
+    expect(w.get("[data-task-facts]").text()).toContain("让员工直接发卡片");
+    expect(w.get("[data-open-chat]").text()).toContain("和组长直接说");
+    expect(w.get("[data-capsule=title] [data-mark]").attributes("data-mark")).toBe("done");
+    await w.get("[data-open-chat]").trigger("click");
+    await flushPromises();
     expect(w.get("[data-closed-bar=done]").text()).toBe("此任务已解决。发送一条消息即可重新打开。重新打开");
     expect(w.find("[data-testid=reopen-hint]").exists()).toBe(false);
     const box = document.body.querySelector<HTMLTextAreaElement>("textarea[placeholder^='回复组长']");
     expect(box).not.toBeNull();
     expect(box!.disabled).toBe(false);
-    expect(w.get("[data-capsule=title] [data-mark]").attributes("data-mark")).toBe("done");
     await w.get("button[aria-label=返回任务列表]").trigger("click");
     expect(w.emitted("back")).toHaveLength(1);
+    window.localStorage.removeItem("at:task-chat-open");
   });
   it("header capsules: running spinner with the plan 2/7, node status, the ⋯ menu; waiting shows the orange mark; ✕ only when closable", async () => {
+    window.localStorage.removeItem("at:task-chat-open");
     stubApi({ "/messages": { items: [], next_cursor: null }, "/questions": [] });
     const step = (i: number, status: "todo" | "doing" | "done") => ({ id: `m${i}`, pos: i, title: `s${i}`, status, auto_done: false, tasks_total: 0, tasks_done: 0 });
     const plan = [step(1, "done"), step(2, "done"), step(3, "doing"), step(4, "todo"), step(5, "todo"), step(6, "todo"), step(7, "todo")];
@@ -86,26 +94,31 @@ describe("ThreadDetail", () => {
     expect(w.get("[data-node]").attributes("data-node")).toBe("none");
     expect(w.find("button[aria-label=关闭]").exists()).toBe(false);
   });
-  it("tells an archived thread's composer how to go on and unarchives in one click", async () => {
+  it("unarchives an archived thread in one click from overview or chat, hiding the composer while archived", async () => {
+    window.localStorage.removeItem("at:task-chat-open");
     const fetch = stubApi({ "/messages": { items: [], next_cursor: null }, "/questions": [] });
     const w = mountWith(ThreadDetail, { pid: "p1", thread: thread(12, { id: "th_12", status: "archived" }), view: null });
     await flushPromises();
-    expect(w.get("[data-closed-bar=archived]").text()).toBe("此任务已归档取消归档");
-    expect(document.body.querySelector("textarea[placeholder^='回复组长']")).toBeNull();
-    expect(w.find("[data-testid=reopen-hint]").exists()).toBe(false);
-    const button = w.findAll("[data-closed-bar] button").find((b) => b.text() === "取消归档");
-    await button!.trigger("click");
+    expect(w.get("[data-open-chat]").text()).toContain("看和组长的对话");
+    await w.get("[data-task-action]").trigger("click");
     await flushPromises();
     const urls = fetch.mock.calls.map(([input]) => (input instanceof Request ? `${input.method} ${input.url}` : String(input)));
     expect(urls.some((u) => u.startsWith("POST") && u.includes("/api/threads/th_12/unarchive"))).toBe(true);
+    await w.get("[data-open-chat]").trigger("click");
+    await flushPromises();
+    expect(w.get("[data-closed-bar=archived]").text()).toBe("此任务已归档取消归档");
+    expect(document.body.querySelector("textarea[placeholder^='回复组长']")).toBeNull();
+    window.localStorage.removeItem("at:task-chat-open");
   });
-  it("offers the lead's message box while running", async () => {
+  it("offers the lead's message box once 和组长直接说 is expanded while running", async () => {
+    window.localStorage.setItem("at:task-chat-open", "1");
     stubApi({ "/messages": { items: [], next_cursor: null }, "/questions": [] });
     const w = mountWith(ThreadDetail, { pid: "p1", thread: thread(12), view: null });
     await flushPromises();
     expect(document.body.querySelector("textarea[placeholder^='回复组长']")).not.toBeNull();
     expect(w.find("[data-testid=reopen-hint]").exists()).toBe(false);
     expect(w.find("[data-closed-bar]").exists()).toBe(false);
+    window.localStorage.removeItem("at:task-chat-open");
   });
 });
 

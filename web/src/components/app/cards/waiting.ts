@@ -98,9 +98,15 @@ export function coordinatorTrailingItems(items: WaitingItem[], openInPanelNo: nu
     .reverse();
 }
 
-/** Waiting items belonging to one thread (for TaskOverview), keeping an accepting review card visible until merge settles. */
+/**
+ * Waiting items rendered as cards inside a single task's overview (TaskOverview):
+ * question, approval, acceptance (keeping an accepting review card visible until merge settles), and ai_request (jumps to ?msg=).
+ * Status-level waiting items (stalled, failed, lead_down, reminder) are already shown with actions in TaskFacts right above.
+ */
+const TASK_OVERVIEW_CARD_KINDS = new Set<WaitingKind>(["question", "approval", "acceptance", "ai_request"]);
+
 export function threadWaitingItems(items: WaitingItem[], thread: ThreadView): WaitingItem[] {
-  const mine = items.filter((i) => i.thread_no === thread.no);
+  const mine = items.filter((i) => i.thread_no === thread.no && TASK_OVERVIEW_CARD_KINDS.has(i.kind));
   if (showReviewCard(thread) && !mine.some((i) => i.kind === "acceptance")) {
     return [
       {
@@ -121,6 +127,12 @@ export function threadWaitingItems(items: WaitingItem[], thread: ThreadView): Wa
     ];
   }
   return mine;
+}
+
+/** First non-card waiting item of a thread (stalled / failed / lead_down / reminder), so TaskFacts carries its anchor id for ChatFab. */
+export function threadFactsAnchorId(items: WaitingItem[], threadNo: number): string | undefined {
+  const hit = items.find((i) => i.thread_no === threadNo && !TASK_OVERVIEW_CARD_KINDS.has(i.kind));
+  return hit ? waitingAnchorId(hit, "", true) : undefined;
 }
 
 export const TASK_CARD = "task-";

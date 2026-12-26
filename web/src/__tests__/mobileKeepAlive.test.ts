@@ -134,7 +134,8 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       for (let i = 0; i < 6; i++) await flushPromises();
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
       await vi.waitFor(() => expect(document.querySelector('section[aria-label="项目概览"]')).toBeNull());
-      expect(w.text()).toContain("#12 移动端保活");
+      expect(w.text()).toContain("#12");
+      expect(w.text()).toContain("移动端保活");
 
       // While Main is hidden, Alt+ArrowDown must NOT fire PanelList's keydown handler to jump threads.
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
@@ -270,7 +271,8 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
       for (let i = 0; i < 5; i++) await flushPromises();
-      expect(w.text()).toContain("#12 移动端保活");
+      expect(w.text()).toContain("#12");
+      expect(w.text()).toContain("移动端保活");
       expect(mainMounts).toBe(0);
 
       await w.get("[data-overview-button]").trigger("click");
@@ -304,11 +306,14 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     const w = mount(Shell, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
     for (let i = 0; i < 6; i++) await flushPromises();
 
-    // Renders immediately even though /api/projects/p1 is still pending.
+    // Renders immediately even though /api/projects/p1 is still pending (capsule shows #12, overview shows title).
     expect(w.find('[role="status"][aria-label="加载中"]').exists()).toBe(false);
-    expect(w.text()).toContain("#12 移动端保活");
+    expect(w.text()).toContain("#12");
+    expect(w.text()).toContain("移动端保活");
 
-    // Type a draft in ThreadPage's composer without waiting for the 250 ms debounce, then navigate away to /projects.
+    // Unfold "和组长直接说", type a draft without waiting for the 250 ms debounce, then navigate away to /projects.
+    await w.get("[data-open-chat]").trigger("click");
+    await flushPromises();
     vi.useFakeTimers();
     const k = draftKey("u1", "p1", "t12")!;
     await w.get("textarea").setValue("未满防抖期的草稿");
@@ -327,6 +332,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     await flushPromises();
     expect(w.text()).toContain("#12 移动端保活");
     expect(w.text()).not.toContain("找不到任务");
+    window.localStorage.removeItem("at:task-chat-open");
     w.unmount();
   }, 20_000);
 

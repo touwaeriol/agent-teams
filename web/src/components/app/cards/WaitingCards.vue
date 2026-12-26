@@ -37,6 +37,8 @@ const props = withDefaults(
     hideSource?: boolean;
     /** Optional already-loaded ThreadView (Task detail). */
     thread?: ThreadView;
+    /** Optional project threads list for fallback titles. */
+    threads?: ThreadView[];
     /** Optional prefix for DOM card anchors (CoordinatorChat). */
     anchor?: string;
   }>(),
@@ -46,6 +48,7 @@ const props = withDefaults(
     showProject: false,
     hideSource: false,
     thread: undefined,
+    threads: () => [],
     anchor: "",
   },
 );
@@ -60,7 +63,7 @@ const itemAnchor = (i: WaitingItem) => waitingAnchorId(i, props.anchor, props.hi
 const outerAnchor = (i: WaitingItem) => (i.kind === "acceptance" ? undefined : questionAnchor(itemAnchor(i)));
 const collapsedSource = (i: WaitingItem) => {
   if (props.showProject) return waitingProjectSource(i);
-  return i.thread_no !== null ? waitingSourceTitle(i) : "";
+  return i.thread_no !== null ? waitingSourceTitle(i, props.threads) : "";
 };
 
 const opened = ref<string | null>(null);
@@ -71,7 +74,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
   <div v-if="items.length" class="flex flex-col gap-2.5" data-waiting-cards>
     <h2 v-if="heading" class="flex items-center gap-1.5 text-[14px] font-semibold text-foreground">
       {{ $t("等你处理") }}
-      <span class="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C2570C] px-1.5 text-[11px] font-semibold tabular-nums text-white">{{ items.length }}</span>
+      <span class="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warn px-1.5 text-[11px] font-semibold tabular-nums text-white">{{ items.length }}</span>
     </h2>
     <div v-if="collapsed" class="divide-y overflow-hidden rounded-xl border bg-panel">
       <section v-for="i in items" :key="i.id">
@@ -133,7 +136,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
         </div>
         <p v-else-if="!hideSource" class="flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground" data-card-source>
           <component :is="spec(i).icon" :class="['size-3.5 shrink-0', spec(i).tone]" :stroke-width="1.9" aria-hidden="true" />
-          <RouterLink :to="waitingSourceUrl(i)" class="min-w-0 truncate font-medium text-foreground/85 hover:underline">{{ waitingSourceTitle(i) }}</RouterLink>
+          <RouterLink :to="waitingSourceUrl(i)" class="min-w-0 truncate font-medium text-foreground/85 hover:underline">{{ waitingSourceTitle(i, threads) }}</RouterLink>
           <span class="shrink-0">· {{ i.detail || spec(i).label }} · {{ timeAgo(i.at) }}</span>
         </p>
         <WaitingItemBody :item="i" :variant="variant" :thread="thread" :anchor="itemAnchor(i)" />

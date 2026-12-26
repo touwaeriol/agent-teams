@@ -246,70 +246,47 @@ describe("ThreadDetail plan card", { timeout: 15_000 }, () => {
     return mount(ThreadDetail, { props: { pid: "p1", thread: t, view: null }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
   }
 
-  it("shows the plan above the message box, and nothing without a plan", async () => {
+  it("shows steps in TaskOverview by default, and as a collapsible strip in TaskBrief once chat is opened", async () => {
+    window.localStorage.removeItem("at:task-chat-open");
     const w = mountDetail(thread(12, { main_tasks: [step(1, "done"), step(2, "doing")] }));
     await flushPromises();
-    const dock = w.get("[data-plan-dock]");
-    expect(dock.findAll("li")).toHaveLength(2);
-    // between the chat's scroll area and the composer
-    const box = document.body.querySelector("textarea[placeholder^='回复组长']")!;
-    expect(dock.element.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(dock.element.previousElementSibling?.querySelector(":scope > .overflow-y-auto")).not.toBeNull();
-    await w.setProps({ thread: thread(12, { main_tasks: [] }) });
-    expect(w.find("[data-plan-dock]").exists()).toBe(false);
-    await w.setProps({ thread: thread(12, { main_tasks: [step(1, "todo")] }) });
-    expect(w.get("[data-plan-dock]").findAll("li")).toHaveLength(1);
-  });
+    const steps = w.get("[data-task-steps]");
+    expect(steps.findAll("li")).toHaveLength(2);
+    await w.setProps({ thread: thread(12, { status: "done", main_tasks: [] }) });
+    expect(w.find("[data-task-steps]").exists()).toBe(false);
+    await w.setProps({ thread: thread(12, { main_tasks: [step(1, "doing"), step(2, "todo")] }) });
+    expect(w.get("[data-task-steps]").findAll("li")).toHaveLength(2);
 
-  it("remembers folding per thread", async () => {
-    const w = mountDetail(thread(12, { id: "th_a", main_tasks: [step(1, "doing"), step(2, "todo")] }));
+    // Unfold chat: TaskBrief docks above the chat with steps folded to one summary line until clicked.
+    await w.get("[data-open-chat]").trigger("click");
     await flushPromises();
-    await w.get("[data-plan-dock] button").trigger("click");
-    expect(window.localStorage.getItem("at:plan-open:th_a")).toBe("0");
-    expect(w.get("[data-plan-dock] [data-current]").text()).toBe("0/2 · 当前：第 1 步");
-    await w.setProps({ thread: thread(13, { id: "th_b", main_tasks: [step(1, "doing")] }) });
-    expect(w.get("[data-plan-dock]").findAll("li")).toHaveLength(1);
-    await w.setProps({ thread: thread(12, { id: "th_a", main_tasks: [step(1, "doing"), step(2, "todo")] }) });
-    expect(w.find("[data-plan-dock] li").exists()).toBe(false);
-    await w.get("[data-plan-dock] button").trigger("click");
-    expect(window.localStorage.getItem("at:plan-open:th_a")).toBe("1");
+    const brief = w.get("[data-task-brief]");
+    expect(brief.find("li").exists()).toBe(false);
+    expect(brief.get("[data-current]").text()).toBe("0/2 · 当前：第 1 步");
+    await brief.get("[data-plan-checklist] button").trigger("click");
+    expect(brief.findAll("li")).toHaveLength(2);
+    w.unmount();
   });
 
-  it("starts folded on phones unless the thread was opened; old \"0\" still folds", async () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    window.dispatchEvent(new Event("resize"));
-    try {
-      window.localStorage.setItem("at:plan-open:th_b", "1");
-      const w = mountDetail(thread(12, { id: "th_a", main_tasks: [step(1, "doing"), step(2, "todo")] }));
-      await flushPromises();
-      expect(w.find("[data-plan-dock] li").exists()).toBe(false);
-      expect(w.get("[data-plan-dock] [data-current]").text()).toBe("0/2 · 当前：第 1 步");
-      await w.setProps({ thread: thread(13, { id: "th_b", main_tasks: [step(1, "doing")] }) });
-      expect(w.get("[data-plan-dock]").findAll("li")).toHaveLength(1);
-    } finally {
-      window.innerWidth = width;
-      window.dispatchEvent(new Event("resize"));
-    }
-  });
-
-  it("remembers show-all per thread, and keeps it when the plan updates", async () => {
+  it("remembers show-all per thread across overview and brief, and keeps it when the plan updates", async () => {
+    window.localStorage.removeItem("at:task-chat-open");
     const long = (doing: number, n = 10) => Array.from({ length: n }, (_, i) => step(i + 1, i < doing ? "done" : i === doing ? "doing" : "todo"));
     const w = mountDetail(thread(12, { id: "th_a", main_tasks: long(1) }));
     await flushPromises();
-    const dock = () => w.get("[data-plan-dock]");
-    expect(dock().findAll("li")).toHaveLength(7);
-    await dock().get("[data-plan-more]").trigger("click");
+    const steps = () => w.get("[data-task-steps]");
+    expect(steps().findAll("li")).toHaveLength(7);
+    await steps().get("[data-plan-more]").trigger("click");
     expect(window.localStorage.getItem("at:plan-all:th_a")).toBe("1");
-    expect(dock().findAll("li")).toHaveLength(10);
+    expect(steps().findAll("li")).toHaveLength(10);
     await w.setProps({ thread: thread(12, { id: "th_a", main_tasks: long(2, 11) }) });
-    expect(dock().findAll("li")).toHaveLength(11);
+    expect(steps().findAll("li")).toHaveLength(11);
     await w.setProps({ thread: thread(13, { id: "th_b", main_tasks: long(1) }) });
-    expect(dock().findAll("li")).toHaveLength(7);
+    expect(steps().findAll("li")).toHaveLength(7);
     await w.setProps({ thread: thread(12, { id: "th_a", main_tasks: long(2, 11) }) });
-    expect(dock().findAll("li")).toHaveLength(11);
-    await dock().get("[data-plan-more]").trigger("click");
+    expect(steps().findAll("li")).toHaveLength(11);
+    await steps().get("[data-plan-more]").trigger("click");
     expect(window.localStorage.getItem("at:plan-all:th_a")).toBeNull();
-    expect(dock().findAll("li")).toHaveLength(7);
+    expect(steps().findAll("li")).toHaveLength(7);
+    w.unmount();
   });
 });

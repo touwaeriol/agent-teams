@@ -8,7 +8,7 @@ import { $t } from "@/i18n";
  * shortcuts); then expand and close where they apply. Phones get MobileThreadBar instead.
  */
 import { ChevronLeft, Maximize2, Minimize2, X } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
 import { useSubtreeActive } from "@/lib/active";
@@ -30,52 +30,68 @@ import type { ExpandLink, ThreadNav } from "./detail";
 import MobileThreadBar from "./MobileThreadBar.vue";
 import ThreadCapsule from "./ThreadCapsule.vue";
 
-const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink; fullHref?: string; nav?: ThreadNav; closable?: boolean; compact?: boolean }>(), {
-  expand: undefined,
-  fullHref: undefined,
-  nav: undefined,
-  closable: true,
-  compact: false,
-});
-const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId] }>();
+const props = withDefaults(
+  defineProps<{
+    thread: ThreadView;
+    expand?: ExpandLink;
+    fullHref?: string;
+    nav?: ThreadNav;
+    closable?: boolean;
+    compact?: boolean;
+    /** True when the page renders TaskTitle below the bar (ThreadDetail). */
+    titleBelow?: boolean;
+    /** Phone capsule omits the title while TaskOverview shows TaskTitle below. */
+    short?: boolean;
+  }>(),
+  {
+    expand: undefined,
+    fullHref: undefined,
+    nav: undefined,
+    closable: true,
+    compact: false,
+    titleBelow: false,
+    short: false,
+  },
+);
+const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId]; outline: [] }>();
+const renaming = defineModel<boolean>("renaming", { default: false });
 const active = useSubtreeActive();
 const phone = useSingleColumn();
 const look = computed(() => threadLook(props.thread));
 const mark = computed(() => threadMark(props.thread));
 const progress = computed(() => mainProgress(props.thread));
-const renaming = ref(false);
 const rename = useRenameThread(() => props.thread);
-const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-border";
+const PILL = "border border-border bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 </script>
 
 <template>
-  <MobileThreadBar v-if="phone" :thread="thread" :full-href="fullHref" :nav="nav" @back="emit('back')" @view="(v) => emit('view', v)" />
-  <header v-else class="flex h-14 shrink-0 items-center gap-2 border-b border-[#EFEDE8] px-2.5">
+  <MobileThreadBar v-if="phone" :thread="thread" :full-href="fullHref" :nav="nav" :short="short" @back="emit('back')" @view="(v) => emit('view', v)" />
+  <header v-else class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2.5">
     <el-tooltip :content="$t('任务列表')" placement="bottom" :show-after="300" :hide-after="0" :disabled="!active" effect="dark" :show-arrow="false">
       <button
         type="button"
         :aria-label="$t('返回任务列表')"
-        :class="[PILL, 'flex size-9 shrink-0 items-center justify-center rounded-full text-[#4A4843] hover:bg-raised dark:text-foreground/80']"
+        :class="[PILL, 'flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-raised']"
         @click="emit('back')"
       >
         <ChevronLeft class="size-[18px]" :stroke-width="1.9" />
       </button>
     </el-tooltip>
-    <div class="flex min-w-0 flex-1 justify-center">
+    <div :class="['flex min-w-0 flex-1', !titleBelow && 'justify-center']">
       <div
-        :class="[PILL, 'flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full pl-3 pr-3.5']"
+        :class="[PILL, 'flex h-9 min-w-0 max-w-full shrink-0 items-center gap-2 rounded-full pl-3 pr-3.5', compact && titleBelow && '[&_[data-progress]]:hidden']"
         :title="$t('#{no} {title} · {label}{n}', { no: thread.no, title: thread.title, label: look.label, n: progress ? $t(' · 步骤 {label}', { label: progress.label }) : '' })"
         data-capsule="title"
         v-bind="ctxThread(thread)"
       >
-        <template v-if="renaming">
+        <template v-if="renaming && !titleBelow">
           <ThreadMark :thread="thread" :mark="mark" class="!mt-0" />
           <InlineTitle :value="thread.title" :label="$t('重命名 #{no}', { no: thread.no })" @save="rename.mutate" @done="renaming = false" />
         </template>
-        <ThreadCapsule v-else :thread="thread" @rename="renaming = true" />
+        <ThreadCapsule v-else :thread="thread" :short="titleBelow || short" @rename="renaming = true" />
       </div>
     </div>
-    <OutlineButton :cid="thread.id" />
+    <span class="contents" @click.capture="emit('outline')"><OutlineButton :cid="thread.id" /></span>
     <WakeupButton :pid="thread.project_id" :no="thread.no" :compact="compact" @task="emit('view', 'agents')" />
     <AgentsPill :tid="thread.id" place="header" :compact="compact" @open="emit('view', 'agents')" />
     <div :class="[PILL, 'flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-0.5 [&_button]:rounded-full']" data-capsule="actions">

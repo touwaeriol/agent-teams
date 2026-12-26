@@ -23,13 +23,13 @@ import type { ThreadViewId } from "../threadMenu";
 import type { ThreadNav } from "./detail";
 import ThreadCapsule from "./ThreadCapsule.vue";
 
-const props = defineProps<{ thread: ThreadView; fullHref?: string; nav?: ThreadNav }>();
+const props = defineProps<{ thread: ThreadView; fullHref?: string; nav?: ThreadNav; short?: boolean }>();
 const emit = defineEmits<{ back: []; view: [view: ThreadViewId] }>();
 const project = useProject(() => props.thread.project_id);
 const renaming = ref(false);
 const rename = useRenameThread(() => props.thread);
 const CAPSULE =
-  "flex h-8 min-w-0 max-w-full items-center gap-2 rounded-full border border-[#E7E5E0] bg-panel pl-3 pr-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-border";
+  "flex h-8 min-w-0 max-w-full items-center gap-2 rounded-full border border-border bg-panel pl-3 pr-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 </script>
 
 <template>
@@ -55,7 +55,7 @@ const CAPSULE =
         @rename="renaming = true"
         @deleted="emit('back')"
       >
-        <ThreadCapsule :thread="thread" />
+        <ThreadCapsule :thread="thread" :short="short" />
         <template #info>
           <li role="none" class="flex items-center gap-2 px-4 py-1.5 text-[13px] text-muted-foreground" data-menu-node>
             <NodeStatus :thread="thread" :size="14" />
