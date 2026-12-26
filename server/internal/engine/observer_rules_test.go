@@ -217,3 +217,37 @@ func TestRolesDisabled(t *testing.T) {
 		t.Fatalf("%d runs completed", n)
 	}
 }
+
+// TestObserverRuleIgnoredOnce: ignoring a rule's finding lasts while its problem does; when it happens
+// again it is raised, and is news, again.
+func TestObserverRuleIgnoredOnce(t *testing.T) {
+	tm := startTeam(t)
+	expect := func(what string, up, news int) {
+		t.Helper()
+		if got := tm.ruleFindings(t); len(got) != up {
+			t.Fatalf("%s: %v, want %d", what, got, up)
+		}
+		if n := tm.count(t, `SELECT count(*) FROM at_feed WHERE kind = 'observer_finding'`); n != news {
+			t.Fatalf("%s: %d news, want %d", what, n, news)
+		}
+	}
+	pause := func() {
+		tm.sql(t, `INSERT INTO at_rate_limit_waits (employee_id, project_id, thread_id, reset_at, created_at)
+			SELECT id, project_id, thread_id, now() + interval '1 hour', now() - interval '2 hours' FROM at_employees WHERE thread_id = $1`, tm.thread.ID)
+		tm.sql(t, `UPDATE at_threads SET status = 'paused', pause_reason = 'rate_limit' WHERE id = $1`, tm.thread.ID)
+	}
+	pause()
+	expect("paused", 1, 1)
+	id := tm.home(t).Findings[0].ID
+	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID+"/observer/findings/"+id, map[string]any{"status": "ignored"}, nil)
+	expect("ignored", 0, 1)
+	expect("still paused", 0, 1)
+	tm.sql(t, `DELETE FROM at_rate_limit_waits`)
+	tm.sql(t, `UPDATE at_threads SET status = 'running', pause_reason = '' WHERE id = $1`, tm.thread.ID)
+	expect("resumed", 0, 1)
+	if n := tm.count(t, `SELECT count(*) FROM at_observer_findings WHERE status = 'resolved'`); n != 1 {
+		t.Fatal("the ignored finding did not end with its problem")
+	}
+	pause()
+	expect("paused again", 1, 2)
+}
