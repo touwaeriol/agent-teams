@@ -15,6 +15,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -91,12 +92,14 @@ type Engine struct {
 	Now       func() time.Time
 	apnsJWT   tokenCache
 	vapidKey  vapidKey
+	cutoff    atomic.Pointer[time.Time]
 }
 
 // New builds the engine; its River workers join reg (before reg.Build).
 func New(cs *core.Store, st *store.Store, reg *jobs.Registry, vault *credvault.Vault, log *slog.Logger) *Engine {
 	e := &Engine{cs: cs, st: st, jobs: reg, vault: vault, log: log, CoalesceWindow: DefaultCoalesceWindow,
 		SweepEvery: DefaultSweepEvery, Subject: "mailto:noreply@localhost", HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
+	e.stampBaselineCutoff(context.Background())
 	river.AddWorker(reg.Workers(), &coalesceWorker{e: e})
 	river.AddWorker(reg.Workers(), &deliverWorker{e: e})
 	return e
@@ -130,4 +133,12 @@ func (e *Engine) Hints(ctx context.Context) <-chan struct{} {
 func emit(ctx context.Context, tx *core.Tx, userID string, n Notification) error {
 	_, err := tx.EmitUser(ctx, userID, EventType, n)
 	return err
+}
+
+// sendNote emits n to the user's open streams and queues push delivery to every active device.
+func (e *Engine) sendNote(ctx context.Context, tx *core.Tx, userID string, n Notification, sources []string) error {
+	if err := emit(ctx, tx, userID, n); err != nil {
+		return err
+	}
+	return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: n, Sources: sources})
 }

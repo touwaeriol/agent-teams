@@ -3,7 +3,6 @@ package notify
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -30,56 +29,69 @@ type feedRow struct {
 	Title       string
 	Detail      string
 	URL         string
-	Data        []byte
 }
 
-// Sweep runs one round of immediate feed pushes, DND-ended bundled catch-ups and daily digests.
+// Sweep reconciles waiting items that changed without a direct NotifyProjectWaiting call, prepares
+// due daily digests, pushes fresh feed entries, and releases quiet-hours catch-up bundles.
 func (e *Engine) Sweep(ctx context.Context) (string, error) {
-	feedSent, err := e.sweepFeed(ctx)
-	if err != nil {
+	if err := e.ensureBaseline(ctx); err != nil {
 		return "", err
 	}
-	heldSent, err := e.sweepHeld(ctx)
-	if err != nil {
-		return "", err
+	var failed int
+	var firstErr error
+	noteErr := func(stage string, fail int, err error) {
+		failed += fail
+		if err != nil {
+			e.log.WarnContext(ctx, "notifications sweep stage", "stage", stage, "err", err)
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
 	}
-	digestSent, err := e.sweepDigests(ctx)
-	if err != nil {
-		return "", err
+	synced, f1, err := e.sweepWaiting(ctx)
+	noteErr("waiting", f1, err)
+	digestQueued, f2, err := e.sweepDigests(ctx)
+	noteErr("digest", f2, err)
+	feedSent, f3, err := e.sweepFeed(ctx)
+	noteErr("feed", f3, err)
+	heldSent, f4, err := e.sweepHeld(ctx)
+	noteErr("held", f4, err)
+	if synced == 0 && digestQueued == 0 && feedSent == 0 && heldSent == 0 && failed == 0 {
+		return "", firstErr
 	}
-	if feedSent == 0 && heldSent == 0 && digestSent == 0 {
-		return "", nil
-	}
-	return fmt.Sprintf("feed=%d held=%d digest=%d", feedSent, heldSent, digestSent), nil
+	return fmt.Sprintf("synced=%d feed=%d held=%d digest=%d failed=%d", synced, feedSent, heldSent, digestQueued, failed), firstErr
 }
 
 const selectFeedRow = `SELECT f.id, f.user_id, f.project_id, f.thread_id, t.no AS thread_no,
 	COALESCE(t.title, '') AS thread_title, COALESCE(p.name, '') AS project_name,
-	COALESCE(p.archived, false) AS archived, f.kind, f.title, f.detail, f.url, f.data
+	COALESCE(p.archived, false) AS archived, f.kind, f.title, f.detail, f.url
 	FROM at_feed f LEFT JOIN at_projects p ON p.id = f.project_id LEFT JOIN at_threads t ON t.id = f.thread_id`
 
-// sweepFeed pushes fresh at_feed entries (milestone_done, serious observer_finding) or holds them
-// until quiet hours end.
-func (e *Engine) sweepFeed(ctx context.Context) (int, error) {
+// sweepFeed pushes fresh at_feed entries (milestone_done, serious observer_finding, digest) or holds
+// them until quiet hours end.
+func (e *Engine) sweepFeed(ctx context.Context) (int, int, error) {
 	now := e.Now()
 	var ids []int64
 	err := store.Raw(ctx, e.cs.Pool, `SELECT id FROM at_feed
 		WHERE push_at IS NOT NULL AND pushed_at IS NULL AND push_at <= $1 AND COALESCE(data->>'held', '') <> 'true'
 		ORDER BY id LIMIT 200`, now).Scan(&ids).Error
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	sent := 0
+	sent, failed := 0, 0
 	for _, id := range ids {
 		ok, err := e.pushOneFeed(ctx, id, now)
 		if err != nil {
-			return sent, err
+			e.log.WarnContext(ctx, "push feed notification", "feed_id", id, "err", err)
+			failed++
+			continue
 		}
 		if ok {
 			sent++
 		}
 	}
-	return sent, nil
+	return sent, failed, nil
 }
 
 func (e *Engine) pushOneFeed(ctx context.Context, id int64, now time.Time) (bool, error) {
@@ -92,35 +104,16 @@ func (e *Engine) pushOneFeed(ctx context.Context, id int64, now time.Time) (bool
 			return err
 		}
 		r := rows[0]
-		pid := derefStr(r.ProjectID)
-		if r.ProjectID != nil && (r.ProjectName == "" || r.Archived) {
-			return clearFeedPush(ctx, tx, r.ID)
-		}
 		prefs, err := e.Prefs(ctx, tx, r.UserID)
 		if err != nil {
 			return err
 		}
-		if !feedAllowed(prefs, r.Kind, pid) {
-			return clearFeedPush(ctx, tx, r.ID)
+		ok, err := canPushFeed(ctx, tx, r, prefs, now)
+		if err != nil {
+			return err
 		}
-		if r.Kind == KindObserver {
-			if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('notify:obs:' || $1))`, pid); err != nil {
-				return err
-			}
-			open, err := findingOpen(ctx, tx, r)
-			if err != nil {
-				return err
-			}
-			if !open {
-				return clearFeedPush(ctx, tx, r.ID)
-			}
-			n, err := observerPushedToday(ctx, tx, pid, locOf(prefs.DND.Timezone), now)
-			if err != nil {
-				return err
-			}
-			if n >= MaxObserverPushesPerDay {
-				return clearFeedPush(ctx, tx, r.ID)
-			}
+		if !ok {
+			return clearFeedPush(ctx, tx, r.ID)
 		}
 		if until, quiet := prefs.DND.until(now); quiet {
 			return holdFeedUntil(ctx, tx, r.ID, until)
@@ -132,13 +125,32 @@ func (e *Engine) pushOneFeed(ctx context.Context, id int64, now time.Time) (bool
 		if err != nil {
 			return err
 		}
-		if err := emit(ctx, tx, r.UserID, note); err != nil {
-			return err
-		}
 		sent = true
-		return e.queueDevices(ctx, tx, r.UserID, deliverArgs{Action: OpSend, Note: note, Sources: []string{feedTag(r.ID)}})
+		return e.sendNote(ctx, tx, r.UserID, note, []string{feedTag(r.ID)})
 	})
 	return sent, err
+}
+
+// canPushFeed reports whether r may go out as a system notification under prefs at now (unarchived
+// project, category and mute switches, open observer finding, and the 3-per-project-per-local-day
+// observer cap under the project's observer lock).
+func canPushFeed(ctx context.Context, tx *core.Tx, r feedRow, prefs Prefs, now time.Time) (bool, error) {
+	pid := derefStr(r.ProjectID)
+	if (r.ProjectID != nil && (r.ProjectName == "" || r.Archived)) || !feedAllowed(prefs, r.Kind, pid) {
+		return false, nil
+	}
+	if r.Kind != KindObserver {
+		return true, nil
+	}
+	open, err := findingOpen(ctx, tx, r.URL)
+	if err != nil || !open {
+		return false, err
+	}
+	if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('notify:obs:' || $1))`, pid); err != nil {
+		return false, err
+	}
+	n, err := observerPushedToday(ctx, tx, pid, locOf(prefs.DND.Timezone), now)
+	return n < MaxObserverPushesPerDay, err
 }
 
 func feedAllowed(p Prefs, kind, projectID string) bool {
@@ -179,36 +191,27 @@ func observerPushedToday(ctx context.Context, tx *core.Tx, projectID string, loc
 	return n, err
 }
 
-// findingOpen reports whether the observer finding behind r is still open (true when r names none).
-func findingOpen(ctx context.Context, tx *core.Tx, r feedRow) (bool, error) {
-	fid := findingIDOf(r)
-	var statuses []string
-	var err error
-	switch {
-	case fid != "":
-		err = store.Raw(ctx, tx, `SELECT status FROM at_observer_findings WHERE id = $1`, fid).Scan(&statuses).Error
-	case r.ProjectID != nil && r.Title != "":
-		err = store.Raw(ctx, tx, `SELECT status FROM at_observer_findings
-			WHERE project_id = $1 AND title = $2 ORDER BY updated_at DESC, id DESC LIMIT 1`, *r.ProjectID, r.Title).Scan(&statuses).Error
+// findingOpen reports whether the observer finding named by rawURL (?finding=<id>) is still open
+// (true when rawURL names none).
+func findingOpen(ctx context.Context, tx *core.Tx, rawURL string) (bool, error) {
+	fid := findingIDOf(rawURL)
+	if fid == "" {
+		return true, nil
 	}
+	var statuses []string
+	err := store.Raw(ctx, tx, `SELECT status FROM at_observer_findings WHERE id = $1`, fid).Scan(&statuses).Error
 	if err != nil || len(statuses) == 0 {
 		return true, err
 	}
 	return statuses[0] == core.FindingOpen, nil
 }
 
-func findingIDOf(r feedRow) string {
-	if u, err := url.Parse(r.URL); err == nil {
-		if fid := u.Query().Get("finding"); fid != "" {
-			return fid
-		}
+func findingIDOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
 	}
-	var d struct {
-		FindingID string `json:"finding_id"`
-		ID        string `json:"id"`
-	}
-	_ = json.Unmarshal(r.Data, &d)
-	return cmp.Or(d.FindingID, d.ID)
+	return u.Query().Get("finding")
 }
 
 func feedTag(id int64) string { return fmt.Sprintf("feed:%d", id) }
@@ -243,7 +246,7 @@ func (e *Engine) composeFeed(ctx context.Context, tx *core.Tx, r feedRow) (Notif
 
 // sweepHeld bundles everything held back by quiet hours into one catch-up notification per user
 // once their quiet hours end, skipping handled items and muted projects.
-func (e *Engine) sweepHeld(ctx context.Context) (int, error) {
+func (e *Engine) sweepHeld(ctx context.Context) (int, int, error) {
 	now := e.Now()
 	users, err := store.Strings(ctx, e.cs.Pool, `SELECT DISTINCT user_id FROM (
 		SELECT user_id FROM at_notification_items WHERE status = 'suppressed' AND held_until IS NOT NULL AND held_until <= $1
@@ -251,19 +254,21 @@ func (e *Engine) sweepHeld(ctx context.Context) (int, error) {
 		SELECT user_id FROM at_feed WHERE pushed_at IS NULL AND push_at IS NOT NULL AND push_at <= $1 AND data->>'held' = 'true'
 	) u`, now)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	sent := 0
+	sent, failed := 0, 0
 	for _, userID := range users {
 		ok, err := e.releaseUserHeld(ctx, userID, now)
 		if err != nil {
-			return sent, err
+			e.log.WarnContext(ctx, "release quiet-hours notifications", "user_id", userID, "err", err)
+			failed++
+			continue
 		}
 		if ok {
 			sent++
 		}
 	}
-	return sent, nil
+	return sent, failed, nil
 }
 
 func (e *Engine) releaseUserHeld(ctx context.Context, userID string, now time.Time) (bool, error) {
@@ -291,11 +296,8 @@ func (e *Engine) releaseUserHeld(ctx context.Context, userID string, now time.Ti
 		if err != nil {
 			return err
 		}
-		if err := emit(ctx, tx, userID, note); err != nil {
-			return err
-		}
 		sent = true
-		return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: note, Sources: sources})
+		return e.sendNote(ctx, tx, userID, note, sources)
 	})
 	return sent, err
 }
@@ -338,14 +340,7 @@ func (e *Engine) claimHeldItems(ctx context.Context, tx *core.Tx, userID string,
 	var resolved, muted, sentIDs []string
 	var valid []openRow
 	for _, r := range rows {
-		stillOpen := liveSet[r.SourceID]
-		if !stillOpen && r.Kind == KindAIRequest {
-			stillOpen, err = aiRequestOpen(ctx, tx, r.SourceID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if r.Archived || !stillOpen {
+		if r.Archived || !liveSet[r.SourceID] {
 			resolved = append(resolved, r.ID)
 			continue
 		}
@@ -375,18 +370,6 @@ func (e *Engine) claimHeldItems(ctx context.Context, tx *core.Tx, userID string,
 	return valid, setItemStatus(ctx, tx, sentIDs, "sent", now, nil)
 }
 
-func aiRequestOpen(ctx context.Context, tx *core.Tx, sourceID string) (bool, error) {
-	var open bool
-	err := store.QueryRow(ctx, tx, `SELECT EXISTS (
-		SELECT 1 FROM at_notification_items i JOIN at_conversations c ON c.id = i.conversation_id
-		WHERE i.source_id = $1 AND i.status <> 'resolved'
-		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = i.conversation_id AND m.role = 'user'
-			AND m.id > substr(i.source_id, 5)::bigint)
-		AND NOT EXISTS (SELECT 1 FROM at_threads t WHERE t.id = i.thread_id AND t.status IN ('done', 'failed', 'archived', 'paused'))
-	)`, sourceID).Scan(&open)
-	return open, err
-}
-
 func (e *Engine) claimHeldFeed(ctx context.Context, tx *core.Tx, userID string, prefs Prefs, now time.Time) ([]feedRow, error) {
 	var rows []feedRow
 	err := store.Raw(ctx, tx, selectFeedRow+` WHERE f.user_id = $1 AND f.pushed_at IS NULL AND f.push_at IS NOT NULL
@@ -394,44 +377,17 @@ func (e *Engine) claimHeldFeed(ctx context.Context, tx *core.Tx, userID string, 
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	loc := locOf(prefs.DND.Timezone)
-	obsCounts := map[string]int{}
 	var valid []feedRow
 	for _, r := range rows {
-		pid := derefStr(r.ProjectID)
-		if (r.ProjectID != nil && (r.ProjectName == "" || r.Archived)) || !feedAllowed(prefs, r.Kind, pid) {
+		ok, err := canPushFeed(ctx, tx, r, prefs, now)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
 			if err := clearFeedPush(ctx, tx, r.ID); err != nil {
 				return nil, err
 			}
 			continue
-		}
-		if r.Kind == KindObserver {
-			open, err := findingOpen(ctx, tx, r)
-			if err != nil {
-				return nil, err
-			}
-			if !open {
-				if err := clearFeedPush(ctx, tx, r.ID); err != nil {
-					return nil, err
-				}
-				continue
-			}
-			used, seen := obsCounts[pid]
-			if !seen {
-				if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('notify:obs:' || $1))`, pid); err != nil {
-					return nil, err
-				}
-				if used, err = observerPushedToday(ctx, tx, pid, loc, now); err != nil {
-					return nil, err
-				}
-			}
-			if used >= MaxObserverPushesPerDay {
-				if err := clearFeedPush(ctx, tx, r.ID); err != nil {
-					return nil, err
-				}
-				continue
-			}
-			obsCounts[pid] = used + 1
 		}
 		if err := markFeedPushed(ctx, tx, r.ID, now); err != nil {
 			return nil, err
@@ -471,7 +427,10 @@ func (e *Engine) composeHeld(ctx context.Context, tx *core.Tx, userID string, it
 	if err != nil {
 		return Notification{}, nil, err
 	}
-	pid, pname := singleProjectOf(ctx, tx, items, feeds)
+	pid, pname, err := singleProjectOf(ctx, tx, items, feeds)
+	if err != nil {
+		return Notification{}, nil, err
+	}
 	title := "免打扰期间的通知"
 	if pname != "" {
 		title = clip(pname+" · 免打扰期间的通知", titleRunes)
@@ -494,27 +453,27 @@ func sameCollapseKey(items []openRow) bool {
 	return true
 }
 
-func singleProjectOf(ctx context.Context, tx *core.Tx, items []openRow, feeds []feedRow) (string, string) {
+func singleProjectOf(ctx context.Context, tx *core.Tx, items []openRow, feeds []feedRow) (string, string, error) {
 	pid := ""
 	for _, it := range items {
 		if pid != "" && pid != it.ProjectID {
-			return "", ""
+			return "", "", nil
 		}
 		pid = it.ProjectID
 	}
 	for _, f := range feeds {
 		fp := derefStr(f.ProjectID)
 		if fp == "" || pid != "" && pid != fp {
-			return "", ""
+			return "", "", nil
 		}
 		pid = fp
 	}
 	if pid == "" {
-		return "", ""
+		return "", "", nil
 	}
 	var name string
-	_ = store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT name FROM at_projects WHERE id = $1), '')`, pid).Scan(&name)
-	return pid, name
+	err := store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT name FROM at_projects WHERE id = $1), '')`, pid).Scan(&name)
+	return pid, name, err
 }
 
 func heldSummary(items []openRow, feeds []feedRow) (string, string) {

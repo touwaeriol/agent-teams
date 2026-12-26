@@ -20,36 +20,40 @@ const DigestWindow = time.Hour
 
 // sweepDigests checks every user with at least one digest-participating project and generates at
 // most one combined daily digest per local day when something changed.
-func (e *Engine) sweepDigests(ctx context.Context) (int, error) {
+func (e *Engine) sweepDigests(ctx context.Context) (int, int, error) {
 	now := e.Now()
 	users, err := store.Strings(ctx, e.cs.Pool, `SELECT DISTINCT p.user_id FROM at_projects p
 		WHERE p.kind = 'project' AND NOT p.archived AND p.digest`)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	sent := 0
+	sent, failed := 0, 0
 	for _, userID := range users {
 		due, _, err := e.digestSchedule(ctx, e.cs.Pool, userID, now)
 		if err != nil {
-			return sent, err
+			e.log.WarnContext(ctx, "check daily digest schedule", "user_id", userID, "err", err)
+			failed++
+			continue
 		}
 		if !due {
 			continue
 		}
 		ok, err := e.runUserDigest(ctx, userID, now)
 		if err != nil {
-			return sent, err
+			e.log.WarnContext(ctx, "run daily digest", "user_id", userID, "err", err)
+			failed++
+			continue
 		}
 		if ok {
 			sent++
 		}
 	}
-	return sent, nil
+	return sent, failed, nil
 }
 
-// digestSchedule reports whether userID's daily digest is due at now (within DigestWindow and not
-// yet evaluated for today's scheduled slot) and returns the baseline timestamp since which changes
-// are gathered (never earlier than yesterday's scheduled slot).
+// digestSchedule reports whether userID's daily digest is due at now (from the local day after the
+// upgrade baseline cutoff, within DigestWindow, and not yet evaluated for today's scheduled slot)
+// and returns the baseline timestamp since which changes are gathered.
 func (e *Engine) digestSchedule(ctx context.Context, q core.DB, userID string, now time.Time) (bool, time.Time, error) {
 	prefs, err := e.Prefs(ctx, q, userID)
 	if err != nil {
@@ -63,12 +67,24 @@ func (e *Engine) digestSchedule(ctx context.Context, q core.DB, userID string, n
 		return false, time.Time{}, nil
 	}
 	var digestAt *time.Time
-	_ = store.QueryRow(ctx, q, `SELECT digest_at FROM at_user_notification_prefs WHERE user_id = $1`, userID).Scan(&digestAt)
+	if err := store.QueryRow(ctx, q, `SELECT digest_at FROM at_user_notification_prefs WHERE user_id = $1`, userID).Scan(&digestAt); err != nil && !store.IsNoRows(err) {
+		return false, time.Time{}, err
+	}
+	cutoff, err := e.baselineCutoff(ctx, q)
+	if err != nil {
+		return false, time.Time{}, err
+	}
 
 	loc := locOf(prefs.DND.Timezone)
 	local := now.In(loc)
 	y, mo, d := local.Date()
 	dueToday := time.Date(y, mo, d, mins/60, mins%60, 0, 0, loc)
+	if !cutoff.IsZero() {
+		_, firstDay := dayBounds(cutoff, loc)
+		if dueToday.Before(firstDay) {
+			return false, time.Time{}, nil
+		}
+	}
 	if local.Before(dueToday) || local.Sub(dueToday) >= DigestWindow {
 		return false, time.Time{}, nil
 	}
@@ -76,6 +92,9 @@ func (e *Engine) digestSchedule(ctx context.Context, q core.DB, userID string, n
 		return false, time.Time{}, nil
 	}
 	since := time.Date(y, mo, d-1, mins/60, mins%60, 0, 0, loc)
+	if cutoff.After(since) {
+		since = cutoff
+	}
 	if digestAt != nil && digestAt.After(since) {
 		since = *digestAt
 	}
@@ -83,7 +102,7 @@ func (e *Engine) digestSchedule(ctx context.Context, q core.DB, userID string, n
 }
 
 func (e *Engine) runUserDigest(ctx context.Context, userID string, now time.Time) (bool, error) {
-	sent := false
+	queued := false
 	err := e.cs.InTx(ctx, func(tx *core.Tx) error {
 		if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('notify:digest:' || $1))`, userID); err != nil {
 			return err
@@ -103,31 +122,13 @@ func (e *Engine) runUserDigest(ctx context.Context, userID string, now time.Time
 		if err := saveDigestAt(ctx, tx, userID, prefs, now); err != nil || !built.changed {
 			return err
 		}
-		if until, quiet := prefs.DND.until(now); quiet {
-			return core.AddFeed(ctx, tx, core.NewFeed{
-				UserID: userID, Kind: core.FeedDigest, Title: built.title, Detail: built.body, URL: "/inbox?tab=activity",
-				Data: map[string]any{"projects": built.parts, "hash": built.hash, "held": true}, PushAt: &until,
-			})
-		}
-		if err := core.AddFeed(ctx, tx, core.NewFeed{
+		queued = true
+		return core.AddFeed(ctx, tx, core.NewFeed{
 			UserID: userID, Kind: core.FeedDigest, Title: built.title, Detail: built.body, URL: "/inbox?tab=activity",
-			Data: core.DigestData{Projects: built.parts, Hash: built.hash}, PushAt: &now, PushedAt: &now,
-		}); err != nil {
-			return err
-		}
-		total, err := unreadTotal(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		note := Notification{Op: OpSend, ID: core.NewID("ntf"), Tag: "digest", Kind: KindDigest,
-			Title: built.title, Body: built.body, URL: "/inbox?tab=activity", UnreadTotal: total}
-		if err := emit(ctx, tx, userID, note); err != nil {
-			return err
-		}
-		sent = true
-		return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: note, Sources: []string{"digest"}})
+			Data: core.DigestData{Projects: built.parts, Hash: built.hash}, PushAt: &now,
+		})
 	})
-	return sent, err
+	return queued, err
 }
 
 func saveDigestAt(ctx context.Context, tx *core.Tx, userID string, p Prefs, now time.Time) error {
@@ -153,6 +154,7 @@ type projectDigestStats struct {
 	otherChanges   int
 	waiting        []string
 	findings       []string
+	recentOpen     bool // at least one waiting item or open finding appeared after since
 }
 
 func (e *Engine) buildDigest(ctx context.Context, tx *core.Tx, userID string, prefs Prefs, since, now time.Time) (builtDigest, error) {
@@ -164,7 +166,7 @@ func (e *Engine) buildDigest(ctx context.Context, tx *core.Tx, userID string, pr
 	}
 	var parts []core.DigestPart
 	var hashLines []string
-	var anyFeedChange bool
+	var anyFeedChange, anyRecentOpen bool
 	var msTotal, tasksTotal, otherTotal, waitTotal, driftTotal int
 	var singleName string
 
@@ -182,6 +184,7 @@ func (e *Engine) buildDigest(ctx context.Context, tx *core.Tx, userID string, pr
 			continue
 		}
 		anyFeedChange = anyFeedChange || hadFeed
+		anyRecentOpen = anyRecentOpen || st.recentOpen
 		msTotal += len(st.milestonesDone)
 		tasksTotal += len(st.threadsDone)
 		otherTotal += st.otherChanges
@@ -192,10 +195,12 @@ func (e *Engine) buildDigest(ctx context.Context, tx *core.Tx, userID string, pr
 	}
 	hash := hashTokens(hashLines)
 	var prevHash string
-	_ = store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT data->>'hash' FROM at_feed
-		WHERE user_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1), '')`, userID, core.FeedDigest).Scan(&prevHash)
+	if err := store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT data->>'hash' FROM at_feed
+		WHERE user_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1), '')`, userID, core.FeedDigest).Scan(&prevHash); err != nil {
+		return builtDigest{}, err
+	}
 
-	if len(parts) == 0 || (!anyFeedChange && hash == prevHash) {
+	if len(parts) == 0 || (!anyFeedChange && (hash == prevHash || prevHash == "" && !anyRecentOpen)) {
 		return builtDigest{changed: false}, nil
 	}
 	if len(parts) == 1 {
@@ -249,62 +254,18 @@ func collectProjectDigest(ctx context.Context, tx *core.Tx, userID, projectID, n
 			st.otherChanges++
 		}
 	}
-	var msTitles []string
-	if err := store.Raw(ctx, tx, `SELECT title FROM at_milestones
-		WHERE project_id = $1 AND status = 'done' AND done_at > $2 AND done_at <= $3 ORDER BY pos, id`, projectID, since, now).Scan(&msTitles).Error; err != nil {
-		return st, nil, err
-	}
-	for _, title := range msTitles {
-		if !seenMS[title] {
-			seenMS[title] = true
-			st.milestonesDone = append(st.milestonesDone, title)
-		}
-	}
-	var doneThreads []struct {
-		ID    string
-		No    int
-		Title string
-	}
-	if err := store.Raw(ctx, tx, `SELECT id, no, title FROM at_threads
-		WHERE project_id = $1 AND status = 'done' AND finished_at > $2 AND finished_at <= $3 ORDER BY no`, projectID, since, now).Scan(&doneThreads).Error; err != nil {
-		return st, nil, err
-	}
-	for _, t := range doneThreads {
-		if !seenThreads[t.ID] {
-			seenThreads[t.ID] = true
-			no := t.No
-			st.threadsDone = append(st.threadsDone, labelThread(&no, t.Title))
-		}
-	}
 
 	waiting, err := core.WaitingItems(ctx, tx, userID, projectID)
 	if err != nil {
 		return st, nil, err
 	}
 	var tokens []string
-	seenWait := map[string]bool{}
 	for _, w := range waiting {
-		seenWait[w.ID] = true
+		if waitingSince(w.Kind, w.At).After(since) {
+			st.recentOpen = true
+		}
 		tokens = append(tokens, "w:"+projectID+":"+w.ID)
 		st.waiting = append(st.waiting, cmp.Or(w.Title, w.Detail))
-	}
-	var extraReqs []struct{ SourceID, Summary string }
-	if err := store.Raw(ctx, tx, `SELECT source_id, summary FROM at_notification_items
-		WHERE project_id = $1 AND kind = $2 AND status <> 'resolved' ORDER BY created_at, id`, projectID, KindAIRequest).Scan(&extraReqs).Error; err != nil {
-		return st, nil, err
-	}
-	for _, r := range extraReqs {
-		if seenWait[r.SourceID] {
-			continue
-		}
-		open, err := aiRequestOpen(ctx, tx, r.SourceID)
-		if err != nil {
-			return st, nil, err
-		}
-		if open {
-			tokens = append(tokens, "w:"+projectID+":"+r.SourceID)
-			st.waiting = append(st.waiting, r.Summary)
-		}
 	}
 
 	findings, err := core.Findings(ctx, tx, projectID, []string{core.FindingOpen}, 50)
@@ -312,6 +273,9 @@ func collectProjectDigest(ctx context.Context, tx *core.Tx, userID, projectID, n
 		return st, nil, err
 	}
 	for _, f := range findings {
+		if f.CreatedAt.After(since) {
+			st.recentOpen = true
+		}
 		tokens = append(tokens, "f:"+projectID+":"+f.ID)
 		st.findings = append(st.findings, f.Title)
 	}
@@ -321,7 +285,11 @@ func collectProjectDigest(ctx context.Context, tx *core.Tx, userID, projectID, n
 
 func labelThread(no *int, title string) string {
 	if no != nil && title != "" {
-		return fmt.Sprintf("#%d %s", *no, title)
+		prefix := fmt.Sprintf("#%d ", *no)
+		if strings.HasPrefix(title, prefix) {
+			return title
+		}
+		return prefix + title
 	}
 	if no != nil {
 		return fmt.Sprintf("#%d", *no)
