@@ -16,6 +16,8 @@
 
 一个步骤连出几条“然后”，这几步并行；几条“然后”指向同一步，它要等前面全部完成。一个步骤连出几条“条件分支”，只走条件成立的那一条（组长判断），没走的分支不建任务，汇合处只等走过的那条。
 
+流程的最后一步「交付」是列 `delivery`（follow / pr / auto / manual / report，迁移 01010），不在 `steps` 里；任务怎么用它见 [redesign.md](redesign.md) §2。
+
 ## 接口
 
 `GET/POST /api/workflows`、`POST /api/workflows/batch`、`PUT/DELETE /api/workflows/{id}`、`GET /api/workflow-templates`（`internal/httpapi/workflows_routes.go`），岗位只是建议，保存时不校验它在不在团队里（已经删掉的岗位不挡保存和切“默认启用”，渲染提示词时标成已不在团队），空岗位任何类型的步骤都可以。`enabled_by_default` 创建时不传为 `true`，更新时不传保留原值（`FlowDraft.EnabledByDefault` 是指针，`OnByDefault(fallback)` 取值）。项目用 `PATCH /api/projects/{pid}` 的 `workflows_enabled` / `workflows_disabled` 调整（各自整列替换，id 必须是自己的流程，去重，每列最多 20 个）；`ProjectView` 返回这两列。
