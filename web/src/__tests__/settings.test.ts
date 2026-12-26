@@ -394,6 +394,15 @@ describe("project settings", () => {
     expect(threadRows(u).map((r) => [r.key, r.name])).toEqual([["c", "项目统筹"], ["12", "#12 置顶"]]);
     expect(employeeRows(u).map((r) => [r.key, r.name])).toEqual([["12-dev-1", "dev-1 · #12"], ["c-leader", "统筹"]]);
   });
+  it("gives the observer its own usage row, taken out of the coordinator's, only once it ran", () => {
+    const tok = (n: number) => ({ input: n, output: n, cache_read: n, cache_write: n });
+    const by_thread = [{ thread_no: null, title: "", cost_usd: 3, tokens: tok(30) }, { thread_no: 12, title: "置顶", cost_usd: 2, tokens: tok(5) }];
+    const observer = { turns: 2, cost_usd: 1, tokens: tok(10) };
+    expect(threadRows({ by_thread, observer }).map((r) => [r.name, r.cost, r.tokens.input])).toEqual([["项目统筹", 2, 20], ["#12 置顶", 2, 5], ["观察员", 1, 10]]);
+    expect(threadRows({ by_thread, observer: { turns: 0, cost_usd: 0, tokens: tok(0) } }).map((r) => r.name)).toEqual(["项目统筹", "#12 置顶"]);
+    expect(threadRows({ by_thread: [{ ...by_thread[0], cost_usd: 1, tokens: tok(10) }], observer }).map((r) => r.name)).toEqual(["观察员"]);
+    expect(employeeRows({ by_employee: [{ thread_no: null, employee: "observer", cost_usd: 1, tokens: tok(10) }] }).map((r) => r.name)).toEqual(["观察员"]);
+  });
 });
 
 describe("node updates", () => {

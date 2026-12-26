@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import * as F from "./fixtures.mjs";
 import { home } from "./home.mjs";
 import { serverRoutes } from "./servers.mjs";
+import { settingsRoutes } from "./settings.mjs";
 
 const PORT = Number(process.env.MOCK_PORT ?? 3001);
 const { ago, ...data } = F;
@@ -468,7 +469,7 @@ const routes = [
   }],
   ["POST", /^\/api\/projects$/, async (req, res) => {
     const b = await body(req);
-    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, goal: b.goal ?? "", observer: true, digest: true, roles_disabled: [], waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
+    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, goal: b.goal ?? "", context: b.context ?? "", merge_policy: b.merge_policy ?? "pr", repos: b.repos ?? [], observer: true, digest: true, roles_disabled: [], coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     if (p.goal) homeView.split(p.id);
     json(res, 201, homeView.projectOut(p));
@@ -999,37 +1000,9 @@ const routes = [
 
 // Reads the other pages make that have nothing special to show (they would answer 404 otherwise).
 const zero = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
-const reminders = { settings: { enabled: true, types: { question: true, approval: true, acceptance: true, ai_request: true, milestone_done: true, observer_drift: true }, digest: { enabled: true, time: "09:00" }, dnd: { enabled: true, start: "23:00", end: "08:00", timezone: "Asia/Shanghai" }, muted_projects: [] }, push: { vapid_public_key: "BDemo", apns_configured: true } };
-const notificationSettings = () => ({ ...reminders, unread_total: homeView.waitingTotal() });
 const commandsBody = () => (state.commands ??= { commands: [], platform: ["stop", "compact", "model"] });
-const flowOut = (b) => ({ description: "", steps: [], edges: [], enabled_by_default: true, delivery: "follow", ...b, updated_at: now() });
-function addFlow(b) {
-  const f = flowOut({ ...b, id: `wf_${Date.now()}_${state.workflows.length}`, created_at: now() });
-  state.workflows.push(f);
-  return f;
-}
 const fixed = (path, body) => ["GET", path, (req, res) => json(res, 200, typeof body === "function" ? body() : body)];
 routes.push(
-  fixed(/^\/api\/workflows$/, () => ({ workflows: state.workflows })),
-  ["POST", /^\/api\/workflows$/, async (req, res) => json(res, 201, addFlow(await body(req)))],
-  ["POST", /^\/api\/workflows\/batch$/, async (req, res) => json(res, 201, { workflows: ((await body(req)).workflows ?? []).map(addFlow) })],
-  ["PUT", /^\/api\/workflows\/([^/]+)$/, async (req, res, [id]) => {
-    const f = state.workflows.find((x) => x.id === id);
-    if (!f) return fail(res, 404, "没有这个流程", "not_found");
-    json(res, 200, Object.assign(f, flowOut({ ...f, ...(await body(req)) })));
-  }],
-  ["DELETE", /^\/api\/workflows\/([^/]+)$/, (req, res, [id]) => ((state.workflows = state.workflows.filter((x) => x.id !== id)), json(res, 204))],
-  fixed(/^\/api\/workflow-templates$/, { templates: F.workflows.map(({ id, name, description, steps, edges, delivery }) => ({ key: id.replace("wf_", ""), name, description, steps, edges, delivery, enabled_by_default: true })) }),
-  fixed(/^\/api\/me\/notifications$/, notificationSettings),
-  ["PUT", /^\/api\/me\/notifications$/, async (req, res) => {
-    const b = await body(req);
-    Object.assign(reminders.settings, b, { types: { ...reminders.settings.types, ...b.types }, dnd: { ...reminders.settings.dnd, ...b.dnd }, digest: { ...reminders.settings.digest, ...b.digest } });
-    json(res, 200, notificationSettings());
-  }],
-  fixed(/^\/api\/me\/push-devices$/, { items: [
-    { id: "pd1", platform: "ios", device_name: "iPhone", apns_env: "production", current_session: false, created_at: ago(60 * 24 * 9), last_active_at: ago(35) },
-    { id: "pd2", platform: "desktop", device_name: "Mac 客户端", current_session: false, created_at: ago(60 * 24 * 12), last_active_at: ago(5) },
-  ] }),
   fixed(/^\/api\/me\/memory$/, []),
   fixed(/^\/api\/git\/(repos|credentials)$/, []),
   fixed(/^\/api\/ssh-keys$/, []),
@@ -1062,6 +1035,7 @@ routes.push(
 
 routes.push(...homeView.routes);
 // Remote servers (api.md §3.9.1): mock/servers.mjs.
+routes.push(...settingsRoutes({ json, fail, body, unread: homeView.waitingTotal }));
 routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles, projects: () => state.projects }));
 
 // Sessions (多仓库会话, #53; sessions.md, api.md): session-controls, session-options, POST

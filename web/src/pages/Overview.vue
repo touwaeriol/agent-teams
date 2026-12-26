@@ -9,6 +9,7 @@ import { useRoute, useRouter } from "vue-router";
 import { projects as projectActions } from "@/api/actions";
 import { errorText, useAction } from "@/api/mutations";
 import { keys, useHome, useMilestones, useRoles } from "@/api/queries";
+import EnablePush from "@/components/app/EnablePush.vue";
 import WaitingCards from "@/components/app/cards/WaitingCards.vue";
 import MilestoneList from "@/components/app/milestones/MilestoneList.vue";
 import { useSplitting } from "@/components/app/milestones/useSplitting";
@@ -92,6 +93,7 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
       <Loading v-else-if="!home" class="flex-1" />
       <main v-else class="px-4 pb-8 pt-3.5 page-sm:px-6 page-sm:pt-5">
         <div class="mx-auto flex max-w-[1120px] flex-col gap-4">
+          <EnablePush />
           <header class="flex flex-col gap-1">
             <h1 class="at-wrap text-xl font-semibold tracking-tight page-sm:text-[22px]">{{ home.project.name }}</h1>
             <p v-if="home.project.goal" class="at-wrap text-[13.5px] leading-5 text-muted-foreground">{{ home.project.goal }}</p>

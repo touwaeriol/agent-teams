@@ -67,7 +67,7 @@ function use(i: number) {
         <el-button @click="open = false; emit('blank')">{{ $t("从空白开始") }}</el-button>
         <div class="flex min-w-0 flex-1 basis-72 flex-col items-end gap-1">
           <el-button type="primary" :loading="addAll.isPending.value" :disabled="!templates.length" @click="addAll.mutate()">{{ $t("一次添加全部") }}</el-button>
-          <span class="text-right text-xs leading-5 text-muted-foreground">{{ $t("按每张卡片的“默认启用”开关添加：开着的会自动用到所有项目，关着的要到 项目设置 → 高级 里手动启用。") }}</span>
+          <span class="text-right text-xs leading-5 text-muted-foreground">{{ $t("按每张卡片的“默认启用”开关添加：开着的会自动用到所有项目，关着的要到“项目设置 → 流程和交付”里手动启用。") }}</span>
         </div>
       </div>
     </template>

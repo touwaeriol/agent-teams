@@ -105,15 +105,52 @@ describe("the page", () => {
     expect(w.find("aside").exists()).toBe(false);
   });
 
-  it("?finding= scrolls to the finding and marks it", async () => {
-    serve({});
+  describe("?finding= (a push about a finding)", () => {
     const scrolled: (string | undefined)[] = [];
-    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
-      scrolled.push(this.dataset.finding);
-    };
-    const { w } = await open(home({ findings: [finding("f1"), finding("f2")] }), "?finding=f2");
-    expect(scrolled).toEqual(["f2"]);
-    expect(w.findAll("[data-finding][aria-current]").map((f) => f.attributes("data-finding"))).toEqual(["f2"]);
+    const marked = (w: Awaited<ReturnType<typeof open>>["w"]) => w.findAll("[data-finding][aria-current]").map((f) => f.attributes("data-finding"));
+    beforeEach(() => {
+      scrolled.length = 0;
+      HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+        scrolled.push(this.dataset.finding);
+      };
+      serve({});
+    });
+
+    it("scrolls to it, marks it and leaves the address; opened again, scrolls again", async () => {
+      const { w, router } = await open(home({ findings: [finding("f1"), finding("f2")] }), "?finding=f2");
+      expect(scrolled).toEqual(["f2"]);
+      expect(marked(w)).toEqual(["f2"]);
+      expect(router.currentRoute.value.fullPath).toBe("/projects/p1/overview");
+      await router.push("/projects/p1/overview?finding=f2");
+      await flushPromises();
+      expect(scrolled).toEqual(["f2", "f2"]);
+    });
+
+    it("coming from another page, scrolls after the shell put the new page at its top", async () => {
+      const toTop = (to: { path: string }, from: { path: string }) => (to.path !== from.path && scrolled.push("top"), false as const);
+      const { router } = await mountPage(Overview, "/inbox", "/projects/:pid/overview", (qc) => seedHome(qc, home({ findings: [finding("f2")] })), toTop);
+      scrolled.length = 0;
+      await router.push("/projects/p1/overview?finding=f2");
+      await flushPromises();
+      expect(scrolled).toEqual(["top", "f2"]);
+    });
+
+    it("finds one that only the fresh answer has", async () => {
+      const { w, qc } = await open(home(), "?finding=f2");
+      expect(scrolled).toEqual([]);
+      qc.setQueryData(keys.home("p1"), home({ findings: [finding("f2")] }));
+      await flushPromises();
+      expect(scrolled).toEqual(["f2"]);
+      expect(marked(w)).toEqual(["f2"]);
+    });
+
+    it("shows the home as usual when it is dealt with or unknown", async () => {
+      const { w, router } = await open(home({ findings: [finding("f1")] }), "?finding=gone");
+      expect(w.get("h1").text()).toBe("口袋记账");
+      expect(scrolled).toEqual([]);
+      expect(marked(w)).toEqual([]);
+      expect(router.currentRoute.value.fullPath).toBe("/projects/p1/overview");
+    });
   });
 
   it("?edit=1 opens the milestones for editing; closing takes it off the address", async () => {

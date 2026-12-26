@@ -3,7 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { vi } from "vitest";
 import { defineComponent, h, type Component } from "vue";
-import { createMemoryHistory, createRouter, RouterView } from "vue-router";
+import { createMemoryHistory, createRouter, RouterView, type RouterScrollBehavior } from "vue-router";
 import { keys } from "@/api/queries";
 import type { ProjectHome } from "@/api/views";
 
@@ -35,10 +35,10 @@ export function serve(routes: Record<string, unknown>): Call[] {
 export const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
 
 /** Mounts `page` at `path`; every other address is an empty page. */
-export async function mountPage(page: Component, path: string, route: string, seed: (qc: QueryClient) => void = () => {}) {
+export async function mountPage(page: Component, path: string, route: string, seed: (qc: QueryClient) => void = () => {}, scrollBehavior?: RouterScrollBehavior) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   seed(qc);
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: route, component: page }, { path: "/:p(.*)*", component: { render: () => null } }] });
+  const router = createRouter({ history: createMemoryHistory(), scrollBehavior, routes: [{ path: route, component: page }, { path: "/:p(.*)*", component: { render: () => null } }] });
   await router.push(path);
   const w = mount(defineComponent({ render: () => h(RouterView) }), { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
   await flushPromises();

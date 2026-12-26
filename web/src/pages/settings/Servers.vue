@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 服务器: remote machines employees may reach over SSH through the console (not 节点, which run the
 // agents). Configured here once with the role templates that may reach it; projects take them at
-// creation and on 更新所有项目的服务器权限, and 项目设置 → 环境 can still change one project.
+// creation and on 更新所有项目的服务器权限, and 项目设置 → 代码和环境 can still change one project.
 // A second tab (?tab=keys) holds the SSH keys servers log in with.
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
@@ -53,7 +53,7 @@ const addingKey = ref(false);
           <div class="flex flex-col gap-1.5">
             <h1 class="text-2xl font-semibold single:hidden">{{ $t("服务器") }}</h1>
             <p v-if="tab === 'servers'" class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">
-              {{ $t("员工可以 ssh 上去部署、排查的远程机器。在这里配置一次并勾选能访问的岗位：新项目自动按岗位授权，已有项目点“更新所有项目的服务器权限”同步，也可以在项目设置 → 环境里单独调整。员工的会话经主节点登录，节点上拿不到密码或私钥；每次连接和命令都有访问记录。") }}
+              {{ $t("员工可以 ssh 上去部署、排查的远程机器。在这里配置一次并勾选能访问的岗位：新项目自动按岗位授权，已有项目点“更新所有项目的服务器权限”同步，也可以在“项目设置 → 代码和环境”里单独调整。员工的会话经主节点登录，节点上拿不到密码或私钥；每次连接和命令都有访问记录。") }}
             </p>
             <p v-else class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">
               {{ $t("SSH 密钥加密保存在主节点上，只显示公钥和指纹，私钥不能再查看，也不会交给员工的会话。一把密钥可以给多台服务器用。") }}

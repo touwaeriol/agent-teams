@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The observer's open findings: each is handed to the coordinator (posted as the user's message) or ignored.
-// ?finding=<id> (a feed entry or push) scrolls to one and marks it.
+// ?finding=<id> (a feed entry or push) scrolls to one, marks it and leaves the address; one already dealt with is just not there.
 import { $t } from "@/i18n";
-import { computed, ref, watch } from "vue";
+import { ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import type { Finding } from "@/api/views";
 import { toast } from "@/lib/toast";
@@ -12,9 +12,30 @@ const props = defineProps<{ pid: string; findings: Finding[] }>();
 const router = useRouter();
 const move = useMoveFinding();
 const route = useRoute();
-const linked = computed(() => String(route.query.finding ?? ""));
+/** The finding the address asked for: marked while the page stays, scrolled to once it is listed. */
+const marked = ref("");
+const pending = ref("");
 const list = ref<HTMLElement | null>(null);
-watch([linked, list], ([id, el]) => id && [...(el?.querySelectorAll<HTMLElement>("[data-finding]") ?? [])].find((f) => f.dataset.finding === id)?.scrollIntoView({ block: "center" }), { flush: "post", immediate: true });
+watch(
+  () => route.query.finding,
+  (id) => {
+    if (!id) return;
+    marked.value = String(id);
+    // Only then: entering the page puts it at its top (lib/mainScroll.ts), after this runs.
+    void router.replace({ query: { ...route.query, finding: undefined } }).then(() => (pending.value = String(id)));
+  },
+  { immediate: true },
+);
+watch(
+  [pending, list, () => props.findings],
+  () => {
+    const row = pending.value && [...(list.value?.querySelectorAll<HTMLElement>("[data-finding]") ?? [])].find((f) => f.dataset.finding === pending.value);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    pending.value = "";
+  },
+  { flush: "post", immediate: true },
+);
 
 function hand(f: Finding) {
   const { pid } = props;
@@ -31,7 +52,7 @@ function ignore(f: Finding) {
 <template>
   <p v-if="!findings.length" class="text-[13px] leading-5 text-muted-foreground">{{ $t("暂时没有偏离目标或卡住的提醒。") }}</p>
   <div v-else ref="list" class="flex flex-col divide-y divide-border/70">
-    <div v-for="f in findings" :key="f.id" :class="['flex flex-col gap-1.5 py-2.5', f.id === linked ? '-mx-2 rounded-lg bg-warn/10 px-2' : 'first:pt-0 last:pb-0']" :data-finding="f.id" :aria-current="f.id === linked || undefined">
+    <div v-for="f in findings" :key="f.id" :class="['flex flex-col gap-1.5 py-2.5', f.id === marked ? '-mx-2 rounded-lg bg-warn/10 px-2' : 'first:pt-0 last:pb-0']" :data-finding="f.id" :aria-current="f.id === marked || undefined">
       <div class="flex items-baseline justify-between gap-2">
         <span class="at-wrap text-[13.5px] font-medium leading-5">{{ f.title }}</span>
         <RouterLink v-if="f.thread_no" :to="`/projects/${pid}/threads/${f.thread_no}`" class="tap-area shrink-0 font-mono text-xs text-muted-foreground hover:text-foreground hover:underline">#{{ f.thread_no }}</RouterLink>
