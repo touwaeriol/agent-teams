@@ -9,6 +9,7 @@ import { ChevronDown, ChevronRight } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import type { ThreadView, WaitingItem } from "@/api/views";
+import WaitingCount from "@/components/app/WaitingCount.vue";
 import { useSingleColumn } from "@/components/shell/nav";
 import { $t } from "@/i18n";
 import { questionAnchor } from "@/lib/jump";
@@ -71,10 +72,9 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
 </script>
 
 <template>
-  <div v-if="items.length" class="flex flex-col gap-2.5" data-waiting-cards>
+  <section v-if="items.length" class="flex flex-col gap-2.5" data-waiting-cards>
     <h2 v-if="heading" class="flex items-center gap-1.5 text-[14px] font-semibold text-foreground">
-      {{ $t("等你处理") }}
-      <span class="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warn px-1.5 text-[11px] font-semibold tabular-nums text-white">{{ items.length }}</span>
+      {{ $t("等你处理") }}<WaitingCount :count="items.length" />
     </h2>
     <div v-if="collapsed" class="divide-y overflow-hidden rounded-xl border bg-panel">
       <section v-for="i in items" :key="i.id">
@@ -142,5 +142,5 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
         <WaitingItemBody :item="i" :variant="variant" :thread="thread" :anchor="itemAnchor(i)" />
       </section>
     </div>
-  </div>
+  </section>
 </template>

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// Minimal placeholder until W1 merges its ProjectTabs.vue: switches between 项目首页 and 统筹.
+// 首页 | 统筹 beside a project's name: its two first pages, side by side in every width. On phones it is the centre of
+// the top bar, between the back button and the page's own buttons; switching there replaces the page, so 返回 leaves
+// the project instead of walking back through the switches.
+import { $t } from "@/i18n";
 import { useRouter } from "vue-router";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
-import { $t } from "@/i18n";
 import { usePlatform } from "@/lib/platform";
 import { useSingleColumn } from "./nav";
 

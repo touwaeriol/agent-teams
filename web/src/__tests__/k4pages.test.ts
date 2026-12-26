@@ -86,13 +86,13 @@ describe("thread page states on a phone", () => {
   });
 });
 
-describe("overview on a phone", () => {
-  const overview = (pinned: boolean) => ({ project: { ...project, pinned }, threads: [], waiting: { questions: [], reviews: [] }, memory: [] });
+describe("project home on a phone", () => {
+  const home = (pinned: boolean) => ({ project: { ...project, pinned }, threads: [], waiting: [], findings: [], recent_deliverables: [], changes: { seen_at: null, items: [] }, milestones: { items: [], state: "none", rev: "" } });
 
-  it("goes back to the project chat and pins from the right", async () => {
+  it("goes back to the project list and pins from the right", async () => {
     phone();
     let patched = false;
-    const { w, router } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.overview("p1"), overview(false)), (url) => {
+    const { w, router } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.home("p1"), home(false)), (url) => {
       if (!/\/api\/projects\/p1$/.test(url)) return never();
       patched = true;
       return { ...project, pinned: true };
@@ -106,12 +106,12 @@ describe("overview on a phone", () => {
     expect(patched).toBe(true);
     await bar.get("[data-back-button]").trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    expect(router.currentRoute.value.path).toBe("/projects");
   });
 
   it("shows a pinned project's pin pressed", async () => {
     phone();
-    const { w } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.overview("p1"), overview(true)));
+    const { w } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.home("p1"), home(true)));
     expect(w.get("[data-overview-pin]").attributes("aria-pressed")).toBe("true");
   });
 });

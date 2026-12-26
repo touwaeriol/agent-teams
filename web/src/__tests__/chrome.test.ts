@@ -4,7 +4,7 @@ import type { DeliverableView } from "@/api/views";
 import { fileIcon, isImageDeliverable, isLibraryDeliverable, LIBRARY_ACCEPT, formatDateTime, libraryColumns, nextSort, ownerLabel, sortLibrary, typeLabel, uploadProblem } from "@/lib/library";
 import { formatBytes } from "@/lib/bytes";
 import { colorIcon, iconLook } from "@/lib/projectIcon";
-import { fillDays, formatTokens, formatUSD, INSTRUCTIONS_MAX, modelLabel, sectionOf, worktreeChoice } from "@/lib/projectSettings";
+import { fillDays, formatTokens, formatUSD, INSTRUCTIONS_MAX, modelLabel, sectionOf, settingsReturn, worktreeChoice } from "@/lib/projectSettings";
 import { describeCron, describeSchedule, looksLikeCron, presetOf, scheduleCreator, scheduleTarget } from "@/lib/schedules";
 
 function item(id: string, patch: Partial<DeliverableView> = {}): DeliverableView {
@@ -73,9 +73,15 @@ describe("project settings", () => {
   it("picks sections and limits", () => {
     expect(sectionOf("usage")).toBe("usage");
     expect(sectionOf("nope")).toBe("general");
+    expect(sectionOf("advanced")).toBe("delivery");
+    for (const old of ["general", "memory", "environment", "usage"]) expect(sectionOf(old)).toBe(old);
     expect(INSTRUCTIONS_MAX).toBe(16000);
     expect(worktreeChoice("clone").label).toBe("关闭，直接在检出目录工作");
     expect(worktreeChoice("").label).toBe("开启，使用工作树");
+  });
+  it("goes back only to a section of a project's settings", () => {
+    expect(settingsReturn("/projects/p1/settings/roles")).toEqual({ path: "/projects/p1/settings/roles", pid: "p1", section: "roles" });
+    for (const bad of [undefined, ["/projects/p1/settings/roles"], "/projects/p1/settings/nope", "//evil.example/projects/p1/settings/roles", "/projects/p1/settings/roles?x=1", "/inbox"]) expect(settingsReturn(bad)).toBeNull();
   });
   it("labels a project model override: follow the roles, a common name or the typed id", () => {
     expect(modelLabel("")).toBe("跟随岗位设置");

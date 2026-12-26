@@ -1,0 +1,147 @@
+// Milestones on screen: the project home and the coordinator's panel (MilestoneList), the projects' progress line.
+// Pure: milestones.test.ts.
+import { $t } from "@/i18n";
+import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
+import { threadPhase } from "@/lib/phase";
+import { threadKind, type ThreadKind } from "@/lib/present";
+import { currentStep, mainProgress } from "@/lib/threadList";
+
+export type MilestoneStatus = Milestone["status"];
+
+const ENDED: readonly ThreadKind[] = ["done", "finished", "resolved"];
+export const isDone = (t: ThreadView): boolean => ENDED.includes(threadKind(t));
+export const liveThreads = (threads: ThreadView[]): ThreadView[] => threads.filter((t) => t.status !== "archived");
+
+export type TaskFilter = "all" | "doing" | "wait" | "review" | "done";
+/** The states each filter keeps (none: all of them). */
+export const TASK_FILTERS: readonly { id: TaskFilter; label: string; kinds: readonly ThreadKind[] }[] = [
+  { id: "all", label: $t("全部"), kinds: [] },
+  { id: "doing", label: $t("进行中"), kinds: ["doing", "idle", "queued", "paused"] },
+  { id: "wait", label: $t("等你决定"), kinds: ["wait"] },
+  { id: "review", label: $t("等你验收"), kinds: ["review"] },
+  { id: "done", label: $t("已完成"), kinds: [...ENDED, "failed"] },
+];
+
+export function filterTasks(threads: ThreadView[], filter: TaskFilter): ThreadView[] {
+  const kinds = TASK_FILTERS.find((f) => f.id === filter)?.kinds ?? [];
+  return kinds.length ? threads.filter((t) => kinds.includes(threadKind(t))) : threads;
+}
+
+/** Text and bar colours of a thread's state; states not named are quiet. */
+const TONES: Partial<Record<ThreadKind, { text: string; bar: string }>> = {
+  wait: { text: "text-warn", bar: "bg-warn" },
+  review: { text: "text-[#7A4FD1] dark:text-[#B9A2F5]", bar: "bg-[#7A4FD1] dark:bg-[#B9A2F5]" },
+  doing: { text: "text-info", bar: "bg-info" },
+  done: { text: "text-ok", bar: "bg-ok" },
+  finished: { text: "text-ok", bar: "bg-ok" },
+  resolved: { text: "text-ok", bar: "bg-ok" },
+  failed: { text: "text-bad", bar: "bg-bad" },
+};
+export const taskTone = (t: ThreadView) => TONES[threadKind(t)] ?? { text: "text-muted-foreground", bar: "bg-border" };
+
+export const MILESTONE_BAR: Record<MilestoneStatus, string> = { done: "bg-ok", doing: "bg-info", todo: "bg-border" };
+export const MILESTONE_LABEL: Record<MilestoneStatus, string> = { done: $t("已完成"), doing: $t("进行中"), todo: $t("未开始") };
+
+export interface TaskLine {
+  text: string;
+  tone: "normal" | "warn" | "bad";
+}
+
+/** "第 2/4 步" of the step being worked on; "" without a plan or with every step done. */
+function stepOf(t: ThreadView): string {
+  const p = mainProgress(t);
+  return p && p.done < p.total ? $t("第 {n}/{total} 步", { n: p.done + 1, total: p.total }) : "";
+}
+
+const WAITING_FOR: Partial<Record<WaitingItem["kind"], (title: string) => string>> = {
+  question: (title) => $t("等你回答：{title}", { title }),
+  approval: (title) => $t("等你批准：{title}", { title }),
+};
+
+function resultLine(t: ThreadView): string {
+  const pr = t.pr_number ? (t.pr_state === "open" ? $t("已提交 PR #{n}", { n: t.pr_number }) : $t("已合并 PR #{n}", { n: t.pr_number })) : "";
+  return [pr, t.summary.trim()].filter(Boolean).join(" · ") || $t("已完成");
+}
+
+function acceptanceLine(t: ThreadView): string {
+  if (!t.pr_number) return t.merge_error ? $t("合并失败，等你处理") : $t("等你验收");
+  return t.merge_error ? $t("PR #{pr_number} 合并失败，等你处理", { pr_number: t.pr_number }) : $t("PR #{pr_number} 等你验收", { pr_number: t.pr_number });
+}
+
+/** The line under a task: what it waits on, the step it is at or its result; never what its lead said in chat. */
+export function taskLine(t: ThreadView, waiting?: WaitingItem): TaskLine {
+  const kind = threadKind(t);
+  const { note, label } = threadPhase(t);
+  if (ENDED.includes(kind)) return { text: resultLine(t), tone: "normal" };
+  if (kind === "failed") return { text: t.summary.trim() || $t("执行失败"), tone: "bad" };
+  if (kind === "review") return { text: acceptanceLine(t), tone: "warn" };
+  const step = stepOf(t);
+  if (kind === "wait") return { text: [step, (waiting && WAITING_FOR[waiting.kind]?.(waiting.title)) || note].filter(Boolean).join(" · "), tone: "warn" };
+  const title = currentStep(t.main_tasks)?.title;
+  return { text: step && title ? $t("{step}：{title}", { step, title }) : note || label, tone: "normal" };
+}
+
+export interface MilestoneGroup {
+  /** null: the tasks that belong to none. */
+  milestone: Milestone | null;
+  threads: ThreadView[];
+}
+
+/** The milestones in order with their threads, then the threads without one (left out when there are none). */
+export function groupByMilestone(items: Milestone[], threads: ThreadView[]): MilestoneGroup[] {
+  const known = new Set(items.map((m) => m.id));
+  const groups: MilestoneGroup[] = items.map((milestone) => ({ milestone, threads: threads.filter((t) => t.milestone_id === milestone.id) }));
+  const loose = threads.filter((t) => !t.milestone_id || !known.has(t.milestone_id));
+  return loose.length ? [...groups, { milestone: null, threads: loose }] : groups;
+}
+
+/** Done / total tasks of a group: the server's count (it knows the ones that ended long ago), or the listed ones. */
+export function groupCount({ milestone, threads }: MilestoneGroup): string {
+  const total = milestone?.tasks_total ?? threads.length;
+  const done = milestone?.tasks_done ?? threads.filter(isDone).length;
+  return total ? $t("{done}/{total} 个任务", { done, total }) : $t("还没拆任务");
+}
+
+export interface ProjectProgress {
+  line: string;
+  segments: MilestoneStatus[];
+}
+
+/** A project's milestones on its card or row (older servers send none). */
+export function projectProgress(b: MilestonesBrief | undefined): ProjectProgress {
+  if (!b || b.state === "none") return { line: $t("还没有里程碑"), segments: [] };
+  if (b.state === "draft") return { line: $t("里程碑草稿（{total} 个）· 等你确认", { total: b.total }), segments: [] };
+  const segments = Array.from({ length: b.total }, (_, i): MilestoneStatus => (i < b.done ? "done" : i === b.done && b.current ? "doing" : "todo"));
+  return { line: $t("里程碑 {done}/{total} · {current}", { done: b.done, total: b.total, current: b.current || $t("全部完成") }), segments };
+}
+
+/** One row of the editor; `key` stays with it while it moves (a new row has no id yet). */
+export interface MilestoneRow {
+  key: string;
+  id?: string;
+  title: string;
+  doneWhen: string;
+}
+
+let added = 0;
+export const newRow = (): MilestoneRow => ({ key: `new-${++added}`, title: "", doneWhen: "" });
+export const rowsOf = (items: Milestone[]): MilestoneRow[] => (items.length ? items.map((m) => ({ key: m.id, id: m.id, title: m.title, doneWhen: m.done_when })) : [newRow()]);
+
+export function moveRow(rows: MilestoneRow[], from: number, by: number): MilestoneRow[] {
+  const to = from + by;
+  if (to < 0 || to >= rows.length) return rows;
+  const next = [...rows];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+/** What is saved: rows left completely empty are dropped. */
+export const rowsToItems = (rows: MilestoneRow[]): MilestoneInput[] =>
+  rows.filter((r) => r.title.trim() || r.doneWhen.trim()).map((r) => ({ ...(r.id ? { id: r.id } : {}), title: r.title.trim(), done_when: r.doneWhen.trim() }));
+
+/** Why the list cannot be saved ("" when it can); the server refuses the same. */
+export function itemsProblem(items: MilestoneInput[]): string {
+  if (!items.length) return $t("至少保留一个里程碑");
+  if (items.some((m) => !m.title)) return $t("每个里程碑都要有名称");
+  return new Set(items.map((m) => m.title)).size < items.length ? $t("里程碑不能重名") : "";
+}

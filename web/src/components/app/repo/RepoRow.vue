@@ -16,9 +16,9 @@ const BTN = "flex size-8 shrink-0 items-center justify-center rounded-lg hover:b
 </script>
 
 <template>
-  <li class="flex items-center gap-2 px-3 py-2">
+  <li class="flex items-center gap-2 px-3 py-2 max-sm:flex-wrap">
     <span class="w-5 text-[12px] tabular-nums text-muted-foreground">{{ index + 1 }}</span>
-    <span class="min-w-0 flex-1 truncate font-mono text-[13px]" :title="item.repo">{{ item.repo }}</span>
+    <span class="min-w-0 flex-1 truncate font-mono text-[13px] max-sm:basis-[calc(100%-2.5rem)]" :title="item.repo">{{ item.repo }}</span>
     <span
       v-if="item.git_repo_id"
       class="shrink-0 rounded-full bg-warn/10 px-2 py-px text-[11px] text-warn"

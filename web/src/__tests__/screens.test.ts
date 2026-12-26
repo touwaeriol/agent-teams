@@ -1,5 +1,5 @@
-// Pure logic of the ported screens: thread panel / page, its views (任务 / 交付物 / 成员), project
-// home, library, deliverable viewer and office page. Mirrors web/src/__tests__ (threads, logic, design).
+// Pure logic of the ported screens: thread panel / page, its views (任务 / 交付物 / 成员),
+// library, deliverable viewer and office page. Mirrors web/src/__tests__ (threads, logic, design).
 import { describe, expect, it } from "vitest";
 import type { EmployeeBrief, ThreadView } from "@/api/views";
 import { saveView, storedView, typeName } from "@/components/app/deliverables/browser";
@@ -11,10 +11,9 @@ import { formatBytes } from "@/lib/bytes";
 import { deliverableHref } from "@/lib/library";
 import { approvalText, pickedVersion, shortVersionLabel, versionLabel, viewerSubtitle } from "@/pages/design/viewer";
 import { threadPath } from "@/pages/main/logic";
-import { cardLook, filterThreads, prText, reviewText, teamSummary, waitingFrom, waitingText } from "@/pages/overview/logic";
 import { isWorking, queueReason, stateLabel } from "@/lib/live";
 import { memberDoing } from "@/lib/present";
-import { question, thread } from "./fixtures";
+import { thread } from "./fixtures";
 
 function member(name: string, state: string | null, patch: Partial<EmployeeBrief> = {}): EmployeeBrief {
   return {
@@ -102,27 +101,6 @@ describe("交付物 view", () => {
   it("member status line", () => {
     expect(memberStatusLine("在跑", { state: "running", bubble: "", since: "s", task_id: "t5" } as never, () => "2 分")).toBe("在跑 · 2 分 · 旧任务 t5");
     expect(memberStatusLine("空闲", null, () => "x")).toBe("空闲");
-  });
-});
-
-describe("project home", () => {
-  const list = [thread(1), thread(2, { status: "review" }), thread(3, { status: "done" }), thread(4, { status: "failed" }), thread(5, { status: "archived" })];
-  it("filters by kind and hides archived", () => {
-    expect(filterThreads(list, "all").map((t) => t.no)).toEqual([1, 2, 3, 4]);
-    expect(filterThreads(list, "done").map((t) => t.no)).toEqual([3, 4]);
-    expect(filterThreads(list, "review").map((t) => t.no)).toEqual([2]);
-  });
-  it("cards and the waiting box", () => {
-    expect(teamSummary([{ tier: "lead", title: "组长", role: "lead" }, { tier: "member", title: "开发", role: "dev" }] as never)).toBe("组长 + 开发");
-    expect(prText(thread(1))).toBe("PR 未创建");
-    expect(prText(thread(1, { pr_number: 4, status: "done" }))).toBe("PR #4 已合并");
-    expect(cardLook(thread(3, { status: "done" }))).toEqual({ tone: "#2E7D4F", label: "已完成" });
-    expect(cardLook(thread(4, { status: "failed" })).label).toBe("失败");
-    expect(waitingFrom(question("q", { kind: "approval" }))).toBe("#12 · 权限请求");
-    expect(waitingFrom(question("q", { thread_no: null, asker: "lead-1" }))).toBe("统筹 · 组长提问");
-    expect(waitingFrom(question("q", { asker: "dev-2" }))).toBe("#12 · dev-2 提问");
-    expect(waitingText(question("q", { text: "选哪个？" }))).toBe("选哪个？");
-    expect(reviewText({ pr_number: 41, title: "菜单" })).toBe("PR #41 菜单，等你验收");
   });
 });
 

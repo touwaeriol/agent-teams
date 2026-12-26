@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 使用情况: cost and tokens over 7 or 30 days, per day, per thread and per employee.
+// 用量和记录: cost and tokens over 7 or 30 days, per day, per thread and per employee; then the SSH access log.
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { useProjectUsage } from "@/api/queries";
@@ -7,8 +7,10 @@ import Loading from "@/components/common/Loading.vue";
 import { formatTokens, formatUSD } from "@/lib/projectSettings";
 import { cn } from "@/lib/utils";
 import DayBars from "./DayBars.vue";
+import Divider from "./Divider.vue";
 import Heading from "./Heading.vue";
 import { employeeRows, inputTokens, threadRows } from "./logic";
+import ServerAuditSection from "./ServerAuditSection.vue";
 import UsageTable from "./UsageTable.vue";
 
 const props = defineProps<{ pid: string }>();
@@ -30,7 +32,7 @@ const stats = computed(() => {
 <template>
   <div class="flex flex-col gap-3">
     <Heading>
-      {{ $t("使用情况") }}
+      {{ $t("用量和记录") }}
       <template #action>
         <span role="group" :aria-label="$t('时间范围')" class="flex gap-0.5 rounded-lg bg-raised p-0.5 text-[13px]">
           <button v-for="d in [7, 30]" :key="d" type="button" :aria-pressed="days === d" :class="cn('h-7 rounded-md px-2.5', days === d ? 'bg-panel shadow-sm' : 'text-muted-foreground')" @click="days = d">
@@ -53,5 +55,7 @@ const stats = computed(() => {
       <UsageTable :title="$t('按员工')" :rows="employeeRows(u)" />
       <p class="text-xs text-muted-foreground">{{ $t("费用来自 Claude 每个回合结束时报告的数字，订阅账号下是按 API 价格的估算。输入含缓存读写。") }}</p>
     </template>
+    <Divider />
+    <ServerAuditSection :project-id="pid" />
   </div>
 </template>

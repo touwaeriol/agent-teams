@@ -1,6 +1,6 @@
 // Per-user recent navigation kept in localStorage: when each project or session was last visited
 // (up to 50, for sidebar ordering) and the most recently opened threads across projects (up to 20).
-// Reactive in memory like lastBoard.ts; the router records visits in afterEach.
+// Reactive in memory; the router records visits in afterEach.
 import { shallowReactive } from "vue";
 import { readLocal, writeLocal } from "./persist";
 

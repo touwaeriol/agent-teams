@@ -5,7 +5,6 @@ import { createRouter, createWebHistory, type RouteLocationNormalized, type Rout
 import { defineAsyncComponent } from "vue";
 import { client, unwrap } from "@/api/client";
 import { currentUserId, keys } from "@/api/queries";
-import { rememberBoard } from "@/components/shell/lastBoard";
 import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
@@ -20,6 +19,7 @@ import type { UserView } from "@/api/views";
 const board = () => import("@/pages/ThreadRoute.vue");
 // Chat pages (meta.chat): the phone tab bar steps aside for the message box (ShellFrame).
 const chat = { chat: true };
+// meta.home: the page shows the project's milestones itself, so beside the rail the list column stays the project list (ProjectShell).
 
 export const projectRoutes: RouteRecordRaw[] = [
   // Phones start on 项目 (the tab bar's first page), larger screens on a new session.
@@ -29,7 +29,8 @@ export const projectRoutes: RouteRecordRaw[] = [
   { path: "/me", component: () => import("@/pages/Me.vue") },
   { path: "/projects/new", component: () => import("@/pages/NewProject.vue") },
   { path: "/projects/:pid", component: board, meta: chat },
-  { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue") },
+  { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue"), meta: { home: true } },
+  { path: "/projects/:pid/observer", component: () => import("@/pages/Observer.vue"), meta: { home: true } },
   { path: "/projects/:pid/threads/:no", component: board, meta: chat },
   { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue"), meta: chat },
   { path: "/projects/:pid/threads/:no/:tab", component: board, meta: chat },
@@ -133,9 +134,7 @@ export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHi
   router.afterEach((to, _from, failure) => {
     if (failure) return;
     lastProject.value = nextLastProject(lastProject.value, to.path);
-    const userId = currentUserId(qc);
-    rememberBoard(userId, to.path, to.query);
-    rememberVisit(userId, to.path);
+    rememberVisit(currentUserId(qc), to.path);
   });
   // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
   // (once; if that page fails the same way, ask the user to refresh).

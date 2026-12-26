@@ -18,7 +18,7 @@ const value = defineModel<T>({ required: true });
       @click="value = o.id"
     >
       <span class="font-semibold">{{ o.title }}</span>
-      <span class="text-xs leading-[19px] text-[#4A4843]">{{ o.desc }}</span>
+      <span class="text-xs leading-[19px] text-muted-foreground">{{ o.desc }}</span>
     </button>
   </div>
 </template>

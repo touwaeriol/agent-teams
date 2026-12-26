@@ -4,7 +4,7 @@ import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
 import type { SwitchBody } from "@/lib/modelSwitch";
 import type { components } from "./schema";
-import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
+import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, Milestone, MilestoneInput, MilestoneList, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -35,6 +35,8 @@ export const projects = {
   remove: (pid: string) => unwrap(client.DELETE("/api/projects/{pid}", { params: { path: { pid } } })),
   /** The new order of a group of the user's projects (dragged in the sidebar); they swap their places only. */
   reorder: (ids: string[]) => unwrap(client.PUT("/api/projects/order", { body: { ids } })),
+  /** I saw the project's changes up to `at`: an entry's created_at as it came (a JS Date would drop its microseconds). */
+  seen: (pid: string, at: string) => unwrap(client.POST("/api/projects/{pid}/seen", { params: { path: { pid } }, body: { at } })),
   /** Create or replace a memory file (MEMORY.md or a topic file; topic files need a description). */
   putMemory: (pid: string, name: string, body: S["MemoryBody"]) =>
     unwrap(client.PUT("/api/projects/{pid}/memory/{name}", { params: { path: { pid, name } }, body })),
@@ -48,6 +50,18 @@ export const projects = {
   attach: (pid: string, body: S["AttachmentBody"]) => unwrap(client.POST("/api/projects/{pid}/attachments", { params: { path: { pid } }, body })),
   openThread: (pid: string, body: { title: string; brief: string }) =>
     unwrap(client.POST("/api/projects/{pid}/threads", { params: { path: { pid } }, body, ...idem() })),
+};
+
+export const milestones = {
+  /** The whole list in its new order, made from the list named `rev` (409 `stale` when it changed meanwhile); saving confirms a draft. */
+  save: async (pid: string, rev: string, items: MilestoneInput[]) => (await unwrap(client.PUT("/api/projects/{pid}/milestones", { params: { path: { pid } }, body: { rev, items } }))) as MilestoneList,
+  setStatus: async (pid: string, mid: string, status: Milestone["status"]) =>
+    (await unwrap(client.PATCH("/api/projects/{pid}/milestones/{mid}", { params: { path: { pid, mid } }, body: { status } }))) as MilestoneList,
+};
+
+export const observer = {
+  /** handed: posted to the coordinator as my message; ignored: not raised again; open: undo ignored. */
+  move: (pid: string, fid: string, status: "handed" | "ignored" | "open") => unwrap(client.PATCH("/api/projects/{pid}/observer/findings/{fid}", { params: { path: { pid, fid } }, body: { status } })),
 };
 
 export const sessions = {

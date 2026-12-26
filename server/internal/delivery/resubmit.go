@@ -50,7 +50,7 @@ func (e *Engine) resubmit(ctx context.Context, threadID string, force bool) (boo
 	return done, err
 }
 
-// reviewWait says what a thread in review waits for under its project's merge_policy (and CI
+// reviewWait says what a thread in review waits for by how it is delivered (and CI
 // mode: in the background nothing waits for the checks).
 func (e *Engine) reviewWait(ctx context.Context, t core.Thread) string {
 	when, after := "once the PR checks all pass", "once the checks pass"
@@ -58,10 +58,10 @@ func (e *Engine) reviewWait(ctx context.Context, t core.Thread) string {
 		when = "right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)"
 		after = "without waiting for GitHub CI"
 	}
-	switch e.policy(ctx, t) {
-	case "auto":
+	switch e.howDelivered(ctx, t) {
+	case core.DeliverAuto:
 		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: call finish with your final report as the summary"
-	case "manual":
+	case core.DeliverManual:
 		return "waiting for the user's acceptance on the page (after acceptance the platform merges " + after + ", and that merge ends the thread)"
 	}
 	return when + " you get a \"可以收尾\" reminder: call finish with your final report as the summary (the PR is left for a person to merge on GitHub)"

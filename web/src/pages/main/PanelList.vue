@@ -20,6 +20,7 @@ import { filterActive, LIST_GROUPS, loadFolded, saveFolded, visibleOrder, type F
 import { threadShortcut } from "@/lib/shortcuts";
 import { listFilterOf, listView } from "@/lib/threadListView";
 import { cardsByThread } from "@/lib/pending";
+import { waitingItemsOf } from "@/components/app/cards/waiting";
 import { waitingIndex } from "./logic";
 import { milestoneSummary, PANEL_VIEWS, panelView, setPanelView, type PanelView } from "./panelView";
 
@@ -35,6 +36,7 @@ const summary = computed(() => milestoneSummary(project.data.value, milestones.d
 const waiting = useWaiting(() => props.pid);
 const index = computed(() => waitingIndex(waiting.data.value?.questions));
 const cards = computed(() => cardsByThread(waiting.data.value?.questions));
+const waitingItems = computed(() => waitingItemsOf(props.pid, waiting.data.value, props.threads));
 
 // Search and filters live per project outside the panel, so the open thread's 上一个 / 下一个 follow them.
 const view = computed(() => listView(props.pid));
@@ -61,7 +63,7 @@ const mode = computed<PanelView>({
     if (!props.sheet) void router.replace({ query: { panel: v } });
   },
 });
-const editMilestones = () => void router.push(`/projects/${props.pid}/overview`);
+const editMilestones = () => void router.push(`/projects/${props.pid}/overview?edit=1`);
 
 function toggleSearch() {
   view.value.searching = !view.value.searching;
@@ -145,7 +147,7 @@ watch(
   </div>
   <div ref="scroller" class="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-6 pt-4">
     <Loading v-if="loading" />
-    <MilestoneList v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
+    <MilestoneList v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" :waiting="waitingItems" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
       <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" @open="(no) => emit('open', no)" @fold="fold" />

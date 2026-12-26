@@ -1,15 +1,16 @@
 <script setup lang="ts">
-// 环境 → 访问记录: every SSH connection, command and refusal of this project's employees, newest
+// 用量和记录 → 访问记录: every SSH connection, command and refusal of this project's employees, newest
 // first, filterable by server, type and employee.
 import { $t } from "@/i18n";
 import { computed, reactive } from "vue";
-import { useProjectServerAudit, useThreads } from "@/api/queries";
-import type { ServerView } from "@/api/views";
+import { useProjectServerAudit, useProjectServers, useThreads } from "@/api/queries";
 import SshAuditTable from "@/components/app/servers/SshAuditTable.vue";
 import { AUDIT_KINDS } from "@/lib/servers";
 import Heading from "./Heading.vue";
 
-const props = defineProps<{ projectId: string; servers: ServerView[] }>();
+const props = defineProps<{ projectId: string }>();
+const used = useProjectServers(() => props.projectId);
+const servers = computed(() => (used.data.value?.servers ?? []).map((x) => x.server));
 const filter = reactive({ server_id: "", kind: "", employee: "" });
 const audit = useProjectServerAudit(() => props.projectId, () => ({ ...filter }));
 const rows = computed(() => audit.data.value?.pages.flatMap((p) => p.items) ?? []);

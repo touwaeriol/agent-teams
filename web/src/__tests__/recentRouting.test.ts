@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// K5 (#83 t16): router.afterEach writes lastBoard and recentNav together (and writes neither on
-// navigation failure), threadGone / ThreadMenu archive & delete call forgetThread, and full-screen
+// K5 (#83 t16): router.afterEach writes recentNav (not on navigation failure), ThreadMenu archive & delete call forgetThread, and full-screen
 // shell pages (DesignViewer, Office) leave through NavButton's back button (#107: no drawer).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
@@ -10,7 +9,6 @@ import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { keys } from "@/api/queries";
 import type { DeliverableView, UserView } from "@/api/views";
 import ThreadMenu from "@/components/app/ThreadMenu.vue";
-import { boardTarget, resetBoardMemory, restoreLink } from "@/components/shell/lastBoard";
 import { lastProject } from "@/components/shell/lastProject";
 import ShellFrame from "@/components/shell/ShellFrame.vue";
 import NavBar from "@/components/shell/NavBar.vue";
@@ -29,7 +27,6 @@ const cleanups: (() => void)[] = [];
 beforeEach(() => {
   localStorage.clear();
   document.cookie = "agent_teams_csrf=tok";
-  resetBoardMemory();
   resetRecentMemory();
   lastProject.value = null;
 });
@@ -40,62 +37,42 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("makeRouter afterEach: lastBoard + recentNav sync", { timeout: 30_000 }, () => {
-  it("records lastBoard and recentNav together on navigation, and records neither when navigation fails", async () => {
+describe("makeRouter afterEach: recentNav", { timeout: 30_000 }, () => {
+  it("records the visit on navigation, and nothing when navigation fails", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(keys.me, ME);
     const router = makeRouter(qc, createMemoryHistory());
 
     await router.push("/projects/p1/threads/12");
-    expect(boardTarget("u1", "/projects/p1")).toBe("/projects/p1/threads/12");
     expect(visitedAt("u1").has("p1")).toBe(true);
     expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["p1#12"]);
 
     await router.push("/sessions/s2");
     expect([...visitedAt("u1").keys()]).toEqual(["s2", "p1"]);
 
-    // Guard aborts navigation -> failure is truthy in afterEach -> neither lastBoard nor recentNav is touched
+    // Guard aborts navigation -> failure is truthy in afterEach -> recentNav is not touched
     const removeGuard = router.beforeEach((to) => (to.path.startsWith("/projects/p9") ? false : true));
     await router.push("/projects/p9/threads/88");
     removeGuard();
 
-    expect(boardTarget("u1", "/projects/p9")).toBe("/projects/p9");
     expect(visitedAt("u1").has("p9")).toBe(false);
     expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["p1#12"]);
   });
 });
 
-describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
-  it("evicts a deleted or archived thread from recentNav when ThreadRoute hits threadGone", async () => {
+describe("links to gone threads, and forgetThread on ThreadMenu archive/delete", () => {
+  it("a link to a deleted or archived thread stays at its address: nothing sends it elsewhere", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(keys.me, ME);
-    qc.setQueryData(keys.threads("p1"), [
-      { no: 3, status: "running" },
-      { no: 7, status: "archived" },
-    ]);
-
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: "/projects/:pid", component: { render: () => h("p", "list") } },
-        { path: "/projects/:pid/threads/:no", component: ThreadRoute },
-      ],
-    });
-    router.afterEach((to, _from, failure) => {
-      if (!failure) rememberVisit("u1", to.path);
-    });
-
-    rememberVisit("u1", "/projects/p1/threads/3");
-    // Restoring deleted #5 and archived #7: afterEach records them, then threadGone forgets them and redirects
-    for (const goneNo of [5, 7]) {
-      await router.push(restoreLink(`/projects/p1/threads/${goneNo}`));
+    qc.setQueryData(keys.threads("p1"), [{ no: 3, status: "running" }, { no: 7, status: "archived" }]);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid/threads/:no", component: ThreadRoute }] });
+    for (const no of [5, 7]) {
+      await router.push(`/projects/p1/threads/${no}?card=q1`);
       const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] } });
       cleanups.push(() => w.unmount());
       await flushPromises();
-      expect(router.currentRoute.value.fullPath).toBe("/projects/p1");
-      expect(recentThreads("u1").some((t) => t.no === goneNo)).toBe(false);
+      expect(router.currentRoute.value.fullPath).toBe(`/projects/p1/threads/${no}?card=q1`);
     }
-    expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["p1#3"]);
   });
 
   it("evicts the thread from recentNav when an active thread is archived via ThreadMenu (no confirm)", async () => {
@@ -204,6 +181,6 @@ describe("Full-screen shell pages (DesignViewer & Office) have a back button", (
     await w.get("header [data-back-button]").trigger("click");
     await flushPromises();
     // Memory history keeps no `back`, so this is the parent fallback (lib/navigation parentOf).
-    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    expect(router.currentRoute.value.path).toBe("/projects/p1/overview");
   });
 });

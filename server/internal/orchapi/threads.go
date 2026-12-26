@@ -391,6 +391,7 @@ func (a *API) placeThread(ctx context.Context, tx *core.Tx, userID string, t cor
 	}
 	if in.Body.Delivery != nil {
 		tx.NotifyProjectWaiting(t.ProjectID) // an acceptance may start or stop waiting on the user
+		tx.AfterCommit(a.e.Delivery.Kick)    // PRs whose checks passed already
 	}
 	return tx.EmitThread(ctx, t.ID)
 }

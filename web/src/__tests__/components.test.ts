@@ -20,8 +20,8 @@ import Markdown from "@/components/Markdown.vue";
 import { resetDraftMemory, useDraft } from "@/lib/persist";
 import { attachmentsField } from "@/lib/images";
 import { toast } from "@/lib/toast";
+import { threadLook } from "@/lib/present";
 import { threadMark } from "@/lib/threadList";
-import { cardLook } from "@/pages/overview/logic";
 import type { ThreadView } from "@/api/views";
 import { question, thread } from "./fixtures";
 
@@ -319,7 +319,7 @@ describe("ThreadList", () => {
     expect(bottom.text()).toBe("组长这一轮做完了，等它收尾");
     expect(mountWith(TypingLine, { thread: t20, session: true }).text()).toBe("员工这一轮做完了，等它收尾");
     expect(bottom.find(".at-spin").exists()).toBe(false);
-    expect(cardLook(t20).label).toBe("等组长收尾");
+    expect(threadLook(t20).label).toBe("等组长收尾");
   });
   it("says what to do when there are none", () => {
     expect(mountWith(ThreadList, { threads: [] }).text()).toContain("还没有任务");

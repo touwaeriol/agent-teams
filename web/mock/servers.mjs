@@ -32,9 +32,9 @@ export function serverState() {
     audit: [
       ...[
         ["exec", "dev-1", "dev", "srv_prod", "prod", "docker compose pull && docker compose up -d", 0, 12_400, 12],
-        ["exec", "dev-2", "dev", "srv_staging", "staging", "systemctl status agent-teams --no-pager", 0, 380, 30],
+        ["exec", "dev-2", "dev", "srv_staging", "staging", "systemctl status crew-console --no-pager", 0, 380, 30],
         ["denied", "qa-1", "qa", "srv_prod", "prod", "", null, null, 45, "岗位没有被授权使用这台服务器"],
-        ["exec", "dev-1", "dev", "srv_prod", "prod", "tail -n 200 /var/log/agent-teams/console.log", 0, 640, 80],
+        ["exec", "dev-1", "dev", "srv_prod", "prod", "tail -n 200 /var/log/crew-console/console.log", 0, 640, 80],
         ["connect", "dev-1", "dev", "srv_prod", "prod", "", null, null, 82],
         ["exec", "qa-1", "qa", "srv_staging", "staging", "curl -fsS http://127.0.0.1:8080/healthz", 7, 2_010, 120, ""],
         ["host_key_mismatch", "dev-2", "dev", "srv_staging", "staging", "", null, null, 600, "目标主机密钥和已固定的不一致"],
@@ -46,7 +46,7 @@ export function serverState() {
       })),
       // Written when the command started, not completed yet (still running, or the console restarted mid-command).
       { id: 901, created_at: ago(3), project_id: "p1", thread_id: "t12", session_id: "s_run", employee_id: "e_dev-1", employee: "dev-1", role: "dev",
-        node_id: "n1", server_id: "srv_prod", server_name: "prod", cert_serial: 39, conn_id: "sc_run", kind: "exec", command: "journalctl -u agent-teams -f",
+        node_id: "n1", server_id: "srv_prod", server_name: "prod", cert_serial: 39, conn_id: "sc_run", kind: "exec", command: "journalctl -u crew-console -f",
         command_truncated: false, exit_code: null, duration_ms: null, bytes_in: 0, bytes_out: 0, reason: "", detail: { state: "running" } },
       { id: 800, created_at: ago(60 * 24 * 2), project_id: "", thread_id: "", session_id: "", employee_id: "", employee: "user", role: "", node_id: "",
         server_id: "srv_staging", server_name: "staging", cert_serial: null, conn_id: "", kind: "test", command: "", command_truncated: false, exit_code: 0,

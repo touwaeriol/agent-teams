@@ -18,6 +18,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
@@ -62,6 +63,8 @@ type Engine struct {
 	sessions Sessions
 	// Push pushes a run's branch when its turn hands in (nil: results carry no commits).
 	Push PushFunc
+	// Observed takes the result of an observer's run in the transaction that ends it (observer.Engine).
+	Observed func(ctx context.Context, tx *core.Tx, run core.AgentRun, res protocol.AgentResult) error
 	// Batch is how long a result waits for the thread's other results before it goes out.
 	Batch time.Duration
 	// Minute is the unit of timeout_min (tests shorten it).
@@ -112,6 +115,9 @@ func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to str
 		if err := e.sessions.ArchiveRun(ctx, tx, run); err != nil {
 			return run, err
 		}
+	}
+	if run.Observer() {
+		return run, nil
 	}
 	return run, tx.EmitThread(ctx, run.ThreadID)
 }
