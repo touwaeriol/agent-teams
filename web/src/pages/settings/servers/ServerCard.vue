@@ -96,7 +96,7 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
       </div>
       <div class="flex gap-2 sm:col-span-2">
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("使用的项目") }}</dt>
-        <dd class="text-foreground/85">{{ server.projects?.length ? server.projects.map((p) => p.name).join("、") : $t("还没有项目使用（在项目设置 → 环境里选用）") }}</dd>
+        <dd class="text-foreground/85">{{ server.projects?.length ? server.projects.map((p) => p.name).join("、") : $t("还没有项目使用（在“项目设置 → 代码和环境”里选用）") }}</dd>
       </div>
       <div class="flex gap-2 sm:col-span-2" data-server-roles>
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("能访问的岗位") }}</dt>

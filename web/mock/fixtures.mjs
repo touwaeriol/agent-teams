@@ -17,6 +17,7 @@ const project = (id, name, extra = {}) => ({
   id, name, description: "", context: "", repo: null, branch: "main", git_connection_id: null, pinned: false, archived: false,
   work_mode: "worktree", auto_approve: false, merge_policy: "pr", delivery, waiting: 0,
   icon: "", coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
+  kind: "project", goal: "", observer: false, digest: true, roles_disabled: [], workflows_enabled: [], workflows_disabled: [], agent_runs_per_thread: 8,
   threads_active: 0, created_at: ago(60 * 24 * 3), updated_at: ago(30), ...extra,
 });
 
@@ -24,7 +25,7 @@ export const projects = [
   project("p1", "agent team", {
     icon: "color:#2E7D4F", auto_resume: true, lead_pick: { agent: "", model: "", effort: "medium" },
     pinned: true, waiting: 3, threads_active: 2, repo: "touwaeriol/agent-teams", git_connection_id: "g1", updated_at: ago(1),
-    description: "多员工协作平台",
+    description: "多员工协作平台", goal: "让团队在网页上指挥一组 AI 员工干活：分派、审批、验收都在一个地方，手机上也能处理。",
     context: "后端 FastAPI + asyncpg，前端 React + Vite（pnpm）。改完跑 ruff、mypy、pytest 和 vite build。提交信息用中文。",
   }),
   project("p2", "sup2api", { icon: "🚀", repo: "touwaeriol/sup2api", branch: "develop", git_connection_id: "g1", updated_at: ago(40) }),
