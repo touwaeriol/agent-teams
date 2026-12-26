@@ -1,7 +1,7 @@
 // Display mapping for a thread's state on screen: reads `ThreadView.phase` and `ThreadView.delivery.value`
 // computed by the server (server/internal/core/phase.go PhaseOf) and maps them to list group, row/header mark
-// and bottom chat line. Never derives phase or acceptance from `ThreadView.merge_policy`. Pure and unit-tested.
-import { $t } from "@/i18n";
+// and bottom chat line. Only for a server from before `phase` does it look at `merge_policy`. Pure and unit-tested.
+import { $t, serverText } from "@/i18n";
 import type { QuestionView, ThreadDelivery, ThreadPhase as ServerPhase, ThreadView } from "@/api/views";
 import { isWaking, isWorking } from "./live";
 
@@ -116,9 +116,16 @@ const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
   lead_idle: { id: "lead_idle", group: "active", mark: "working" },
 };
 
-/** Whether the server marks this thread as waiting on the user's acceptance (`phase.id === "acceptance"`, or `delivery.value === "manual"` / `merge_error`). */
-export const awaitsAcceptance = (t: Pick<ThreadView, "status"> & { phase?: ThreadView["phase"]; delivery?: ThreadView["delivery"]; merge_error?: string | null }): boolean =>
-  t.phase ? t.phase.id === "acceptance" : t.status === "review" && (t.delivery?.value === "manual" || Boolean(t.merge_error));
+/** What acceptance depends on. */
+export type ReviewInput = Pick<ThreadView, "status"> & Partial<Pick<ThreadView, "phase" | "delivery" | "merge_policy" | "merge_error">>;
+
+/** How the thread's work is delivered; a server from before `phase` and `delivery` says it in merge_policy. */
+const deliveryMode = (t: Partial<Pick<ThreadView, "phase" | "delivery" | "merge_policy">>): ThreadDelivery["value"] | undefined =>
+  t.delivery?.value ?? (t.phase ? undefined : t.merge_policy);
+
+/** Whether the thread waits on the user's acceptance: the server's word, worked out only when an older one gives none. */
+export const awaitsAcceptance = (t: ReviewInput): boolean =>
+  t.phase ? t.phase.id === "acceptance" : t.status === "review" && (deliveryMode(t) === "manual" || Boolean(t.merge_error));
 
 export const REVIEW_LINE: Record<ThreadDelivery["value"], string> = {
   pr: $t("等检查通过"),
@@ -127,9 +134,9 @@ export const REVIEW_LINE: Record<ThreadDelivery["value"], string> = {
   report: $t("交报告"),
 };
 
-export function reviewLine(t: { delivery?: ThreadView["delivery"]; pr_state?: string | null }): string {
+export function reviewLine(t: Omit<ReviewInput, "status"> & { pr_state?: string | null }): string {
   if (t.pr_state === "merged") return $t("已合并，等组长收尾");
-  return REVIEW_LINE[t.delivery?.value ?? "pr"] ?? REVIEW_LINE.pr;
+  return REVIEW_LINE[deliveryMode(t) ?? "pr"] ?? REVIEW_LINE.pr;
 }
 
 const PAUSE_REASONS: Record<string, string> = { user: $t("已暂停"), rate_limit: $t("Claude 使用限额用完，已暂停") };
@@ -146,6 +153,7 @@ export type PhaseInput = Pick<ThreadView, "status"> &
       | "no"
       | "phase"
       | "delivery"
+      | "merge_policy"
       | "members"
       | "counts"
       | "merge_error"
@@ -157,32 +165,33 @@ export type PhaseInput = Pick<ThreadView, "status"> &
     >
   >;
 
-const toDisplay = (d: PhaseDisplay, note: string, serverLabel?: string): ThreadPhase => ({
-  id: d.id,
-  group: d.group,
-  mark: d.mark,
-  label: d.label ?? (serverLabel ? $t(serverLabel) : MARK_LABEL[d.mark]),
-  note,
-});
+const toDisplay = (d: PhaseDisplay, note: string): ThreadPhase => ({ ...d, label: d.label ?? MARK_LABEL[d.mark], note });
+
+/** The phase of a thread whose server is from before `phase`: from its status alone. */
+function olderPhase(t: PhaseInput, hasCard: boolean): ThreadPhase {
+  if (awaitsAcceptance(t)) return toDisplay(PHASE_DISPLAY.acceptance, reviewLine(t));
+  if (t.status === "waiting" || hasCard) return toDisplay(PHASE_DISPLAY.asking, "");
+  if (t.status === "review") return toDisplay(PHASE_DISPLAY.checks, reviewLine(t));
+  return toDisplay(PHASE_DISPLAY[t.status === "done" && t.solo ? "resolved" : t.status] ?? PHASE_DISPLAY.working, "");
+}
 
 /** Maps `ThreadView.phase` from the server directly to display fields. */
 export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>): ThreadPhase {
   const hasCard = t.no != null && Boolean(waiting?.has(t.no));
-  if (!t.phase) {
-    const key = t.status === "done" && t.solo ? "resolved" : t.status === "waiting" || hasCard ? "asking" : t.status;
-    return toDisplay(PHASE_DISPLAY[key] ?? PHASE_DISPLAY.working, "");
-  }
+  if (!t.phase) return olderPhase(t, hasCard);
   const d = PHASE_DISPLAY[t.phase.id] ?? PHASE_DISPLAY.working;
   const group = SERVER_GROUP[t.phase.group] ?? d.group;
+  const note = serverText(t.phase.note_text, t.phase.note);
   if ((hasCard || (t.counts?.waiting ?? 0) > 0) && group === "active") {
-    return toDisplay(PHASE_DISPLAY.asking, t.phase.note || $t("等你处理"));
+    return toDisplay(PHASE_DISPLAY.asking, note || $t("等你处理"));
   }
   return {
     id: d.id,
     group,
-    mark: d.mark,
-    label: d.label ?? (t.phase.label ? $t(t.phase.label) : MARK_LABEL[d.mark]),
-    note: t.phase.note,
+    // A lead that just went down is still 进行中 (the server's grace): nothing for the user yet.
+    mark: d.mark === "wait" && group !== "waiting" ? "working" : d.mark,
+    label: d.label ?? serverText({ key: t.phase.label }, MARK_LABEL[d.mark]),
+    note,
   };
 }
 

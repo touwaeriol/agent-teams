@@ -23,6 +23,7 @@ import {
   waitingProjectSource,
   waitingSourceTitle,
   waitingSourceUrl,
+  waitingTitle,
   waitingWhatOf,
 } from "./waiting";
 import WaitingItemBody from "./WaitingItemBody.vue";
@@ -89,7 +90,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
           >
             <component :is="spec(i).icon" :class="['size-[18px] shrink-0', spec(i).tone]" :stroke-width="1.8" aria-hidden="true" />
             <span class="min-w-0 flex-1">
-              <span v-if="opened !== i.id" class="block truncate text-sm font-medium leading-5">{{ i.title }}</span>
+              <span v-if="opened !== i.id" class="block truncate text-sm font-medium leading-5">{{ waitingTitle(i) }}</span>
               <span class="block truncate text-xs leading-5 text-muted-foreground">
                 <span :class="spec(i).tone">{{ waitingWhatOf(i) }}</span>
                 <template v-if="collapsedSource(i)"> · {{ collapsedSource(i) }}</template>
@@ -108,7 +109,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
         <div v-else class="flex items-center gap-3 px-4 py-3 hover:bg-raised/50" data-waiting-row>
           <component :is="spec(i).icon" :class="['size-[18px] shrink-0', spec(i).tone]" :stroke-width="1.8" aria-hidden="true" />
           <RouterLink :to="waitingItemUrl(i)" class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-medium leading-5">{{ i.title }}</span>
+            <span class="block truncate text-sm font-medium leading-5">{{ waitingTitle(i) }}</span>
             <span class="block truncate text-xs leading-5 text-muted-foreground">
               <span :class="spec(i).tone">{{ waitingWhatOf(i) }}</span>
               <template v-if="collapsedSource(i)"> · {{ collapsedSource(i) }}</template>

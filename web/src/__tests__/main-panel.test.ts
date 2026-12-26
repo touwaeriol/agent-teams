@@ -107,9 +107,9 @@ describe("Main thread panel", () => {
       questions: [q0, q12, q13],
       reviews: [],
       items: [
-        { id: "q0", kind: "question", project_id: "p1", project_name: "agent team", thread_no: null, thread_title: "", conversation_id: "c0", question_id: "q0", title: "统筹的问题", detail: "统筹提问", url: "/projects/p1?card=q0", at: "2026-12-25T10:03:00Z" },
-        { id: "q13", kind: "question", project_id: "p1", project_name: "agent team", thread_no: 13, thread_title: "通知渠道", conversation_id: "t13", question_id: "q13", title: "任务 13 的提问", detail: "组长提问", url: "/projects/p1/threads/13?card=q13", at: "2026-12-25T10:02:00Z" },
-        { id: "q12", kind: "question", project_id: "p1", project_name: "agent team", thread_no: 12, thread_title: "员工通信", conversation_id: "t12", question_id: "q12", title: "任务 12 的提问", detail: "组长提问", url: "/projects/p1/threads/12?card=q12", at: "2026-12-25T10:01:00Z" },
+        { id: "q0", kind: "question", project_id: "p1", project_name: "agent team", thread_no: null, thread_title: "", conversation_id: "c0", question_id: "q0", title: "统筹的问题", detail: "coordinator 提问", asker: "coordinator", url: "/projects/p1?card=q0", at: "2026-12-25T10:03:00Z" },
+        { id: "q13", kind: "question", project_id: "p1", project_name: "agent team", thread_no: 13, thread_title: "通知渠道", conversation_id: "t13", question_id: "q13", title: "任务 13 的提问", detail: "lead-1 提问", asker: "lead-1", url: "/projects/p1/threads/13?card=q13", at: "2026-12-25T10:02:00Z" },
+        { id: "q12", kind: "question", project_id: "p1", project_name: "agent team", thread_no: 12, thread_title: "员工通信", conversation_id: "t12", question_id: "q12", title: "任务 12 的提问", detail: "lead-1 提问", asker: "lead-1", url: "/projects/p1/threads/12?card=q12", at: "2026-12-25T10:01:00Z" },
       ],
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

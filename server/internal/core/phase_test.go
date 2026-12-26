@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -79,6 +80,17 @@ func TestPhaseOf(t *testing.T) {
 		}), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
 		{"lead offline", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("offline")} }), "lead_down", "等你处理：组长离线：节点不在线，节点上线后才能继续"},
 		{"lead broken", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("broken")} }), "lead_down", "等你处理：组长的会话出错了，需要用户看一下"},
+		{"lead offline within the grace", running(func(v *ThreadView) {
+			v.Members = []EmployeeBrief{lead("offline")}
+			v.Members[0].Status.Since = now
+		}), "lead_down", "进行中：组长离线：节点不在线，节点上线后才能继续"},
+		{"lead without a runtime", running(func(v *ThreadView) {
+			v.Members = []EmployeeBrief{lead("queued")}
+			v.Members[0].Status.Substate, v.Members[0].Status.Bubble = "no_runtime", "没有已登录 Claude Code 的在线节点"
+		}), "lead_down", "等你处理：组长排队中：没有已登录 Claude Code 的在线节点"},
+		{"lead message", running(func(v *ThreadView) { v.Counts.Waiting, v.Counts.AIRequests = 1, 1 }), "asking", "等你处理：组长发来消息，等用户回复"},
+		{"paused by the user", ThreadView{Status: "paused", PauseReason: "user"}, "paused", "已暂停：用户暂停了"},
+		{"queued for a node", ThreadView{Status: "queued"}, "queued", "排队中：等节点空出来"},
 		{"lead queued", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("queued")} }), "lead_queued", "进行中：等组长上线（节点工位已满，排队中）"},
 		{"lead waiting", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("raising_hand")} }), "lead_waiting", "进行中：组长在等别人回复"},
 		{"reading", running(func(v *ThreadView) { v.LeadLast = nil }), "reading", "进行中：组长正在阅读任务"},
@@ -108,6 +120,7 @@ func TestPhaseOf(t *testing.T) {
 		{"session working", running(func(v *ThreadView) { v.Solo, v.Members = true, []EmployeeBrief{lead("thinking")} }), "working", "进行中：有人在干活（lead-1）"},
 		{"session offline", running(func(v *ThreadView) { v.Solo, v.Members = true, []EmployeeBrief{lead("offline")} }), "lead_down", "等你处理：组长离线：节点不在线，节点上线后才能继续"},
 	}
+	golden := map[string]ThreadPhase{}
 	for _, c := range cases {
 		if stalls := c.wantID == "lead_idle" || c.wantID == "stalled"; PhaseOf(c.v).Stalls() != stalls {
 			t.Errorf("%s: Stalls %v", c.name, !stalls)
@@ -116,5 +129,11 @@ func TestPhaseOf(t *testing.T) {
 		if got.ID != c.wantID || got.Text() != c.want {
 			t.Errorf("%s: (%s) %q, want (%s) %q", c.name, got.ID, got.Text(), c.wantID, c.want)
 		}
+		// The page's words: translatable, and said to the user.
+		if (got.NoteText == nil) != (got.Note == "") || got.NoteText != nil && got.NoteText.String() != got.Note || strings.Contains(got.Note, "用户") {
+			t.Errorf("%s: note %q text %+v", c.name, got.Note, got.NoteText)
+		}
+		golden[c.name] = got
 	}
+	webGolden(t, "phases.json", golden)
 }

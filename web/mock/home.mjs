@@ -1,6 +1,7 @@
 // The project home, milestones, changes, the observer, 等你处理 and 动态 (docs/v2/redesign.md §3), with made-up data:
 // p1 has confirmed milestones, p2 a draft to confirm, p3 is an old project without any (让统筹整理里程碑 makes a draft),
 // and a project created in the mock is split into milestones MOCK_SPLIT_MS after it was created (default 6 s).
+import { serverPhase, serverWaiting } from "../src/__tests__/server/words.mjs";
 import { ago } from "./fixtures.mjs";
 
 const SPLIT_MS = Number(process.env.MOCK_SPLIT_MS ?? 6000);
@@ -77,13 +78,14 @@ const THREAD_GOALS = {
   11: "项目能置顶、改名、归档和删除", 12: "提问和审批在网页上点一下就能答", 13: "Codex 员工能像 Claude 员工一样接活", 14: "访客十秒内看懂产品是干什么的", 15: "正式环境能访问，完整流程跑通一次",
 };
 
-const PHASES = { done: ["done", "已完成"], failed: ["done", "失败"], archived: ["archived", "已归档"], queued: ["active", "排队中"], paused: ["paused", "已暂停"], review: ["active", "进行中"], running: ["active", "进行中"], waiting: ["waiting", "等你处理"] };
+/** Which of the server's phases a thread of the mock is in. */
+const PHASES = { done: "done", failed: "failed", archived: "archived", queued: "queued for a node", paused: "paused by the user", review: "checks pr", running: "working", waiting: "asking" };
 function phaseOf(t, acceptance) {
-  if (acceptance) return { id: "acceptance", group: "waiting", label: "待验收", note: t.merge_error ? "合并没有完成，等用户处理" : "等用户验收" };
-  if (t.counts.waiting > 0) return { id: "asking", group: "waiting", label: "等你处理", note: "有给用户的问题或审批卡片，等用户回答" };
-  const [group, label] = PHASES[t.status];
-  return { id: t.status, group, label, note: "" };
+  if (acceptance) return t.merge_error ? serverPhase("merge error", { error: t.merge_error }) : serverPhase("manual acceptance");
+  return serverPhase(t.counts.waiting > 0 ? "asking" : PHASES[t.status]);
 }
+/** The server's item of a kind with the mock's own fields. */
+const itemOf = (name, params, own) => ({ ...serverWaiting(name, params), ...own });
 
 /** Adds the fields to the projects and threads, and returns { routes, projectOut, threadOut, coordinatorOf, waitingTotal, split }. */
 export function home(state, { json, fail, body, emit, now, threadsOf, listThread, waiting, post }) {
@@ -127,13 +129,13 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   const cardItem = (q, p) => {
     const t = threadsOf(p.id).find((x) => x.no === q.thread_no);
     const base = p.kind === "session" ? `/sessions/${p.id}` : t ? `/projects/${p.id}/threads/${t.no}` : `/projects/${p.id}`;
-    return { id: `q:${q.conversation_id}:${q.id}`, kind: q.kind, question_id: q.id, conversation_id: q.conversation_id, thread_no: q.thread_no, thread_title: t?.title ?? "", project_id: p.id, project_name: p.name,
-      title: q.text || q.detail.questions?.[0]?.question || "", detail: `${q.asker} ${q.kind === "approval" ? "请求确认" : "提问"}`, url: `${base}?card=${q.id}`, at: q.created_at };
+    return itemOf(q.kind, { asker: q.asker }, { id: `q:${q.conversation_id}:${q.id}`, asker: q.asker, question_id: q.id, conversation_id: q.conversation_id, thread_no: q.thread_no, thread_title: t?.title ?? "", project_id: p.id, project_name: p.name,
+      title: q.text || q.detail.questions?.[0]?.question || "", url: `${base}?card=${q.id}`, at: q.created_at });
   };
-  const threadItem = (t, p) => ({ id: `review:${t.id}`, kind: "acceptance", question_id: null, conversation_id: t.id, thread_no: t.no, thread_title: t.title, project_id: p.id, project_name: p.name,
-    title: t.title, detail: t.merge_error ? `合并未完成，等你处理：${t.merge_error}` : "PR 已就绪，等你验收合并", url: `/projects/${p.id}/threads/${t.no}?card=review`, at: t.updated_at });
-  const draftItem = (p) => ({ id: `milestones:${p.id}`, kind: "milestones", question_id: null, conversation_id: "", thread_no: null, thread_title: "", project_id: p.id, project_name: p.name,
-    title: `统筹拆好了 ${planOf(p.id).items.length} 个里程碑，等你确认`, detail: "确认后按计划推进", url: `/projects/${p.id}/overview`, at: planOf(p.id).items[0].created_at });
+  const threadItem = (t, p) => itemOf(t.merge_error ? "acceptance failed" : "acceptance", t.merge_error && { error: t.merge_error }, { id: `review:${t.id}`, question_id: null, conversation_id: t.id, thread_no: t.no, thread_title: t.title, project_id: p.id, project_name: p.name,
+    title: t.title, url: `/projects/${p.id}/threads/${t.no}?card=review`, at: t.updated_at });
+  const draftItem = (p) => itemOf("milestones coordinator", { n: planOf(p.id).items.length }, { id: `milestones:${p.id}`, question_id: null, conversation_id: "", thread_no: null, thread_title: "", project_id: p.id, project_name: p.name,
+    url: `/projects/${p.id}/overview`, at: planOf(p.id).items[0].created_at });
   function waitingItems(pid) {
     const p = projectOf(pid);
     if (!p) return [];
