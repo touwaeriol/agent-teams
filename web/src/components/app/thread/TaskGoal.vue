@@ -4,13 +4,15 @@
  * box keeps it open. Mount it with the thread's id as key: an edit belongs to one task (goalDrafts).
  */
 import { Pencil } from "lucide-vue-next";
-import { computed, nextTick, ref } from "vue";
+import { useQueryClient } from "@tanstack/vue-query";
+import { computed, nextTick, ref, useId } from "vue";
 import { threads as threadActions } from "@/api/actions";
+import { patchThread } from "@/api/events";
 import { useAction } from "@/api/mutations";
 import { threadKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
-import { canEditGoal, GOAL_MAX, goalChange, goalDrafts, goalLength, goalSavedText, oneLine } from "./goal";
+import { canEditGoal, GOAL_MAX, goalChange, goalDrafts, goalLength, oneLine } from "./goal";
 import { goalOf } from "./task";
 
 const props = defineProps<{ thread: ThreadView }>();
@@ -20,15 +22,29 @@ const editable = computed(() => canEditGoal(props.thread));
 const draft = computed(() => goalDrafts.get(tid));
 const length = computed(() => goalLength(draft.value?.text ?? ""));
 const over = computed(() => length.value > GOAL_MAX);
+const countId = useId();
 const root = ref<HTMLElement | null>(null);
 const view = ref<HTMLElement | null>(null);
 const textarea = () => root.value?.querySelector("textarea");
 
-const save = useAction((next: string) => threadActions.update(tid, { goal: next }), {
-  invalidate: () => threadKeys(props.thread.project_id, tid),
-  success: (t) => goalSavedText(t.status),
-  onSuccess: close,
-});
+// `saving` lives in the draft, not in this mutation: coming back to the task during a save mounts a new component.
+const qc = useQueryClient();
+const save = useAction(
+  (next: string) =>
+    threadActions.update(tid, { goal: next }).catch((e: unknown) => {
+      if (draft.value) draft.value.saving = false;
+      throw e;
+    }),
+  {
+    invalidate: () => threadKeys(props.thread.project_id, tid),
+    success: () => $t("目标已更新，组长会看到"),
+    onSuccess: ({ goal: saved }) => {
+      // The answer's goal shows at once; the old one would flash until the refetch.
+      patchThread(qc, props.thread.project_id, tid, (t) => ({ ...t, goal: saved }));
+      void close();
+    },
+  },
+);
 
 async function edit() {
   const from = oneLine(goal.value);
@@ -70,10 +86,12 @@ async function onInput(text: string) {
 }
 
 function submit() {
-  if (!draft.value || over.value || save.isPending.value) return;
-  const next = goalChange(props.thread, draft.value);
-  if (next === null) void close();
-  else save.mutate(next);
+  const d = draft.value;
+  if (!d || over.value || d.saving) return;
+  const next = goalChange(props.thread, d);
+  if (next === null) return void close();
+  d.saving = true;
+  save.mutate(next);
 }
 
 const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
@@ -83,7 +101,7 @@ function onEnter(e: KeyboardEvent) {
   if (!e.repeat) submit();
 }
 function onEsc(e: KeyboardEvent) {
-  if (!composing(e) && !save.isPending.value) void close();
+  if (!composing(e) && !draft.value?.saving) void close();
 }
 </script>
 
@@ -96,17 +114,19 @@ function onEsc(e: KeyboardEvent) {
       resize="none"
       class="[&_textarea]:text-sm [&_textarea]:leading-6 touch:[&_textarea]:text-base"
       enterkeyhint="done"
-      :readonly="save.isPending.value"
+      :readonly="draft.saving"
       :aria-label="$t('目标')"
+      :aria-invalid="over || undefined"
+      :aria-describedby="countId"
       :placeholder="$t('留空就用标题')"
       @update:model-value="onInput"
       @keydown.enter="(e: Event | KeyboardEvent) => onEnter(e as KeyboardEvent)"
     />
     <!-- mousedown.prevent: the box keeps the focus, so the phone's keyboard does not fold and move the buttons away. -->
     <div class="flex items-center gap-2" @mousedown.prevent>
-      <el-button size="small" type="primary" class="tap-area" :loading="save.isPending.value" :disabled="over" data-goal-save @click="submit">{{ $t("保存") }}</el-button>
-      <el-button size="small" class="tap-area !ml-0" :disabled="save.isPending.value" data-goal-cancel @click="close">{{ $t("取消") }}</el-button>
-      <span :class="['ml-auto text-xs tabular-nums', over ? 'text-destructive' : 'text-muted-foreground']">{{ length }} / {{ GOAL_MAX }}</span>
+      <el-button size="small" type="primary" class="tap-area" :loading="draft.saving" :disabled="over" data-goal-save @click="submit">{{ $t("保存") }}</el-button>
+      <el-button size="small" class="tap-area !ml-0" :disabled="draft.saving" data-goal-cancel @click="close">{{ $t("取消") }}</el-button>
+      <span :id="countId" :class="['ml-auto text-xs tabular-nums', over ? 'text-destructive' : 'text-muted-foreground']">{{ length }} / {{ GOAL_MAX }}</span>
     </div>
   </div>
   <div
