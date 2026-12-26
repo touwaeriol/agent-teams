@@ -112,6 +112,78 @@ func TestGoalChangedWhilePaused(t *testing.T) {
 	}
 }
 
+// delivered waits until the message has arrived.
+func (tm *team) delivered(t *testing.T, id protocol.MsgID) {
+	t.Helper()
+	eventually(t, "the message arrives", func() bool {
+		return tm.count(t, `SELECT count(*) FROM at_messages WHERE meta->>'msg_id' = $1 AND delivered_at IS NOT NULL`, string(id)) == 1
+	})
+}
+
+func (tm *team) pause(t *testing.T, on bool) {
+	t.Helper()
+	tm.b.must(200, "PATCH", "/api/threads/"+tm.thread.ID, map[string]any{"status": map[bool]string{true: "paused", false: "running"}[on]}, nil)
+}
+
+// told checks that text has one note, from old to now.
+func told(t *testing.T, text, now, old string) {
+	t.Helper()
+	t.Logf("the lead gets:\n%s", text)
+	if strings.Count(text, goalNote) != 1 || !strings.Contains(text, "新目标："+now) || !strings.Contains(text, "原目标："+old+"\n") {
+		t.Fatalf("want one note, %s to %s: %q", old, now, text)
+	}
+}
+
+// TestGoalChangedBackOnTheWay: changed back while the message that told of the change is on its way,
+// the goal is told again, until that arrives.
+func TestGoalChangedBackOnTheWay(t *testing.T) {
+	tm := startTeam(t)
+	id := tm.thread.ID
+	tm.pause(t, true)
+	tm.aim(t, id, "甲")
+	tm.userSays(t, id, "消息一")
+	tm.aim(t, id, "")
+	tm.userSays(t, id, "消息二")
+	tm.userSays(t, id, "消息三")
+	told(t, tm.lead.expectSend("消息一").Text, "甲\n", "Work")
+	told(t, tm.lead.expectSend("消息二").Text, "Work（", "甲")
+	third := tm.lead.expectSend("消息三")
+	told(t, third.Text, "Work（", "甲")
+	tm.delivered(t, third.MsgID)
+	tm.userSays(t, id, "消息四")
+	if got := tm.lead.expectSend("消息四"); strings.Contains(got.Text, goalNote) {
+		t.Fatalf("told after it arrived: %q", got.Text)
+	}
+}
+
+// TestGoalChangedAfterPause: a change made while paused and one made after it are one note, from the
+// goal the lead knows; changed back to that, there is none and nobody is woken.
+func TestGoalChangedAfterPause(t *testing.T) {
+	tm := startTeam(t)
+	id := tm.thread.ID
+	before := tm.sends(t, tm.lead)
+	tm.pause(t, true)
+	tm.aim(t, id, "甲")
+	tm.pause(t, false)
+	tm.aim(t, id, "")
+	if n := tm.sends(t, tm.lead); n != before {
+		t.Fatalf("woken for a goal changed back (%d messages, had %d)", n, before)
+	}
+	tm.userSays(t, id, "继续")
+	if got := tm.lead.expectSend("继续"); strings.Contains(got.Text, goalNote) {
+		t.Fatalf("told of a goal changed back: %q", got.Text)
+	}
+	tm.pause(t, true)
+	tm.aim(t, id, "甲")
+	tm.pause(t, false)
+	tm.aim(t, id, "乙")
+	got := tm.lead.expectSend("新目标：乙")
+	told(t, got.Text, "乙\n", "Work")
+	tm.delivered(t, got.MsgID)
+	tm.aim(t, id, "丙")
+	told(t, tm.lead.expectSend("新目标：丙").Text, "丙\n", "乙")
+}
+
 // TestGoalChangedWhileQueued: a queued thread does not start for it; when it starts, its lead has the
 // goal in its prompt and the change with its brief. Sub-agents are not told.
 func TestGoalChangedWhileQueued(t *testing.T) {
@@ -206,13 +278,13 @@ func TestGoalChangedWithoutNode(t *testing.T) {
 	if v := tm.aim(t, tm.thread.ID, "换个方向"); v.Goal != "换个方向" || tm.goalNotes(t, tm.thread.ID) != 1 {
 		t.Fatalf("goal %q, %d notes", v.Goal, tm.goalNotes(t, tm.thread.ID))
 	}
+	tm.aim(t, tm.thread.ID, "再换")
 	var node nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "again"}, &node)
 	n := tm.w.connect(node.Token, nodetest.Options{Features: runFeatures})
 	tm.userSays(t, tm.thread.ID, "继续")
-	if _, open := expectOpen(t, tm.w, n, "lead-1"); !containsAll(open.FirstMessage.Text, []string{"继续", "新目标：换个方向\n"}) {
-		t.Fatalf("the lead starts with %q", open.FirstMessage.Text)
-	}
+	_, open := expectOpen(t, tm.w, n, "lead-1")
+	told(t, open.FirstMessage.Text, "再换\n", "Work")
 }
 
 // TestGoalOfSession: a session has no goal: nobody is told.
