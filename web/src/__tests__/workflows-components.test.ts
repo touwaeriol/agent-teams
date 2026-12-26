@@ -350,6 +350,7 @@ describe("Project settings · 流程和交付", () => {
     expect([on("a"), on("b")]).toEqual(["true", "false"]);
     expect(card("a").get("[data-flow-delivery]").text()).toContain("跟随项目默认");
     expect(card("b").get("[data-flow-delivery]").text()).toContain("交报告，不开 PR");
+    expect(card("a").get("[data-flow-steps]").find("[data-flow-delivery]").exists()).toBe(false); // the steps never scroll under it on a phone
     expect(w.text()).toContain("当前启用了 1 个流程");
 
     await card("b").get("[role=switch]").trigger("click");
