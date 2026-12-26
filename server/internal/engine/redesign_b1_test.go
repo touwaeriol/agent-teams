@@ -315,7 +315,7 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	}
 
 	// Reply to both conversations (clears 2 ai_requests), confirm milestones (clears 1), clear reminder (clears 1),
-	// override tFlowAccept to auto (clears 1 in main => 11 - 5 = 6), and override mutedThread in manual mutedProj to pr (clears 1 in muted => 2 - 1 = 1).
+	// turn tFlowAccept's flow to auto (clears 1 in main => 11 - 5 = 6), and turn the manual mutedProj to pr (clears 1 in muted => 2 - 1 = 1).
 	tm.b.must(202, "POST", "/api/conversations/"+coordConv+"/messages", map[string]any{"content": "预算确认通过"}, nil)
 	tm.b.must(202, "POST", "/api/conversations/"+tm.thread.ID+"/messages", map[string]any{"content": "今晚十点上线"}, nil)
 	var ms core.MilestoneList
@@ -323,17 +323,20 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	tm.b.must(200, "PUT", "/api/projects/"+tm.projectID+"/milestones", map[string]any{
 		"rev": ms.Rev, "items": []map[string]any{{"id": ms.Items[0].ID, "title": "一期"}, {"id": ms.Items[1].ID, "title": "二期"}}}, nil)
 	tm.b.must(200, "DELETE", "/api/threads/"+tRemind.ID+"/reminder", nil, nil)
+	tm.inTx(t, func(tx *core.Tx) error {
+		return core.UpdateThread(w.ctx, tx, tFlowAccept.ID, map[string]any{"flows": `[{"id":"wf_auto","name":"快","delivery":"auto"}]`})
+	})
 	var patchedFlow core.ThreadView
-	tm.b.must(200, "PATCH", "/api/threads/"+tFlowAccept.ID, map[string]any{"delivery": "auto"}, &patchedFlow)
-	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "thread"}) ||
+	tm.b.must(200, "GET", "/api/threads/"+tFlowAccept.ID, nil, &patchedFlow)
+	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "flow"}) ||
 		patchedFlow.Phase.ID != "checks" || patchedFlow.Phase.Group != "active" {
 		t.Fatalf("patchedFlow = %+v", patchedFlow)
 	}
-	tm.b.must(200, "PATCH", "/api/threads/"+mutedThread.ID, map[string]any{"delivery": "pr"}, nil)
+	tm.b.must(200, "PATCH", "/api/projects/"+mutedProj.ID, map[string]any{"merge_policy": "pr"}, nil)
 	w.e.Notify.Sync(w.ctx, tm.projectID)
 	w.e.Notify.Sync(w.ctx, mutedProj.ID)
 
-	after := verifyAllOutlets("after resolving ai_requests, milestones, reminder, per-thread deliveries", 6, 1)
+	after := verifyAllOutlets("after resolving ai_requests, milestones, reminder, deliveries", 6, 1)
 	for _, gone := range []string{core.WaitAIRequest, core.WaitMilestones, core.WaitReminder} {
 		if slices.ContainsFunc(after.Items, func(it core.WaitingItem) bool { return it.ProjectID == tm.projectID && it.Kind == gone }) {
 			t.Fatalf("kind %s still present in main project after resolution", gone)
@@ -734,34 +737,25 @@ func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 	}
 }
 
-// TestPerThreadManualSwitchRecordsReviewFeed verifies that when a thread is already in review under
-// a non-manual project policy (pr), switching that single thread to manual delivery via PATCH
-// /api/threads/{tid} OR recording a stricter manual workflow via update_plan(flows) records a
-// thread_review feed entry once.
-func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
+// TestManualFlowInReviewRecordsReviewFeed verifies that when a thread is already in review under a
+// non-manual project policy (pr), recording a stricter manual workflow via update_plan(flows)
+// records a thread_review feed entry once.
+func TestManualFlowInReviewRecordsReviewFeed(t *testing.T) {
 	tm := startTeam(t) // project merge_policy defaults to "pr"
 
-	// Create a second thread and a manual-delivery workflow enabled on the project.
-	var second core.ThreadView
-	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "流程转手动任务", "brief": "测试流程切换"}, &second)
 	tm.b.must(201, "POST", "/api/workflows", map[string]any{
 		"name": "需人工验收", "description": "交付要人工确认",
 		"steps":              []map[string]any{{"id": "s1", "name": "实施", "instructions": "做完等人工确认"}},
 		"enabled_by_default": true, "delivery": "manual",
 	}, nil)
 
-	// Move both threads to review while effective delivery is still "pr": 0 thread_review entries.
+	// Move the thread to review while effective delivery is still "pr": 0 thread_review entries.
 	tm.inTx(t, func(tx *core.Tx) error {
 		if _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "running", ""); err != nil {
 			return err
 		}
-		if _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", ""); err != nil {
-			return err
-		}
-		if _, err := core.SetThreadStatus(tm.w.ctx, tx, second.ID, "review", ""); err != nil {
-			return err
-		}
-		return nil
+		_, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", "")
+		return err
 	})
 	reviewChanges := func() []core.FeedEntry {
 		t.Helper()
@@ -779,20 +773,14 @@ func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
 		t.Fatalf("entering review under pr should not record thread_review, got %+v", got)
 	}
 
-	// 1. User switches thread #2 to manual delivery (twice to ensure idempotency): 1 thread_review entry.
-	tm.b.must(200, "PATCH", "/api/threads/"+second.ID, map[string]any{"delivery": "manual"}, nil)
-	tm.b.must(200, "PATCH", "/api/threads/"+second.ID, map[string]any{"delivery": "manual"}, nil)
-	if got := reviewChanges(); len(got) != 1 || got[0].ThreadNo == nil || *got[0].ThreadNo != second.No {
-		t.Fatalf("PATCH delivery=manual in review should record 1 thread_review for #%d, got %+v", second.No, got)
+	for range 2 {
+		tm.lead.mustCall("update_plan", map[string]any{
+			"steps": []map[string]string{{"title": "收尾", "status": "doing"}},
+			"flows": []string{"需人工验收"},
+		})
 	}
-
-	// 2. Lead of thread #1 (already in review under pr) records manual workflow via update_plan: +1 thread_review entry.
-	tm.lead.mustCall("update_plan", map[string]any{
-		"steps": []map[string]string{{"title": "收尾", "status": "doing"}},
-		"flows": []string{"需人工验收"},
-	})
-	if got := reviewChanges(); len(got) != 2 {
-		t.Fatalf("update_plan flows=[需人工验收] in review should add thread_review (want 2 total), got %+v", got)
+	if got := reviewChanges(); len(got) != 1 {
+		t.Fatalf("update_plan flows=[需人工验收] in review should record 1 thread_review, got %+v", got)
 	}
 }
 

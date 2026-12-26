@@ -60,7 +60,7 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 		return err
 	}
 	if err = core.SetThreadFlows(ctx, tx, t, flows, p.MergePolicy); errors.Is(err, core.ErrDeliveryLoosened) {
-		return refuse("the plan was not saved: these flows would loosen how the thread is delivered (its last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s); if it should be looser, ask the user to change the delivery on the thread's page",
+		return refuse("the plan was not saved: these flows would loosen how the thread is delivered (its last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s). Editing a workflow's Delivery step counts only for threads that record it afterwards; when this thread goes by the project's default (no recorded flow, or one that follows the project) and it should be looser, ask the user to change that default in the project's settings",
 			cmp.Or(flowNames(t.Flows), "none"))
 	}
 	return err

@@ -48,7 +48,7 @@ func baseView(t Thread) ThreadView {
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
 		PinnedAt: t.PinnedAt, RemindAt: t.RemindAt, RemindedAt: t.RemindedAt, FinishReadyAt: t.FinishNudgedAt,
 		StallNudgedAt: t.StallNudgedAt, StalledAt: t.StalledAt, LastActivityAt: t.UpdatedAt, Solo: t.Solo(),
-		Goal: cmp.Or(t.Goal, t.Title), MilestoneID: t.MilestoneID, Flows: orEmpty(t.Flows), StatusSince: *cmp.Or(t.StatusSince, t.FinishedAt, &t.UpdatedAt)}
+		Goal: t.GoalOrTitle(), MilestoneID: t.MilestoneID, Flows: orEmpty(t.Flows), StatusSince: *cmp.Or(t.StatusSince, t.FinishedAt, &t.UpdatedAt)}
 }
 
 // viewBatch fills vs[i] (the view of ts[i]) one kind of data at a time.

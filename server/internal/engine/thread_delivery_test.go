@@ -12,8 +12,8 @@ import (
 )
 
 // newDeliveryCase is a running thread with an open PR whose checks pass, in a project with
-// policy, delivered as choice (the user's, ” = none) and flows (deliveries) say; its lead is live.
-func newDeliveryCase(t *testing.T, policy, choice string, flows ...string) (*acceptCase, *fakeAgent) {
+// policy, delivered as its flows (deliveries) say; its lead is live.
+func newDeliveryCase(t *testing.T, policy string, flows ...string) (*acceptCase, *fakeAgent) {
 	t.Helper()
 	c := newAcceptCase(t, policy, "running")
 	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
@@ -23,15 +23,14 @@ func newDeliveryCase(t *testing.T, policy, choice string, flows ...string) (*acc
 		fs = append(fs, core.ThreadFlow{ID: "wf_" + d, Name: d, Delivery: d})
 	}
 	raw, _ := json.Marshal(fs)
-	c.update(t, map[string]any{"delivery": choice, "flows": string(raw)})
+	c.update(t, map[string]any{"flows": string(raw)})
 	return c, lead
 }
 
-func (c *acceptCase) deliver(t *testing.T, as string) core.ThreadView {
+// deliver changes how the project, and so the thread that follows it, is delivered.
+func (c *acceptCase) deliver(t *testing.T, as string) {
 	t.Helper()
-	var v core.ThreadView
-	c.b.must(200, "PATCH", "/api/threads/"+c.thread.ID, map[string]any{"delivery": as}, &v)
-	return v
+	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"merge_policy": as}, nil)
 }
 
 func (c *acceptCase) mergesSent() int {
@@ -60,18 +59,17 @@ func (c *acceptCase) unmerged(t *testing.T, after string) {
 // only the user's acceptance does, once.
 func TestManualNeverMergedAutomatically(t *testing.T) {
 	for name, s := range map[string]struct {
-		policy, choice string
-		flows          []string
+		policy string
+		flows  []string
 	}{
-		"the project":            {"manual", "", nil},
-		"the thread":             {"auto", "manual", []string{"auto"}},
-		"a flow":                 {"auto", "", []string{"auto", "manual"}},
-		"a report's PR":          {"manual", "", []string{"report"}},
-		"follow":                 {"manual", "", []string{"follow", "auto"}},
-		"a flow of a newer kind": {"auto", "", []string{"later"}},
+		"the project":            {"manual", nil},
+		"a flow":                 {"auto", []string{"auto", "manual"}},
+		"a report's PR":          {"manual", []string{"report"}},
+		"follow":                 {"manual", []string{"follow", "auto"}},
+		"a flow of a newer kind": {"auto", []string{"later"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, lead := newDeliveryCase(t, s.policy, s.choice, s.flows...)
+			c, lead := newDeliveryCase(t, s.policy, s.flows...)
 			c.update(t, map[string]any{"status": "review"})
 			c.unmerged(t, "the merge loop")
 			if err := c.w.e.Delivery.GitHubEvent(c.w.ctx, "check_suite", json.RawMessage(`{}`)); err != nil {
@@ -81,10 +79,8 @@ func TestManualNeverMergedAutomatically(t *testing.T) {
 			var f workflows.Flow
 			c.b.must(201, "POST", "/api/workflows", map[string]any{"name": "快", "delivery": "auto", "steps": []map[string]any{{"id": "a", "name": "做"}}}, &f)
 			steps := []map[string]string{{"title": "做", "status": "done"}}
-			if s.choice == "" || len(s.flows) == 0 {
-				if res := lead.call("update_plan", map[string]any{"steps": steps, "flows": []string{"快"}}); res.Ok {
-					t.Fatal("a looser flow accepted")
-				}
+			if res := lead.call("update_plan", map[string]any{"steps": steps, "flows": []string{"快"}}); res.Ok {
+				t.Fatal("a looser flow accepted")
 			}
 			lead.mustCall("update_plan", map[string]any{"steps": steps})
 			if got := text(lead.mustCall("finish", map[string]string{"summary": "做完了"})); !strings.Contains(got, "waiting for the user's acceptance") {
@@ -104,23 +100,21 @@ func TestManualNeverMergedAutomatically(t *testing.T) {
 	}
 }
 
-// TestThreadDeliveryAhead: auto and pr chosen for a thread or by its flows go ahead of the
+// TestThreadDeliveryAhead: auto and pr chosen by a thread's flows go ahead of the
 // project; the PR of a report thread goes by it.
 func TestThreadDeliveryAhead(t *testing.T) {
 	for name, s := range map[string]struct {
-		policy, choice string
-		flows          []string
-		merges         int
+		policy string
+		flows  []string
+		merges int
 	}{
-		"thread auto":   {"manual", "auto", nil, 1},
-		"flow auto":     {"manual", "", []string{"auto"}, 1},
-		"report's PR":   {"auto", "report", nil, 1},
-		"thread pr":     {"auto", "pr", []string{"manual"}, 0},
-		"flow pr":       {"auto", "", []string{"auto", "pr"}, 0},
-		"report, by pr": {"pr", "", []string{"report"}, 0},
+		"flow auto":     {"manual", []string{"auto"}, 1},
+		"report's PR":   {"auto", []string{"report"}, 1},
+		"flow pr":       {"auto", []string{"auto", "pr"}, 0},
+		"report, by pr": {"pr", []string{"report"}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, _ := newDeliveryCase(t, s.policy, s.choice, s.flows...)
+			c, _ := newDeliveryCase(t, s.policy, s.flows...)
 			c.update(t, map[string]any{"status": "review"})
 			v := c.waitFor(t, "ready", func(v core.ThreadView) bool { return v.FinishReadyAt != nil })
 			if n := c.mergesSent(); n != s.merges || (v.PRState == "merged") != (s.merges == 1) || v.Status != "review" {
@@ -133,7 +127,7 @@ func TestThreadDeliveryAhead(t *testing.T) {
 // TestDeliveryToAuto: an acceptance the user turns into auto is merged at once by the platform;
 // that merge is no acceptance, so the lead still wraps up.
 func TestDeliveryToAuto(t *testing.T) {
-	c, lead := newDeliveryCase(t, "manual", "")
+	c, lead := newDeliveryCase(t, "manual")
 	c.update(t, map[string]any{"status": "review"})
 	c.unmerged(t, "the merge loop")
 	c.deliver(t, "auto")
@@ -145,22 +139,23 @@ func TestDeliveryToAuto(t *testing.T) {
 	}
 }
 
-// TestDeliveryToManualBeforeMerge: turned to manual (the thread, or its project) while the loop is
+// TestDeliveryToManualBeforeMerge: turned to manual (by a flow, or by its project) while the loop is
 // reading the checks for an automatic merge, nothing is merged; the acceptance then merges it.
 func TestDeliveryToManualBeforeMerge(t *testing.T) {
-	for name, change := range map[string]func(t *testing.T, c *acceptCase){
-		"thread": func(t *testing.T, c *acceptCase) { c.deliver(t, "manual") },
-		"project": func(t *testing.T, c *acceptCase) {
-			c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"merge_policy": "manual"}, nil)
+	for name, change := range map[string]func(t *testing.T, c *acceptCase, lead *fakeAgent){
+		"flow": func(t *testing.T, c *acceptCase, lead *fakeAgent) {
+			c.b.must(201, "POST", "/api/workflows", map[string]any{"name": "要验收", "delivery": "manual", "steps": []map[string]any{{"id": "a", "name": "做"}}}, nil)
+			lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}, "flows": []string{"要验收"}})
 		},
+		"project": func(t *testing.T, c *acceptCase, _ *fakeAgent) { c.deliver(t, "manual") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, _ := newDeliveryCase(t, "auto", "")
+			c, lead := newDeliveryCase(t, "auto")
 			c.setLatency(300 * time.Millisecond) // the checks take ≥ 2 requests, then the merge
 			before := c.requests()
 			c.update(t, map[string]any{"status": "review"})
 			eventually(t, "the loop reads the PR", func() bool { return c.requests() > before })
-			change(t, c)
+			change(t, c, lead)
 			time.Sleep(2 * time.Second) // the step in flight gets past its checks
 			c.unmerged(t, "the change")
 			c.setLatency(0)
@@ -176,7 +171,7 @@ func TestDeliveryToManualBeforeMerge(t *testing.T) {
 // TestDeliveryToManualDuringMerge: a merge already sent to GitHub stands and is recorded; it is no
 // acceptance.
 func TestDeliveryToManualDuringMerge(t *testing.T) {
-	c, _ := newDeliveryCase(t, "auto", "")
+	c, _ := newDeliveryCase(t, "auto")
 	c.set(func(gh *fakeGitHub) { gh.mergeDelay = time.Second })
 	c.update(t, map[string]any{"status": "review"})
 	eventually(t, "merge sent", func() bool { return c.mergesSent() == 1 })
@@ -190,7 +185,7 @@ func TestDeliveryToManualDuringMerge(t *testing.T) {
 // TestDeliveryToManualBetweenRepos: turned to manual while the first of two repositories' PRs is
 // being merged, the second stays open for the user; the acceptance merges only that one.
 func TestDeliveryToManualBetweenRepos(t *testing.T) {
-	c, _ := newDeliveryCase(t, "auto", "")
+	c, _ := newDeliveryCase(t, "auto")
 	var project struct {
 		Repos []map[string]any `json:"repos"`
 	}
@@ -235,7 +230,7 @@ func TestDeliveryToManualBetweenRepos(t *testing.T) {
 // TestDeliveryToManualWhenReady: a pr thread whose lead was already told to wrap up, and even
 // called finish in this turn, does not end once the user wants to accept it.
 func TestDeliveryToManualWhenReady(t *testing.T) {
-	c, lead := newDeliveryCase(t, "pr", "")
+	c, lead := newDeliveryCase(t, "pr")
 	c.update(t, map[string]any{"status": "review"})
 	lead.expectSend("（平台）[Thread #1 · 可以收尾]")
 	turnStarted(lead)
@@ -308,10 +303,8 @@ func TestRecordedFlowsStay(t *testing.T) {
 // once its plan is done; the branch outlives the end and the archive, stays on the thread and is
 // named in the final report.
 func TestReportEndsOnItsBranch(t *testing.T) {
-	c := newAbsorbedCase(t)
-	c.changed("src/a.go", "blob-a2", "blob-a1")
+	c := newFlowCase(t, "pr", "report")
 	path := "/api/threads/" + c.thread.ID
-	c.b.must(200, "PATCH", path, map[string]any{"delivery": "report"}, nil)
 	step := func(status string) {
 		c.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "查", "status": status}}})
 	}
@@ -344,13 +337,11 @@ func TestReportEndsOnItsBranch(t *testing.T) {
 // TestReportTakenBackInTurn: no longer a report when the turn that called finish ends, the thread
 // does not end with changes and no PR.
 func TestReportTakenBackInTurn(t *testing.T) {
-	c := newAbsorbedCase(t)
-	c.changed("src/a.go", "blob-a2", "blob-a1")
-	path := "/api/threads/" + c.thread.ID
-	c.b.must(200, "PATCH", path, map[string]any{"delivery": "report"}, nil)
+	c := newFlowCase(t, "pr", "report")
+	c.b.must(201, "POST", "/api/workflows", map[string]any{"name": "写代码", "delivery": "pr", "steps": []map[string]any{{"id": "a", "name": "做"}}}, nil)
 	turnStarted(c.lead)
 	c.lead.mustCall("finish", map[string]string{"summary": "结论"})
-	c.b.must(200, "PATCH", path, map[string]any{"delivery": ""}, nil)
+	c.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}, "flows": []string{"写代码"}})
 	finalReply(c.lead, "好了")
 	time.Sleep(700 * time.Millisecond)
 	if st := c.status(t); st != "running" {
@@ -479,15 +470,14 @@ func TestReportFlowNeverWaits(t *testing.T) {
 }
 
 // TestProjectPolicyChange: a new merge_policy reaches a thread in review that follows the project at
-// once, without the periodic pass; one delivered by its flow or by the user's choice is left alone.
+// once, without the periodic pass; one delivered by its flow is left alone.
 func TestProjectPolicyChange(t *testing.T) {
 	for name, s := range map[string]struct {
-		flow, choice string
-		follows      bool
-	}{"follows": {"", "", true}, "follow flow": {"follow", "", true}, "flow": {"manual", "", false}, "choice": {"", "manual", false}} {
+		flow    string
+		follows bool
+	}{"follows": {"", true}, "follow flow": {"follow", true}, "flow": {"manual", false}} {
 		t.Run(name, func(t *testing.T) {
 			c := newFlowCase(t, "pr", s.flow)
-			c.b.must(200, "PATCH", "/api/threads/"+c.thread.ID, map[string]any{"delivery": s.choice}, nil)
 			c.openPR(t)
 			pid := c.view(t).ProjectID
 			c.waits(t, !s.follows)

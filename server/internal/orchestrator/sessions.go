@@ -72,6 +72,9 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 	if d.Text, err = o.withMilestones(ctx, tx, e, tg.conv, msgID, d.Text); err != nil {
 		return m, err
 	}
+	if d.Text, err = o.withGoal(ctx, tx, e, msgID, d.Text); err != nil {
+		return m, err
+	}
 	o.wake(tx, e.ID)
 	sess, err := core.LiveSession(ctx, tx, e.ID)
 	switch {

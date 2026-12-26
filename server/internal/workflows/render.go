@@ -25,7 +25,7 @@ var deliveryText = map[string]string{
 }
 
 // recordGuide is how the lead tells the platform which flows, and so which delivery, apply.
-const recordGuide = ` When you start, record the flow you work by with update_plan (flows: its name; several when you combine them): the last step of the recorded flows, Delivery, decides how the thread ends (the strictest of several: manual, then pr, then auto; report only when all say so). Record none when you work by none: the thread is then delivered as the project is set up. Once recorded, other flows cannot make the delivery looser; only the user can, on the thread's page, and the user's choice for the thread goes ahead of the flows.`
+const recordGuide = ` When you start, record the flow you work by with update_plan (flows: its name; several when you combine them): the last step of the recorded flows, Delivery, decides how the thread ends (the strictest of several: manual, then pr, then auto; report only when all say so). Record none when you work by none: the thread is then delivered as the project is set up. Once recorded, other flows cannot make the delivery looser.`
 
 const multiGuide = `This project has %d workflows, each for a different kind of work. Before starting each piece of work, pick the flow that best fits it (combine several if needed), say in your reply which flow you are following, then run the work by it. Rules inside every flow:`
 
