@@ -37,8 +37,8 @@ describe("who asks, in each language", () => {
   afterEach(() => setLocale("zh-CN"));
   it.each<[Locale, string[]]>([
     ["zh-CN", ["统筹提问", "统筹请你回复", "组长请求权限", "a2 请求权限", "小统提问"]],
-    ["en", ["Question from Coordinator", "Coordinator asks for your reply", "Permission request from Lead", "Permission request from a2", "Question from 小统"]],
-    ["ja", ["コーディネーターからの質問", "コーディネーターから返信の依頼", "リーダーからの権限リクエスト", "a2からの権限リクエスト", "小统からの質問"]],
+    ["en", ["Coordinator asks", "Coordinator awaits your reply", "Lead asks permission", "a2 asks permission", "小统 asks"]],
+    ["ja", ["コーディネーターの質問", "コーディネーターの返信依頼", "リーダーの権限申請", "a2の権限申請", "小统の質問"]],
     ["ko", ["코디네이터의 질문", "코디네이터의 답변 요청", "리더의 권한 요청", "a2의 권한 요청", "小统의 질문"]],
   ])("%s", async (locale, want) => {
     await setLocale(locale);
