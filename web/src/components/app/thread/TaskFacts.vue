@@ -36,14 +36,15 @@ const ACT: Record<TaskAction["id"], () => void> = {
   chat: () => emit("chat"),
   nodes: () => void router.push("/settings/nodes"),
 };
-const ROW = "grid grid-cols-[52px_minmax(0,1fr)] gap-x-3 text-sm leading-6";
+/** Every row in the list's one grid, so the label column is as wide as the widest label (52px at least: Chinese labels are shorter). */
+const ROW = "contents";
 </script>
 
 <template>
-  <dl :id="anchorId ? questionAnchor(anchorId) : undefined" class="flex flex-col gap-2" data-task-facts :data-phase="state.phase">
-    <div :class="[ROW, 'items-center']">
-      <dt class="text-muted-foreground">{{ $t("状态") }}</dt>
-      <dd class="flex flex-wrap items-center gap-x-2 gap-y-1">
+  <dl :id="anchorId ? questionAnchor(anchorId) : undefined" class="grid grid-cols-[minmax(52px,max-content)_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm leading-6" data-task-facts :data-phase="state.phase">
+    <div :class="ROW">
+      <dt class="self-center text-muted-foreground">{{ $t("状态") }}</dt>
+      <dd class="flex flex-wrap items-center gap-x-2 gap-y-1 self-center">
         <TaskPill :state="state" />
         <span class="text-xs text-muted-foreground">{{ $t("{t}更新", { t: timeAgo(thread.status_since ?? thread.last_activity_at ?? thread.updated_at) }) }}</span>
         <el-button v-if="state.action" size="small" class="!-my-1 !ml-0 !h-7" :loading="resume.isPending.value" :disabled="life.pending.value" data-task-action @click="ACT[state.action.id]()">

@@ -91,6 +91,19 @@ describe("switchableProjects", () => {
   });
 });
 
+describe("SegmentedTabs fit", () => {
+  it("draws the active tab itself instead of the thumb, whose place assumes equal shares", () => {
+    for (const p of ["ios", "android"] as const) {
+      asPlatform(p);
+      const at = (fit: boolean) => mount(defineComponent(() => () => h(SegmentedTabs, { items: ITEMS, ariaLabel: "x", modelValue: "threads", fit })));
+      expect(at(false).find("[aria-hidden=true]").exists()).toBe(true);
+      expect(at(true).find("[aria-hidden=true]").exists()).toBe(false);
+      expect(at(true).get("[role=tablist]").classes()).toContain("flex");
+      expect(at(true).get("[role=tablist]").classes()).not.toContain("grid");
+    }
+  });
+});
+
 describe("ProjectSwitcher on a phone", () => {
   it("shows a project's goal under its name, the old one-line description only without one", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation((q) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);

@@ -48,7 +48,7 @@ const COMMANDS: Record<string, () => void> = {
 <template>
   <NavBar v-if="phone">
     <!-- One row on phones: the project shrinks to its icon (still opens 切换项目) beside 首页 / 统筹. -->
-    <div class="flex min-w-0 items-center gap-2 [&_[data-project-capsule]>.truncate]:hidden [&_[data-project-capsule]]:pr-2">
+    <div class="flex min-w-0 items-center gap-2 [&_[data-project-capsule]>.truncate]:hidden [&_[data-project-capsule]]:shrink-0 [&_[data-project-capsule]]:pr-2 max-[374px]:[&_[data-project-capsule]>svg]:hidden">
       <ProjectSwitcher :project="project" />
       <ProjectTabs :pid="project.id" current="chat" />
     </div>
