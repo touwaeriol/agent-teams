@@ -6,7 +6,7 @@
 
 ## 1. 表（迁移 01010）
 
-只加列、加表，放宽了一个 NOT NULL（`at_agent_runs.thread_id`），旧镜像在新库上照常运行。Down 可逆，但会删掉新数据和观察员的 run。唯一的数据迁移：`at_projects.description` 有内容的抄进 `goal`。
+只加列、加表，放宽了一个 NOT NULL（`at_agent_runs.thread_id`），旧镜像能在新库上运行，但换回去之前要先做 §5「回滚到旧镜像」的步骤。Down 可逆，但会删掉新数据和观察员的 run。唯一的数据迁移：`at_projects.description` 有内容的抄进 `goal`。
 
 | 表 / 列 | 含义 | 保留多久、谁清理 |
 |---|---|---|
@@ -175,10 +175,14 @@
 
 ### 回滚到旧镜像
 
-旧代码不认识没有任务的 run，回滚前要让观察员停干净。规则检查没有会话，不用管。
+库留在 01010，**不做 goose down**（Down 会删掉新数据），只换镜像：旧镜像的 `migrate up` 遇到更高的版本会正常退出，`serve` 和 `/readyz` 也不拒绝。但换镜像之前必须做完第 1、2 步，漏掉的后果是：
 
-1. 在 设置 → 管理 → 后台任务 暂停 `observer-goals`，不再起新的检查。
-2. 等正在跑的检查结束，最多 15 分钟。确认下面的查询结果是 0：
+- **漏第 1 步**：旧代码不认识没有任务的 run。观察员的回合一结束，旧服务就处理不了这条消息，断开连接等守护进程重发，如此反复。这个节点上的**所有**会话都会卡住，而且不会自己恢复（15 分钟超时也取消不掉这个 run）。
+- **漏第 2 步**：旧代码只看项目的 `merge_policy`。自动合并的项目里，单独设成（或流程要求）手动验收的任务，PR 会在旧服务启动后几秒内被**直接合并**，撤不回来。
+
+规则检查没有会话，不用管。步骤：
+
+1. **停掉观察员。** 新版还能用时，在 设置 → 管理 → 后台任务 暂停 `observer-goals`，等正在跑的检查结束（最多 15 分钟），直到下面的查询结果是 0：
 
    ```sql
    SELECT count(*) FROM at_agent_runs r
@@ -187,8 +191,54 @@
      AND (r.status IN ('queued', 'starting', 'running', 'interrupted') OR s.id IS NOT NULL);
    ```
 
-3. 换旧镜像，不用退迁移。已提的问题和检查记录留在表里，旧页面不显示。停用岗位的设置旧代码不读，等于都启用。
-4. 再升级回来后，在同一页恢复 `observer-goals`。
+   新版已经打不开、或者等不及，就先停掉新版服务，再执行下面这段。已经换了旧镜像、节点反复断线时，执行它也能恢复：
+
+   ```sql
+   BEGIN;
+   UPDATE at_jobs SET paused = true, updated_at = now() WHERE name = 'observer-goals';
+   UPDATE at_agent_sessions s SET state = 'closed', close_reason = 'rollback', closed_at = now()
+     FROM at_agent_runs r WHERE r.id = s.run_id AND r.parent_kind = 'observer' AND s.state <> 'closed';
+   UPDATE at_agent_runs SET status = 'cancelled', finished_at = now()
+     WHERE parent_kind = 'observer' AND status IN ('queued', 'starting', 'running', 'interrupted');
+   UPDATE at_observer_checks SET status = 'failed', error = '回滚时停止', finished_at = now() WHERE status = 'running';
+   COMMIT;
+   ```
+
+2. **把会被旧版误合并的项目改成手动验收。** 先列出来，保存结果，升级回来时要照着改回去：
+
+   ```sql
+   WITH strict AS (
+     SELECT t.project_id, '任务 #' || t.no || ' ' || t.title AS why, d.v AS delivery FROM at_threads t
+     CROSS JOIN LATERAL (SELECT t.delivery AS v WHERE t.delivery <> ''
+       UNION SELECT f->>'delivery' FROM jsonb_array_elements(t.flows) f WHERE t.delivery = '') d
+     WHERE t.status NOT IN ('done', 'archived')
+     UNION ALL
+     SELECT p.id, '流程 ' || w.name, w.delivery FROM at_workflows w JOIN at_projects p ON p.user_id = w.user_id
+     WHERE NOT p.archived AND NOT w.id = ANY(p.workflows_disabled) AND (w.enabled_by_default OR w.id = ANY(p.workflows_enabled))
+   )
+   SELECT p.id, p.name, string_agg(DISTINCT s.why, '；') AS why
+   FROM strict s JOIN at_projects p ON p.id = s.project_id
+   WHERE p.merge_policy = 'auto' AND s.delivery IN ('pr', 'manual', 'report')
+   GROUP BY p.id ORDER BY p.name;
+   ```
+
+   再改（`<id>` 换成上面的结果；没有结果就跳过）：
+
+   ```sql
+   UPDATE at_projects SET merge_policy = 'manual', updated_at = now() WHERE id IN ('<id>', …);
+   ```
+
+   项目是「只开 PR」（`pr`）、任务要求手动验收的不会被合并，但组长可以不等验收就结束任务。介意的话一起改成 `manual`。
+3. **换旧镜像**，不用退迁移。看 `/readyz` 是否正常、节点是否在线，日志里不应该有 `node message not processed; closing link for replay`。
+4. **再升级回来后**，在后台任务页恢复 `observer-goals`，把第 2 步的项目改回 `auto`。
+
+在旧版上运行期间：
+
+- 里程碑、动态、观察员的记录、任务和流程的交付方式、每日摘要、设备的 `bundle_id` 都留在库里，旧版保存流程、项目、岗位、设备时不会抹掉。
+- 旧版不读这些设置：停用的岗位等于启用；「只出报告」的任务有改动时，会被要求开 PR。
+- 用户在旧版保存过通知设置的，「里程碑完成」「观察员提醒」两个开关会丢，升级回来后变回默认的开。
+- 观察员的旧 run 会出现在子代理列表和办公室里，显示为没有任务名的 `observer`（任务编号 0），无害。
+- 升级回来后：旧版期间改过状态的任务，「进入当前状态的时间」还是旧的；仍在等的里程碑确认会重新通知一次；免打扰压下的推送会补发；旧版期间新建的项目没有目标，观察员是关的；旧版里改过标识的岗位，原来的停用设置不跟着走。
 
 ## 6. 给后续各块的函数
 
@@ -237,5 +287,5 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 - 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
 - 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
 - `rev` 由条数和最近修改时间算出，任务归属的变化、内容没变的保存不改变它。`PATCH` 不带 `rev`：只写给出的字段，后写的为准。
-- 回滚到旧镜像前要先停掉观察员，步骤见 §5。
+- 回滚到旧镜像前要先停掉观察员，并把会被误合并的项目改成手动验收，步骤见 §5。
 - iOS 国际版（`ai.prophey.agentteams`）与中国版（`ai.prophey.agentteams.cn`）要发布新版 App 后才在设备登记时带上 `bundle_id`；旧版 App 未带 `bundle_id` 时回退到后台配置的默认 Bundle ID，遇 `DeviceTokenNotForTopic` 不再停用设备，升级 App 启动刷新令牌或切换后台默认配置后即可直接恢复推送。
