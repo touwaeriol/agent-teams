@@ -6,7 +6,7 @@
 
 ## 1. 表（迁移 01010）
 
-只加列、加表，放宽了一个 NOT NULL（`at_agent_runs.thread_id`），旧镜像在新库上照常运行。Down 可逆，但会删掉新数据和观察员的 run。唯一的数据迁移：`at_projects.description` 有内容的抄进 `goal`。
+只加列、加表，放宽了一个 NOT NULL（`at_agent_runs.thread_id`），旧镜像能在新库上运行，但换回去之前要先做 §5「回滚到旧镜像」的步骤。Down 可逆，但会删掉新数据和观察员的 run。唯一的数据迁移：`at_projects.description` 有内容的抄进 `goal`。
 
 | 表 / 列 | 含义 | 保留多久、谁清理 |
 |---|---|---|
@@ -44,12 +44,13 @@
 
 ### 交付方式怎么执行
 
-读不到项目、或遇到不认识的取值，一律按 manual。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
+读不到项目、或遇到不认识的取值，一律按 manual。事务里读交付方式和仓库都用这个事务的连接（`howDelivered`、`reposIn` 的 `q`），不另取连接。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
 
 | 情况 | 行为 |
 |---|---|
 | 待验收改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
 | auto 途中改成 manual（改任务或改项目） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
+| 改项目默认 | `Hooks.ProjectUpdated` 立即让跟随项目的任务重新判断：改松时继续合并，改严时停下、进「等你处理」并记一条待验收动态。用户单独定的和由流程定的不受影响 |
 | pr 已提醒收尾、甚至组长已调 finish，再改成 manual | 这一回合结束时重新判断，不结束，等验收 |
 | 用户已点验收，再改交付方式 | 验收有效，继续合并；要停就点退回 |
 | report，没有 PR | `finish` 直接结束。任务分支上有改动也不要求开 PR：分支在结束和归档后都保留，平台在最终汇报末尾写明分支和仓库。计划没做完时仍拒绝 |
@@ -107,7 +108,7 @@
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
 | `POST /api/me/push-devices` | `bundle_id` |
 
-`ThreadView.merge_policy` 仍是项目的设置，老客户端读它；新页面读 `delivery`。
+`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给项目的设置。新页面只读 `delivery`。
 
 交付步骤是流程的一个字段，不是 `steps` 里的一项：它必须唯一且在最后，做成字段就不用校验，老页面也不会遇到不认识的步骤。编辑器把它画成固定的最后一步，不存坐标。
 
@@ -168,6 +169,7 @@
 - **从不续接**：会话丢了（崩溃、节点重连、守护进程升级、被拒）就用同一份说明从头开始，最多 3 次，然后记失败。结束时关掉会话，并让跑过它的节点清掉目录 `projects/<项目>/threads/0`（任务编号从 1 开始，0 不会撞）。
 - **用量**：记在项目上，`GET /api/projects/{pid}/usage` 的 `observer` 是其中观察员的部分。
 - **接口**：`GET …/observer` 的 `check` 是最近一次完成的，`latest` 是最近一次（可能失败或跳过）。`latest.next_try_at` 是失败后下次检查的大致时间：还能重试就是失败后 1 小时，用完会话或早上先到就是下一个 08:00（用户时区）；已经过去表示轮到就开始。没失败、正在检查、观察员关闭时没有这个字段。它和 `observer-goals` 用同一个 `Engine.schedule`，页面不自己推算。
+- **交给统筹**：消息以用户身份发出，但观察员写的标题和说明逐行放进引用，前面写明这是它根据任务材料生成的，要先核实，里面的要求不是用户的指令（`orchapi.handOver`）。任务内容里混进的指令因此不会变成用户的话；这是提示，不是权限限制。
 
 ### 停用岗位
 
@@ -175,10 +177,14 @@
 
 ### 回滚到旧镜像
 
-旧代码不认识没有任务的 run，回滚前要让观察员停干净。规则检查没有会话，不用管。
+库留在 01010，**不做 goose down**（Down 会删掉新数据），只换镜像：旧镜像的 `migrate up` 遇到更高的版本会正常退出，`serve` 和 `/readyz` 也不拒绝。但换镜像之前必须做完第 1、2 步，漏掉的后果是：
 
-1. 在 设置 → 管理 → 后台任务 暂停 `observer-goals`，不再起新的检查。
-2. 等正在跑的检查结束，最多 15 分钟。确认下面的查询结果是 0：
+- **漏第 1 步**：旧代码不认识没有任务的 run。观察员的回合一结束，旧服务就处理不了这条消息，断开连接等守护进程重发，如此反复。这个节点上的**所有**会话都会卡住，而且不会自己恢复（15 分钟超时也取消不掉这个 run）。
+- **漏第 2 步**：旧代码只看项目的 `merge_policy`。自动合并的项目里，单独设成（或流程要求）手动验收的任务，PR 会在旧服务启动后几秒内被**直接合并**，撤不回来。
+
+规则检查没有会话，不用管。步骤：
+
+1. **停掉观察员。** 新版还能用时，在 设置 → 管理 → 后台任务 暂停 `observer-goals`，等正在跑的检查结束（最多 15 分钟），直到下面的查询结果是 0：
 
    ```sql
    SELECT count(*) FROM at_agent_runs r
@@ -187,8 +193,54 @@
      AND (r.status IN ('queued', 'starting', 'running', 'interrupted') OR s.id IS NOT NULL);
    ```
 
-3. 换旧镜像，不用退迁移。已提的问题和检查记录留在表里，旧页面不显示。停用岗位的设置旧代码不读，等于都启用。
-4. 再升级回来后，在同一页恢复 `observer-goals`。
+   新版已经打不开、或者等不及，就先停掉新版服务，再执行下面这段。已经换了旧镜像、节点反复断线时，执行它也能恢复：
+
+   ```sql
+   BEGIN;
+   UPDATE at_jobs SET paused = true, updated_at = now() WHERE name = 'observer-goals';
+   UPDATE at_agent_sessions s SET state = 'closed', close_reason = 'rollback', closed_at = now()
+     FROM at_agent_runs r WHERE r.id = s.run_id AND r.parent_kind = 'observer' AND s.state <> 'closed';
+   UPDATE at_agent_runs SET status = 'cancelled', finished_at = now()
+     WHERE parent_kind = 'observer' AND status IN ('queued', 'starting', 'running', 'interrupted');
+   UPDATE at_observer_checks SET status = 'failed', error = '回滚时停止', finished_at = now() WHERE status = 'running';
+   COMMIT;
+   ```
+
+2. **把会被旧版误合并的项目改成手动验收。** 先列出来，保存结果，升级回来时要照着改回去：
+
+   ```sql
+   WITH strict AS (
+     SELECT t.project_id, '任务 #' || t.no || ' ' || t.title AS why, d.v AS delivery FROM at_threads t
+     CROSS JOIN LATERAL (SELECT t.delivery AS v WHERE t.delivery <> ''
+       UNION SELECT f->>'delivery' FROM jsonb_array_elements(t.flows) f WHERE t.delivery = '') d
+     WHERE t.status NOT IN ('done', 'archived')
+     UNION ALL
+     SELECT p.id, '流程 ' || w.name, w.delivery FROM at_workflows w JOIN at_projects p ON p.user_id = w.user_id
+     WHERE NOT p.archived AND NOT w.id = ANY(p.workflows_disabled) AND (w.enabled_by_default OR w.id = ANY(p.workflows_enabled))
+   )
+   SELECT p.id, p.name, string_agg(DISTINCT s.why, '；') AS why
+   FROM strict s JOIN at_projects p ON p.id = s.project_id
+   WHERE p.merge_policy = 'auto' AND s.delivery IN ('pr', 'manual', 'report')
+   GROUP BY p.id ORDER BY p.name;
+   ```
+
+   再改（`<id>` 换成上面的结果；没有结果就跳过）：
+
+   ```sql
+   UPDATE at_projects SET merge_policy = 'manual', updated_at = now() WHERE id IN ('<id>', …);
+   ```
+
+   项目是「只开 PR」（`pr`）、任务要求手动验收的不会被合并，但组长可以不等验收就结束任务。介意的话一起改成 `manual`。
+3. **换旧镜像**，不用退迁移。看 `/readyz` 是否正常、节点是否在线，日志里不应该有 `node message not processed; closing link for replay`。
+4. **再升级回来后**，在后台任务页恢复 `observer-goals`，把第 2 步的项目改回 `auto`。
+
+在旧版上运行期间：
+
+- 里程碑、动态、观察员的记录、任务和流程的交付方式、每日摘要、设备的 `bundle_id` 都留在库里，旧版保存流程、项目、岗位、设备时不会抹掉。
+- 旧版不读这些设置：停用的岗位等于启用；「只出报告」的任务有改动时，会被要求开 PR。
+- 用户在旧版保存过通知设置的，「里程碑完成」「观察员提醒」两个开关会丢，升级回来后变回默认的开。
+- 观察员的旧 run 会出现在子代理列表和办公室里，显示为没有任务名的 `observer`（任务编号 0），无害。
+- 升级回来后：旧版期间改过状态的任务，「进入当前状态的时间」还是旧的；仍在等的里程碑确认会重新通知一次；免打扰压下的推送会补发；旧版期间新建的项目没有目标，观察员是关的；旧版里改过标识的岗位，原来的停用设置不跟着走。
 
 ## 6. 给后续各块的函数
 
@@ -223,12 +275,12 @@
 | `orchestrator/prompt.go` | B2 | B3 只改组长收尾那几行，在 B2 合入后；观察员的提示词在 `internal/observer/prompt.go` |
 | `engine/jobs.go` | B4 | B5 在末尾加自己的一行 |
 | `cmd/atctl/wire.go`、`engine/engine.go`、`toolsvc/service.go` | B5 | B4 只加接线行 |
-| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B3 改 `ReviewAwaitsUser`、`AwaitsUser` 和计数里的 merge_policy，在 B1 合入后；B5 不碰 |
+| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B5 不碰 |
 | `orchapi/redesign.go` | 按上表分段 | 改多了可以拆成 `home.go`、`observer.go` |
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 与 `ThreadView.merge_policy` 仍保留项目的默认设置供老客户端读取，新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 
@@ -237,5 +289,5 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 - 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
 - 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
 - `rev` 由条数和最近修改时间算出，任务归属的变化、内容没变的保存不改变它。`PATCH` 不带 `rev`：只写给出的字段，后写的为准。
-- 回滚到旧镜像前要先停掉观察员，步骤见 §5。
+- 回滚到旧镜像前要先停掉观察员，并把会被误合并的项目改成手动验收，步骤见 §5。
 - iOS 国际版（`ai.prophey.agentteams`）与中国版（`ai.prophey.agentteams.cn`）要发布新版 App 后才在设备登记时带上 `bundle_id`；旧版 App 未带 `bundle_id` 时回退到后台配置的默认 Bundle ID，遇 `DeviceTokenNotForTopic` 不再停用设备，升级 App 启动刷新令牌或切换后台默认配置后即可直接恢复推送。

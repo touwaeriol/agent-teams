@@ -63,10 +63,10 @@ func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	}
 	switch {
 	case open:
-		return e.openPRBlocker(ctx, t, ciPassed), nil
+		return e.openPRBlocker(ctx, tx, t, ciPassed), nil
 	case hasPR && t.PRState != "merged":
 		return "the PR is " + orDefault(t.PRState, "not merged"), nil
-	case branched && !hasPR && !e.ReportOnly(ctx, t):
+	case branched && !hasPR && !e.ReportOnly(ctx, tx, t):
 		return "the thread branch has changes without a PR: call open_pr first", nil
 	}
 	return "", nil
@@ -94,8 +94,8 @@ func WaitsForUser(blocker string) bool {
 
 // openPRBlocker says why a thread with open pull requests cannot end ("" delivered as pr in
 // review once the checks passed: the PRs are left for a person to merge).
-func (e *Engine) openPRBlocker(ctx context.Context, t core.Thread, ciPassed bool) string {
-	how := e.howDelivered(ctx, t)
+func (e *Engine) openPRBlocker(ctx context.Context, q core.DB, t core.Thread, ciPassed bool) string {
+	how := e.howDelivered(ctx, q, t)
 	switch {
 	case t.Status != "review":
 		return "the PR is open but the thread is not in review (failed checks or a rejection): fix it, then call finish to resubmit"
@@ -260,7 +260,7 @@ func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, err
 // checks; read is false when it is not such a thread or they cannot be read.
 func (e *Engine) checksNow(ctx context.Context, threadID string) (passed, read bool) {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil || t.Status != "review" || t.PRState != "open" || e.howDelivered(ctx, t) != core.DeliverPR {
+	if err != nil || t.Status != "review" || t.PRState != "open" || e.howDelivered(ctx, e.core.Pool, t) != core.DeliverPR {
 		return false, false
 	}
 	v, _, err := e.prCheck(ctx, t)

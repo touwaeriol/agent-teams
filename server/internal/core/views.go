@@ -104,7 +104,7 @@ type ThreadView struct {
 	PRURL         *string          `json:"pr_url"`
 	PRState       string           `json:"pr_state"`
 	MergeError    *string          `json:"merge_error" doc:"Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge"`
-	MergePolicy   string           `json:"merge_policy" enum:"pr,auto,manual" doc:"The project's: how the thread ends once its PRs are open (architecture.md §8.4)"`
+	MergePolicy   string           `json:"merge_policy" enum:"pr,auto,manual" doc:"Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report"`
 	Summary       string           `json:"summary"`
 	AutoApprove   bool             `json:"auto_approve"`
 	OpenedBy      string           `json:"opened_by" doc:"coordinator | user | lead (a subthread opened with open_subthread)"`

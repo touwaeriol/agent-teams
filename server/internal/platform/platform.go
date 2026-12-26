@@ -163,8 +163,8 @@ type Hooks interface {
 	NodeUpdated(ctx context.Context, userID, nodeID string)
 	// RolesSaved runs after the user's role templates were saved (sync the coordinator and lead models).
 	RolesSaved(ctx context.Context, userID string) error
-	// ProjectUpdated runs after PATCH /api/projects/{pid} (its limits may have changed).
-	ProjectUpdated(ctx context.Context, userID, projectID string)
+	// ProjectUpdated runs after PATCH /api/projects/{pid} (its limits or merge_policy may have changed).
+	ProjectUpdated(ctx context.Context, was, now store.Project)
 	// GitHubEvent receives verified webhook deliveries (check_run, pull_request, …).
 	GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error
 	// SessionCreated runs after POST /api/sessions stored the session (a project of kind
@@ -307,7 +307,7 @@ func (NoHooks) NodeUpdated(context.Context, string, string) {}
 func (NoHooks) RolesSaved(context.Context, string) error { return nil }
 
 // ProjectUpdated implements Hooks.
-func (NoHooks) ProjectUpdated(context.Context, string, string) {}
+func (NoHooks) ProjectUpdated(context.Context, store.Project, store.Project) {}
 
 // GitHubEvent implements Hooks.
 func (NoHooks) GitHubEvent(context.Context, string, json.RawMessage) error { return nil }

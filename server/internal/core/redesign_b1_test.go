@@ -512,7 +512,7 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 
 // TestPerThreadDeliveryReviewAndFeed checks that core.AwaitsUser, ReviewsAwaitingUser,
 // SetThreadStatus and UpdateThread all follow DeliveryOfThread rather than the project's
-// merge_policy alone, while ThreadView.MergePolicy keeps the project's policy for older clients.
+// merge_policy alone, and that ThreadView.MergePolicy says the same to older clients.
 func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 	w := newStaffWorld(t)
 
@@ -531,7 +531,7 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 		t.Fatalf("manual flow thread should await user: %+v %v", curFlow, err)
 	}
 	vFlow, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curFlow)
-	if err != nil || vFlow.MergePolicy != "pr" || vFlow.Delivery != (ThreadDelivery{Value: "manual", Source: "flow"}) ||
+	if err != nil || vFlow.MergePolicy != "manual" || vFlow.Delivery != (ThreadDelivery{Value: "manual", Source: "flow"}) ||
 		vFlow.Phase.ID != "acceptance" || vFlow.Phase.Group != "waiting" || vFlow.Counts.Waiting != 1 {
 		t.Fatalf("vFlow = %+v (err=%v)", vFlow, err)
 	}
@@ -565,7 +565,7 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 		t.Fatalf("auto thread in manual project must not await user: %+v %v", curAuto, err)
 	}
 	vAuto, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curAuto)
-	if err != nil || vAuto.MergePolicy != "manual" || vAuto.Delivery != (ThreadDelivery{Value: "auto", Source: "thread"}) ||
+	if err != nil || vAuto.MergePolicy != "auto" || vAuto.Delivery != (ThreadDelivery{Value: "auto", Source: "thread"}) ||
 		vAuto.Phase.ID != "checks" || vAuto.Phase.Group != "active" || vAuto.Counts.Waiting != 0 ||
 		!strings.Contains(vAuto.Phase.Note, "平台自动合并") {
 		t.Fatalf("vAuto = %+v (err=%v)", vAuto, err)

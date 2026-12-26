@@ -75,7 +75,8 @@ func (s *Store) legacyThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadV
 	if v.Counts, err = legacyThreadCountsOf(ctx, q, t); err != nil {
 		return v, err
 	}
-	v.MergePolicy = v.Counts.MergePolicy
+	v.Delivery = DeliveryOfThread(t, v.Counts.MergePolicy)
+	v.MergePolicy = legacyPolicy(v.Delivery, v.Counts.MergePolicy)
 	if v.Repos, err = ThreadRepoViews(ctx, q, t.ID); err != nil {
 		return v, err
 	}
@@ -102,7 +103,7 @@ func (s *Store) legacyThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadV
 	// The redesign's fields (#175) come from the row and from the view above.
 	base := baseView(t)
 	v.Goal, v.StatusSince, v.MilestoneID, v.Flows = base.Goal, base.StatusSince, base.MilestoneID, base.Flows
-	v.Delivery, v.Phase = DeliveryOfThread(t, v.MergePolicy), PhaseOf(v)
+	v.Phase = PhaseOf(v)
 	return v, nil
 }
 
