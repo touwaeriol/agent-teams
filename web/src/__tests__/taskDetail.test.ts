@@ -5,8 +5,9 @@ import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { CHAT_OPEN_KEY } from "@/components/app/thread/chatOpen";
-import { deliveryOf, goalOf, milestoneOf, taskState } from "@/components/app/thread/task";
+import { deliveryOf, goalOf, milestoneOf, taskBranchesWithoutPr, taskState } from "@/components/app/thread/task";
 import ThreadDetail from "@/components/app/thread/ThreadDetail.vue";
+import { prLines } from "@/components/app/threadviews/delivery";
 import { question, thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -96,6 +97,51 @@ describe("task.ts pure helpers", () => {
     };
     expect(milestoneOf(thread(12, { milestone_id: "ms1" }), list)?.title).toBe("第一阶段");
     expect(milestoneOf(thread(12, { milestone_id: null }), list)).toBeUndefined();
+  });
+
+  it("lists repositories that created a task branch without opening a PR", () => {
+    // Untouched repo (branch_created: false) -> not listed even though thread.branch is pre-filled
+    expect(
+      taskBranchesWithoutPr(
+        thread(16, {
+          branch: "thread/16",
+          repos: [{ repo: "acme/console", base_branch: "main", branch_created: false, pr_number: null, pr_url: null, pr_state: "" }],
+        }),
+      ),
+    ).toEqual([]);
+
+    // Report task with branch changes and no PR -> listed in both TaskResults and finished prLines
+    const reportWithBranch = thread(16, {
+      status: "done",
+      branch: "thread/16-audit",
+      delivery: { value: "report", source: "thread" },
+      repos: [
+        { repo: "acme/console", base_branch: "main", branch_created: true, pr_number: null, pr_url: null, pr_state: "" },
+        { repo: "acme/docs", base_branch: "main", branch_created: false, pr_number: null, pr_url: null, pr_state: "" },
+      ],
+    });
+    expect(taskBranchesWithoutPr(reportWithBranch)).toEqual([
+      { key: "branch:acme/console", repo: "acme/console", branch: "thread/16-audit", base: "main" },
+    ]);
+    expect(prLines(reportWithBranch)).toEqual([
+      expect.objectContaining({
+        key: "branch:acme/console",
+        branch: "acme/console · thread/16-audit → main",
+        what: "任务分支",
+        look: expect.objectContaining({ label: "有改动，没开 PR" }),
+      }),
+    ]);
+
+    // Repo that already opened a PR -> excluded from unmerged branches
+    expect(
+      taskBranchesWithoutPr(
+        thread(11, {
+          branch: "thread/11",
+          pr_number: 41,
+          repos: [{ repo: "acme/console", base_branch: "main", branch_created: true, pr_number: 41, pr_url: "https://github.com/acme/console/pull/41", pr_state: "open" }],
+        }),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -192,5 +238,29 @@ describe("ThreadDetail progress-first & chat interactions", () => {
     expect(wMsg.find("[data-task-brief]").exists()).toBe(true);
     expect(window.localStorage.getItem(CHAT_OPEN_KEY)).toBeNull();
     wMsg.unmount();
+  });
+
+  it("shows task branch and repository with 有改动，没开 PR and copies branch name when no PR was opened", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    const reportTask = thread(16, {
+      id: "t16",
+      status: "done",
+      title: "安全审计报告",
+      branch: "thread/16-audit",
+      repos: [{ repo: "acme/crew-console", base_branch: "develop", branch_created: true, pr_number: null, pr_url: null, pr_state: "" }],
+    });
+    const { w } = await mountTask("/projects/p1/threads/16", reportTask);
+    const row = w.get("[data-task-branch]");
+    expect(row.get("[data-branch-name]").text()).toBe("thread/16-audit");
+    expect(row.get("[data-branch-repo]").text()).toBe("acme/crew-console");
+    expect(row.text()).toContain("有改动，没开 PR");
+    expect(w.find("[data-task-results]").text()).not.toContain("没有留下文件或 PR");
+
+    await row.get("[data-copy-branch]").trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("thread/16-audit");
+    w.unmount();
   });
 });

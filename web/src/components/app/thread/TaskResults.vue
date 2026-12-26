@@ -1,21 +1,29 @@
 <script setup lang="ts">
-/** Deliverables and PRs summary: one row per PR, one CI checks summary row, latest 3 deliverables, and a button to open the full deliverables dialog. */
-import { ChevronRight, CircleAlert, CircleCheck, GitPullRequest, LoaderCircle } from "lucide-vue-next";
-import { computed } from "vue";
+/** Deliverables and PRs summary: one row per PR (or branch with changes when no PR exists), one CI checks summary row, latest 3 deliverables, and a button to open the full deliverables dialog. */
+import { Check, ChevronRight, CircleAlert, CircleCheck, Copy, GitBranch, GitPullRequest, LoaderCircle } from "lucide-vue-next";
+import { computed, ref } from "vue";
 import { useChecks, useThreadDeliverables } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import DeliverableChip from "@/components/app/DeliverableChip.vue";
 import { prLines } from "@/components/app/threadviews/delivery";
 import { $t } from "@/i18n";
+import { useCopy } from "@/lib/copy";
 import { isLibraryDeliverable } from "@/lib/library";
-import { deliveryOf, needsAcceptance } from "./task";
+import { deliveryOf, needsAcceptance, taskBranchesWithoutPr } from "./task";
 
 const props = defineProps<{ pid: string; thread: ThreadView }>();
 const emit = defineEmits<{ all: [] }>();
 const SHOWN = 3;
+const { copied, copy } = useCopy();
+const copiedKey = ref("");
+function copyBranch(key: string, branch: string) {
+  copiedKey.value = key;
+  void copy(branch);
+}
 const list = useThreadDeliverables(() => props.pid, () => props.thread.no);
 const items = computed(() => (list.data.value?.items ?? []).filter((d) => d.kind !== "pr" && isLibraryDeliverable(d)));
 const prs = computed(() => (props.thread.pr_number || props.thread.repos?.length ? prLines(props.thread).filter((l) => l.what.startsWith("PR")) : []));
+const branches = computed(() => taskBranchesWithoutPr(props.thread));
 const checks = useChecks(() => props.thread.id);
 const settled = computed(() => ["done", "failed", "archived"].includes(props.thread.status) || needsAcceptance(props.thread));
 const check = computed(() => {
@@ -62,12 +70,31 @@ const ROW = "flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left text-
         <span class="min-w-0 flex-1 truncate">{{ l.what }} <span class="font-mono text-xs text-muted-foreground">{{ l.branch }}</span></span>
         <span :class="['shrink-0 text-xs', prTone(l.look.label)]">{{ l.look.label.replace(/^PR #\d+\s*/, "") }}</span>
       </component>
+      <div v-for="b in branches" :key="b.key" :class="ROW" data-task-branch>
+        <GitBranch class="size-[18px] shrink-0 text-muted-foreground" :stroke-width="1.8" aria-hidden="true" />
+        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span class="break-all font-mono text-xs text-foreground" data-branch-name>{{ b.branch }}</span>
+          <span v-if="b.repo" class="truncate font-mono text-xs text-muted-foreground" data-branch-repo>{{ b.repo }}</span>
+        </span>
+        <span class="shrink-0 text-xs text-muted-foreground">{{ $t("有改动，没开 PR") }}</span>
+        <button
+          type="button"
+          class="tap-area -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-raised hover:text-foreground"
+          :aria-label="$t('复制分支名')"
+          :title="$t('复制分支名')"
+          data-copy-branch
+          @click="copyBranch(b.key, b.branch)"
+        >
+          <Check v-if="copied && copiedKey === b.key" class="size-3.5 text-ok" :stroke-width="2" />
+          <Copy v-else class="size-3.5" :stroke-width="1.8" />
+        </button>
+      </div>
       <div v-if="check" :class="ROW">
         <component :is="check.icon" :class="['size-[18px] shrink-0', check.tone, check.spin && 'animate-spin']" :stroke-width="1.8" aria-hidden="true" />
         <span class="min-w-0 flex-1 truncate">{{ check.text }}</span>
       </div>
       <div v-for="d in items.slice(0, SHOWN)" :key="d.id" class="px-1.5 py-1"><DeliverableChip :pid="pid" :item="d" plain /></div>
-      <p v-if="!prs.length && !check && !items.length" class="px-3.5 py-3 text-[13px] text-muted-foreground">{{ empty }}</p>
+      <p v-if="!prs.length && !branches.length && !check && !items.length" class="px-3.5 py-3 text-[13px] text-muted-foreground">{{ empty }}</p>
     </div>
   </section>
 </template>

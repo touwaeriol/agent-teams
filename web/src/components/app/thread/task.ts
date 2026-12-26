@@ -2,6 +2,7 @@
 // status & blocker/progress/result from server ThreadView.phase, one-line goal, delivery rule & source, and milestone lookup.
 import type { Milestone, MilestoneList, ThreadDelivery, ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
+import { deliveryLabel, flowDeliveries } from "@/lib/delivery";
 import { awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
 import { currentStep, mainProgress, threadNodes } from "@/lib/threadList";
 
@@ -25,12 +26,11 @@ export const TONE_PILL: Record<TaskTone, string> = {
 
 export type DeliveryMode = ThreadDelivery["value"];
 export const DELIVERY_MODES: DeliveryMode[] = ["manual", "auto", "pr", "report"];
-export const DELIVERY_OPTIONS: Record<DeliveryMode, { label: string; hint: string }> = {
-  manual: { label: $t("等我验收"), hint: $t("推送给你，点“通过并合并”才合并") },
-  auto: { label: $t("检查通过后自动合并"), hint: $t("全程不用你管") },
-  pr: { label: $t("开出 PR 就算完成"), hint: $t("PR 留给你在 GitHub 上合并") },
-  report: { label: $t("交报告，不开 PR"), hint: $t("只读的工作，报告发给你就算完成") },
-};
+export const DELIVERY_OPTIONS = Object.fromEntries(
+  flowDeliveries()
+    .filter((c): c is { value: DeliveryMode; label: string; hint: string } => c.value !== "follow")
+    .map((c) => [c.value, { label: c.label, hint: c.hint }]),
+) as Record<DeliveryMode, { label: string; hint: string }>;
 
 export type TaskAction = { id: "reopen" | "unarchive" | "resume" | "chat"; label: string };
 export interface TaskState {
@@ -148,7 +148,7 @@ export interface TaskDeliveryInfo {
 export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows" | "merge_policy">): TaskDeliveryInfo {
   const mode: DeliveryMode = t.delivery?.value ?? t.merge_policy ?? "pr";
   const source = t.delivery?.source ?? "project";
-  const label = (DELIVERY_OPTIONS[mode] ?? DELIVERY_OPTIONS.pr).label;
+  const label = deliveryLabel(mode);
   const activeFlows = (t.flows ?? []).filter((f) => f.delivery && f.delivery !== "follow");
   const flowNames = (activeFlows.length ? activeFlows : (t.flows ?? [])).map((f) => f.name).filter(Boolean);
   const hasFlowRule = activeFlows.length > 0;
@@ -158,6 +158,23 @@ export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows" | "merge_pol
     return { mode, label, from, own: false, hasFlowRule };
   }
   return { mode, label, from: $t("按项目默认"), own: false, hasFlowRule };
+}
+
+export interface TaskBranchRow {
+  key: string;
+  repo: string;
+  branch: string;
+  base: string;
+}
+
+/** Repositories where a task branch exists with changes and no pull request was opened. */
+export function taskBranchesWithoutPr(t: Pick<ThreadView, "branch" | "repos" | "pr_number">): TaskBranchRow[] {
+  if (!t.branch) return [];
+  const repos = t.repos ?? [];
+  if (t.pr_number && !repos.some((r) => Boolean(r.pr_number))) return [];
+  return repos
+    .filter((r) => r.branch_created && !r.pr_number)
+    .map((r) => ({ key: `branch:${r.repo}`, repo: r.repo, branch: t.branch, base: r.base_branch }));
 }
 
 export const nodeText = (t: ThreadView): string => threadNodes(t).label;

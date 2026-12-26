@@ -19,8 +19,8 @@ import { useScrollMemory } from "@/lib/scrollMemory";
 import { filterActive, LIST_GROUPS, loadFolded, saveFolded, visibleOrder, type Folded } from "@/lib/threadList";
 import { threadShortcut } from "@/lib/shortcuts";
 import { listFilterOf, listView } from "@/lib/threadListView";
+import { waitingItemsOf } from "@/lib/inbox";
 import { cardsByThread } from "@/lib/pending";
-import { waitingItemsOf } from "@/components/app/cards/waiting";
 import { waitingIndex } from "./logic";
 import { milestoneSummary, PANEL_VIEWS, panelView, setPanelView, type PanelView } from "./panelView";
 
@@ -36,7 +36,7 @@ const summary = computed(() => milestoneSummary(project.data.value, milestones.d
 const waiting = useWaiting(() => props.pid);
 const index = computed(() => waitingIndex(waiting.data.value?.questions));
 const cards = computed(() => cardsByThread(waiting.data.value?.questions));
-const waitingItems = computed(() => waitingItemsOf(props.pid, waiting.data.value, props.threads));
+const waitingItems = computed(() => waitingItemsOf(waiting.data.value, project.data.value, props.threads));
 
 // Search and filters live per project outside the panel, so the open thread's 上一个 / 下一个 follow them.
 const view = computed(() => listView(props.pid));
