@@ -22,7 +22,7 @@ const (
 )
 
 // CarryGoal makes the delivery msgID the one that tells the thread's lead about the user's changes
-// of the goal, and returns the goal the lead knows (” = it was told of every change).
+// of the goal, and returns the goal the lead knows ("" = it was told of every change).
 func CarryGoal(ctx context.Context, tx *Tx, threadID, msgID string) (string, error) {
 	var was string
 	err := tx.Gorm(ctx).Raw(`WITH n AS (UPDATE at_messages SET meta = meta || jsonb_build_object('`+GoalUnseenMeta+`', ?::text)

@@ -536,7 +536,7 @@ func TestHomeFixedQueriesAnd200Threads(t *testing.T) {
 func TestCIFailureDoesNotRecordReviewFeed(t *testing.T) {
 	for _, policy := range []string{"auto", "pr"} {
 		t.Run(policy, func(t *testing.T) {
-			c, lead := newDeliveryCase(t, policy, "")
+			c, lead := newDeliveryCase(t, policy)
 			c.checks("failure")
 			c.update(t, map[string]any{"status": "review"})
 			c.w.e.Delivery.Kick(c.w.ctx)
