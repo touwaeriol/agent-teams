@@ -22,10 +22,13 @@ export interface SidebarThreadItem {
   thread: ThreadView | null;
 }
 
-export function matchesProject(p: Pick<ProjectView, "name" | "description" | "repos">, q: string): boolean {
+/** What a search looks in (older servers send no goal). */
+type Searched = Pick<ProjectView, "name" | "description" | "repos"> & Partial<Pick<ProjectView, "goal">>;
+
+export function matchesProject(p: Searched, q: string): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
-  return [p.name, p.description, ...(p.repos ?? []).map((r) => r.repo)].some((s) => s.toLowerCase().includes(needle));
+  return [p.name, p.goal ?? "", p.description, ...(p.repos ?? []).map((r) => r.repo)].some((s) => s.toLowerCase().includes(needle));
 }
 
 type Ordered = Pick<ProjectView, "id" | "pinned" | "created_at"> & { sort_order?: number };
@@ -42,7 +45,7 @@ export const byProjectOrder = (a: Ordered, b: Ordered): number =>
 export const inProjectOrder = <T extends Ordered>(list: readonly T[]): T[] => [...list].sort(byProjectOrder);
 
 /** What the project switcher lists: the live projects matching `q` (the current one even when archived), in the stable order. */
-export const switchableProjects = <T extends Ordered & Pick<ProjectView, "name" | "description" | "repos" | "archived">>(list: readonly T[], currentId: string, q: string): T[] =>
+export const switchableProjects = <T extends Ordered & Searched & Pick<ProjectView, "archived">>(list: readonly T[], currentId: string, q: string): T[] =>
   inProjectOrder(list.filter((p) => (!p.archived || p.id === currentId) && matchesProject(p, q)));
 
 /** Gives `ids` the sort_order slots they already hold, in the new order (as PUT /api/projects/order does);
