@@ -4,13 +4,26 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
+
+// holdMergeJob takes the merge-queue job's lock until the test ends: the tests call Tick themselves,
+// and a background run beside it would settle the same merge twice (in production the lock keeps
+// two runs apart).
+func holdMergeJob(t *testing.T, w *world) {
+	t.Helper()
+	conn, err := w.e.Core.Pool.SQL().Conn(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.ExecContext(w.ctx, `SELECT pg_advisory_lock(hashtext('agent-teams:job:merge-queue'))`); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // branchMergeCase is a thread over o/r and o/web whose lead merges feature/x (pushed to both).
 type branchMergeCase struct {
@@ -25,9 +38,8 @@ type branchMergeCase struct {
 func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase {
 	t.Helper()
 	gh, ghSrv := newFakeGitHub(t)
-	// The tests call Tick themselves: a periodic run beside it (the job's lock keeps those apart in
-	// production) would settle the same merge twice.
-	w := newWorldWith(t, ghSrv, func(e *engine.Engine) { e.Delivery.PollInterval = time.Hour })
+	w := newWorld(t, ghSrv)
+	holdMergeJob(t, w)
 	b := w.signUp("merge-branch@example.com")
 	var node nodeCreated
 	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
