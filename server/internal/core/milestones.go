@@ -286,10 +286,7 @@ func MilestoneByRef(ctx context.Context, q DB, projectID, ref string) (Milestone
 // LockMilestones locks the project for a change of its milestones, after the threads the change may
 // move (those of a milestone, and those numbered nos), by id.
 func LockMilestones(ctx context.Context, tx *Tx, projectID string, nos []int) error {
-	var ids []string
-	err := tx.Gorm(ctx).Table("at_threads").Clauses(ForNoKeyUpdate).Where("project_id = ? AND (milestone_id IS NOT NULL OR no IN ?)",
-		projectID, append([]int{0}, nos...)).Order("id").Pluck("id", &ids).Error
-	if err != nil {
+	if err := LockThreads(ctx, tx, "project_id = ? AND (milestone_id IS NOT NULL OR no IN ?)", projectID, append([]int{0}, nos...)); err != nil {
 		return err
 	}
 	return LockProject(ctx, tx, projectID)

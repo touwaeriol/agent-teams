@@ -38,6 +38,12 @@ func LockThread(ctx context.Context, tx *Tx, id string) (Thread, error) {
 	return take[Thread](threads(ctx, tx).Clauses(ForNoKeyUpdate).Where("id = ?", id))
 }
 
+// LockThreads locks the threads where selects, by id, for a change that locks the project next.
+func LockThreads(ctx context.Context, tx *Tx, where string, args ...any) error {
+	var ids []string
+	return tx.Gorm(ctx).Table("at_threads").Clauses(ForNoKeyUpdate).Where(where, args...).Order("id").Pluck("id", &ids).Error
+}
+
 // LockThreadForDelete is LockThread that also waits for uncommitted new rows of the thread, as the
 // delete itself will: waiting only then, with the project locked, would deadlock with their writer.
 func LockThreadForDelete(ctx context.Context, tx *Tx, id string) (Thread, error) {

@@ -103,6 +103,9 @@ func Findings(ctx context.Context, q DB, projectID string, statuses []string, li
 // MoveFinding changes a finding's status when it is in one of from; ErrConflict when it is not,
 // ErrNotFound when the project has no such finding.
 func MoveFinding(ctx context.Context, tx *Tx, projectID, id string, from []string, to string) (Finding, error) {
+	if err := LockProject(ctx, tx, projectID); err != nil { // before the finding, as RaiseFinding does
+		return Finding{}, err
+	}
 	f, err := take[Finding](tx.Gorm(ctx).Table("at_observer_findings f").Select("f.*, "+wordsOf+", t.no AS thread_no").
 		Joins("LEFT JOIN at_threads t ON t.id = f.thread_id").Where("f.project_id = ? AND f.id = ?", projectID, id))
 	if err != nil {

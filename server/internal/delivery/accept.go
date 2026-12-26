@@ -184,10 +184,10 @@ func (e *Engine) mergeFailed(ctx context.Context, threadID, reason string) error
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": reason}); err != nil {
 			return err
 		}
-		if err := core.RecordThreadMergeError(ctx, tx, t, reason); err != nil {
+		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
 			return err
 		}
-		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
+		if err := core.RecordThreadMergeError(ctx, tx, t, reason); err != nil {
 			return err
 		}
 		return tx.EmitThread(ctx, t.ID)
