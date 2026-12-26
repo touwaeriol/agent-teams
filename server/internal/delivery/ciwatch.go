@@ -37,9 +37,6 @@ type ciWatch struct {
 // thread branch head replaces the older ones (smaller ids): its checks cover them. An old head
 // seen again changes nothing, so it cannot drop a newer head.
 func watchCI(ctx context.Context, tx *core.Tx, t core.Thread, repo, sha, kind string, pr *int) error {
-	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
-		return err
-	}
 	var id int64
 	res := tx.Gorm(ctx).Raw(`INSERT INTO at_ci_watch (project_id, thread_id, repo, sha, pr_number, kind)
 		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, repo, sha) DO NOTHING RETURNING id`, t.ProjectID, t.ID, repo, sha, pr, kind).Scan(&id)

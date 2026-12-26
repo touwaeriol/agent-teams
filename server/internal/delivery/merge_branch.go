@@ -87,6 +87,9 @@ func (e *Engine) startBranchMerge(ctx context.Context, t core.Thread, src MergeS
 	var handle string
 	var parts []*mergeRepo
 	err := e.core.InTx(ctx, func(tx *core.Tx) error {
+		if _, err := core.LockThread(ctx, tx, t.ID); err != nil { // the thread does not end meanwhile (endBlocker)
+			return err
+		}
 		var err error
 		if handle, err = core.NextMergeHandle(ctx, tx, t.ID); err != nil {
 			return err

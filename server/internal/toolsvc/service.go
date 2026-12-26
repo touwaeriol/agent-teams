@@ -470,7 +470,10 @@ func (s *Service) HandleCancel(ctx context.Context, m *protocol.ToolCancel) erro
 
 func (s *Service) cancelQuestionOf(ctx context.Context, tx *core.Tx, sessionID, callID string) error {
 	q, err := core.QuestionByCall(ctx, tx, sessionID, callID)
-	if err != nil || q.Status != "open" {
+	if err != nil {
+		return ignoreMissing(err)
+	}
+	if q, err = core.LockQuestion(ctx, tx, q.ConversationID, q.ID); err != nil || q.Status != "open" {
 		return ignoreMissing(err)
 	}
 	closed, err := core.CloseQuestion(ctx, tx, q, "cancelled", nil, "cancelled:interrupted")

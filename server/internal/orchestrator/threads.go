@@ -609,7 +609,7 @@ func (o *Orchestrator) cancelOpenCards(ctx context.Context, tx *core.Tx, scope *
 // dropped. Nothing starts again on unarchive; the next message wakes whoever it is for.
 func (o *Orchestrator) ProjectArchived(ctx context.Context, tx *core.Tx, projectID string) error {
 	var going []core.Thread
-	if err := tx.Gorm(ctx).Clauses(core.ForUpdate).Where("project_id = ? AND status IN ('running','waiting','queued')", projectID).
+	if err := tx.Gorm(ctx).Clauses(core.ForNoKeyUpdate).Where("project_id = ? AND status IN ('running','waiting','queued')", projectID).Order("id").
 		Find(&going).Error; err != nil {
 		return err
 	}

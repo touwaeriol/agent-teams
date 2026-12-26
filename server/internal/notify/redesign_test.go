@@ -1161,7 +1161,7 @@ func TestSweepContinuesPastPerUserErrorsAndCountsFailures(t *testing.T) {
 	}
 }
 
-// TestRollbackAndReupgradeBaselineSQL verifies N4: rolling back to the old binary marks new waiting
+// TestRollbackAndReupgradeBaselineSQL verifies that rolling back to the old binary marks new waiting
 // kinds (failed, lead_down, milestones, etc.) as resolved, so re-upgrading without deleting
 // notify_waiting_baseline would re-push historical 60-day-old items; running the documented SQL
 // `DELETE FROM at_settings WHERE key = 'notify_waiting_baseline'` before booting the new binary

@@ -632,7 +632,7 @@ func TestEndToEndChangesAndFeed(t *testing.T) {
 // TestConcurrentSetStatusNoDeadlock flips 6 threads of the same manual-acceptance project between
 // review and running via real Orch.SetStatus transactions concurrently (each review transition writes
 // at_feed and delivers a status report to the coordinator under LockProject), and also stresses
-// concurrent InsertDeliverable calls in the same project, asserting 0 database deadlocks (40P01).
+// concurrent deliverable publishes in the same project, asserting 0 database deadlocks (40P01).
 func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
 	tm := teamIn(t, w)
@@ -702,7 +702,7 @@ func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 			deadlocks.Load(), otherErrs.Load(), sampleErr.Load())
 	}
 
-	// Also stress concurrent InsertDeliverable in the same project (child table FK + AddFeed LockProject).
+	// Also stress publishing deliverables in the same project (child table FK + AddFeed LockProject).
 	startDeliv := make(chan struct{})
 	var delivDeadlocks, delivErrs atomic.Int64
 	for i, tid := range threadIDs {
@@ -713,10 +713,8 @@ func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 			for step := range 20 {
 				tidCopy := threadID
 				err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
-					_, err := core.InsertDeliverable(w.ctx, tx, core.NewDeliverable{
-						ProjectID: tm.projectID, ThreadID: &tidCopy, Kind: "doc",
-						Title: fmt.Sprintf("报告-%d-%d", worker, step), URL: "https://example.com/r",
-					})
+					_, err := w.e.Delivery.Publish(w.ctx, tx, tm.projectID, &tidCopy, "doc",
+						fmt.Sprintf("报告-%d-%d", worker, step), "https://example.com/r", "lead", nil)
 					return err
 				})
 				if err != nil {
@@ -732,11 +730,11 @@ func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 	close(startDeliv)
 	wg.Wait()
 	if delivDeadlocks.Load() > 0 || delivErrs.Load() > 0 {
-		t.Fatalf("concurrent InsertDeliverable failed: deadlocks=%d otherErrs=%d", delivDeadlocks.Load(), delivErrs.Load())
+		t.Fatalf("concurrent publishes failed: deadlocks=%d otherErrs=%d", delivDeadlocks.Load(), delivErrs.Load())
 	}
 }
 
-// TestPerThreadManualSwitchRecordsReviewFeed verifies N3: when a thread is already in review under
+// TestPerThreadManualSwitchRecordsReviewFeed verifies that when a thread is already in review under
 // a non-manual project policy (pr), switching that single thread to manual delivery via PATCH
 // /api/threads/{tid} OR recording a stricter manual workflow via update_plan(flows) records a
 // thread_review feed entry once.
@@ -746,15 +744,11 @@ func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
 	// Create a second thread and a manual-delivery workflow enabled on the project.
 	var second core.ThreadView
 	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "流程转手动任务", "brief": "测试流程切换"}, &second)
-	var manualFlow struct {
-		ID string `json:"id"`
-	}
 	tm.b.must(201, "POST", "/api/workflows", map[string]any{
 		"name": "需人工验收", "description": "交付要人工确认",
 		"steps":              []map[string]any{{"id": "s1", "name": "实施", "instructions": "做完等人工确认"}},
 		"enabled_by_default": true, "delivery": "manual",
-	}, &manualFlow)
-	_ = manualFlow
+	}, nil)
 
 	// Move both threads to review while effective delivery is still "pr": 0 thread_review entries.
 	tm.inTx(t, func(tx *core.Tx) error {
@@ -802,7 +796,7 @@ func TestPerThreadManualSwitchRecordsReviewFeed(t *testing.T) {
 	}
 }
 
-// TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock reproduces a24's scenario: opening 7 threads
+// TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock opens 7 threads
 // concurrently on a project while concurrently polling GET /api/projects/{pid}/coordinator (both on
 // brand-new projects whose coordinator does not exist yet, and via the coordinator's parallel
 // open_thread tool calls), asserting zero HTTP 500s / 40P01 deadlocks.
@@ -825,7 +819,7 @@ func TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock(t *testing.T) {
 
 		// Phase A: open 7 threads concurrently while also polling GET /coordinator on even rounds;
 		// on odd rounds, wait until all 7 threads are open (no coordinator row yet!) and fire
-		// GET /coordinator concurrently with status transitions (matching a24's "right after opening 7 threads").
+		// GET /coordinator concurrently with status transitions.
 		created := make([]string, openWorkers)
 		start := make(chan struct{})
 		var wg sync.WaitGroup
@@ -844,7 +838,7 @@ func TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock(t *testing.T) {
 					sample.CompareAndSwap(nil, fmt.Sprintf("round %d POST /threads #%d = %d: %s", round, idx+1, code, string(raw)))
 					return
 				}
-				_ = jsonUnmarshal(raw, &tv)
+				_ = json.Unmarshal(raw, &tv)
 				created[idx] = tv.ID
 			}(i)
 		}
@@ -916,5 +910,3 @@ func TestConcurrentOpenThreadsAndGetCoordinatorNoDeadlock(t *testing.T) {
 		t.Fatalf("concurrent open 7 threads + GET /coordinator had %d failures; sample: %v", failures.Load(), sample.Load())
 	}
 }
-
-func jsonUnmarshal(raw []byte, out any) error { return json.Unmarshal(raw, out) }

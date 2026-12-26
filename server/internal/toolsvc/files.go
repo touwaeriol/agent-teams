@@ -70,7 +70,7 @@ func (s *Service) publishFile(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err := artifacts.DeleteUpload(ctx, tx, string(c.upload.UploadID)); err != nil {
 		return Result{}, err
 	}
-	if err := tx.EmitDeliverable(ctx, d); err != nil {
+	if err := core.DeliverablePublished(ctx, tx, d); err != nil {
 		return Result{}, err
 	}
 	if err := s.orch.RecordArtifact(ctx, tx, c.emp(), d, version); err != nil {
