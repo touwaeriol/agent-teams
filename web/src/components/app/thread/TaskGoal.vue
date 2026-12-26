@@ -38,10 +38,15 @@ async function edit() {
   textarea()?.select();
 }
 
-/** A click that ends a text selection is for copying. */
-function onClick() {
+/** A click that ends a text selection is for copying; one on text selected before it still edits (the browser clears that selection only afterwards). */
+const selected = () => {
   const s = window.getSelection();
-  if (s && !s.isCollapsed && view.value?.contains(s.anchorNode)) return;
+  return s && view.value?.contains(s.anchorNode) ? s.toString() : "";
+};
+let before = "";
+function onClick() {
+  const now = selected();
+  if (now && now !== before) return;
   void edit();
 }
 
@@ -112,6 +117,7 @@ function onEsc(e: KeyboardEvent) {
     class="tap-area group -mx-1.5 cursor-pointer select-text rounded-md px-1.5 hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
     :aria-label="$t('修改目标：{goal}', { goal })"
     data-goal-edit
+    @mousedown="before = selected()"
     @click="onClick"
     @keydown.enter.prevent="edit"
     @keydown.space.prevent="edit"

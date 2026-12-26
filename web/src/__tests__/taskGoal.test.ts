@@ -209,7 +209,12 @@ describe("TaskGoal", () => {
     window.getSelection()!.selectAllChildren(view.element);
     await view.trigger("click");
     expect(editing()).toBe(false);
+    // Pressing on what is selected already is a plain click.
+    await view.trigger("mousedown");
+    await view.trigger("click");
+    expect(editing()).toBe(true);
     window.getSelection()!.removeAllRanges();
+    goalDrafts.clear();
     for (const patch of [{ status: "done" }, { goal: undefined }] as const) {
       await w.setProps({ thread: task(patch) });
       expect(w.find("[data-goal-edit]").exists()).toBe(false);
