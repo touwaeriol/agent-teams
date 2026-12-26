@@ -17,7 +17,7 @@ import { $t, serverText } from "@/i18n";
 import { reviewItem, waitingItemsOf } from "@/lib/inbox";
 import { REVIEW_CARD } from "@/lib/jump";
 import { pendingCards } from "@/lib/pending";
-import { personAction, speakerLabel } from "@/lib/people";
+import { askLine, speakerLabel } from "@/lib/people";
 import { showReviewCard } from "@/lib/present";
 import { toast } from "@/lib/toast";
 
@@ -51,13 +51,11 @@ export const waitingKindOf = (kind: WaitingKind): WaitingKindSpec => WAITING_KIN
 export const waitingTitle = (item: WaitingItem): string => serverText(item.title_text, item.title);
 export const waitingDetail = (item: WaitingItem): string => serverText(item.detail_text, item.detail);
 
-/** What the asker of these kinds does. */
-const ASKS: Partial<Record<WaitingKind, string>> = { question: $t("提问"), approval: $t("请求权限"), ai_request: $t("请你回复") };
-
 /** Concise role/reason label for a WaitingItem row ("统筹提问", "组长提问", "a2 请求权限", "等你验收"). */
 export function waitingWhatOf(item: WaitingItem): string {
-  const ask = ASKS[item.kind];
-  if (ask) return personAction(speakerLabel(item.asker || (item.thread_no === null ? "" : "lead")), ask);
+  if (item.kind === "question" || item.kind === "approval" || item.kind === "ai_request") {
+    return askLine(speakerLabel(item.asker || (item.thread_no === null ? "" : "lead")), item.kind);
+  }
   if (item.kind === "acceptance" && !item.detail_text?.params?.error) return $t("等你验收");
   return waitingDetail(item) || waitingKindOf(item.kind).label;
 }
