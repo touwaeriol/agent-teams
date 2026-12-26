@@ -131,7 +131,8 @@ func (tm *team) itemStatuses(t *testing.T) string {
 // registered devices; answering withdraws it once nothing is open there (a badge update before);
 // the user's reply in the chat answers notify_user; muted projects stay silent.
 func TestSystemNotifications(t *testing.T) {
-	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Notify.CoalesceWindow = 50 * time.Millisecond })
+	const window = time.Second
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Notify.CoalesceWindow = window })
 	tm := teamIn(t, w)
 	sink := newWebPushSink(t)
 	w.e.Notify.HTTP = sink.srv.Client()
@@ -154,7 +155,9 @@ func TestSystemNotifications(t *testing.T) {
 	}
 	tag := "conv:" + tm.thread.ID
 
-	// Two cards in one turn: one notification.
+	// Two cards in one turn: one notification. The windows are fixed slots of the clock, so ask at
+	// the start of one: the end of a slot between the cards makes two.
+	time.Sleep(time.Until(time.Now().Truncate(window).Add(window)))
 	tm.lead.mustCall("ask_user", map[string]any{"question": "A 还是 B？", "options": []string{"A", "B"}})
 	tm.lead.mustCall("ask_user", map[string]any{"question": "C 还是 D？", "options": []string{"C", "D"}})
 	n := tm.nextNote(t, 0, notify.OpSend)

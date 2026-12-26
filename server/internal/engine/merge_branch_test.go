@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
 
@@ -23,7 +25,9 @@ type branchMergeCase struct {
 func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase {
 	t.Helper()
 	gh, ghSrv := newFakeGitHub(t)
-	w := newWorld(t, ghSrv)
+	// The tests call Tick themselves: a periodic run beside it (the job's lock keeps those apart in
+	// production) would settle the same merge twice.
+	w := newWorldWith(t, ghSrv, func(e *engine.Engine) { e.Delivery.PollInterval = time.Hour })
 	b := w.signUp("merge-branch@example.com")
 	var node nodeCreated
 	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
