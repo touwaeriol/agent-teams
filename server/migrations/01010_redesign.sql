@@ -6,12 +6,15 @@
 -- goal: what the project is for (the coordinator's prompt, the observer's yardstick).
 -- milestones_confirmed_at: NULL while the coordinator's first split is a draft the user has not confirmed.
 -- observer: the daily check against the goal runs a model, so existing projects start with it off.
+-- observer_since: when it could first compare: created, switched on, or given its goal (the first
+-- daily check is the next morning's).
 -- digest: the project takes part in the owner's daily digest.
 -- roles_disabled: role keys its leads cannot spawn.  seen_at: when the owner last looked at it.
 ALTER TABLE at_projects
   ADD COLUMN goal                    TEXT NOT NULL DEFAULT '',
   ADD COLUMN milestones_confirmed_at TIMESTAMPTZ,
   ADD COLUMN observer                BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN observer_since          TIMESTAMPTZ NOT NULL DEFAULT now(),
   ADD COLUMN digest                  BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN roles_disabled          TEXT[] NOT NULL DEFAULT '{}',
   ADD COLUMN seen_at                 TIMESTAMPTZ;
@@ -137,5 +140,5 @@ DROP TABLE at_feed;
 ALTER TABLE at_workflows DROP COLUMN delivery;
 ALTER TABLE at_threads DROP COLUMN milestone_id, DROP COLUMN goal, DROP COLUMN status_since, DROP COLUMN flows, DROP COLUMN delivery;
 DROP TABLE at_milestones;
-ALTER TABLE at_projects DROP COLUMN goal, DROP COLUMN milestones_confirmed_at, DROP COLUMN observer, DROP COLUMN digest,
+ALTER TABLE at_projects DROP COLUMN goal, DROP COLUMN milestones_confirmed_at, DROP COLUMN observer, DROP COLUMN observer_since, DROP COLUMN digest,
   DROP COLUMN roles_disabled, DROP COLUMN seen_at;

@@ -57,6 +57,9 @@ func (o *Orchestrator) checkOpened(ctx context.Context, tx *core.Tx, e core.Empl
 	if ok, bad := ToolsAllowed(e, tools, memoryFiles); !ok {
 		return o.policyViolation(ctx, tx, e, s, bad)
 	}
+	if missing, err := missingTools(e, reportedTools(tools)); err == nil && len(missing) > 0 {
+		o.log.Warn("session opened without some platform tools", "session_id", s.ID, "employee", e.Name, "runtime", s.Runtime, "tools", missing)
+	}
 	o.touch(tx, e.ID, "session.opened")
 	_, err = o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionRelease,
 		Body:      protocol.SessionRelease{SessionID: protocol.SessionID(s.ID), OpenGen: protocol.OpenGen(s.OpenGen)},

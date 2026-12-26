@@ -234,6 +234,8 @@ type SessionControls struct {
 	Effort  string          `json:"effort,omitempty"`
 	Pending *ControlsSwitch `json:"pending,omitempty"`
 	Error   string          `json:"error,omitempty"`
+	// Tools: the platform tools its last session.open carried (nil: opened before this was kept).
+	Tools []string `json:"tools,omitempty"`
 }
 
 // ControlsSwitch is a session.set_mode sent with a request_id (” fields: unchanged).

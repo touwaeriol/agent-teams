@@ -99,7 +99,7 @@ const INPUT = "h-9 w-full rounded-lg border border-input bg-well px-3 text-[13px
         </button>
         <div class="flex min-w-0 flex-1 flex-col gap-2">
           <input :value="row.title" type="text" maxlength="200" data-ms-title :aria-label="$t('里程碑名称')" :placeholder="$t('里程碑名称，例如：能建项目、能开工')" :class="cn(INPUT, 'font-medium')" @input="(e) => change(row.key, { title: (e.target as HTMLInputElement).value })" />
-          <input :value="row.doneWhen" type="text" maxlength="1000" :aria-label="$t('完成标准')" :placeholder="$t('做到什么算完成，例如：从新建项目到第一次分派不用离开网页')" :class="INPUT" @input="(e) => change(row.key, { doneWhen: (e.target as HTMLInputElement).value })" />
+          <el-input :model-value="row.doneWhen" type="textarea" :autosize="{ minRows: 1 }" resize="none" class="[&_textarea]:text-[13px] touch:[&_textarea]:text-base" maxlength="1000" :aria-label="$t('完成标准')" :placeholder="$t('做到什么算完成，例如：从新建项目到第一次分派不用离开网页')" @update:model-value="(doneWhen: string) => change(row.key, { doneWhen })" />
         </div>
         <div class="flex shrink-0 items-center single:flex-col">
           <IconButton :label="$t('上移')" :disabled="i === 0" class="disabled:opacity-35" @click="move(row.key, -1)"><ArrowUp :stroke-width="1.9" /></IconButton>

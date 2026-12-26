@@ -93,11 +93,11 @@ func ResolveFindings(ctx context.Context, tx *Tx, projectID, source string, stil
 	return res.RowsAffected, res.Error
 }
 
-// Findings lists a project's findings with these statuses, newest first.
+// Findings lists a project's findings with these statuses, the serious ones first, then newest first.
 func Findings(ctx context.Context, q DB, projectID string, statuses []string, limit int) ([]Finding, error) {
 	return find[Finding](q.Gorm(ctx).Table("at_observer_findings f").Select("f.*, "+wordsOf+", t.no AS thread_no").
 		Joins("LEFT JOIN at_threads t ON t.id = f.thread_id").Where("f.project_id = ? AND f.status IN ?", projectID, statuses).
-		Order("f.created_at DESC, f.id DESC").Limit(limit))
+		Order("f.severity = 'serious' DESC, f.created_at DESC, f.id DESC").Limit(limit))
 }
 
 // MoveFinding changes a finding's status when it is in one of from; ErrConflict when it is not,
