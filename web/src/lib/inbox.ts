@@ -81,9 +81,6 @@ export function waitingItemsOf(w: Waiting | undefined, project?: Pick<ProjectVie
   return legacyWaitingItems(w, project, threads);
 }
 
-/** Server waiting count of a project's waiting payload (`items.length`). */
-export const waitingCount = (w: Waiting | undefined): number => w?.items?.length ?? 0;
-
 /** Where a project's waiting badge leads: the newest server waiting item's url, else its newest card / review, else the project. */
 export function waitingLanding(project: Pick<ProjectView, "id" | "kind">, w: Waiting | undefined): RouteLocationRaw {
   if (Array.isArray(w?.items)) {

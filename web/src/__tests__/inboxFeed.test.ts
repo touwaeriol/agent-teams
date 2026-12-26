@@ -422,4 +422,174 @@ describe("Inbox.vue waiting & activity feed", () => {
     w.unmount();
     vi.useRealTimers();
   });
+
+  it("N2: does not toast '#11 已合并' while an auto/pr retry is still accepting or fails again, only once actually merged", async () => {
+    vi.useFakeTimers();
+    const okToast = vi.spyOn(toast, "success").mockImplementation(() => undefined as never);
+    let phase: "failed" | "accepting" | "failed_again" | "merged" = "failed";
+    const base11 = thread(11, {
+      id: "t11",
+      project_id: "p1",
+      title: "自动合并任务",
+      status: "review",
+      merge_policy: "auto",
+      delivery: { value: "auto", source: "project" },
+      pr_number: 41,
+      pr_url: "https://github.com/x/y/pull/41",
+      pr_state: "open",
+      merge_error: "合并冲突",
+      summary: "等待重试合并",
+    });
+    const accItem: WaitingItem = {
+      id: "acc:t11",
+      kind: "acceptance",
+      project_id: "p1",
+      project_name: "小队指挥台",
+      thread_no: 11,
+      thread_title: "自动合并任务",
+      conversation_id: "t11",
+      question_id: null,
+      title: "自动合并任务",
+      detail: "合并未完成，等你处理：合并冲突",
+      url: "/projects/p1/threads/11?card=review",
+      at: "2026-12-25T10:00:00Z",
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = input instanceof Request ? input.method : (init?.method ?? "GET");
+      if (url.includes("/api/threads/t11/accept") && method === "POST") {
+        phase = "accepting";
+        return json({ ...base11, pr_state: "accepting", merge_error: null });
+      }
+      if (url.includes("/api/me/waiting")) {
+        // Server clears merge_error on accept, so an auto/pr thread leaves /api/me/waiting immediately while still accepting!
+        return json({ items: phase === "failed" || phase === "failed_again" ? [accItem] : [] });
+      }
+      if (url.includes("/api/threads/t11")) {
+        if (phase === "accepting") return json({ ...base11, pr_state: "accepting", merge_error: null });
+        if (phase === "failed_again") return json({ ...base11, pr_state: "open", merge_error: "CI 检查未通过" });
+        if (phase === "merged") return json({ ...base11, status: "done", pr_state: "merged", merge_error: null });
+        return json(base11);
+      }
+      return json({ items: [], next_cursor: null, seen_at: null, unseen: 0 });
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/inbox", component: Inbox }, { path: "/:p(.*)*", component: { render: () => null } }],
+    });
+    await router.push("/inbox");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Inbox, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+    for (let i = 0; i < 6; i++) await flushPromises();
+
+    // 1. Click retry ("重试合并"): item leaves /api/me/waiting immediately, still accepting -> must NOT toast "#11 已合并"!
+    const retryBtn = w.findAll("button").find((b) => b.text().includes("重试合并"))!;
+    await retryBtn.trigger("click");
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast).not.toHaveBeenCalledWith("#11 已合并");
+
+    await vi.advanceTimersByTimeAsync(2100);
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast).not.toHaveBeenCalledWith("#11 已合并");
+
+    // 2. Merge fails again -> must NOT toast "#11 已合并", card reappears
+    phase = "failed_again";
+    await vi.advanceTimersByTimeAsync(2100);
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast).not.toHaveBeenCalledWith("#11 已合并");
+
+    // 3. Retry again and eventually merge -> toasts "#11 已合并" only after pr_state === "merged"
+    const retryBtn2 = w.findAll("button").find((b) => b.text().includes("重试合并"))!;
+    await retryBtn2.trigger("click");
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast).not.toHaveBeenCalledWith("#11 已合并");
+
+    phase = "merged";
+    await vi.advanceTimersByTimeAsync(2100);
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast.mock.calls.filter(([msg]) => msg === "#11 已合并")).toHaveLength(1);
+
+    w.unmount();
+    vi.useRealTimers();
+  });
+
+  it("N2: does not toast '#11 已合并' and stops polling when an accepting task is sent back to running", async () => {
+    vi.useFakeTimers();
+    const okToast = vi.spyOn(toast, "success").mockImplementation(() => undefined as never);
+    let phase: "review" | "accepting" | "rejected" = "review";
+    const base11 = thread(11, {
+      id: "t11",
+      project_id: "p1",
+      title: "项目菜单",
+      status: "review",
+      merge_policy: "manual",
+      pr_number: 41,
+      pr_url: "https://github.com/x/y/pull/41",
+      pr_state: "open",
+      summary: "全部测试通过",
+    });
+    const accItem: WaitingItem = {
+      id: "acc:t11",
+      kind: "acceptance",
+      project_id: "p1",
+      project_name: "小队指挥台",
+      thread_no: 11,
+      thread_title: "项目菜单",
+      conversation_id: "t11",
+      question_id: null,
+      title: "项目菜单",
+      detail: "等你验收",
+      url: "/projects/p1/threads/11?card=review",
+      at: "2026-12-25T10:00:00Z",
+    };
+    let threadPolls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = input instanceof Request ? input.method : (init?.method ?? "GET");
+      if (url.includes("/api/threads/t11/accept") && method === "POST") {
+        phase = "accepting";
+        return json({ ...base11, pr_state: "accepting" });
+      }
+      if (url.includes("/api/me/waiting")) {
+        return json({ items: phase === "rejected" ? [] : [accItem] });
+      }
+      if (url.includes("/api/threads/t11")) {
+        threadPolls++;
+        if (phase === "accepting") return json({ ...base11, pr_state: "accepting" });
+        if (phase === "rejected") return json({ ...base11, status: "running", pr_state: "open", merge_error: null });
+        return json(base11);
+      }
+      return json({ items: [], next_cursor: null, seen_at: null, unseen: 0 });
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/inbox", component: Inbox }, { path: "/:p(.*)*", component: { render: () => null } }],
+    });
+    await router.push("/inbox");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Inbox, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+    for (let i = 0; i < 6; i++) await flushPromises();
+
+    const acceptBtn = w.findAll("button").find((b) => b.text().includes("通过并合并"))!;
+    await acceptBtn.trigger("click");
+    for (let i = 0; i < 4; i++) await flushPromises();
+
+    // Sent back / reopened mid-merge -> leaves waiting list with status "running", pr_state "open", merge_error null
+    phase = "rejected";
+    await vi.advanceTimersByTimeAsync(2100);
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(okToast).not.toHaveBeenCalledWith("#11 已合并");
+
+    // Polling must also have stopped now that it is no longer accepting
+    const pollsAfterStop = threadPolls;
+    await vi.advanceTimersByTimeAsync(4500);
+    for (let i = 0; i < 4; i++) await flushPromises();
+    expect(threadPolls).toBe(pollsAfterStop);
+    expect(okToast).not.toHaveBeenCalledWith("#11 已合并");
+
+    w.unmount();
+    vi.useRealTimers();
+  });
 });
