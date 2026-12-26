@@ -3,17 +3,21 @@
 // list column (ProjectShell puts the project's overview there instead of the project list).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { keys } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import { switchableProjects } from "@/components/shell/projects";
+import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { paneOf } from "@/lib/layout";
 import { navModeOf } from "@/lib/navigation";
 import { overviewPlace } from "@/lib/overviewTab";
 import { initPlatform, type Platform } from "@/lib/platform";
 import OverviewPane from "@/pages/main/OverviewPane.vue";
+import { project } from "./fixtures";
 
 vi.mock("@/api/sse", () => ({ useUserEvents: () => undefined, useProjectEvents: () => undefined }));
 
@@ -84,6 +88,21 @@ describe("switchableProjects", () => {
     expect(switchableProjects(list, "a", "").map((x) => x.id)).toEqual(["pin", "a", "b"]);
     expect(switchableProjects(list, "old", "").map((x) => x.id)).toEqual(["pin", "old", "a", "b"]);
     expect(switchableProjects(list, "a", "bill").map((x) => x.id)).toEqual(["pin"]);
+  });
+});
+
+describe("ProjectSwitcher on a phone", () => {
+  it("shows a project's goal under its name, the old one-line description only without one", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((q) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const list = [project("p1", { goal: "按席位订阅", description: "旧简介" }), project("p2", { description: "只有简介" }), project("p3")];
+    qc.setQueryData(keys.projects, list);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+    const w = mount(ProjectSwitcher, { props: { project: list[0]! }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+    await w.get("[data-project-capsule]").trigger("click");
+    await flushPromises();
+    expect([...document.querySelectorAll("[data-project-about]")].map((e) => e.textContent)).toEqual(["按席位订阅", "只有简介"]);
+    w.unmount();
   });
 });
 
