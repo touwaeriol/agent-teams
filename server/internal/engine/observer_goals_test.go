@@ -18,10 +18,22 @@ import (
 // The observer's check against the goal (docs/v2/redesign.md §5), from the due check to its session
 // on the node and back.
 
-// goalTeam is a team whose project has a goal, with a clock (of the whole server: a run times out by the clock it started by).
+// goalTeam is a team whose project has a goal, with a clock of the whole server's (a run times out by
+// the clock it started by).
 type goalTeam struct {
 	*team
 	ahead *atomic.Int64 // how far the clock is ahead
+}
+
+// observerByHand pauses the observer's jobs: they run at the start, too, and on a busy machine late enough
+// to take the check a test is about to make, or to judge the project by a clock it has moved.
+func observerByHand(t *testing.T, e *engine.Engine) {
+	t.Helper()
+	for _, j := range e.Observer.Jobs() {
+		if _, err := store.Exec(context.Background(), e.Core.Pool, `INSERT INTO at_jobs (name, kind, paused) VALUES ($1, 'builtin', TRUE)`, j.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func startGoalTeam(t *testing.T, tune func(*engine.Engine)) *goalTeam {
@@ -29,10 +41,7 @@ func startGoalTeam(t *testing.T, tune func(*engine.Engine)) *goalTeam {
 	ahead := &atomic.Int64{}
 	g := &goalTeam{ahead: ahead, team: teamIn(t, newWorldWith(t, nil, func(e *engine.Engine) {
 		e.Core.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
-		// The test makes the checks: the job (it runs at the start, too) would take the due one first.
-		if _, err := store.Exec(context.Background(), e.Core.Pool, `INSERT INTO at_jobs (name, kind, paused) VALUES ('observer-goals', 'builtin', TRUE)`); err != nil {
-			t.Fatal(err)
-		}
+		observerByHand(t, e)
 		if tune != nil {
 			tune(e)
 		}
