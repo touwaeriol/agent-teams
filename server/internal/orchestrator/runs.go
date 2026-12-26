@@ -188,6 +188,9 @@ func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Emplo
 	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
 		return core.Message{}, err
 	}
+	if e.Observer() {
+		return core.Message{}, o.deliverObserver(ctx, tx, e, d)
+	}
 	conv := e.Run.ThreadID
 	if d.Record != nil {
 		conv = d.Record.ConversationID
@@ -305,8 +308,8 @@ const RunLostNoNode = "node_lost"
 func (o *Orchestrator) loadRunEnv(ctx context.Context, tx *core.Tx, run core.AgentRun) (sessionEnv, error) {
 	env := sessionEnv{emp: run.Subject()}
 	var err error
-	if env.project, err = o.project(ctx, tx, run.ProjectID); err != nil {
-		return env, err
+	if env.project, err = o.project(ctx, tx, run.ProjectID); err != nil || run.Observer() {
+		return env, err // the observer works in no thread and checks nothing out
 	}
 	t, err := core.ThreadByID(ctx, tx, run.ThreadID)
 	if err != nil {

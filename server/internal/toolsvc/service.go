@@ -334,7 +334,7 @@ func (s *Service) unavailable(e core.Employee, tool string) string {
 	if meta.Requires == "agent_run" && !e.IsRun() {
 		return "only a sub-agent run can use " + tool
 	}
-	if e.IsRun() && !slices.Contains(orchestrator.RunTools, tool) {
+	if e.IsRun() && !slices.Contains(orchestrator.RunToolsOf(e), tool) {
 		return "a sub-agent cannot use " + tool + "; hand in with report_result"
 	}
 	return ""

@@ -42,6 +42,8 @@ type Paths struct {
 func PathsOf(e core.Employee, t *core.Thread) Paths {
 	root := path.Join("projects", e.ProjectID)
 	switch {
+	case e.Observer():
+		return Paths{Cwd: observerDir(e.ProjectID)}
 	case e.Tier == "coordinator" || t == nil:
 		return Paths{Cwd: path.Join(root, "coordinator")}
 	case e.Tier == "lead":
@@ -118,7 +120,7 @@ func platformTools(e core.Employee) ([]protocol.PlatformToolSpec, error) {
 	tools, err := protocol.PlatformTools(protocol.Tier(e.Tier), flags...)
 	only := map[bool][]string{true: soloTools}[e.Spec.Solo]
 	if e.IsRun() {
-		only = RunTools
+		only = RunToolsOf(e)
 	}
 	if err != nil || only == nil {
 		return tools, err
