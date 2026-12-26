@@ -8,6 +8,7 @@ import { GitBranch, GitMerge } from "lucide-vue-next";
 import { computed, onBeforeUnmount } from "vue";
 import { RouterLink } from "vue-router";
 import type { QuestionView } from "@/api/views";
+import { markdownText } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import LiveDot from "../LiveDot.vue";
 import {
@@ -173,11 +174,11 @@ onBeforeUnmount(release);
     </div>
 
     <span v-if="run.status === 'queued' && run.queue_reason" class="at-wrap rounded-md bg-[hsl(var(--warn)/0.12)] px-2.5 py-1 text-xs text-[hsl(var(--warn))]" data-queue-reason>{{ run.queue_reason }}</span>
-    <span v-else-if="run.progress && runActive(run)" class="at-wrap rounded-md bg-raised px-2.5 py-1 text-xs text-foreground" data-progress-line>{{ run.progress }}</span>
-    <span v-else-if="run.result?.summary && !runActive(run) && !run.error_kind" class="at-wrap line-clamp-2 text-xs text-muted-foreground">{{ run.result.summary }}</span>
+    <span v-else-if="run.progress && runActive(run)" class="at-wrap rounded-md bg-raised px-2.5 py-1 text-xs text-foreground" data-progress-line>{{ markdownText(run.progress) }}</span>
+    <span v-else-if="run.result?.summary && !runActive(run) && !run.error_kind" class="at-wrap line-clamp-2 text-xs text-muted-foreground">{{ markdownText(run.result.summary) }}</span>
 
     <span v-if="run.error_kind" class="at-wrap text-xs text-destructive" data-error-kind>
-      {{ errorKindLabel(run.error_kind) }}<template v-if="run.result?.summary"> — {{ run.result.summary }}</template>
+      {{ errorKindLabel(run.error_kind) }}<template v-if="run.result?.summary"> — {{ markdownText(run.result.summary) }}</template>
     </span>
 
     <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">

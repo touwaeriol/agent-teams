@@ -17,6 +17,7 @@ import { keys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
 import { questionAnchor, REVIEW_CARD } from "@/lib/jump";
+import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, INK, threadBases, threadPRs } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import { toast } from "@/lib/toast";
@@ -106,7 +107,7 @@ const label = computed(() => (merging.value ? $t("合并中") : mergeError.value
       <span v-else-if="mergeError">{{ subject }} <span class="text-destructive">{{ $t("合并失败") }}</span> · <span class="text-warn">{{ $t("等你处理") }}</span></span>
       <span v-else>{{ subject }} <span class="text-warn">{{ ACCEPTANCE_LABEL }}</span></span>
     </template>
-    <p v-if="thread.summary" class="text-xs leading-5 text-foreground/80">{{ thread.summary }}</p>
+    <p v-if="thread.summary" class="text-xs leading-5 text-foreground/80">{{ markdownText(thread.summary) }}</p>
     <p v-if="merging" class="text-xs leading-5 text-muted-foreground">{{ $t("平台正在检查并合并，可以先去做别的，完成后这里会自动更新。") }}</p>
     <p v-else-if="mergeError" role="alert" class="rounded-lg border border-destructive/35 bg-panel px-2.5 py-2 text-xs leading-5 text-destructive">{{ mergeError }}</p>
     <ReasonBox

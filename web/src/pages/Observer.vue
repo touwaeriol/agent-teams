@@ -22,7 +22,8 @@ import GoalItems from "./overview/GoalItems.vue";
 import { checkLine, isMissing, retryLine } from "./overview/observer";
 import SeriousTag from "./overview/SeriousTag.vue";
 import SideBox from "./overview/SideBox.vue";
-import { titleOf } from "@/lib/words";
+import { markdownText } from "@/lib/markdown";
+import { plainTitleOf } from "@/lib/words";
 import { useMoveFinding } from "./overview/useMoveFinding";
 
 const route = useRoute();
@@ -96,7 +97,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           </div>
           <GoalItems v-if="items.length" :pid="pid" :items="items" :titles="titles" />
           <p v-else :class="NOTE">{{ $t("还没有对照结果。项目有了目标，观察员打开后每天会逐项核对。") }}</p>
-          <p v-if="o.check?.summary" class="at-wrap text-[13px] leading-5 text-muted-foreground">{{ o.check.summary }}</p>
+          <p v-if="o.check?.summary" class="at-wrap text-[13px] leading-5 text-muted-foreground">{{ markdownText(o.check.summary) }}</p>
         </section>
 
         <SideBox :title="$t('值得关注')" :count="open.length"><FindingList :pid="pid" :findings="open" /></SideBox>
@@ -105,7 +106,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           <h2 class="text-[14px] font-semibold">{{ $t("处理过的") }}</h2>
           <div class="divide-y rounded-xl border bg-panel">
             <div v-for="f in handled" :key="f.id" class="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-              <span class="at-wrap min-w-0 flex-1 text-muted-foreground"><SeriousTag v-if="f.severity === 'serious'" class="mr-1.5" />{{ titleOf(f) }}</span>
+              <span class="at-wrap min-w-0 flex-1 text-muted-foreground"><SeriousTag v-if="f.severity === 'serious'" class="mr-1.5" />{{ plainTitleOf(f) }}</span>
               <span class="shrink-0 text-xs text-muted-foreground">{{ f.status === "handed" ? $t("已交给统筹") : $t("已忽略") }}</span>
               <el-button v-if="f.status === 'ignored'" size="small" text :disabled="move.isPending.value" @click="restore(f)">{{ $t("恢复提醒") }}</el-button>
             </div>
@@ -118,7 +119,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           <div v-else class="divide-y rounded-xl border bg-panel">
             <div v-for="d in o.digests" :key="d.at" class="flex flex-col gap-1 px-4 py-3 page-sm:flex-row page-sm:items-baseline page-sm:gap-4">
               <span class="w-24 shrink-0 text-xs font-medium text-muted-foreground">{{ shortDate(d.at) }}</span>
-              <p class="at-wrap min-w-0 flex-1 text-[13.5px] leading-5">{{ d.text }}</p>
+              <p class="at-wrap min-w-0 flex-1 text-[13.5px] leading-5">{{ markdownText(d.text) }}</p>
             </div>
           </div>
         </section>

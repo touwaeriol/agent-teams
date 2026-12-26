@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 import type { GoalItem } from "@/api/views";
 import MilestoneMark from "@/components/app/milestones/MilestoneMark.vue";
 import Spinner from "@/components/common/Spinner.vue";
+import { markdownText } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { goalLook, isMissing } from "./observer";
 
@@ -24,7 +25,7 @@ const statusOf = (i: GoalItem) => (isMissing(i) ? "missing" : i.status);
         <span v-else class="size-2 rounded-full bg-current" />
       </span>
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span class="at-wrap text-[14px] font-medium leading-5">{{ i.title }}</span>
+        <span class="at-wrap text-[14px] font-medium leading-5">{{ markdownText(i.title) }}</span>
         <div class="flex flex-wrap items-center gap-1.5">
           <span v-if="isMissing(i)" class="rounded-md bg-bad/10 px-2 py-0.5 text-xs font-medium text-bad">{{ $t("没有任务负责") }}</span>
           <RouterLink v-for="no in i.threads" :key="no" :to="`/projects/${pid}/threads/${no}`" class="tap-area inline-flex max-w-full items-center gap-1 rounded-md border bg-raised/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-input hover:text-foreground">

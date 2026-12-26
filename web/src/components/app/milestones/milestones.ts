@@ -2,6 +2,7 @@
 // Pure: milestones.test.ts.
 import { $t } from "@/i18n";
 import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
+import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, threadPhase, type ListGroupId } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
 import { stepAt } from "@/lib/threadList";
@@ -54,7 +55,7 @@ const WAITING_FOR: Partial<Record<WaitingItem["kind"], (title: string) => string
 
 function resultLine(t: ThreadView): string {
   const pr = t.pr_number ? (t.pr_state === "open" ? $t("已提交 PR #{n}", { n: t.pr_number }) : $t("已合并 PR #{n}", { n: t.pr_number })) : "";
-  return [pr, t.summary.trim()].filter(Boolean).join(" · ") || $t("已完成");
+  return [pr, markdownText(t.summary)].filter(Boolean).join(" · ") || $t("已完成");
 }
 
 function acceptanceLine(t: ThreadView): string {
@@ -67,7 +68,7 @@ export function taskLine(t: ThreadView, waiting?: WaitingItem): TaskLine {
   const kind = threadKind(t);
   const { note, label } = threadPhase(t);
   if (ENDED.includes(kind)) return { text: resultLine(t), tone: "normal" };
-  if (kind === "failed") return { text: t.summary.trim() || $t("执行失败"), tone: "bad" };
+  if (kind === "failed") return { text: markdownText(t.summary) || $t("执行失败"), tone: "bad" };
   if (kind === "review") return { text: acceptanceLine(t), tone: "warn" };
   const at = stepAt(t);
   const step = at ? $t("第 {n}/{total} 步", { n: at.n, total: at.total }) : "";

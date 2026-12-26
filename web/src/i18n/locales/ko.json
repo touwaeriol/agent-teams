@@ -93,7 +93,6 @@
   "Markdown 文档": "Markdown 문서",
   "OpenSSH 或 PEM 格式（-----BEGIN … PRIVATE KEY-----）": "OpenSSH 또는 PEM 형식(-----BEGIN … PRIVATE KEY-----)",
   "OpenSSH 或 PEM 格式（-----BEGIN … PRIVATE KEY-----），支持 Ed25519、RSA（≥2048）、ECDSA": "OpenSSH 또는 PEM 형식(-----BEGIN … PRIVATE KEY-----), Ed25519, RSA(≥2048), ECDSA 지원",
-  "PR #{no} {note}": "PR #{no} {note}",
   "PR #{no} 已准备好": "PR #{no} 준비 완료",
   "PR #{no} 已合并": "PR #{no} 병합됨",
   "PR #{pr_number} 合并中": "PR #{pr_number} 병합 중",
