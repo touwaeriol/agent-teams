@@ -7,13 +7,12 @@ import { waitingItemsOf } from "@/lib/inbox";
 import { addressMissing } from "@/lib/oldServer";
 
 const isWaitingList = (v: unknown): v is WaitingList => Boolean(v && typeof v === "object" && !Array.isArray(v) && "items" in v);
-const isNotFound = (e: unknown): boolean => addressMissing(e) || Boolean(e && typeof e === "object" && (e as { status?: number }).status === 404);
 
 export function useInbox() {
   const myWaiting = useMyWaiting();
   const projects = useProjects();
   const hasServerList = computed(() => isWaitingList(myWaiting.data.value));
-  const legacy = computed(() => !hasServerList.value && isNotFound(myWaiting.error.value));
+  const legacy = computed(() => !hasServerList.value && addressMissing(myWaiting.error.value));
   const waitingProjects = computed(() => (legacy.value ? (projects.data.value ?? []).filter((p) => !p.archived && p.waiting > 0) : []));
   const perProject = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
 
