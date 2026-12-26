@@ -370,6 +370,13 @@ func (a *API) placeThread(ctx context.Context, tx *core.Tx, userID string, t cor
 		set["goal"] = strings.TrimSpace(*in.Body.Goal)
 	}
 	if id := in.Body.MilestoneID; id != nil {
+		// Locked before the milestone is looked up and referenced: its delete holds the project.
+		if err := core.LockThreads(ctx, tx, "id = ?", t.ID); err != nil {
+			return err
+		}
+		if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+			return err
+		}
 		set["milestone_id"] = nil
 		if *id != "" {
 			m, err := core.MilestoneByRef(ctx, tx, t.ProjectID, *id)

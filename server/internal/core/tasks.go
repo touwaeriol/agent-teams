@@ -155,6 +155,9 @@ func upsertStep(ctx context.Context, tx *Tx, threadID string, pos int, st PlanSt
 
 // SetMainTaskStatus changes a step's status (manual or automatic).
 func SetMainTaskStatus(ctx context.Context, tx *Tx, threadID, id, status string, auto bool) error {
+	if _, err := LockThread(ctx, tx, threadID); err != nil {
+		return err
+	}
 	prev, err := take[MainTask](tx.Gorm(ctx).Where("thread_id = ? AND id = ?", threadID, id))
 	if err != nil {
 		return err

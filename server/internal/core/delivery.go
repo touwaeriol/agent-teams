@@ -93,8 +93,13 @@ func UpdateDeliverable(ctx context.Context, tx *Tx, id string, title *string, de
 }
 
 // DeliverablePublished records a stored deliverable or new version in the feed and tells the pages.
-// It locks the project, so the files are written before it.
+// It locks the thread and the project, so the files are written before it.
 func DeliverablePublished(ctx context.Context, tx *Tx, d Deliverable) error {
+	if d.ThreadID != nil {
+		if err := LockThreads(ctx, tx, "id = ?", *d.ThreadID); err != nil {
+			return err
+		}
+	}
 	if err := recordDeliverableFeed(ctx, tx, d); err != nil {
 		return err
 	}

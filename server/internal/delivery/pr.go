@@ -233,11 +233,15 @@ func (e *Engine) prText(ctx context.Context, t core.Thread, req PRRequest) (stri
 // pull request in pr_number/pr_url for older clients.
 func (e *Engine) recordPR(ctx context.Context, t core.Thread, repo string, pr ghops.PR) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
+		cur, err := core.LockThread(ctx, tx, t.ID)
+		if err != nil {
+			return err
+		}
 		if err := core.SetThreadRepoPR(ctx, tx, t.ID, repo, pr.Number, pr.HTMLURL); err != nil {
 			return err
 		}
 		set := map[string]any{"pr_state": "open", "merge_error": nil}
-		if cur, err := core.LockThread(ctx, tx, t.ID); err == nil && cur.PRNumber == nil {
+		if cur.PRNumber == nil {
 			set["pr_number"], set["pr_url"] = pr.Number, pr.HTMLURL
 		}
 		return core.UpdateThread(ctx, tx, t.ID, set)
@@ -640,10 +644,10 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 			"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
 			return err
 		}
-		if err := core.RecordThreadMergeError(ctx, tx, t, reason); err != nil {
+		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
 			return err
 		}
-		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
+		if err := core.RecordThreadMergeError(ctx, tx, t, reason); err != nil {
 			return err
 		}
 		return tx.EmitThread(ctx, t.ID)
