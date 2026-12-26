@@ -37,7 +37,12 @@ func (tm *team) userSays(t *testing.T, conv, content string) {
 // draftMilestones has the coordinator split the goal.
 func draftMilestones(t *testing.T) (*team, *fakeAgent, string) {
 	t.Helper()
-	tm := startTeam(t)
+	return draftMilestonesIn(t, startTeam(t))
+}
+
+// draftMilestonesIn is draftMilestones in a team started by the caller.
+func draftMilestonesIn(t *testing.T, tm *team) (*team, *fakeAgent, string) {
+	t.Helper()
 	conv := tm.coordinatorConv(t)
 	_, coord := projectChat(t, tm, conv, map[string]any{"content": "拆一下里程碑"})
 	coord.mustCall("update_milestones", map[string]any{"milestones": []map[string]any{{"title": "登录", "done_when": "能登录"}, {"title": "支付"}}})

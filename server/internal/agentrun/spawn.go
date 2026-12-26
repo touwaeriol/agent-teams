@@ -23,6 +23,9 @@ const defaultPerThread = 8
 // branch RunBranch) and starts it when the thread has a free slot and a node fits, else leaves it
 // queued with the reason. Runs inside the tool's transaction; node work goes through the outbox.
 func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead core.Employee, in protocol.SpawnAgentInput) (protocol.SpawnAgentResult, error) {
+	if _, err := core.LockThread(ctx, tx, t.ID); err != nil { // the thread does not end meanwhile (Blocker)
+		return protocol.SpawnAgentResult{}, err
+	}
 	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil { // slot counts stay true until commit
 		return protocol.SpawnAgentResult{}, err
 	}

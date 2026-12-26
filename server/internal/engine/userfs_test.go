@@ -25,12 +25,29 @@ type fsFakes struct {
 	root string
 	made atomic.Int32
 	keys atomic.Int32
+	// writing, when set, runs in the middle of every file write.
+	writing func()
+}
+
+// slowFiles calls writing before each file is written.
+type slowFiles struct {
+	userfs.Files
+	writing func()
+}
+
+func (f slowFiles) Put(ctx context.Context, name string, r io.Reader, size int64) error {
+	f.writing()
+	return f.Files.Put(ctx, name, r, size)
 }
 
 func (f *fsFakes) Folder(n userfs.UserNames) userfs.Folder { return userfs.Folder{Bucket: n.Name} }
 func (f *fsFakes) HardQuota() bool                         { return true }
 func (f *fsFakes) Files(fo userfs.Folder) userfs.Files {
-	return userfs.DirFiles{Root: filepath.Join(f.root, fo.Bucket)}
+	dir := userfs.DirFiles{Root: filepath.Join(f.root, fo.Bucket)}
+	if f.writing != nil {
+		return slowFiles{dir, f.writing}
+	}
+	return dir
 }
 func (f *fsFakes) Prepare(context.Context, userfs.Folder, int) error { f.made.Add(1); return nil }
 func (f *fsFakes) Remove(_ context.Context, fo userfs.Folder) error {

@@ -266,6 +266,10 @@ func rawAll[T any](ctx context.Context, q DB, sql string, args ...any) ([]T, err
 // ForUpdate locks the selected rows (SELECT … FOR UPDATE).
 var ForUpdate = clause.Locking{Strength: clause.LockingStrengthUpdate}
 
+// ForNoKeyUpdate locks the selected rows against every other writer, but not against new rows that
+// only reference them (a foreign key check takes FOR KEY SHARE, which FOR UPDATE would block).
+var ForNoKeyUpdate = clause.Locking{Strength: "NO KEY UPDATE"}
+
 // SkipLocked locks the selected rows and skips rows another transaction holds.
 var SkipLocked = clause.Locking{Strength: clause.LockingStrengthUpdate, Options: clause.LockingOptionsSkipLocked}
 

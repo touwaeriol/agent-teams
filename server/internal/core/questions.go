@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"gorm.io/gorm"
 
@@ -16,8 +17,12 @@ func QuestionByID(ctx context.Context, q DB, conversationID, id string) (Questio
 	return take[Question](questions(ctx, q).Where("conversation_id = ? AND id = ?", conversationID, id))
 }
 
-// LockQuestion loads a question FOR UPDATE.
+// LockQuestion loads a question FOR UPDATE, after its thread's row (a thread's conversation has the
+// thread's id): closing the card emits, then updates the thread (RefreshWaiting).
 func LockQuestion(ctx context.Context, tx *Tx, conversationID, id string) (Question, error) {
+	if _, err := LockThread(ctx, tx, conversationID); err != nil && !errors.Is(err, ErrNotFound) {
+		return Question{}, err
+	}
 	return take[Question](questions(ctx, tx).Clauses(ForUpdate).Where("conversation_id = ? AND id = ?", conversationID, id))
 }
 

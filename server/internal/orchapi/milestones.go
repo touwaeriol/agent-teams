@@ -90,7 +90,7 @@ func (a *API) changeMilestones(ctx context.Context, pid string, change func(tx *
 	}
 	var l core.MilestoneList
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error {
-		if err := core.LockProject(ctx, tx, p.ID); err != nil {
+		if err := core.LockMilestones(ctx, tx, p.ID, nil); err != nil {
 			return err
 		}
 		cur, err := core.ProjectMilestones(ctx, tx, p.ID)

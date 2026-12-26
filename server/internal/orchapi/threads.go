@@ -465,7 +465,7 @@ func (a *API) deleteThread(ctx context.Context, in *tidInput) (*struct{}, error)
 		return nil, err
 	}
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error {
-		cur, err := core.LockThread(ctx, tx, t.ID)
+		cur, err := core.LockThreadForDelete(ctx, tx, t.ID)
 		if err != nil {
 			return err
 		}

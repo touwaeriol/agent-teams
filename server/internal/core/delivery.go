@@ -23,22 +23,15 @@ type NewDeliverable struct {
 	PublishedBy string
 }
 
-// InsertDeliverable stores a deliverable and records its feed entry in the same transaction.
+// InsertDeliverable stores a deliverable. The caller saves its files, then calls DeliverablePublished.
 func InsertDeliverable(ctx context.Context, tx *Tx, n NewDeliverable) (Deliverable, error) {
-	if err := LockProject(ctx, tx, n.ProjectID); err != nil {
-		return Deliverable{}, err
-	}
 	if n.Detail == nil {
 		n.Detail = map[string]any{}
 	}
 	detail, _ := json.Marshal(n.Detail)
-	d, err := rawOne[Deliverable](ctx, tx, `INSERT INTO at_deliverables AS d (id, project_id, thread_id, kind, title, url,
+	return rawOne[Deliverable](ctx, tx, `INSERT INTO at_deliverables AS d (id, project_id, thread_id, kind, title, url,
 		detail, published_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+deliverableCols,
 		NewID("dl"), n.ProjectID, n.ThreadID, n.Kind, n.Title, n.URL, detail, n.PublishedBy)
-	if err != nil {
-		return d, err
-	}
-	return d, recordDeliverableFeed(ctx, tx, d, 0)
 }
 
 // DeliverableByID loads a deliverable of a user.
@@ -89,36 +82,32 @@ func Deliverables(ctx context.Context, q DB, projectID string, f DeliverableFilt
 	return find[Deliverable](g.Order("d.id DESC").Limit(f.Limit))
 }
 
-// UpdateDeliverable changes title/detail; publishing a new version records a feed entry.
+// UpdateDeliverable changes title/detail; for a new version the caller goes on as after InsertDeliverable.
 func UpdateDeliverable(ctx context.Context, tx *Tx, id string, title *string, detail map[string]any) (Deliverable, error) {
-	prevVer := 0
-	if detail != nil {
-		if old, err := take[Deliverable](deliverables(ctx, tx).Where("d.id = ?", id)); err == nil {
-			prevVer = deliverableVersion(old.Detail)
-		}
-	}
 	var raw []byte
 	if detail != nil {
 		raw, _ = json.Marshal(detail)
 	}
-	d, err := rawOne[Deliverable](ctx, tx, `UPDATE at_deliverables AS d SET title = COALESCE($2, d.title),
+	return rawOne[Deliverable](ctx, tx, `UPDATE at_deliverables AS d SET title = COALESCE($2, d.title),
 		detail = COALESCE($3::jsonb, d.detail), updated_at = now() WHERE d.id = $1 RETURNING `+deliverableCols, id, title, raw)
-	if err != nil || detail == nil {
-		return d, err
-	}
-	return d, recordDeliverableFeed(ctx, tx, d, prevVer)
 }
 
-func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable, prevVer int) error {
+// DeliverablePublished records a stored deliverable or new version in the feed and tells the pages.
+// It locks the project, so the files are written before it.
+func DeliverablePublished(ctx context.Context, tx *Tx, d Deliverable) error {
+	if err := recordDeliverableFeed(ctx, tx, d); err != nil {
+		return err
+	}
+	return tx.EmitDeliverable(ctx, d)
+}
+
+func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable) error {
 	hosted, _ := d.Detail["hosted"].(bool)
 	render, _ := d.Detail["render"].(string)
 	if hosted && render == "image" {
 		return nil
 	}
 	ver := deliverableVersion(d.Detail)
-	if ver <= prevVer {
-		return nil
-	}
 	var p struct{ UserID, Kind string }
 	if err := store.Raw(ctx, tx, `SELECT user_id, kind FROM at_projects WHERE id = $1`, d.ProjectID).Scan(&p).Error; err != nil || p.UserID == "" || p.Kind == store.KindSession {
 		return err
