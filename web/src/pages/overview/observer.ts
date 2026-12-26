@@ -1,6 +1,6 @@
 // The observer's page: how its latest check went and how each point of the goal reads. Pure.
 import { $t } from "@/i18n";
-import type { GoalItem, ObserverCheck, ObserverView } from "@/api/views";
+import type { GoalItem, ObserverView } from "@/api/views";
 import { clock, timeAgo } from "@/lib/utils";
 
 /** When it last looked (nothing changed counts, a failed try does not), or that it is looking now. */
@@ -11,16 +11,12 @@ export function checkLine({ running, check, latest }: Pick<ObserverView, "runnin
   return at ? $t("上次检查：{at}", { at: timeAgo(at) }) : $t("还没有检查结果");
 }
 
-/** How long after a failed check it is tried again (server: observer.DefaultLimits ChecksRetry). */
-export const RETRY_MS = 60 * 60_000;
-
-/** When a failed check is made again. Only the first retry has a sure time: later ones depend on why it failed, but the one of the next morning always comes. */
-export function retryLine({ created_at, finished_at }: Pick<ObserverCheck, "created_at" | "finished_at">, now: number): string {
-  const failed = Date.parse(finished_at ?? created_at);
-  // A retry keeps the check's created_at.
-  if (failed - Date.parse(created_at) >= RETRY_MS) return $t("最晚到下一个早上 8 点再检查。");
-  const retry = failed + RETRY_MS;
-  return retry > now ? $t("大约 {at} 自动再试一次。", { at: clock(new Date(retry).toISOString()) }) : $t("很快会自动再试一次。");
+/** When a failed check is made again (at: its next_try_at): today or tomorrow. "" when the server does not say (an older one). */
+export function retryLine(at: string | undefined, now: number): string {
+  if (!at) return "";
+  if (Date.parse(at) <= now) return $t("很快会自动再试一次。");
+  const today = new Date(at).toDateString() === new Date(now).toDateString();
+  return today ? $t("大约 {at} 自动再试一次。", { at: clock(at) }) : $t("明天 {at} 左右再检查。", { at: clock(at) });
 }
 
 /** A point nobody works on, whatever status the check gave it. */

@@ -240,6 +240,11 @@ func (a *API) observer(ctx context.Context, in *pidInput) (*observerOutput, erro
 	if o.Latest, err = core.LatestCheck(ctx, q, p.ID, core.CheckRunning, core.CheckCompleted, core.CheckSkipped, core.CheckFailed); err != nil {
 		return nil, err
 	}
+	if o.Latest != nil {
+		if o.Latest.NextTryAt, err = a.e.Observer.NextTry(ctx, p.ID, o.Latest); err != nil {
+			return nil, err
+		}
+	}
 	o.Running = o.Latest != nil && o.Latest.Status == core.CheckRunning
 	if o.Findings, err = core.Findings(ctx, q, p.ID, []string{core.FindingOpen, core.FindingHanded, core.FindingIgnored}, findingsMax); err != nil {
 		return nil, err

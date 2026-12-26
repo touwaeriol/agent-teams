@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/queries";
 import type { ObserverView } from "@/api/views";
 import Observer from "@/pages/Observer.vue";
-import { checkLine, goalLook, isMissing, RETRY_MS, retryLine } from "@/pages/overview/observer";
+import { checkLine, goalLook, isMissing, retryLine } from "@/pages/overview/observer";
 import { clock } from "@/lib/utils";
 import { finding, project, thread } from "./fixtures";
 import { mountPage, serve, writes } from "./mountPage";
@@ -35,14 +35,14 @@ it("checkLine: a check that found nothing changed counts as looked, a failed one
   expect(checkLine({ running: true, check: null, latest: null })).toBe("正在检查，最多 15 分钟");
 });
 
-it("retryLine: an hour after the first failure, later at the latest with the next morning's check", () => {
-  const created = Date.parse("2026-11-14T00:00:00Z");
-  const iso = (ms: number) => new Date(ms).toISOString();
-  const first = { created_at: iso(created), finished_at: iso(created + 15 * 60_000) };
-  const at = created + 15 * 60_000 + RETRY_MS;
-  expect(retryLine(first, at - 1)).toBe(`大约 ${clock(iso(at))} 自动再试一次。`);
-  expect(retryLine(first, at)).toBe("很快会自动再试一次。");
-  expect(retryLine({ created_at: iso(created), finished_at: iso(created + RETRY_MS) }, created + RETRY_MS)).toBe("最晚到下一个早上 8 点再检查。");
+it("retryLine: the server's time, today or tomorrow, and nothing when it gives none", () => {
+  const now = new Date(2026, 10, 14, 9, 0).getTime();
+  const today = new Date(2026, 10, 14, 10, 5).toISOString();
+  const tomorrow = new Date(2026, 10, 15, 8, 0).toISOString();
+  expect(retryLine(today, now)).toBe(`大约 ${clock(today)} 自动再试一次。`);
+  expect(retryLine(today, Date.parse(today))).toBe("很快会自动再试一次。");
+  expect(retryLine(tomorrow, now)).toBe(`明天 ${clock(tomorrow)} 左右再检查。`);
+  expect(retryLine(undefined, now)).toBe("");
 });
 
 describe("the observer's page", () => {
@@ -82,9 +82,13 @@ describe("the observer's page", () => {
     serve({});
     const finished = new Date(Date.now() - 60_000).toISOString();
     const check = { status: "completed", finished_at: "2026-11-13T00:01:00Z", summary: "", items: [{ title: "能记账", status: "active", threads: [3] }] } as never;
-    const { w } = await open(view({ check, latest: { status: "failed", error: "检查超时", created_at: finished, finished_at: finished } as never }));
-    expect(w.get("[data-observer-failed]").text()).toMatch(/检查超时.*大约 .* 自动再试一次/);
+    const latest = { status: "failed", error: "检查超时", created_at: finished, finished_at: finished };
+    const { w } = await open(view({ check, latest: { ...latest, next_try_at: new Date(Date.now() + 60_000).toISOString() } as never }));
+    expect(w.get("[data-observer-failed]").text()).toMatch(/检查超时.*(大约 .* 自动再试一次|明天 .* 左右再检查)/);
     expect(w.find("[data-goal-items]").exists()).toBe(true);
+    const old = await open(view({ check, latest: latest as never })); // a server that gives no time
+    expect(old.w.get("[data-observer-failed]").text()).toContain("检查超时");
+    expect(old.w.find("[data-observer-retry]").exists()).toBe(false);
   });
 
   it("running: says so, also over a failed try before it", async () => {

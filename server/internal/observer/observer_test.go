@@ -41,9 +41,46 @@ func TestDue(t *testing.T) {
 		"another time zone": {zone: "America/New_York", last: check(core.CheckCompleted, 12*time.Hour)},
 		"unknown time zone": {zone: "Mars/Base", last: check(core.CheckCompleted, 12*time.Hour), want: triggerDaily},
 	} {
-		got, due := e.due(candidate{ID: "p", Timezone: c.zone, MilestoneAt: c.milestone}, c.last)
+		got, at := e.schedule(candidate{ID: "p", Timezone: c.zone, MilestoneAt: c.milestone}, c.last, 1)
+		due := !at.IsZero() && !at.After(now)
+		if !due {
+			got = core.ObserverCheck{}
+		}
 		if due != (c.want != "" || c.again) || got.Trigger != c.want || (got.ID == "oc_old") != c.again {
 			t.Errorf("%s: due %v, check %+v", name, due, got)
+		}
+	}
+}
+
+// TestNextTry: when a failed check is made again: an hour later while it has sessions left, else (or
+// when that comes first) the next morning at the user's 08:00.
+func TestNextTry(t *testing.T) {
+	now := time.Date(2026, 12, 26, 2, 0, 0, 0, time.UTC) // 10:00 in Shanghai
+	e := &Engine{Limits: DefaultLimits(), Now: func() time.Time { return now }}
+	morning := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	late := now.Add(21*time.Hour + 30*time.Minute) // 07:30
+	for name, c := range map[string]struct {
+		now       time.Time
+		zone      string
+		milestone *time.Time
+		tried     int
+		want      time.Time
+	}{
+		"first failure":             {now: now, tried: 1, want: now.Add(time.Hour)},
+		"no session could start":    {now: now, want: now.Add(time.Hour)},
+		"both sessions failed":      {now: now, tried: 2, want: morning},
+		"another time zone":         {now: now, zone: "America/New_York", tried: 2, want: morning.Add(-11 * time.Hour)},
+		"the morning comes first":   {now: late, tried: 1, want: morning},
+		"a milestone completed now": {now: now, milestone: ptr(now), tried: 2, want: now},
+	} {
+		now = c.now
+		failed := c.now.Add(-time.Second)
+		if c.milestone == nil {
+			failed = c.now
+		}
+		_, at := e.schedule(candidate{Timezone: c.zone, MilestoneAt: c.milestone}, &core.ObserverCheck{Status: core.CheckFailed, CreatedAt: failed, FinishedAt: &failed}, c.tried)
+		if !at.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", name, at, c.want)
 		}
 	}
 }

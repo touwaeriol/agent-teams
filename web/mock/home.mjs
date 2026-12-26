@@ -70,7 +70,7 @@ const OBSERVERS = {
       { at: ago(DAY * 4 + 60 * 7), text: "里程碑“能建项目、能开工”完成。" },
     ],
   },
-  p2: { check: null, latest: { id: "oc_2", trigger: "daily", status: "failed", summary: "", error: "检查超时", items: [], created_at: ago(25), finished_at: ago(10) }, findings: [], digests: [] },
+  p2: { check: null, latest: { id: "oc_2", trigger: "daily", status: "failed", summary: "", error: "检查超时", items: [], created_at: ago(25), finished_at: ago(10), next_try_at: ago(-50) }, findings: [], digests: [] },
 };
 const FLOWS = { feature: { id: "wf_feature", name: "功能开发", delivery: "follow" }, bugfix: { id: "wf_bugfix", name: "缺陷修复", delivery: "follow" } };
 const THREAD_GOALS = {

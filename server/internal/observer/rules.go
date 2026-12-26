@@ -66,7 +66,7 @@ func (e *Engine) CheckRules(ctx context.Context) (string, error) {
 }
 
 // ruleProjects are the unarchived projects to settle with their owners: those with a problem and
-// those with a rule finding still up.
+// those with a rule finding that has not ended, ignored ones included.
 func (e *Engine) ruleProjects(ctx context.Context, found []problem) (map[string]string, error) {
 	ids := store.TextArray{}
 	for _, p := range found {
@@ -74,7 +74,7 @@ func (e *Engine) ruleProjects(ctx context.Context, found []problem) (map[string]
 	}
 	var rows []struct{ ID, UserID string }
 	err := store.Raw(ctx, e.core.Pool, `SELECT p.id, p.user_id FROM at_projects p WHERE NOT p.archived AND (p.id = ANY($1)
-		OR EXISTS (SELECT 1 FROM at_observer_findings f WHERE f.project_id = p.id AND f.source = 'rule' AND f.status IN ('open', 'handed')))`, ids).
+		OR EXISTS (SELECT 1 FROM at_observer_findings f WHERE f.project_id = p.id AND f.source = 'rule' AND f.status <> 'resolved'))`, ids).
 		Scan(&rows).Error
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
