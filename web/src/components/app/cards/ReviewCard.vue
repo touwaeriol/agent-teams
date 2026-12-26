@@ -26,7 +26,7 @@ import CardFrame from "./CardFrame.vue";
 import ReasonBox from "./ReasonBox.vue";
 import type { CardVariant } from "./variant";
 
-const props = withDefaults(defineProps<{ thread: ThreadView; variant?: CardVariant; files?: number }>(), { variant: "soft", files: undefined });
+const props = withDefaults(defineProps<{ thread: ThreadView; variant?: CardVariant; files?: number; /** 卡片的锚点：同一屏上别处也画了这张卡时用不同的名字。 */ anchor?: string }>(), { variant: "soft", anchor: REVIEW_CARD, files: undefined });
 const client = useQueryClient();
 const rejecting = ref(false);
 const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
@@ -98,17 +98,17 @@ const label = computed(() => (merging.value ? $t("合并中") : mergeError.value
 </script>
 
 <template>
-  <CardFrame :id="questionAnchor(REVIEW_CARD)" :variant="variant" :code="code" :label="label">
+  <CardFrame :id="questionAnchor(anchor)" :variant="variant" :code="code" :label="label">
     <template #head>
       <span v-if="merging" class="inline-flex items-center gap-1.5">
         {{ subject }} <span class="inline-flex items-center gap-1" :style="{ color: INK.merge }"><Spinner class="size-3" decorative />{{ $t("合并中…") }}</span>
       </span>
-      <span v-else-if="mergeError">{{ subject }} <span class="text-destructive">{{ $t("合并失败") }}</span> · <span class="text-[#B4530B]">{{ $t("等你处理") }}</span></span>
-      <span v-else>{{ $t("{subject} 等你验收 ·", { subject }) }} <span class="text-[#B4530B]">{{ $t("等你处理") }}</span></span>
+      <span v-else-if="mergeError">{{ subject }} <span class="text-destructive">{{ $t("合并失败") }}</span> · <span class="text-warn">{{ $t("等你处理") }}</span></span>
+      <span v-else>{{ subject }} <span class="text-warn">{{ $t("等你验收") }}</span></span>
     </template>
-    <p v-if="thread.summary" class="text-xs leading-5 text-[#4A4843]">{{ thread.summary }}</p>
+    <p v-if="thread.summary" class="text-xs leading-5 text-foreground/80">{{ thread.summary }}</p>
     <p v-if="merging" class="text-xs leading-5 text-muted-foreground">{{ $t("平台正在检查并合并，可以先去做别的，完成后这里会自动更新。") }}</p>
-    <p v-else-if="mergeError" role="alert" class="rounded-lg border border-[#EBC3C3] bg-white px-2.5 py-2 text-xs leading-5 text-destructive">{{ mergeError }}</p>
+    <p v-else-if="mergeError" role="alert" class="rounded-lg border border-destructive/35 bg-panel px-2.5 py-2 text-xs leading-5 text-destructive">{{ mergeError }}</p>
     <ReasonBox
       v-if="rejecting"
       :placeholder="$t('哪里要改？会发给组长')"
@@ -119,7 +119,7 @@ const label = computed(() => (merging.value ? $t("合并中") : mergeError.value
       @submit="sendReject"
     />
     <CardActions v-else :variant="variant" :count="2">
-      <CardButton kind="primary" :variant="variant" :busy="merging" @click="startAccept">{{ merging ? $t("合并中…") : mergeError ? $t("重试合并") : $t("验收通过并合并") }}</CardButton>
+      <CardButton kind="primary" :variant="variant" :busy="merging" @click="startAccept">{{ merging ? $t("合并中…") : mergeError ? $t("重试合并") : $t("通过并合并") }}</CardButton>
       <CardButton kind="outline" :variant="variant" :disabled="accepting" @click="rejecting = true">{{ $t("提修改意见") }}</CardButton>
       <template v-if="variant !== 'mobile'">
         <a

@@ -1,7 +1,8 @@
 // Pure helpers of the 交付物 view (web/src/components/app/ThreadViews.tsx, Delivery).
 import { $t } from "@/i18n";
 import type { ThreadView } from "@/api/views";
-import { checkLook, mergeLook, onePRLook, prLook, threadPRs, type Look } from "@/lib/present";
+import { taskBranchesWithoutPr } from "@/components/app/thread/task";
+import { checkLook, INK, mergeLook, onePRLook, prLook, threadPRs, type Look } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 
 export interface DeliveryLine {
@@ -38,10 +39,22 @@ export function queueLines(thread: Pick<ThreadView, "branch">, queue: QueueEntry
   }));
 }
 
-/** One line per PR (per repo), or a placeholder line for the thread PR to come. */
+/** One line per PR (per repo), per unmerged branch when no PR is expected, or a placeholder line for the thread PR to come. */
 export function prLines(thread: ThreadView): DeliveryLine[] {
   const prs = threadPRs(thread);
-  if (prs.length === 0) return [{ key: "pr", branch: $t("{n} → 基准分支", { n: thread.branch || $t("任务分支") }), what: $t("任务 PR"), look: prLook(thread) }];
+  if (prs.length === 0) {
+    const branches = taskBranchesWithoutPr(thread);
+    const noPrExpected = ["done", "failed", "archived"].includes(thread.status) || thread.delivery?.value === "report";
+    if (branches.length > 0 && noPrExpected) {
+      return branches.map((b) => ({
+        key: b.key,
+        branch: `${b.repo ? `${b.repo} · ` : ""}${b.branch}${b.base ? ` → ${b.base}` : ""}`,
+        what: $t("任务分支"),
+        look: { tone: INK.gray, label: $t("有改动，没开 PR") },
+      }));
+    }
+    return [{ key: "pr", branch: $t("{n} → 基准分支", { n: thread.branch || $t("任务分支") }), what: $t("任务 PR"), look: prLook(thread) }];
+  }
   return prs.map((p) => ({
     key: String(p.url ?? p.number),
     branch: `${p.repo ? `${p.repo} · ` : ""}${thread.branch} → ${p.base}`,

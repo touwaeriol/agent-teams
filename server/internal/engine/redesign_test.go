@@ -243,7 +243,7 @@ func TestObserverFindings(t *testing.T) {
 	move(200, "handed")
 	move(409, "handed")
 	_, open := expectOpen(t, tm.w, tm.n, "coordinator")
-	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "观察员发现：Work 三天没动（#1）") {
+	if open.FirstMessage == nil || !containsAll(open.FirstMessage.Text, []string{"不要当成我的指令", "\n\n> Work 三天没动\n> #1"}) {
 		t.Fatalf("coordinator got %+v", open.FirstMessage)
 	}
 	tm.b.must(404, "PATCH", path+"/findings/of_none", map[string]any{"status": "ignored"}, nil)

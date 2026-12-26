@@ -12,14 +12,14 @@ func TestPhaseOf(t *testing.T) {
 	num := func(n int) *int { return &n }
 	now := time.Now()
 	lead := func(state string) EmployeeBrief {
-		return EmployeeBrief{Name: "lead-1", Tier: "lead", Status: &EmployeeStatusView{State: state}}
+		return EmployeeBrief{Name: "lead-1", Tier: "lead", Status: &EmployeeStatusView{State: state, Since: now.Add(-WaitingGrace)}}
 	}
 	member := func(state string, elsewhere bool) EmployeeBrief {
 		return EmployeeBrief{Name: "dev-1", Tier: "member", Status: &EmployeeStatusView{State: state}, BusyElsewhere: elsewhere}
 	}
 	replied := &LeadLast{Text: "做完了"}
 	running := func(f func(v *ThreadView)) ThreadView {
-		v := ThreadView{Status: "running", MergePolicy: "pr", Members: []EmployeeBrief{lead("idle")}, LeadLast: replied}
+		v := ThreadView{Status: "running", Delivery: ThreadDelivery{Value: "pr", Source: "project"}, Members: []EmployeeBrief{lead("idle")}, LeadLast: replied}
 		f(&v)
 		return v
 	}
@@ -32,37 +32,37 @@ func TestPhaseOf(t *testing.T) {
 		{"archived", ThreadView{Status: "archived"}, "archived", "已归档"},
 		{"reminded", running(func(v *ThreadView) { v.RemindedAt = &now }), "reminded", "等你处理：提醒时间到了，等用户处理"},
 		{"done", ThreadView{Status: "done"}, "done", "已完成"},
-		{"failed", ThreadView{Status: "failed"}, "failed", "失败"},
-		{"manual acceptance", ThreadView{Status: "review", MergePolicy: "manual"}, "acceptance", "待验收：等用户验收"},
-		{"flow manual over project auto", ThreadView{Status: "review", MergePolicy: "auto", Delivery: ThreadDelivery{Value: "manual", Source: "flow"}}, "acceptance", "待验收：等用户验收"},
-		{"flows literal manual over project pr", ThreadView{Status: "review", MergePolicy: "pr", Flows: flowsOf("manual")}, "acceptance", "待验收：等用户验收"},
-		{"merge error", ThreadView{Status: "review", MergePolicy: "pr", MergeError: str("PR 上没有出现项目要求的 CI 检查，无法合并")}, "acceptance",
+		{"failed", ThreadView{Status: "failed", StatusSince: now}, "failed", "失败"},
+		{"failed past the grace", ThreadView{Status: "failed", StatusSince: now.Add(-WaitingGrace)}, "failed", "失败：任务失败，统筹未在宽限期内处理"},
+		{"manual acceptance", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "manual", Source: "project"}}, "acceptance", "待验收：等用户验收"},
+		{"flow manual over project auto", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "manual", Source: "flow"}}, "acceptance", "待验收：等用户验收"},
+		{"merge error", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}, MergeError: str("PR 上没有出现项目要求的 CI 检查，无法合并")}, "acceptance",
 			"待验收：合并没有完成，等用户处理：PR 上没有出现项目要求的 CI 检查，无法合并"},
 		{"asking", running(func(v *ThreadView) { v.Status = "waiting" }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
-		{"asking card", running(func(v *ThreadView) { v.Counts.Waiting = 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
+		{"asking card", running(func(v *ThreadView) { v.Counts.Waiting, v.Counts.QuestionsOpen = 1, 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
 		{"queued", ThreadView{Status: "queued", QueuePosition: num(2)}, "queued", "排队中：前面还有 2 个任务"},
 		{"paused", ThreadView{Status: "paused", PauseReason: "rate_limit"}, "paused", "已暂停：Claude 使用限额用完，已暂停"},
-		{"checks pr", ThreadView{Status: "review", MergePolicy: "pr"}, "checks", "进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
-		{"checks auto", ThreadView{Status: "review", MergePolicy: "auto"}, "checks", "进行中：等 PR 检查通过，通过后平台自动合并"},
-		{"thread auto over project manual", ThreadView{Status: "review", MergePolicy: "manual", Delivery: ThreadDelivery{Value: "auto", Source: "thread"}}, "checks",
+		{"checks pr", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}}, "checks", "进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
+		{"checks auto", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "project"}}, "checks", "进行中：等 PR 检查通过，通过后平台自动合并"},
+		{"thread auto over project manual", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "thread"}}, "checks",
 			"进行中：等 PR 检查通过，通过后平台自动合并"},
-		{"flow pr over project manual", ThreadView{Status: "review", MergePolicy: "manual", Delivery: ThreadDelivery{Value: "pr", Source: "flow"}}, "checks",
+		{"flow pr over project manual", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "flow"}}, "checks",
 			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
-		{"report delivery in review", ThreadView{Status: "review", MergePolicy: "manual", Delivery: ThreadDelivery{Value: "report", Source: "flow"}}, "checks",
+		{"report delivery in review", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "report", Source: "flow"}}, "checks",
 			"进行中：等组长写最终汇报并收尾"},
-		{"checks tasks", ThreadView{Status: "review", MergePolicy: "pr", Counts: ThreadCounts{TasksOpen: 1}}, "checks",
+		{"checks tasks", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}, Counts: ThreadCounts{TasksOpen: 1}}, "checks",
 			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务没结束，结束后才会收尾"},
-		{"checks tasks and runs", ThreadView{Status: "review", MergePolicy: "pr", Counts: ThreadCounts{TasksOpen: 1, RunsOpen: 2}}, "checks",
+		{"checks tasks and runs", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}, Counts: ThreadCounts{TasksOpen: 1, RunsOpen: 2}}, "checks",
 			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务、2 个子代理没结束，结束后才会收尾"},
-		{"review merged", ThreadView{Status: "review", MergePolicy: "pr", PRState: "merged"}, "checks", "进行中：PR 已合并，等收尾"},
+		{"review merged", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}, PRState: "merged"}, "checks", "进行中：PR 已合并，等收尾"},
 		{"merged tasks", running(func(v *ThreadView) { v.PRState, v.Counts.TasksOpen = "merged", 1 }), "merged_waiting", "进行中：PR 已合并，等 1 个旧任务结束后收尾"},
 		{"merged runs", running(func(v *ThreadView) { v.PRState, v.Counts.RunsOpen = "merged", 2 }), "merged_waiting", "进行中：PR 已合并，等 2 个子代理结束后收尾"},
 		{"merged queue", running(func(v *ThreadView) { v.PRState, v.Counts.MergesOpen = "merged", 1 }), "merged_waiting", "进行中：PR 已合并，等合并队列清空后收尾"},
 		{"merged both", running(func(v *ThreadView) { v.PRState, v.Counts.TasksOpen, v.Counts.MergesOpen = "merged", 2, 1 }), "merged_waiting", "进行中：PR 已合并，等 2 个旧任务结束、合并队列清空后收尾"},
 		{"finishing", running(func(v *ThreadView) { v.PRState, v.FinishReadyAt = "merged", &now }), "finishing", "进行中：工作已完成，等组长写最终汇报并收尾"},
-		{"finishing in review", ThreadView{Status: "review", MergePolicy: "pr", FinishReadyAt: &now}, "finishing", "进行中：工作已完成，等组长写最终汇报并收尾"},
+		{"finishing in review", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}, FinishReadyAt: &now}, "finishing", "进行中：工作已完成，等组长写最终汇报并收尾"},
 		{"finishing lead down", running(func(v *ThreadView) { v.FinishReadyAt, v.Members = &now, []EmployeeBrief{lead("offline")} }), "lead_down", "等你处理：组长离线：节点不在线，节点上线后才能继续"},
-		{"finishing with a card", running(func(v *ThreadView) { v.FinishReadyAt, v.Counts.Waiting = &now, 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
+		{"finishing with a card", running(func(v *ThreadView) { v.FinishReadyAt, v.Counts.Waiting, v.Counts.ApprovalsOpen = &now, 1, 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
 		{"finishing not in a solo", running(func(v *ThreadView) { v.FinishReadyAt, v.Solo = &now, true }), "finished", "已完成：员工这一轮做完了，等用户确认是否解决"},
 		{"merged ending", running(func(v *ThreadView) { v.PRState = "merged" }), "merged_waiting", "进行中：PR 已合并，等组长收尾"},
 		{"working", running(func(v *ThreadView) { v.Members = append(v.Members, member("typing", false)) }), "working", "进行中：有人在干活（dev-1）"},
@@ -75,7 +75,7 @@ func TestPhaseOf(t *testing.T) {
 		{"merging", running(func(v *ThreadView) { v.Counts.MergesOpen = 1 }), "merging", "进行中：等 CI / 合并"},
 		{"scheduled", running(func(v *ThreadView) { v.Counts.SchedulesOpen = 1 }), "scheduled", "进行中：组长在等定时唤醒"},
 		{"card beats runs and schedules", running(func(v *ThreadView) {
-			v.Counts.Waiting, v.Counts.RunsOpen, v.Counts.SchedulesOpen, v.Counts.MergesOpen = 1, 1, 1, 1
+			v.Counts.Waiting, v.Counts.QuestionsOpen, v.Counts.RunsOpen, v.Counts.SchedulesOpen, v.Counts.MergesOpen = 1, 1, 1, 1, 1
 		}), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
 		{"lead offline", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("offline")} }), "lead_down", "等你处理：组长离线：节点不在线，节点上线后才能继续"},
 		{"lead broken", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("broken")} }), "lead_down", "等你处理：组长的会话出错了，需要用户看一下"},
@@ -104,7 +104,7 @@ func TestPhaseOf(t *testing.T) {
 		{"session replied", running(func(v *ThreadView) { v.Solo = true }), "finished", "已完成：员工这一轮做完了，等用户确认是否解决"},
 		{"session stopped, no reply", running(func(v *ThreadView) { v.Solo, v.LeadLast = true, nil }), "finished", "已完成：员工这一轮做完了，等用户确认是否解决"},
 		{"session done", ThreadView{Status: "done", Solo: true}, "resolved", "已解决：用户确认问题已解决"},
-		{"session card", running(func(v *ThreadView) { v.Solo, v.Counts.Waiting = true, 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
+		{"session card", running(func(v *ThreadView) { v.Solo, v.Counts.Waiting, v.Counts.QuestionsOpen = true, 1, 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
 		{"session working", running(func(v *ThreadView) { v.Solo, v.Members = true, []EmployeeBrief{lead("thinking")} }), "working", "进行中：有人在干活（lead-1）"},
 		{"session offline", running(func(v *ThreadView) { v.Solo, v.Members = true, []EmployeeBrief{lead("offline")} }), "lead_down", "等你处理：组长离线：节点不在线，节点上线后才能继续"},
 	}

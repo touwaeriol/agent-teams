@@ -18,11 +18,11 @@ const { listening } = useVoiceTarget(otherEl, () => props.choice.other ?? "", (v
 
 <template>
   <fieldset class="flex min-w-0 flex-col gap-1.5" :disabled="busy">
-    <legend class="mb-2 flex w-full items-start justify-between gap-3 text-[15px] leading-6 text-[#3D3B36]">
+    <legend class="mb-2 flex w-full items-start justify-between gap-3 text-[15px] leading-6 text-foreground">
       <span>
-        <span v-if="item.header" class="mr-2 rounded-md bg-[#F1EFEA] px-1.5 py-0.5 align-[2px] text-[11px] text-muted-foreground">{{ item.header }}</span>{{ item.question }}
+        <span v-if="item.header" class="mr-2 rounded-md bg-raised px-1.5 py-0.5 align-[2px] text-[11px] text-muted-foreground">{{ item.header }}</span>{{ item.question }}
       </span>
-      <span v-if="who" class="shrink-0 pt-0.5 text-xs text-[#B4530B]">{{ $t("{who} · 等你回答", { who }) }}</span>
+      <span v-if="who" class="shrink-0 pt-0.5 text-xs text-warn">{{ $t("{who} · 等你回答", { who }) }}</span>
     </legend>
     <span v-if="item.multi_select" class="-mt-1 mb-1 text-xs text-muted-foreground">{{ $t("可多选") }}</span>
     <button
@@ -31,21 +31,21 @@ const { listening } = useVoiceTarget(otherEl, () => props.choice.other ?? "", (v
       type="button"
       :role="item.multi_select ? 'checkbox' : 'radio'"
       :aria-checked="choice.selected.includes(o.label)"
-      :class="cn('flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors', choice.selected.includes(o.label) ? 'bg-[#F1EFEA]' : 'hover:bg-[#F7F6F3]')"
+      :class="cn('flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors', choice.selected.includes(o.label) ? 'bg-raised' : 'hover:bg-raised/60')"
       @click="emit('pick', o.label)"
     >
       <LetterBadge>{{ letter(i) }}</LetterBadge>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
         <span class="flex flex-wrap items-center gap-2 text-sm font-medium">
           {{ o.label }}
-          <span v-if="o.recommended" class="rounded-md bg-[#ECEAE4] px-1.5 py-px text-[11px] font-normal text-[#5E5B54]">{{ $t("推荐") }}</span>
+          <span v-if="o.recommended" class="rounded-md bg-accent px-1.5 py-px text-[11px] font-normal text-muted-foreground">{{ $t("推荐") }}</span>
         </span>
         <span v-if="o.description" class="text-[13px] leading-5 text-muted-foreground">{{ o.description }}</span>
       </span>
-      <Check v-if="choice.selected.includes(o.label)" aria-hidden="true" class="mt-1.5 size-4 shrink-0 text-[#5E5B54]" :stroke-width="2" />
+      <Check v-if="choice.selected.includes(o.label)" aria-hidden="true" class="mt-1.5 size-4 shrink-0 text-muted-foreground" :stroke-width="2" />
     </button>
     <label
-      :class="cn('flex items-center gap-3 rounded-xl px-3 py-2 transition-shadow', choice.other ? 'bg-[#F1EFEA]' : '', listening && 'bg-[#2F6FDB]/5 ring-2 ring-[#2F6FDB]/50')"
+      :class="cn('flex items-center gap-3 rounded-xl px-3 py-2 transition-shadow', choice.other ? 'bg-raised' : '', listening && 'bg-info/10 ring-2 ring-info/50')"
       :data-listening="listening || undefined"
     >
       <LetterBadge>{{ letter(item.options.length) }}</LetterBadge>
@@ -59,7 +59,7 @@ const { listening } = useVoiceTarget(otherEl, () => props.choice.other ?? "", (v
         @input="emit('other', ($event.target as HTMLInputElement).value)"
         @keydown.enter="!$event.isComposing && !listening && emit('submit')"
       />
-      <Mic v-if="listening" :aria-label="$t('语音正在输入到这里')" class="size-4 shrink-0 text-[#2F6FDB] motion-on:animate-pulse" :stroke-width="2.1" data-testid="ask-other-voice" />
+      <Mic v-if="listening" :aria-label="$t('语音正在输入到这里')" class="size-4 shrink-0 text-info motion-on:animate-pulse" :stroke-width="2.1" data-testid="ask-other-voice" />
     </label>
   </fieldset>
 </template>

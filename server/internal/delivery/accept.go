@@ -54,7 +54,7 @@ func (e *Engine) Accept(ctx context.Context, userID, threadID string) (core.Thre
 		return t, err
 	}
 	audit(ctx, e.core, userID, "thread_accept", t.ID)
-	if e.howDelivered(ctx, t) == core.DeliverManual {
+	if e.howDelivered(ctx, e.core.Pool, t) == core.DeliverManual {
 		e.Kick(ctx)
 	} else {
 		e.mergeInBackground(ctx, t.ID)
@@ -144,7 +144,7 @@ func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 		return e.acceptFailed(ctx, t.ID, "读取 PR 状态失败", err)
 	}
 	if v != CIPass {
-		return e.mergeFailed(ctx, t.ID, checksText(v, failed, e.howDelivered(ctx, t) == core.DeliverManual))
+		return e.mergeFailed(ctx, t.ID, checksText(v, failed, e.howDelivered(ctx, e.core.Pool, t) == core.DeliverManual))
 	}
 	if t, err = core.ThreadByID(ctx, e.core.Pool, threadID); err != nil || t.PRState != "accepting" {
 		return ignoreMissing(err) // rejected while the checks were read
@@ -207,7 +207,7 @@ func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error 
 		if t.Status != "review" || t.PRState != want {
 			return errStopped
 		}
-		if want != "accepting" && e.howDelivered(ctx, t) != core.DeliverAuto {
+		if want != "accepting" && e.howDelivered(ctx, tx, t) != core.DeliverAuto {
 			return errStopped
 		}
 		return nil

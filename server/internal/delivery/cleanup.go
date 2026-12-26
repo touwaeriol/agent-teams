@@ -110,7 +110,7 @@ func (e *Engine) queueCleanupTx(ctx context.Context, tx *core.Tx, t core.Thread,
 	if err != nil {
 		return err
 	}
-	p, err := e.orch.Project(ctx, t.ProjectID)
+	p, err := e.orch.ProjectIn(ctx, tx, t.ProjectID)
 	if err != nil {
 		return err
 	}

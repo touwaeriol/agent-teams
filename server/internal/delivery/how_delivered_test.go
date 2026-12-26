@@ -22,7 +22,7 @@ func TestProjectNotReadable(t *testing.T) {
 	cs := core.New(pool, nil)
 	e := &Engine{core: cs, orch: orchestrator.New(cs, &store.Store{Pool: pool}, nil, nil, nil, nil)}
 	th := core.Thread{ID: "t1", ProjectID: "gone", Status: "review", PRState: "open", Flows: []core.ThreadFlow{{Delivery: core.DeliverFollow}}}
-	if how := e.howDelivered(ctx, th); how != core.DeliverManual {
+	if how := e.howDelivered(ctx, pool, th); how != core.DeliverManual {
 		t.Fatalf("delivered as %s", how)
 	}
 	if err := e.passed(ctx, th); err != nil {

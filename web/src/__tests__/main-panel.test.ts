@@ -11,7 +11,8 @@ import { useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT, panelKey } from "@/lib/panelWidth";
 import { trackPane } from "@/lib/layout";
 import Main from "@/pages/Main.vue";
-import { thread } from "./fixtures";
+import { resetPanelViews } from "@/pages/main/panelView";
+import { question, thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const status = { state: "idle", substate: "", bubble: "", bubble_kind: "", task_id: "", task_kind: "", tier: "", role: "", since: new Date().toISOString(), seq: 1 };
@@ -56,6 +57,7 @@ const aside = () => document.querySelector<HTMLElement>("aside[aria-label=任务
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetPanelViews();
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
   // Media queries follow innerWidth (the panel only shows from lg up).
   const query = (q: string) => ({ matches: Number(/min-width:\s*(\d+)px/.exec(q)?.[1] ?? Infinity) <= window.innerWidth, addEventListener() {}, removeEventListener() {} });
@@ -68,8 +70,21 @@ afterEach(() => {
 });
 
 describe("Main thread panel", () => {
+  it("starts closed by default with the floating milestone capsule, and opens when clicked", async () => {
+    const { w, router } = await mountMain("/projects/p1", null);
+    expect(document.querySelector("aside[aria-label=任务]")).toBeNull();
+    const fab = w.get("[data-milestone-fab]");
+    expect(fab.text()).toContain("任务 1");
+    await fab.trigger("click");
+    for (let i = 0; i < 3; i++) await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ panel: "threads" });
+    expect(aside().style.width).toBe(`${PANEL_DEFAULT}px`);
+    expect(w.find("[data-milestone-fab]").exists()).toBe(false);
+    w.unmount();
+  });
+
   it("keeps one width when a thread opens and closes; no strip at the default", async () => {
-    const { w } = await mountMain("/projects/p1", null);
+    const { w } = await mountMain("/projects/p1?panel=threads", null);
     expect(aside().style.width).toBe(`${PANEL_DEFAULT}px`);
     await w.setProps({ openNo: 12 });
     for (let i = 0; i < 3; i++) await flushPromises();
@@ -80,6 +95,52 @@ describe("Main thread panel", () => {
     await w.setProps({ openNo: null });
     for (let i = 0; i < 3; i++) await flushPromises();
     expect(aside().style.width).toBe(`${PANEL_DEFAULT}px`);
+    w.unmount();
+  }, 20_000);
+
+  it("gathers task waiting cards at the end of coordinator chat, avoids duplicating an open right-panel task, and keeps fab count identical", async () => {
+    const q0 = question("q0", { conversation_id: "c0", thread_no: null, text: "统筹的问题" });
+    const q12 = question("q12", { conversation_id: "t12", thread_no: 12, text: "任务 12 的提问" });
+    const q13 = question("q13", { conversation_id: "t13", thread_no: 13, text: "任务 13 的提问" });
+    const t13 = thread(13, { id: "t13", title: "通知渠道" });
+    const waitingBody = {
+      questions: [q0, q12, q13],
+      reviews: [],
+      items: [
+        { id: "q0", kind: "question", project_id: "p1", project_name: "agent team", thread_no: null, thread_title: "", conversation_id: "c0", question_id: "q0", title: "统筹的问题", detail: "统筹提问", url: "/projects/p1?card=q0", at: "2026-12-25T10:03:00Z" },
+        { id: "q13", kind: "question", project_id: "p1", project_name: "agent team", thread_no: 13, thread_title: "通知渠道", conversation_id: "t13", question_id: "q13", title: "任务 13 的提问", detail: "组长提问", url: "/projects/p1/threads/13?card=q13", at: "2026-12-25T10:02:00Z" },
+        { id: "q12", kind: "question", project_id: "p1", project_name: "agent team", thread_no: 12, thread_title: "员工通信", conversation_id: "t12", question_id: "q12", title: "任务 12 的提问", detail: "组长提问", url: "/projects/p1/threads/12?card=q12", at: "2026-12-25T10:01:00Z" },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/waiting")) return json(waitingBody);
+      if (url.includes("/conversations/c0/questions")) return json([q0]);
+      if (url.includes("/conversations/t12/questions")) return json([q12]);
+      if (url.includes("/conversations/t13/questions")) return json([q13]);
+      if (url.includes("/projects/p1/threads")) return json([t12, t13]);
+      const hit = routes.find(([k]) => (typeof k === "string" ? url.includes(k) : k.test(url)));
+      return json(hit ? hit[1] : {});
+    });
+    const blank = { render: () => null };
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: blank }, { path: "/projects/:pid/threads/:no", component: blank }, { path: "/:p(.*)*", component: blank }] });
+    await router.push("/projects/p1");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Main, { props: { openNo: null }, global: { plugins: [[VueQueryPlugin, { queryClient }], router, ElementPlus] as never[] }, attachTo: document.body });
+    for (let i = 0; i < 6; i++) await flushPromises();
+
+    // Panel closed: both #12 and #13 appear at the end of CoordinatorChat, and hand button shows all 3 waiting items.
+    expect(w.get("[data-fab-count]").text()).toBe("3");
+    expect(w.get("[data-task-cards]").text()).toContain("任务 12 的提问");
+    expect(w.get("[data-task-cards]").text()).toContain("任务 13 的提问");
+
+    // Open #12 in the right panel: #12 disappears from CoordinatorChat trailing cards (not duplicated!), while hand button still shows 3!
+    await router.push("/projects/p1/threads/12");
+    await w.setProps({ openNo: 12 });
+    for (let i = 0; i < 6; i++) await flushPromises();
+    expect(w.get("[data-fab-count]").text()).toBe("3");
+    expect(w.get("[data-task-cards]").text()).not.toContain("任务 12 的提问");
+    expect(w.get("[data-task-cards]").text()).toContain("任务 13 的提问");
     w.unmount();
   }, 20_000);
 
@@ -103,13 +164,13 @@ describe("Main thread panel", () => {
     await peek.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/projects/p1");
-    expect(aside().style.width).toBe(`${1440 - COORDINATOR_COMPACT}px`);
+    expect(window.localStorage.getItem(panelKey("u1"))).toBe(String(1440 - COORDINATOR_COMPACT));
     expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
     w.unmount();
   }, 20_000);
 
   it("moves focus from the coordinator chat to the panel when the strip takes over", async () => {
-    const { w } = await mountMain("/projects/p1", null);
+    const { w } = await mountMain("/projects/p1?panel=threads", null);
     const box = w.get("main textarea").element as HTMLTextAreaElement;
     box.focus();
     expect(document.activeElement).toBe(box);
@@ -142,7 +203,7 @@ describe("Main across a hinge", () => {
     const { w, router } = await mountMain("/projects/p1?panel=library", null);
     await flushPromises();
     expect(document.querySelector("aside[aria-label=任务]")).toBeNull();
-    expect(w.find('[aria-label="显示任务"], [aria-label="收起任务"]').exists()).toBe(false);
+    expect(w.find('[aria-label="显示任务面板"], [aria-label="收起任务面板"]').exists()).toBe(false);
     expect(document.querySelector("[data-library-panel]")).toBeNull();
     expect(router.currentRoute.value.query).toEqual({ sheet: "library" });
     w.unmount();
@@ -189,7 +250,7 @@ describe("Main across a hinge", () => {
     await w.get('[data-desktop-header] [aria-label="资料库"]').trigger("click");
     for (let i = 0; i < 3; i++) await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ panel: "library" });
-    expect(w.find('[aria-label="收起任务"], [aria-label="显示任务"]').exists()).toBe(true);
+    expect(w.find('[aria-label="收起任务面板"], [aria-label="显示任务面板"]').exists()).toBe(true);
     const library = w.get("[data-library-panel]").element as HTMLElement;
     expect(library.classList).not.toContain("fixed");
     expect(library.getAttribute("style")).toBeNull();

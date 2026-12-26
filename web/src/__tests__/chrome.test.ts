@@ -141,12 +141,14 @@ describe("pause lines", () => {
 });
 
 describe("side panel", () => {
-  it("reads the panel parameter", async () => {
+  it("reads the panel parameter (closed by default)", async () => {
     const { sidePanelOf } = await import("@/pages/main/logic");
-    expect(sidePanelOf(null)).toBe("threads");
+    expect(sidePanelOf(null)).toBe("none");
+    expect(sidePanelOf("milestones")).toBe("milestones");
+    expect(sidePanelOf("threads")).toBe("threads");
     expect(sidePanelOf("library")).toBe("library");
     expect(sidePanelOf("none")).toBe("none");
-    expect(sidePanelOf("bogus")).toBe("threads");
+    expect(sidePanelOf("bogus")).toBe("none");
   });
 });
 
