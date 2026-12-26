@@ -28,8 +28,9 @@ function open(tab: string) {
   <SegmentedTabs
     :model-value="current"
     :items="TABS"
+    :fit="single"
     :aria-label="$t('项目页面')"
-    :class="['shrink-0', single ? 'w-[132px]' : 'w-auto', android && '!border-b-0']"
+    :class="[single ? 'min-w-[132px] max-w-full shrink' : 'w-auto shrink-0', android && '!border-b-0']"
     data-project-tabs
     @update:model-value="open"
   />
