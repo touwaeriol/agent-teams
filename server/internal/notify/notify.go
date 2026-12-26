@@ -99,7 +99,6 @@ type Engine struct {
 func New(cs *core.Store, st *store.Store, reg *jobs.Registry, vault *credvault.Vault, log *slog.Logger) *Engine {
 	e := &Engine{cs: cs, st: st, jobs: reg, vault: vault, log: log, CoalesceWindow: DefaultCoalesceWindow,
 		SweepEvery: DefaultSweepEvery, Subject: "mailto:noreply@localhost", HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
-	core.SetFeedClock(cs, func() time.Time { return e.Now() })
 	e.stampBaselineCutoff(context.Background())
 	river.AddWorker(reg.Workers(), &coalesceWorker{e: e})
 	river.AddWorker(reg.Workers(), &deliverWorker{e: e})
