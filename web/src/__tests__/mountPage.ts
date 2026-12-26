@@ -13,7 +13,7 @@ export interface Call {
   body: unknown;
 }
 
-/** Answers every request from `routes` ("PUT /api/…"; an Error: refused with its message, a function: called per request) and records them; anything else never answers. */
+/** Answers every request from `routes` ("PUT /api/…"; an Error: refused with its message, a function: called per request, may take its time) and records them; anything else never answers. */
 export function serve(routes: Record<string, unknown>): Call[] {
   const calls: Call[] = [];
   document.cookie = "agent_teams_csrf=tok";
@@ -23,7 +23,7 @@ export function serve(routes: Record<string, unknown>): Call[] {
     const text = await req.clone().text();
     calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
     const found = routes[`${req.method} ${path}`];
-    const answer = typeof found === "function" ? found() : found;
+    const answer = typeof found === "function" ? await found() : found;
     if (answer === undefined) return new Promise<Response>(() => {});
     const refused = answer instanceof Error;
     const body = refused ? { code: answer.name, message: answer.message, detail: answer.message } : answer;

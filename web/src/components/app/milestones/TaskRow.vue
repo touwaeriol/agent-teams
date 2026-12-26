@@ -36,10 +36,12 @@ const LINE = "at-wrap line-clamp-2 pl-6 text-xs leading-[18px]";
 /** What pressed the row last: its click and its context menu follow that. */
 let pointer = "mouse";
 function press(e: PointerEvent) {
+  if (renaming.value) return; // the text field's own: 粘贴, selecting
   pointer = e.pointerType;
   longPress(e, () => list.hold(props.thread));
 }
 function contextMenu(e: MouseEvent) {
+  if (renaming.value) return;
   e.preventDefault();
   if (pointer === "touch") return; // Android's long press: picking has started already
   const r = (e.currentTarget as Element).getBoundingClientRect();

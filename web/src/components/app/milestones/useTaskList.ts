@@ -1,7 +1,7 @@
 // What the task rows of one list share (#176): the tasks picked, the menu at the pointer, the keyboard, and running an
 // action on one task or many (threadBatch.ts says on which). MilestoneList provides it; the rows and TaskOverlays use it.
 import { useQueryClient } from "@tanstack/vue-query";
-import { computed, inject, nextTick, provide, ref, shallowReactive, shallowRef, watch, type ComputedRef, type InjectionKey, type Ref } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, provide, ref, shallowReactive, shallowRef, watch, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { threads as api } from "@/api/actions";
 import { errorText } from "@/api/mutations";
@@ -17,6 +17,7 @@ import { $t } from "@/i18n";
 import { useSubtreeActive } from "@/lib/active";
 import { haptic } from "@/lib/haptics";
 import { routeMissing } from "@/lib/oldServer";
+import { pushOverlay } from "@/lib/overlay";
 import { forgetThread } from "@/lib/recentNav";
 import { inTextField } from "@/lib/shortcuts";
 import { toast, type ToastAction } from "@/lib/toast";
@@ -33,6 +34,10 @@ interface Options {
   /** The tasks the page has. */
   threads: () => ThreadView[];
   waiting: () => Map<number, WaitingItem>;
+  /** The rows are on screen (not the editor in their place). */
+  visible: () => boolean;
+  /** The current filter keeps this task. */
+  keeps: (t: ThreadView) => boolean;
   /** Several can be picked (the home; not the narrow panel). */
   selectable: () => boolean;
   /** The groups in the list's order, by the key they show() under. */
@@ -52,6 +57,7 @@ export const useTaskList = (): TaskList => inject(KEY)!;
 
 /** The most ids one call takes. */
 const BATCH_MAX = 200;
+type TaskRef = ThreadBatchResult["done"][number];
 
 /** Keys pressed in a dialog or a menu are theirs. */
 const LAYERS = "[role=dialog], [role=alertdialog], [role=menu]";
@@ -68,11 +74,31 @@ export function provideTaskList(o: Options) {
   const selection = shallowRef<Selection>(NOTHING);
   const picked = computed(() => [...selection.value.picked].flatMap((no) => known.value.get(no) ?? []));
   const picking = computed(() => picked.value.length > 0);
-  const clear = () => (selection.value = NOTHING);
+  const letGo = () => (selection.value = NOTHING);
+  // Bumped by 取消 / Esc and by another filter or project: what was asked for before that is not used any more.
+  let round = 0;
+  let asking = 0;
+  function clear() {
+    round++;
+    letGo();
+  }
+  /** `then` with what a request brings, unless the round is over by then. */
+  async function ifStill<T>(request: Promise<T>, then: (found: T) => void) {
+    const mine = round;
+    asking++;
+    const found = await request.finally(() => asking--);
+    if (mine === round) then(found);
+  }
+  // A picked task that the filter no longer keeps has left the screen: it is let go (one that is only folded stays).
+  watch(known, (now) => {
+    const { picked: nos, anchor, base } = selection.value;
+    const left = new Set([...nos].filter((no) => now.has(no) && !o.keeps(now.get(no)!)));
+    if (left.size) selection.value = { picked: new Set([...nos].filter((no) => !left.has(no))), anchor, base: new Set([...base].filter((no) => !left.has(no))) };
+  }, { flush: "sync" });
   const isPicked = (no: number) => selection.value.picked.has(no);
   const toggle = (no: number) => o.selectable() && (selection.value = toggleOne(selection.value, no));
   const pickMany = (nos: number[], on: boolean) => (selection.value = setMany(selection.value, nos, on));
-  const pickAll = async () => pickMany((await o.everything()).map((t) => t.no), true);
+  const pickAll = () => ifStill(o.everything(), (found) => pickMany(found.map((t) => t.no), true));
 
   /** A row was clicked: `touch` = by a finger (while picking it picks, as phones do). */
   function click(t: ThreadView, e: MouseEvent, touch: boolean) {
@@ -81,7 +107,7 @@ export function provideTaskList(o: Options) {
     selection.value = means === "toggle" ? toggleOne(selection.value, t.no) : extendTo(selection.value, order.value, t.no);
   }
   function hold(t: ThreadView) {
-    if (!o.selectable() || picking.value) return;
+    if (!o.selectable()) return;
     haptic("medium");
     toggle(t.no);
   }
@@ -91,34 +117,35 @@ export function provideTaskList(o: Options) {
   const menuNo = ref<number | null>(null);
   function openMenu(t: ThreadView | null, at: MenuPoint) {
     const many = !t || (isPicked(t.no) && picked.value.length > 1);
+    menuNo.value = null; // the menu this one replaces is gone without saying so
     menu.value = { task: many ? null : t, at };
   }
 
   const renaming = ref<number | null>(null);
   const accepting = ref<ThreadView | null>(null);
-  const plan = (action: BatchAction, tasks: ThreadView[]) => planBatch(action, tasks, [...known.value.values()]);
+  /** `alone`: the user chose this one task (planBatch). */
+  const plan = (action: BatchAction, tasks: ThreadView[], alone: boolean) => planBatch(action, tasks, [...known.value.values()], alone);
+  const planPicked = (action: BatchAction) => plan(action, picked.value, picked.value.length === 1);
 
-  function refresh(ids: string[]) {
-    const pid = o.pid();
+  function refresh(pid: string, ids: string[]) {
     for (const queryKey of [keys.threads(pid), keys.milestones(pid), ...waitingKeys(pid), ...ids.map(keys.thread)]) void qc.invalidateQueries({ queryKey });
   }
-  const numberOf = (id: string) => [...known.value.values()].find((t) => t.id === id)?.no ?? 0;
-  /** Sends the ids, at most BATCH_MAX in a call; null when nothing was done. When a later call fails, its tasks and the rest count as skipped. */
-  async function send(action: BatchAction, ids: string[]): Promise<ThreadBatchResult | null> {
+  /** Sends the tasks, at most BATCH_MAX in a call; null when nothing was done. When a later call fails, its tasks and the rest count as skipped. */
+  async function send(pid: string, action: BatchAction, tasks: TaskRef[]): Promise<ThreadBatchResult | null> {
     const sum: ThreadBatchResult = { done: [], skipped: [] };
-    for (let i = 0; i < ids.length; i += BATCH_MAX) {
+    for (let i = 0; i < tasks.length; i += BATCH_MAX) {
       try {
-        const { done, skipped } = await api.batch(o.pid(), action, ids.slice(i, i + BATCH_MAX));
+        const { done, skipped } = await api.batch(pid, action, tasks.slice(i, i + BATCH_MAX).map((t) => t.id));
         sum.done.push(...done);
         sum.skipped.push(...skipped);
       } catch (e) {
         toast.error(routeMissing(e) ? $t("服务端版本过旧，还不支持在这里归档、解决任务。请先更新服务端，再试一次。") : errorText(e));
         if (!i) return null;
-        sum.skipped.push(...ids.slice(i).map((id) => ({ id, no: numberOf(id), code: "failed", reason: "" })));
+        sum.skipped.push(...tasks.slice(i).map(({ id, no }) => ({ id, no, code: "failed", reason: "" })));
         break;
       }
     }
-    refresh(sum.done.map((t) => t.id));
+    refresh(pid, sum.done.map((t) => t.id));
     return sum;
   }
   /** What the server did not do; a task that was so already (taken along with its parent, changed by someone else) is no failure. */
@@ -127,40 +154,52 @@ export function provideTaskList(o: Options) {
     return skipped.filter((t) => t.code !== "unchanged" && !changed.has(t.id)).map((t) => t.no);
   }
 
-  let busy = false;
-  /** Runs an action on these tasks at once: 撤销 is the way back. */
-  async function act(action: BatchAction, tasks: ThreadView[]) {
-    if (busy) return;
-    const p = plan(action, tasks);
-    if (!p.apply.length) return void (p.waiting.length && toast.info(batchDone(p, 0, 0, 0), look(p.waiting)));
-    busy = true;
-    const result = await send(action, p.apply.map((t) => t.id)).finally(() => (busy = false));
-    if (!result) return;
-    if (action === "archive") result.done.forEach((t) => forgetThread(currentUserId(qc), o.pid(), t.no));
-    if (p.apply.some((t) => isPicked(t.no))) clear();
-    tell(p, result);
+  /** The tasks being changed now: pressing twice does nothing more, other tasks can go on. */
+  const busy = new Set<string>();
+  /** Runs an action on these tasks at once (`alone`: see plan): 撤销 is the way back. It stays with the project it began in. Says whether anything changed. */
+  async function act(action: BatchAction, tasks: ThreadView[], alone: boolean): Promise<boolean> {
+    const pid = o.pid();
+    const free = tasks.filter((t) => !busy.has(t.id));
+    if (!free.length) return false;
+    const p = plan(action, free, alone);
+    if (!p.apply.length) {
+      if (p.waiting.length) toast.info(batchDone(p, 0, 0, 0), look(pid, p.waiting));
+      return false;
+    }
+    p.apply.forEach((t) => busy.add(t.id));
+    const result = await send(pid, action, p.apply).finally(() => p.apply.forEach((t) => busy.delete(t.id)));
+    if (!result) return false;
+    if (action === "archive") result.done.forEach((t) => forgetThread(currentUserId(qc), pid, t.no));
+    if (o.pid() === pid && p.apply.some((t) => isPicked(t.no))) letGo();
+    tell(pid, p, result);
+    return result.done.length > 0;
   }
+  const actPicked = (action: BatchAction) => act(action, picked.value, picked.value.length === 1);
 
-  const look = (tasks: ThreadView[]): ToastAction[] =>
-    o.selectable() ? [{ label: $t("查看"), onClick: () => (o.reveal(tasks), void nextTick(() => (selection.value = setMany(NOTHING, tasks.map((t) => t.no), true)))) }] : [];
+  function lookAt(pid: string, tasks: ThreadView[]) {
+    if (o.pid() !== pid || !o.visible()) return;
+    o.reveal(tasks);
+    void nextTick(() => (selection.value = setMany(NOTHING, tasks.map((t) => t.no), true)));
+  }
+  const look = (pid: string, tasks: ThreadView[]): ToastAction[] => (o.selectable() ? [{ label: $t("查看"), onClick: () => lookAt(pid, tasks) }] : []);
   const SINGLE: Partial<Record<BatchAction, (no: number) => string>> = { complete: STEPS.resolve.done, archive: STEPS.archive.done, reopen: STEPS.reopen.done, unarchive: STEPS.unarchive.done };
   /** One toast for the whole batch, with 撤销 and, for what was skipped, 查看. */
-  function tell(p: BatchPlan, result: ThreadBatchResult) {
+  function tell(pid: string, p: BatchPlan, result: ThreadBatchResult) {
     const { done } = result;
     const refused = refusedIn(result);
     const stopped = stoppedOf(p, new Set(done.map((t) => t.no)));
     const halted = stopped.filter((t) => !atRest(t)).length;
     const back = INVERSE[p.action];
-    const left = [...p.waiting, ...refused.flatMap((no) => known.value.get(no) ?? [])];
-    const undoing = back && done.length ? [{ label: $t("撤销"), onClick: () => void undo(p.action, back, done.map((t) => t.id), stopped) }] : [];
+    const left = [...p.waiting, ...[...p.apply, ...p.along].filter((t) => refused.includes(t.no))];
+    const undoing = back && done.length ? [{ label: $t("撤销"), onClick: () => void undo(pid, p.action, back, done, stopped) }] : [];
     const alone = done.length === 1 && !left.length && !(halted && p.action === "archive");
     const text = (alone && SINGLE[p.action]?.(done[0].no)) || batchDone(p, done.length, halted, refused.length);
-    const actions = [...undoing, ...(left.length ? look(left) : [])];
+    const actions = [...undoing, ...(left.length ? look(pid, left) : [])];
     if (done.length) toast.success(text, actions);
     else toast.info(text, actions);
   }
-  async function undo(action: BatchAction, back: BatchAction, ids: string[], stopped: ThreadView[]) {
-    const result = await send(back, ids);
+  async function undo(pid: string, action: BatchAction, back: BatchAction, tasks: TaskRef[], stopped: ThreadView[]) {
+    const result = await send(pid, back, tasks);
     if (!result) return;
     const returned = new Set(result.done.map((t) => t.no));
     const text = batchUndone(action, returned.size, stopped.filter((t) => returned.has(t.no)), refusedIn(result).length);
@@ -176,13 +215,16 @@ export function provideTaskList(o: Options) {
     accept: () => (accepting.value = t),
     select: () => toggle(t.no),
     rename: () => (renaming.value = t.no),
-    act: (action: BatchAction) => void act(action, [t]),
-    toggle: (open: boolean) => (menuNo.value = open ? t.no : null),
+    act: (action: BatchAction) => void act(action, [t], true),
+    toggle: (open: boolean) => {
+      if (open) menuNo.value = t.no;
+      else if (menuNo.value === t.no) menuNo.value = null;
+    },
   });
   const SWIPE: Record<Exclude<ThreadSwipeKey, "accept" | "pin">, BatchAction> = { resolve: "complete", archive: "archive", reopen: "reopen", unarchive: "unarchive" };
   function swipe(t: ThreadView, key: ThreadSwipeKey) {
     if (key === "accept") return void (accepting.value = t);
-    void act(key === "pin" ? (t.pinned_at ? "unpin" : "pin") : SWIPE[key], [t]);
+    void act(key === "pin" ? (t.pinned_at ? "unpin" : "pin") : SWIPE[key], [t], true);
   }
   async function copyLinks(tasks: ThreadView[]) {
     try {
@@ -206,8 +248,8 @@ export function provideTaskList(o: Options) {
     focusRow(to);
   }
   const KEYS: Record<TaskKey, (at: number | null) => void> = {
-    archive: (at) => actOn("archive", at),
-    complete: (at) => actOn("complete", at),
+    archive: (at) => void actOn("archive", at),
+    complete: (at) => void actOn("complete", at),
     toggle: (at) => at !== null && toggle(at),
     down: (at) => move(at, 1, false),
     up: (at) => move(at, -1, false),
@@ -216,36 +258,51 @@ export function provideTaskList(o: Options) {
     all: () => o.selectable() && void pickAll(),
     clear,
   };
-  function actOn(action: BatchAction, at: number | null) {
+  // The focused row leaves (or moves) once its task has changed, and the focus with it: a row that is still there takes it.
+  let heirs: number[] = [];
+  watch(order, (now) => {
+    if (!heirs.length || document.activeElement !== document.body) return;
+    focusRow(heirs.find((no) => now.includes(no)) ?? null);
+    heirs = [];
+  }, { flush: "post" });
+  async function actOn(action: BatchAction, at: number | null) {
     const focused = at === null ? undefined : known.value.get(at);
     const tasks = picking.value ? picked.value : focused ? [focused] : [];
     if (!tasks.length) return;
     // The menu shows the same key at 重新打开 of a finished task.
     const reopens = action === "complete" && tasks.length === 1 && menuItems(tasks[0]).reopen;
-    void act(reopens ? "reopen" : action, tasks);
+    const i = at === null ? -1 : order.value.indexOf(at);
+    heirs = i < 0 ? [] : [...order.value.slice(i), ...order.value.slice(0, i).reverse()];
+    if (!(await act(reopens ? "reopen" : action, tasks, tasks.length === 1))) heirs = [];
   }
   /** Keys that work on what is picked wherever the focus is; the others need the focus in the list. */
   const ANYWHERE: readonly TaskKey[] = ["archive", "complete", "clear"];
+  /** Keys that go on while held down; the others would undo or repeat themselves. */
+  const HELD: readonly TaskKey[] = ["down", "up", "extendDown", "extendUp"];
   function onKey(e: KeyboardEvent) {
     const key = taskKey(e);
     if (!key || e.defaultPrevented || inTextField(e.target) || (e.target as Element).closest?.(LAYERS)) return;
     const row = rowOf(e.target);
     const inList = e.target instanceof Element && Boolean(o.root.value?.contains(e.target));
-    if (key === "clear" ? !picking.value : !(row || (inList && key === "all") || (picking.value && ANYWHERE.includes(key)))) return;
+    if (key === "clear" ? !picking.value && !asking : !(row || (inList && key === "all") || (picking.value && ANYWHERE.includes(key)))) return;
     e.preventDefault();
+    if (e.repeat && !HELD.includes(key)) return;
     KEYS[key](row ? Number(row.dataset.task) : null);
   }
-  const active: ComputedRef<boolean> = useSubtreeActive();
+  const active: ComputedRef<boolean> = useSubtreeActive(o.visible);
   watch(active, (on, _was, off) => {
     if (!on) return clear();
     window.addEventListener("keydown", onKey);
     off(() => window.removeEventListener("keydown", onKey));
   }, { immediate: true });
-  watch(o.pid, clear);
+  watch(o.pid, clear, { flush: "sync" });
+  onBeforeUnmount(clear);
+  // The Android back button lets go of what is picked before it goes back a page.
+  watch(picking, (on, _was, off) => on && off(pushOverlay(clear)));
 
   const list = {
     single, order, known, picked, picking, menu, menuNo, renaming, accepting,
-    selectable: o.selectable, isPicked, toggle, pickMany, pickAll, clear, click, hold, openMenu, plan, act, menuOn, swipe, copyLinks,
+    selectable: o.selectable, isPicked, toggle, pickMany, pickAll, clear, ifStill, click, hold, openMenu, planPicked, act, actPicked, menuOn, swipe, copyLinks,
     /** A group says what it shows (null: it is gone). */
     show: (group: string, s: Shown | null) => void (s ? shown.set(group, s) : shown.delete(group)),
   };

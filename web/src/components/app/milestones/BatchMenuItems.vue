@@ -10,7 +10,7 @@ import { useTaskList } from "./useTaskList";
 
 const list = useTaskList();
 const n = computed(() => {
-  const of = (action: BatchAction) => list.plan(action, list.picked.value).apply.length;
+  const of = (action: BatchAction) => list.planPicked(action).apply.length;
   return { complete: of("complete"), archive: of("archive"), unarchive: of("unarchive"), reopen: of("reopen"), pin: of("pin"), unpin: of("unpin") };
 });
 </script>

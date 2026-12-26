@@ -23,7 +23,7 @@ export function useFetchGroup(pid: () => string) {
   const qc = useQueryClient();
   return async (g: MilestoneGroup): Promise<ThreadView[]> => {
     if (!isCut(g)) return g.threads;
-    const mid = midOf(g);
-    return liveThreads(await qc.fetchQuery({ queryKey: keys.milestoneThreads(pid(), mid), queryFn: () => fetchMilestoneThreads(pid(), mid), staleTime: 5_000 }));
+    const [of, mid] = [pid(), midOf(g)];
+    return liveThreads(await qc.fetchQuery({ queryKey: keys.milestoneThreads(of, mid), queryFn: () => fetchMilestoneThreads(of, mid), staleTime: 5_000 }));
   };
 }

@@ -19,11 +19,11 @@ const LOOK = { complete: { icon: CircleCheck, label: $t("解决") }, archive: { 
 /** 取消归档 only when an archived task is picked. */
 const actions = computed(() =>
   (["complete", "archive", "unarchive"] as const).flatMap((id: BatchAction & keyof typeof LOOK) => {
-    const plan = list.plan(id, list.picked.value);
+    const plan = list.planPicked(id);
     return id === "unarchive" && !plan.apply.length ? [] : [{ id, ...LOOK[id], n: plan.apply.length, why: whyNone(plan) }];
   }),
 );
-const run = (a: { id: BatchAction; n: number }) => a.n && list.act(a.id, list.picked.value);
+const run = (a: { id: BatchAction; n: number }) => a.n && list.actPicked(a.id);
 /** The menu of what is picked: a single task's own full one, else the batch's. */
 function more(e: MouseEvent) {
   const r = (e.currentTarget as Element).getBoundingClientRect();
@@ -35,7 +35,7 @@ const ACTION = "flex items-center justify-center gap-1.5 font-medium transition-
 <template>
   <template v-if="list.single.value">
     <Teleport defer :to="`#${SELECTION_TOP}`">
-      <div :class="['absolute inset-x-0 top-0 z-30 flex box-content items-center border-b bg-background px-2 pt-[var(--safe-top)]', android ? 'h-16' : 'h-14']" data-selection-top>
+      <div :class="['absolute inset-x-0 top-0 z-30 flex items-center border-b bg-background px-2', android ? 'h-16' : 'h-14']" data-selection-top>
         <button type="button" class="h-11 min-w-16 px-2 text-left text-[15px] text-info" @click="list.clear">{{ $t("取消") }}</button>
         <span class="flex-1 text-center text-[15px] font-semibold" aria-live="polite">{{ $t("已选 {n}", { n: count }) }}</span>
         <button type="button" class="h-11 min-w-16 px-2 text-right text-[15px] text-info" @click="list.pickAll">{{ $t("全选") }}</button>

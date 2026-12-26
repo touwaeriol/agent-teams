@@ -4,7 +4,7 @@
 // 编辑 edits in place; the compact list only asks for it (`edit`), its caller opens the home with ?edit=1.
 import { $t } from "@/i18n";
 import { Flag } from "lucide-vue-next";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { errorText } from "@/api/mutations";
 import { useArchivedThreads, useMilestones } from "@/api/queries";
@@ -75,6 +75,7 @@ const keyOf = (g: MilestoneGroup) => g.milestone?.id ?? "";
 const isExpanded = (g: MilestoneGroup) => toggled.value.get(keyOf(g)) ?? g.milestone?.status === "doing";
 const setExpanded = (g: MilestoneGroup, on: boolean) => (toggled.value = new Map(toggled.value).set(keyOf(g), on));
 
+const editorOpen = computed(() => list.value?.state === "draft" || (editing.value && ready.value));
 const startEdit = () => (props.compact ? emit("edit") : void (editing.value = true));
 
 // Picking, menus and actions on the tasks (useTaskList).
@@ -86,6 +87,8 @@ const tasks = provideTaskList({
   pid: () => props.pid,
   threads: () => listed.value,
   waiting: () => waitingOn.value,
+  visible: () => Boolean(list.value) && !splitting.value && !editorOpen.value,
+  keeps: (t) => filterTasks([t], filter.value).length > 0,
   selectable: () => props.selectable,
   groups: () => (ready.value ? groups.value.map(keyOf) : [BY_STATE]),
   everything: async () => {
@@ -101,19 +104,21 @@ const tasks = provideTaskList({
 });
 watch(() => (ready.value ? null : { all: singleThreads.value, rows: byState.value.flatMap((g) => g.items) }), (shown) => tasks.show(BY_STATE, shown), { immediate: true });
 watch(filter, tasks.clear, { flush: "sync" });
-watch(tasks.picking, (on) => (picking.value = on));
+watch(tasks.picking, (on) => (picking.value = on), { flush: "sync" });
+onBeforeUnmount(() => (picking.value = false));
 
-async function pick(g: MilestoneGroup, on: boolean) {
-  const found = await reach(tasksOf(g));
-  if (!found) return;
-  if (on) setExpanded(g, true);
-  tasks.pickMany(filterTasks(found, filter.value).map((t) => t.no), on);
-}
-async function tidy(g: MilestoneGroup) {
+const pick = (g: MilestoneGroup, on: boolean) =>
+  tasks.ifStill(reach(tasksOf(g)), (found) => {
+    if (!found) return;
+    if (on) setExpanded(g, true);
+    tasks.pickMany(filterTasks(found, filter.value).map((t) => t.no), on);
+  });
+async function fetched(g: MilestoneGroup) {
   const found = await reach(tasksOf(g));
   await nextTick(); // the group has said what it holds now: subtasks taken along are looked up there
-  if (found) void tasks.act("archive", found.filter((t) => t.status === "done"));
+  return found;
 }
+const tidy = (g: MilestoneGroup) => tasks.ifStill(fetched(g), (found) => found && void tasks.act("archive", found.filter((t) => t.status === "done"), false));
 const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-[13px] text-muted-foreground";
 </script>
 
@@ -133,7 +138,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
     </div>
   </section>
 
-  <MilestoneEditor v-else-if="list.state === 'draft' || (editing && ready)" :key="`${pid}:${list.state}`" :pid="pid" :list="list" @close="editing = false" />
+  <MilestoneEditor v-else-if="editorOpen" :key="`${pid}:${list.state}`" :pid="pid" :list="list" @close="editing = false" />
 
   <section v-else ref="root" class="flex flex-col gap-2.5" :data-milestone-list="list.state">
     <div class="flex flex-wrap items-center justify-between gap-2">

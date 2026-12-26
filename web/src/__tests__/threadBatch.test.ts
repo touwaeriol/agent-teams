@@ -7,7 +7,7 @@ import { serverPhase } from "./server/words.mjs";
 
 const review = (no: number, over: Partial<ThreadView> = {}) => thread(no, { status: "review", pr_number: no, pr_state: "open", phase: serverPhase("manual acceptance"), ...over });
 const nos = (list: ThreadView[]) => list.map((t) => t.no);
-const planOf = (action: BatchAction, picked: ThreadView[], all = picked) => planBatch(action, picked, all);
+const planOf = (action: BatchAction, picked: ThreadView[], all = picked, alone = picked.length === 1) => planBatch(action, picked, all, alone);
 
 describe("planBatch", () => {
   const every = [thread(1, { status: "running" }), thread(2, { status: "queued" }), thread(3, { status: "paused" }), thread(4, { status: "waiting" }), review(5), thread(6, { status: "done" }), thread(7, { status: "failed" }), thread(8, { status: "archived" })];
@@ -30,6 +30,12 @@ describe("planBatch", () => {
   it("archives a single task that waits for acceptance, as its menu offers, but never completes it", () => {
     expect(nos(planOf("archive", [review(5)]).apply)).toEqual([5]);
     expect(nos(planOf("complete", [review(5)]).waiting)).toEqual([5]);
+  });
+
+  it("a rule that finds a single task is not the user choosing it", () => {
+    const tree = [thread(1, { status: "done" }), review(2, { parent_no: 1 })];
+    expect(nos(planOf("archive", [tree[0]], tree, false).waiting)).toEqual([1]);
+    expect(nos(planOf("archive", [tree[0]], tree, true).apply)).toEqual([1]);
   });
 
   it("takes subtasks along, whose work stops too, and skips a parent whose subtask waits for acceptance", () => {

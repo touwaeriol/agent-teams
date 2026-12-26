@@ -3,7 +3,7 @@
 // part of a batch, and archiving a parent takes its subtasks along. Pure: threadBatch.test.ts.
 import { $t } from "@/i18n";
 import type { BatchAction, ThreadView } from "@/api/views";
-import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase } from "@/lib/phase";
+import { ACCEPTANCE_LABEL, awaitsAcceptance, prWaits, threadPhase } from "@/lib/phase";
 import { menuItems } from "./threadMenu";
 
 /** What puts a batch back (重新打开 has no way back: the finished state it left is gone). */
@@ -11,9 +11,6 @@ export const INVERSE: Partial<Record<BatchAction, BatchAction>> = { complete: "r
 
 const ENDED: readonly string[] = ["done", "failed", "archived"];
 export const isUnfinished = (t: Pick<ThreadView, "status">): boolean => !ENDED.includes(t.status);
-/** Its PR waits for the user, for checks or for the merge: the server refuses 解决, and 归档 would leave the PR behind. */
-export const prWaits = (t: Pick<ThreadView, "status" | "pr_state">): boolean =>
-  t.pr_state === "accepting" || (t.status === "review" && t.pr_state !== "merged" && t.pr_state !== "closed");
 
 /** The subtasks (and theirs) that archiving the task takes along. */
 export function takenAlong(t: ThreadView, all: readonly ThreadView[]): ThreadView[] {
@@ -34,12 +31,12 @@ export interface BatchPlan {
 
 const STOPS: readonly BatchAction[] = ["complete", "archive"];
 
-/** `all`: every task known, to find the subtasks of the picked ones. */
-export function planBatch(action: BatchAction, picked: readonly ThreadView[], all: readonly ThreadView[] = picked): BatchPlan {
+/** `all`: every task known, to find the subtasks of the picked ones. `alone`: the user chose this one task, not a rule that found only one. */
+export function planBatch(action: BatchAction, picked: readonly ThreadView[], all: readonly ThreadView[], alone: boolean): BatchPlan {
   const alongOf = (t: ThreadView) => (action === "archive" ? takenAlong(t, all) : []);
   // One task on its own does what its menu offers: 归档 is there for a task that waits for acceptance.
-  const alone = picked.length === 1 && action === "archive";
-  const held = (t: ThreadView) => STOPS.includes(action) && !alone && t.status !== "archived" && [t, ...alongOf(t)].some(prWaits);
+  const offered = alone && action === "archive";
+  const held = (t: ThreadView) => STOPS.includes(action) && !offered && t.status !== "archived" && [t, ...alongOf(t)].some(prWaits);
   const waiting = picked.filter(held);
   const apply = picked.filter((t) => !waiting.includes(t) && menuItems(t)[action]);
   const chosen = new Set(apply.map((t) => t.no));

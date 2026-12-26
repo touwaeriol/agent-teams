@@ -3,13 +3,16 @@
 import { flushPromises } from "@vue/test-utils";
 import { ElMessage } from "element-plus";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { h } from "vue";
+import { h, reactive } from "vue";
 import { keys } from "@/api/queries";
 import type { Milestone, ThreadView } from "@/api/views";
 import MilestoneList from "@/components/app/milestones/MilestoneList.vue";
 import { SELECTION_BOTTOM, SELECTION_TOP } from "@/components/app/milestones/milestones";
-import { milestone, milestones, project, thread } from "./fixtures";
-import { mountPage, serve, writes } from "./mountPage";
+import { closeTopOverlay } from "@/lib/overlay";
+import { LONG_PRESS_MS } from "@/lib/longPress";
+import Overview from "@/pages/Overview.vue";
+import { home, milestone, milestones, project, resizeWindow, thread } from "./fixtures";
+import { mountPage, seedHome, serve, writes } from "./mountPage";
 import { serverPhase } from "./server/words.mjs";
 
 /** Unmounted after each test: a list left behind would still hear the keys. */
@@ -29,9 +32,11 @@ const BATCH = "POST /api/projects/p1/threads/batch";
 
 async function open(list: ThreadView[] = tasks, m: Milestone | null = a, counts: { done?: number; archived?: number } = {}) {
   const opened: number[] = [];
-  const Host = { render: () => h("div", [h("div", { id: SELECTION_TOP }), h(MilestoneList, { pid: "p1", threads: list, selectable: true, onOpen: (no: number) => opened.push(no) }), h("input", { id: "box" }), h("div", { id: SELECTION_BOTTOM })]) };
+  /** What the page gives the list: changing it is the page's data coming in, another project, 编辑. */
+  const at = reactive({ pid: "p1", threads: list, editing: false, picking: false });
+  const Host = { render: () => h("div", [h("div", { id: SELECTION_TOP }), h(MilestoneList, { ...at, selectable: true, "onUpdate:editing": (on: boolean) => (at.editing = on), "onUpdate:picking": (on: boolean) => (at.picking = on), onOpen: (no: number) => opened.push(no) }), h("input", { id: "box" }), h("div", { id: SELECTION_BOTTOM })]) };
   const page = await mountPage(Host, "/projects/p1/overview", "/projects/:pid/overview", (qc) => {
-    qc.setQueryData(keys.milestones("p1"), { ...milestones(m ? [m] : []), ...counts });
+    for (const pid of ["p1", "p2"]) qc.setQueryData(keys.milestones(pid), { ...milestones(m ? [m] : []), ...counts });
     qc.setQueryData(keys.project("p1"), project("p1"));
     qc.setQueryData(keys.coordinator("p1"), { conversation_id: "c1", employee: null });
   });
@@ -40,7 +45,7 @@ async function open(list: ThreadView[] = tasks, m: Milestone | null = a, counts:
   const picked = () => page.w.findAll("[data-picked]").map((r) => Number(r.attributes("data-task")));
   const bar = () => document.querySelector("[data-selection-bar]")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
   const key = async (target: Element, init: KeyboardEventInit) => (target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })), await flushPromises());
-  return { ...page, opened, row, picked, bar, key };
+  return { ...page, at, opened, row, picked, bar, key };
 }
 
 describe("picking", () => {
@@ -200,5 +205,257 @@ describe("the menu at the pointer", () => {
     await row(1).trigger("contextmenu", { button: 2 });
     await vi.waitFor(() => expect(document.querySelector("[data-batch-title]")?.textContent).toBe("2 个任务"));
     expect(items().some((t) => t.includes("删除"))).toBe(false);
+  });
+});
+
+/** An answer that comes when `answer` is called. */
+function later(body: unknown) {
+  let answer = () => {};
+  const wait = new Promise<unknown>((resolve) => (answer = () => resolve(body)));
+  return { route: () => wait, answer: async () => (answer(), await new Promise((r) => setTimeout(r)), await flushPromises()) };
+}
+const ofP2 = tasks.map((t) => ({ ...t, id: `p2-${t.no}`, project_id: "p2" }));
+const toastAction = (label: string) => [...document.querySelectorAll<HTMLElement>("[data-toast-action]")].filter((b) => b.textContent === label).at(-1);
+const chipOf = (w: Awaited<ReturnType<typeof open>>["w"], label: string) => w.findAll("[data-task-filters] button").find((b) => b.text().startsWith(label))!;
+
+describe("what is picked follows what is on screen", () => {
+  it("编辑 in the list's place lets go of what is picked, and the keys do nothing there", async () => {
+    const calls = serve({});
+    const { row, w, at, key } = await open();
+    await row(1).trigger("click", { ctrlKey: true });
+    expect(at.picking).toBe(true);
+    await w.get("[data-milestone-edit]").trigger("click");
+    await flushPromises();
+    expect(w.find("[data-task-row]").exists()).toBe(false);
+    await key(document.body, { key: "e" });
+    expect(writes(calls)).toEqual([]);
+    expect(at.picking).toBe(false);
+    at.editing = false;
+    await flushPromises();
+    expect(w.findAll("[data-picked]")).toHaveLength(0);
+  });
+
+  it("a task that the filter no longer keeps is not acted on", async () => {
+    const calls = serve({});
+    const { row, w, at, key, bar } = await open([...tasks, thread(4, { milestone_id: "a", status: "running" })]);
+    await chipOf(w, "进行中").trigger("click");
+    await row(3).trigger("click", { ctrlKey: true });
+    await row(4).trigger("click", { ctrlKey: true });
+    at.threads = [...tasks, thread(4, { milestone_id: "a", status: "done" })];
+    await flushPromises();
+    expect(bar()).toContain("已选 1");
+    await key(document.body, { key: "e" });
+    expect(writes(calls).map((c) => (c.body as { ids: string[] }).ids)).toEqual([["t3"]]);
+  });
+
+  it("finished tasks that are folded stay picked", async () => {
+    serve({});
+    const many = Array.from({ length: 8 }, (_, i) => thread(i + 1, { milestone_id: "a", status: "done" }));
+    const { w, bar } = await open(many, { ...a, tasks_total: 8, tasks_done: 8 });
+    await w.get("[data-milestone-id=a] [role=checkbox]").trigger("click");
+    await flushPromises();
+    expect(w.findAll("[data-task-row]")).toHaveLength(5);
+    expect(bar()).toContain("已选 8");
+  });
+
+  it("the Android back button lets go first", async () => {
+    serve({});
+    const { row, picked } = await open();
+    await row(1).trigger("click", { ctrlKey: true });
+    expect(closeTopOverlay()).toBe(true);
+    await flushPromises();
+    expect(picked()).toEqual([]);
+    expect(closeTopOverlay()).toBe(false);
+  });
+});
+
+describe("another project meanwhile", () => {
+  async function archivedThenP2() {
+    const answer = { done: [{ id: "t1", no: 1 }], skipped: [{ id: "t3", no: 3, code: "bad_state", reason: "x" }] };
+    const calls = serve({ [BATCH]: answer, "POST /api/projects/p2/threads/batch": answer });
+    const page = await open();
+    await page.row(1).trigger("click", { ctrlKey: true });
+    await page.row(3).trigger("click", { ctrlKey: true });
+    await page.key(page.row(3).element, { key: "e" });
+    await vi.waitFor(() => expect(toastAction("查看")).toBeTruthy());
+    Object.assign(page.at, { pid: "p2", threads: ofP2 });
+    await flushPromises();
+    return { ...page, calls };
+  }
+  it("撤销 goes to the project the tasks are in", async () => {
+    const { calls } = await archivedThenP2();
+    toastAction("撤销")!.click();
+    await flushPromises();
+    expect(writes(calls)[1]).toEqual({ method: "POST", path: "/api/projects/p1/threads/batch", body: { action: "unarchive", ids: ["t1"] } });
+  });
+  it("查看 picks nothing in the other one", async () => {
+    const { picked } = await archivedThenP2();
+    toastAction("查看")!.click();
+    await flushPromises();
+    expect(picked()).toEqual([]);
+  });
+
+  it("the later calls of a long batch stay with it too", async () => {
+    const many = Array.from({ length: 205 }, (_, i) => thread(i + 1, { milestone_id: "a", status: "done" }));
+    const first = later({ done: [], skipped: [] });
+    const calls = serve({ [BATCH]: first.route });
+    const { w, at } = await open(many, { ...a, tasks_total: 205, tasks_done: 205 });
+    await w.get("[data-milestone-id=a] [role=checkbox]").trigger("click");
+    await flushPromises();
+    document.querySelector<HTMLElement>("[data-act=archive]")!.click();
+    await flushPromises();
+    Object.assign(at, { pid: "p2", threads: ofP2 });
+    await first.answer();
+    await vi.waitFor(() => expect(writes(calls)).toHaveLength(2));
+    expect(writes(calls)[1].path).toBe("/api/projects/p1/threads/batch");
+  });
+
+  const cut = { ...a, tasks_total: 5, tasks_done: 4 };
+  const whole = [...tasks, thread(8, { milestone_id: "a", status: "done" }), thread(9, { milestone_id: "a", status: "done" })];
+  it("tasks asked for before are not picked in the other project", async () => {
+    const list = later(whole);
+    serve({ "GET /api/projects/p1/threads": list.route });
+    const { w, at, picked } = await open(tasks, cut);
+    await w.get("[data-milestone-id=a] [role=checkbox]").trigger("click");
+    Object.assign(at, { pid: "p2", threads: ofP2 });
+    await list.answer();
+    expect(picked()).toEqual([]);
+    expect(at.picking).toBe(false);
+  });
+  it("Esc calls off a pick that is still being fetched", async () => {
+    const list = later(whole);
+    serve({ "GET /api/projects/p1/threads": list.route });
+    const { w, key, picked } = await open(tasks, cut);
+    await w.get("[data-milestone-id=a] [role=checkbox]").trigger("click");
+    await key(document.body, { key: "Escape" });
+    await list.answer();
+    expect(picked()).toEqual([]);
+  });
+  it("归档已完成的 N 个 does not run once the project has changed", async () => {
+    const list = later(whole);
+    const calls = serve({ "GET /api/projects/p1/threads": list.route });
+    const { w, at } = await open(tasks, cut);
+    w.findComponent({ name: "MilestoneGroupRow" }).vm.$emit("tidy");
+    Object.assign(at, { pid: "p2", threads: ofP2 });
+    await list.answer();
+    expect(writes(calls)).toEqual([]);
+  });
+
+  it("the message box of the next project can be used on a phone", async () => {
+    resizeWindow(390);
+    const next = { ...home({ project: project("p2"), milestones: milestones([a]), threads: ofP2 }) };
+    const p2 = later(next);
+    serve({ "GET /api/projects/p2/home": p2.route });
+    const page = await mountPage(Overview, "/projects/p1/overview", "/projects/:pid/overview", (qc) => seedHome(qc, home({ milestones: milestones([a]), threads: tasks })));
+    shown = page.w;
+    const inert = () => page.w.get("[data-overview-composer]").attributes("inert");
+    await page.w.get("[data-task='1'] [role=checkbox]").trigger("click");
+    await flushPromises();
+    expect(inert()).toBe("true");
+    await page.router.push("/projects/p2/overview");
+    await p2.answer();
+    await vi.waitFor(() => expect(page.w.find("[data-overview-composer]").exists()).toBe(true));
+    expect(inert()).not.toBe("true");
+    resizeWindow(1440);
+  });
+});
+
+describe("keys and presses", () => {
+  it("a key held down solves once, and still moves along the rows", async () => {
+    const calls = serve({ [BATCH]: { done: [{ id: "t3", no: 3 }], skipped: [] } });
+    const { row, key, at } = await open();
+    (row(3).element as HTMLElement).focus();
+    const down = { key: "Enter", ctrlKey: true, altKey: true };
+    await key(row(3).element, down);
+    at.threads = [tasks[0], tasks[1], { ...tasks[2], status: "done", phase: serverPhase("done") }];
+    await flushPromises();
+    await key(row(3).element, { ...down, repeat: true });
+    expect(writes(calls).map((c) => (c.body as { action: string }).action)).toEqual(["complete"]);
+    const [first, second] = [...document.querySelectorAll<HTMLElement>("[data-task-row]")];
+    first.focus();
+    await key(first, { key: "ArrowDown", repeat: true });
+    expect(document.activeElement).toBe(second);
+  });
+
+  it("while a title is edited, its right click and long press are the text field's", async () => {
+    serve({});
+    const { w, picked } = await open();
+    await w.get("[data-task='3']").trigger("contextmenu", { button: 2 });
+    await vi.waitFor(() => expect(document.querySelector(".at-point-menu")).not.toBeNull());
+    [...document.querySelectorAll<HTMLElement>(".at-point-menu .el-dropdown-menu__item")].find((e) => e.textContent!.includes("重命名"))!.click();
+    await flushPromises();
+    const box = w.get("[data-task='3'] input").element;
+    const right = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    box.dispatchEvent(right);
+    expect(right.defaultPrevented).toBe(false);
+    box.dispatchEvent(Object.assign(new MouseEvent("pointerdown", { bubbles: true }), { pointerType: "touch", isPrimary: true, pointerId: 1 }));
+    await new Promise((r) => setTimeout(r, LONG_PRESS_MS + 50));
+    expect(picked()).toEqual([]);
+  });
+
+  it("a long press while picking picks (or lets go of) that one", async () => {
+    serve({});
+    const { row, picked } = await open();
+    await row(1).trigger("click", { ctrlKey: true });
+    const hold = async (no: number) => {
+      row(no).element.dispatchEvent(Object.assign(new MouseEvent("pointerdown", { bubbles: true }), { pointerType: "touch", isPrimary: true, pointerId: 1 }));
+      await new Promise((r) => setTimeout(r, LONG_PRESS_MS + 50));
+      window.dispatchEvent(new MouseEvent("pointerup"));
+      await flushPromises();
+    };
+    await hold(2);
+    expect(picked().sort()).toEqual([1, 2]);
+    await hold(1);
+    expect(picked()).toEqual([2]);
+  });
+
+  it("the focus goes to the next row when the archived one leaves", async () => {
+    serve({ [BATCH]: { done: [{ id: "t2", no: 2 }], skipped: [] } });
+    const { row, key, at, w } = await open();
+    const order = w.findAll("[data-task-row]").map((r) => Number(r.attributes("data-task-row")));
+    expect(order).toEqual([3, 2, 1]);
+    (row(2).element as HTMLElement).focus();
+    await key(row(2).element, { key: "e" });
+    at.threads = [tasks[0], tasks[2]];
+    await flushPromises();
+    expect((document.activeElement as HTMLElement).dataset.taskRow).toBe("1");
+  });
+});
+
+describe("one after another", () => {
+  it("a second task goes on while the first is under way; the same one twice is one call", async () => {
+    const calls = serve({});
+    const { row, key } = await open();
+    await key(row(1).element, { key: "e" });
+    await key(row(1).element, { key: "e" });
+    await key(row(2).element, { key: "e" });
+    expect(writes(calls).map((c) => (c.body as { ids: string[] }).ids)).toEqual([["t1"], ["t2"]]);
+  });
+
+  it("归档已完成的 1 个 leaves a parent alone whose subtask waits for acceptance; its own 归档 takes both", async () => {
+    const calls = serve({});
+    const tree = [thread(1, { milestone_id: "a", status: "done" }), thread(2, { milestone_id: "a", parent_no: 1, status: "review", pr_number: 2, pr_state: "open", phase: serverPhase("manual acceptance") })];
+    const { w, row, key } = await open(tree, { ...a, tasks_total: 2, tasks_done: 1 });
+    w.findComponent({ name: "MilestoneGroupRow" }).vm.$emit("tidy");
+    await vi.waitFor(() => expect(toasts()).toContain("跳过 1 个"));
+    expect(writes(calls)).toEqual([]);
+    await key(row(1).element, { key: "e" });
+    expect(writes(calls)).toHaveLength(1);
+  });
+
+  it("a row whose menu was replaced by that of the picked ones is no longer marked", async () => {
+    serve({});
+    const { row, w } = await open();
+    await row(1).trigger("click", { ctrlKey: true });
+    await row(2).trigger("click", { ctrlKey: true });
+    const marked = () => w.findAll("[data-task]").filter((r) => r.classes("bg-raised/60")).map((r) => r.attributes("data-task"));
+    await row(3).trigger("contextmenu", { button: 2 });
+    // Element says it is open once its transition has ended, which jsdom never runs.
+    w.findAllComponents({ name: "ThreadMenu" }).find((m) => m.props("at"))!.vm.$emit("toggle", true);
+    await flushPromises();
+    expect(marked()).toEqual(["3"]);
+    await row(1).trigger("contextmenu", { button: 2 });
+    await vi.waitFor(() => expect(document.querySelector("[data-batch-title]")).not.toBeNull());
+    expect(marked()).toEqual([]);
   });
 });

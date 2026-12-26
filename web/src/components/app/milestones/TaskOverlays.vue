@@ -20,7 +20,7 @@ const task = computed(() => {
 function onBatch(command: string) {
   if (command === "copy") return void list.copyLinks(list.picked.value);
   if (command === "all") return void list.pickAll();
-  void list.act(command as BatchAction, list.picked.value);
+  void list.actPicked(command as BatchAction);
 }
 </script>
 
