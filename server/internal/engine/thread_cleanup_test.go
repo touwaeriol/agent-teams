@@ -112,7 +112,7 @@ func TestCleanupOutlivesTheRequest(t *testing.T) {
 }
 
 // TestBatchDoesNotWaitForGitHub: reopening 50 merged threads and archiving them again answers before a slow
-// GitHub deleted their branches; all of them go in the end.
+// GitHub deleted the branches of their runs; all of those go in the end, the merged thread branches stay.
 func TestBatchDoesNotWaitForGitHub(t *testing.T) {
 	c := newAcceptCase(t, "manual", "review")
 	tm := &team{w: c.w, b: c.b, projectID: c.thread.ProjectID}
@@ -170,41 +170,8 @@ func TestBatchDoesNotWaitForGitHub(t *testing.T) {
 			t.Fatalf("%s took %v", action, took)
 		}
 	}
-	eventually(t, "every branch deleted", func() bool { return left() == 0 })
-}
-
-// TestReopenedBranchIsCutAnew: work delivered while the merged branch still waits to be deleted starts from
-// the base, not from the merged branch, and the late job leaves it alone.
-func TestReopenedBranchIsCutAnew(t *testing.T) {
-	c := newAcceptCase(t, "manual", "review")
-	tm := &team{w: c.w, b: c.b, projectID: c.thread.ProjectID}
-	tm.exec(t, `UPDATE at_threads SET status = 'done', pr_state = 'merged' WHERE id = $1`, c.thread.ID)
-	tm.exec(t, `UPDATE at_thread_repos SET pr_state = 'merged' WHERE thread_id = $1`, c.thread.ID)
-	tm.exec(t, `CREATE FUNCTION later() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-		NEW.state := 'scheduled'; NEW.scheduled_at := now() + interval '1 hour'; RETURN NEW; END $$`)
-	tm.exec(t, `CREATE TRIGGER later BEFORE INSERT ON river_job FOR EACH ROW WHEN (NEW.kind = 'merged_branch_delete') EXECUTE FUNCTION later()`)
-	tm.batch(t, "reopen", c.thread.ID)
-	p, err := c.w.e.Orch.Project(c.w.ctx, tm.projectID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th, err := core.ThreadByID(c.w.ctx, c.w.e.Core.Pool, c.thread.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.w.e.Orch.EnsureThreadBranch(c.w.ctx, th, c.w.e.Orch.Repos(c.w.ctx, p)[0]); err != nil {
-		t.Fatal(err)
-	}
-	if sha, _ := c.gh.ref(c.thread.Branch); sha != "sha-main" {
-		t.Fatalf("the thread branch is at %s", sha)
-	}
-	tm.exec(t, `UPDATE river_job SET state = 'available', scheduled_at = now() WHERE kind = 'merged_branch_delete'`)
-	eventually(t, "the job ran", func() bool {
-		return tm.count(t, `SELECT count(*) FROM river_job WHERE kind = 'merged_branch_delete' AND state = 'completed'`) == 1
-	})
-	if _, ok := c.gh.ref(c.thread.Branch); !ok {
-		t.Fatal("the late job deleted the new branch")
-	}
+	c.setLatency(0)
+	eventually(t, "every run branch deleted", func() bool { return left() == n })
 }
 
 // TestBatchReportFollowsAnEndedParent: the parent ends while the summary for its lead waits: the

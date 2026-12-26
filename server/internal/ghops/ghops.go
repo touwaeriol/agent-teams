@@ -619,6 +619,32 @@ func (g *GitHub) OpenPRFor(ctx context.Context, r Repo, head, base string) (PR, 
 	return out[0], true, nil
 }
 
+// MergedHeads are the commits the merged pull requests from branch took in: their heads at the merge
+// (none for a standalone repository, which has no pull requests).
+func (g *GitHub) MergedHeads(ctx context.Context, r Repo, branch string) ([]string, error) {
+	if r.git != nil {
+		return nil, nil
+	}
+	owner := r.Slug[:strings.Index(r.Slug, "/")]
+	q := url.Values{"state": {"closed"}, "head": {owner + ":" + branch}, "per_page": {"100"}}
+	var prs []struct {
+		MergedAt *time.Time `json:"merged_at"`
+		Head     struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if _, err := g.call(ctx, r, http.MethodGet, "/pulls?"+q.Encode(), nil, &prs); err != nil {
+		return nil, err
+	}
+	var heads []string
+	for _, pr := range prs {
+		if pr.MergedAt != nil {
+			heads = append(heads, pr.Head.SHA)
+		}
+	}
+	return heads, nil
+}
+
 // GetPR reads a pull request.
 func (g *GitHub) GetPR(ctx context.Context, r Repo, number int) (PR, error) {
 	var out PR

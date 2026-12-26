@@ -21,6 +21,7 @@ type fakePR struct {
 	number     int
 	head, base string
 	merged     bool
+	mergedHead string // what the merge took in ("": the branch's head now)
 }
 
 // fakeGitHub keeps refs, merges, check runs and pull requests of several repositories in memory.
@@ -44,13 +45,15 @@ type fakeGitHub struct {
 	diffFiles map[string][]map[string]any    // "repo:head" → full compare file entries (status, additions, deletions)
 	blobs     map[string]string              // "repo:ref:path" → blob sha the contents API gives at that ref
 
-	latency     time.Duration  // added to every request (a slow GitHub)
-	mergeFail   map[string]int // "repo#n" → HTTP status PUT .../merge answers instead of merging
-	mergeDelay  time.Duration  // added to PUT .../merge (a merge in flight)
-	mergesSent  int            // PUT .../merge requests seen on arrival (before mergeDelay)
-	mergeCalls  int            // PUT .../merge requests seen
-	requests    int            // requests seen (counted on arrival)
-	compareFail bool           // compare answers 500
+	onlyFF      bool                                              // every branch refuses an update that is no fast-forward, like GitHub
+	intercept   func(w http.ResponseWriter, r *http.Request) bool // sees every request first; true = it answered
+	latency     time.Duration                                     // added to every request (a slow GitHub)
+	mergeFail   map[string]int                                    // "repo#n" → HTTP status PUT .../merge answers instead of merging
+	mergeDelay  time.Duration                                     // added to PUT .../merge (a merge in flight)
+	mergesSent  int                                               // PUT .../merge requests seen on arrival (before mergeDelay)
+	mergeCalls  int                                               // PUT .../merge requests seen
+	requests    int                                               // requests seen (counted on arrival)
+	compareFail bool                                              // compare answers 500
 	// raceOnUpdate: "repo:ref" → sha another merge moves the ref to just before the next update,
 	// which then answers 422 (not a fast forward); used once.
 	raceOnUpdate map[string]string
@@ -87,10 +90,13 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	mux.HandleFunc("POST /repos/{o}/{r}/git/commits", f.createCommit)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		d := f.latency
+		d, intercept := f.latency, f.intercept
 		f.requests++
 		f.mu.Unlock()
 		time.Sleep(d)
+		if intercept != nil && intercept(w, r) {
+			return
+		}
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
@@ -184,7 +190,7 @@ func (f *fakeGitHub) updateRef(w http.ResponseWriter, r *http.Request) {
 		write(w, 422, map[string]string{"message": "Update is not a fast forward"})
 		return
 	}
-	if old, ok := f.refIn(repoOf(r), ref); ok && strings.HasPrefix(ref, "panel/") && !body.Force && !f.isAncestor(old, body.SHA) {
+	if old, ok := f.refIn(repoOf(r), ref); ok && (f.onlyFF || strings.HasPrefix(ref, "panel/")) && !body.Force && !f.isAncestor(old, body.SHA) {
 		write(w, 422, map[string]string{"message": "Update is not a fast forward"})
 		return
 	}
@@ -302,12 +308,24 @@ func (f *fakeGitHub) openPR(repo, head, base string) (fakePR, bool) {
 	return fakePR{}, false
 }
 
-// listPRs answers GET /pulls?state=open&head=owner:branch&base=b.
+// listPRs answers GET /pulls?state=open&head=owner:branch&base=b, and the merged ones for state=closed.
 func (f *fakeGitHub) listPRs(w http.ResponseWriter, r *http.Request) {
 	repo := repoOf(r)
 	head := r.URL.Query().Get("head")
 	head = head[strings.Index(head, ":")+1:]
 	out := []map[string]any{}
+	if r.URL.Query().Get("state") == "closed" {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for k, pr := range f.pulls {
+			if strings.HasPrefix(k, repo+"#") && pr.head == head && pr.merged {
+				out = append(out, map[string]any{"number": pr.number, "merged_at": "2026-01-01T00:00:00Z",
+					"head": map[string]string{"ref": pr.head, "sha": cmp.Or(pr.mergedHead, f.refs[key(repo, head)])}})
+			}
+		}
+		write(w, 200, out)
+		return
+	}
 	if pr, ok := f.openPR(repo, head, r.URL.Query().Get("base")); ok {
 		out = append(out, map[string]any{"number": pr.number, "html_url": prURL(repo, pr.number), "state": "open", "head": map[string]string{"ref": pr.head}})
 	}
@@ -366,7 +384,7 @@ func (f *fakeGitHub) mergePR(w http.ResponseWriter, r *http.Request) {
 	f.mergeCalls++
 	status := f.mergeFail[repoOf(r)+"#"+r.PathValue("n")]
 	if status == 0 {
-		pr.merged = true
+		pr.merged, pr.mergedHead = true, f.refs[key(repoOf(r), pr.head)]
 	}
 	f.mu.Unlock()
 	if status != 0 {

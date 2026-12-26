@@ -36,11 +36,13 @@ type checkoutsWorker struct {
 }
 
 func (w *checkoutsWorker) Work(ctx context.Context, job *river.Job[checkoutsArgs]) error {
-	t, clean, err := w.e.toClean(ctx, job.Args.ThreadID)
-	if err != nil || !clean {
-		return err
-	}
-	return w.e.core.InTx(ctx, func(tx *core.Tx) error { return w.e.queueCleanupTx(ctx, tx, t, true) })
+	return w.e.core.InTx(ctx, func(tx *core.Tx) error {
+		t, err := core.LockThread(ctx, tx, job.Args.ThreadID) // it does not go on before the command is queued
+		if err != nil || !toClean(ctx, tx, t) {
+			return ignoreMissing(err)
+		}
+		return w.e.queueCleanupTx(ctx, tx, t, true)
+	})
 }
 
 type branchesWorker struct {
@@ -51,12 +53,19 @@ type branchesWorker struct {
 func (w *branchesWorker) Timeout(*river.Job[branchesArgs]) time.Duration { return 10 * time.Minute }
 
 func (w *branchesWorker) Work(ctx context.Context, job *river.Job[branchesArgs]) error {
-	t, clean, err := w.e.toClean(ctx, job.Args.ThreadID)
-	if err != nil || !clean {
+	e, q := w.e, w.e.core.Pool
+	t, err := core.ThreadByID(ctx, q, job.Args.ThreadID)
+	if err != nil || !toClean(ctx, q, t) {
+		return ignoreMissing(err)
+	}
+	branches, err := workBranches(ctx, q, t)
+	if err != nil {
 		return err
 	}
-	w.e.deleteMemberBranches(ctx, t) // logs its failures; only a job cut short runs again
-	return ctx.Err()
+	return e.deleteBranches(ctx, t, branches, func() (bool, error) { // River logs the failures and runs the job again
+		cur, err := core.ThreadByID(ctx, q, t.ID)
+		return err == nil && toClean(ctx, q, cur), ignoreMissing(err)
+	})
 }
 
 // UseJobs gives the engine the River client for its jobs (before the registry is built).
@@ -77,15 +86,11 @@ func (e *Engine) ThreadEnded(ctx context.Context, tx *core.Tx, threadID string) 
 	if err := e.jobs.InsertTx(ctx, sqlTx, checkoutsArgs{ThreadID: threadID}, &river.InsertOpts{MaxAttempts: 10}); err != nil {
 		return err
 	}
-	return e.jobs.InsertTx(ctx, sqlTx, branchesArgs{ThreadID: threadID}, &river.InsertOpts{Queue: jobs.HostQueue, MaxAttempts: 5})
+	return e.jobs.InsertTx(ctx, sqlTx, branchesArgs{ThreadID: threadID}, &river.InsertOpts{Queue: jobs.HostQueue, MaxAttempts: jobs.HostAttempts})
 }
 
-// toClean loads a thread that ended; false: it is gone (PurgeThread cleaned it) or going again, or it is
-// a session whose local folder (and what was checked out in it) 已解决 keeps until it is deleted.
-func (e *Engine) toClean(ctx context.Context, threadID string) (core.Thread, bool, error) {
-	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil {
-		return t, false, ignoreMissing(err)
-	}
-	return t, core.ThreadEnded(t.Status) && !localSession(ctx, e.core.Pool, t), nil
+// toClean reports whether a thread ended and leaves something to clean: not when it is going again, nor
+// for a session whose local folder (and what was checked out in it) 已解决 keeps until it is deleted.
+func toClean(ctx context.Context, q core.DB, t core.Thread) bool {
+	return core.ThreadEnded(t.Status) && !localSession(ctx, q, t)
 }

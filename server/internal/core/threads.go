@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -50,16 +51,21 @@ func LockThreads(ctx context.Context, tx *Tx, where string, args ...any) error {
 // errTreeGrew: a subthread was opened while LockThreadTree waited for its locks.
 var errTreeGrew = errors.New("a subthread was opened meanwhile")
 
-// LockThreadTree locks a thread together with its subthreads (one level, open_subthread), by id, then their
-// pull request rows (at_thread_repos: before the project, which the first event locks), for a change that may reach them; the caller holds no thread or project lock yet. open_subthread locks the
-// parent, so none is added once this returns.
+// LockThreadTree locks a thread together with its subthreads (one level, open_subthread), by id, then
+// their pull request rows (at_thread_repos: before the project, which the first event locks), for a change
+// that may reach them; the caller holds no thread or project lock yet. open_subthread locks the parent, so
+// none is added once this returns.
 func LockThreadTree(ctx context.Context, tx *Tx, id string) (Thread, []Thread, error) {
+	return lockThreadTree(ctx, tx, id, ForNoKeyUpdate)
+}
+
+func lockThreadTree(ctx context.Context, tx *Tx, id string, strength clause.Locking) (Thread, []Thread, error) {
 	const tree = "id = ? OR parent_id = ?"
 	for {
 		var all []Thread
 		err := tx.Savepoint(ctx, func(sub *Tx) error {
 			var err error
-			if all, err = find[Thread](threads(ctx, sub).Clauses(ForNoKeyUpdate).Where(tree, id, id).Order("id")); err != nil {
+			if all, err = find[Thread](threads(ctx, sub).Clauses(strength).Where(tree, id, id).Order("id")); err != nil {
 				return err
 			}
 			n, err := count(threads(ctx, sub).Where(tree, id, id))
@@ -83,10 +89,12 @@ func LockThreadTree(ctx context.Context, tx *Tx, id string) (Thread, []Thread, e
 	}
 }
 
-// LockThreadForDelete is LockThread that also waits for uncommitted new rows of the thread, as the
-// delete itself will: waiting only then, with the project locked, would deadlock with their writer.
+// LockThreadForDelete is LockThreadTree (deleting a thread frees its subthreads) that also waits for
+// uncommitted new rows of the threads, as the delete itself will: waiting only then, with the project
+// locked, would deadlock with their writer.
 func LockThreadForDelete(ctx context.Context, tx *Tx, id string) (Thread, error) {
-	return take[Thread](threads(ctx, tx).Clauses(ForUpdate).Where("id = ?", id))
+	t, _, err := lockThreadTree(ctx, tx, id, ForUpdate)
+	return t, err
 }
 
 // Threads lists a project's threads, pinned ones first (newest pin first), then newest
