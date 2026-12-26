@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -9,10 +10,15 @@ import (
 // place the panel, the open thread and the coordinator cards read): the coordinator's
 // thread_status and @-references say the same. Label is the state's name, Note what it waits on.
 type ThreadPhase struct {
-	ID    string
-	Label string
-	Note  string
+	ID    string `json:"id"`
+	Group string `json:"group" enum:"waiting,active,paused,done,archived"`
+	Label string `json:"label"`
+	Note  string `json:"note"`
 }
+
+// phaseGroups is the list group of each phase; a phase not named is active.
+var phaseGroups = map[string]string{"archived": "archived", "done": "done", "failed": "done", "resolved": "done", "finished": "done",
+	"paused": "paused", "reminded": "waiting", "acceptance": "waiting", "asking": "waiting", "lead_down": "waiting", "stalled": "waiting"}
 
 // Text is "label：note" (the label alone when there is no note).
 func (p ThreadPhase) Text() string {
@@ -38,7 +44,9 @@ var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Cla
 // idle lead with nothing open reads 等组长收尾 when the plan is done, 进行中 while the plan is open
 // (the platform reminds it, stallTx) and 等你处理 once it stayed stalled after the reminder.
 func PhaseOf(v ThreadView) ThreadPhase {
-	ph := func(id, label, note string) ThreadPhase { return ThreadPhase{ID: id, Label: label, Note: note} }
+	ph := func(id, label, note string) ThreadPhase {
+		return ThreadPhase{ID: id, Group: cmp.Or(phaseGroups[id], "active"), Label: label, Note: note}
+	}
 	switch v.Status {
 	case "archived":
 		return ph("archived", "已归档", "")

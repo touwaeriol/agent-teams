@@ -27,6 +27,11 @@ func (s *Service) updatePlan(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err := core.ReplacePlan(ctx, tx, t.ID, steps); err != nil {
 		return Result{}, err
 	}
+	if in.Flows != nil {
+		if err := s.recordFlows(ctx, tx, t, in.Flows); err != nil {
+			return Result{}, err
+		}
+	}
 	if err := tx.EmitMainTasks(ctx, t); err != nil {
 		return Result{}, err
 	}

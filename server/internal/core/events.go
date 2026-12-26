@@ -35,7 +35,12 @@ const (
 	// EvConversationModel: the model state of a conversation's lead or coordinator changed (a
 	// switch saved, answered, waiting, done or failed; {conversation_id}, #143).
 	EvConversationModel = "conversation_model"
+	EvMilestones        = "milestones" // the project's milestones changed (the page refetches them)
+	EvObserver          = "observer"   // the observer's findings or check changed (refetch)
 )
+
+// EvFeed is the user event of a new at_feed row ({project_id, kind}).
+const EvFeed = "feed"
 
 // EmitSchedule tells the project's pages that a schedule changed, in tx: an agent's schedule_*
 // tool, a run moving it on, a thread or task ending its wake-ups, or the user on the page.

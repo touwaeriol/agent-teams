@@ -121,7 +121,7 @@ func (s *Service) table() map[string]handler {
 	return map[string]handler{
 		protocol.ToolOpenThread: s.openThread, protocol.ToolListThreads: s.listThreads, protocol.ToolThreadStatus: s.threadStatus,
 		protocol.ToolCloseThread: s.closeThread, protocol.ToolMessageThread: s.messageThread, protocol.ToolForwardToThread: s.forwardToThread, protocol.ToolRemember: s.remember, protocol.ToolAskUser: s.askUser,
-		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan,
+		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan, protocol.ToolUpdateMilestones: s.updateMilestones,
 
 		protocol.ToolReplyTo:   s.replyTo,
 		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage,

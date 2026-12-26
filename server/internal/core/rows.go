@@ -61,6 +61,14 @@ type Thread struct {
 	// BriefAttachments are the attachments of a session's first message, delivered with it when
 	// the thread starts ([] = none; at_threads.brief_attachments, #58 D6).
 	BriefAttachments []AttachmentRef `gorm:"serializer:jsonb"`
+	MilestoneID      *string
+	Goal             string // one sentence; '' = the title says it
+	// StatusSince is when Status was last changed (nil: not since 01010).
+	StatusSince *time.Time
+	// Flows are the workflows the lead works by; Delivery is the user's choice for this thread
+	// ('' = none), see DeliveryOfThread.
+	Flows    []ThreadFlow `gorm:"serializer:jsonb"`
+	Delivery string
 }
 
 // TableName maps Thread to at_threads.
@@ -169,7 +177,7 @@ func (e Employee) spec() store.Role {
 }
 
 // ProjectMember reports whether the employee is project staff (a member shared by every thread).
-func (e Employee) ProjectMember() bool { return e.ThreadID == nil && e.Tier == "member" }
+func (e Employee) ProjectMember() bool { return e.ThreadID == nil && e.Tier == "member" && !e.IsRun() }
 
 // WorkThreadID is the thread the employee works in: its own thread (lead, legacy member, run) or
 // the thread a tool call acts in; nil for the coordinator and a project member.

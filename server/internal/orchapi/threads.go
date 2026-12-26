@@ -3,6 +3,7 @@ package orchapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -34,6 +35,8 @@ type threadsInput struct {
 	PID    string `path:"pid" maxLength:"64"`
 	Status string `query:"status" doc:"Comma separated statuses"`
 	Group  string `query:"group" enum:"waiting,active,done,"`
+	// MilestoneID keeps one milestone's threads.
+	MilestoneID string `query:"milestone_id" maxLength:"64" doc:"Only the threads of this milestone"`
 }
 
 type threadsOutput struct{ Body []core.ThreadView }
@@ -64,6 +67,9 @@ type patchThreadInput struct {
 		Status      *string `json:"status,omitempty" enum:"paused,running,archived"`
 		AutoApprove *bool   `json:"auto_approve,omitempty" doc:"Allow everything in this thread (needs sandbox isolation)"`
 		Pinned      *bool   `json:"pinned,omitempty" doc:"Pin the thread to the top of its group, or unpin it"`
+		Goal        *string `json:"goal,omitempty" maxLength:"300" doc:"What it is for, in one sentence; '' = the title says it"`
+		MilestoneID *string `json:"milestone_id,omitempty" maxLength:"64" doc:"The milestone it belongs to; '' = none"`
+		Delivery    *string `json:"delivery,omitempty" enum:",pr,auto,manual,report" doc:"How this thread is delivered, ahead of its workflows and the project; '' = by them again"`
 	}
 }
 
@@ -245,6 +251,9 @@ func (a *API) listThreads(ctx context.Context, in *threadsInput) (*threadsOutput
 	if err != nil {
 		return nil, err
 	}
+	if in.MilestoneID != "" {
+		threads = slices.DeleteFunc(threads, func(t core.Thread) bool { return t.MilestoneID == nil || *t.MilestoneID != in.MilestoneID })
+	}
 	views, err := a.listViews(ctx, threads)
 	return &threadsOutput{Body: views}, err
 }
@@ -327,6 +336,9 @@ func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t cor
 			return err
 		}
 	}
+	if err := a.placeThread(ctx, tx, userID, t, in); err != nil {
+		return err
+	}
 	if in.Body.Pinned != nil && *in.Body.Pinned != (t.PinnedAt != nil) {
 		if err := core.SetThreadPinned(ctx, tx, t.ID, *in.Body.Pinned); err != nil {
 			return err
@@ -349,6 +361,38 @@ func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t cor
 		return err
 	}
 	return a.changeStatus(ctx, tx, cur, *in.Body.Status)
+}
+
+// placeThread changes what the thread is for, its milestone and how it is delivered.
+func (a *API) placeThread(ctx context.Context, tx *core.Tx, userID string, t core.Thread, in *patchThreadInput) error {
+	set := map[string]any{}
+	if in.Body.Goal != nil {
+		set["goal"] = strings.TrimSpace(*in.Body.Goal)
+	}
+	if id := in.Body.MilestoneID; id != nil {
+		set["milestone_id"] = nil
+		if *id != "" {
+			m, err := core.MilestoneByRef(ctx, tx, t.ProjectID, *id)
+			if err != nil {
+				return err
+			}
+			set["milestone_id"] = m.ID
+		}
+	}
+	if in.Body.Delivery != nil {
+		set["delivery"] = *in.Body.Delivery
+		auditTx(ctx, tx, userID, "thread_delivery", t.ID, map[string]any{"from": t.Delivery, "to": *in.Body.Delivery})
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
+		return err
+	}
+	if in.Body.Delivery != nil {
+		tx.NotifyProjectWaiting(t.ProjectID) // an acceptance may start or stop waiting on the user
+	}
+	return tx.EmitThread(ctx, t.ID)
 }
 
 func (a *API) changeStatus(ctx context.Context, tx *core.Tx, t core.Thread, next string) error {

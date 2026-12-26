@@ -53,6 +53,10 @@ type ThreadRequest struct {
 	// Lead is the agent and model of the lead's first session (open_thread lead_agent / lead_model,
 	// #143); ErrAgentNotInRole when the lead role has no such agent.
 	Lead AgentChoice
+	// Goal is what the thread is for in one sentence ("" = the title says it); MilestoneID the
+	// project milestone it belongs to (nil: none).
+	Goal        string
+	MilestoneID *string
 }
 
 // OpenThread creates a thread (queued), its employees, then starts queued threads within the limit.
@@ -92,7 +96,8 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	}
 	t, err := core.CreateThread(ctx, tx, core.NewThread{BriefAttachments: brief, ProjectID: p.ID, UserID: p.UserID, Title: req.Title,
 		Brief: req.Brief, AutoApprove: p.AutoApprove, OpenedBy: req.OpenedBy, Roles: roles, OnlyRoles: onlyRoles(req),
-		SourceMessageID: req.SourceMessageID, ForwardedBrief: req.ForwardedBrief, ParentID: req.ParentID, Branch: req.Branch})
+		SourceMessageID: req.SourceMessageID, ForwardedBrief: req.ForwardedBrief, ParentID: req.ParentID, Branch: req.Branch,
+		Goal: req.Goal, MilestoneID: req.MilestoneID})
 	if err != nil {
 		return t, err
 	}

@@ -57,6 +57,18 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100
+    },
+    "goal": {
+      "description": "What the thread is for, in one sentence the user reads on its card (the result, not the steps); default: the title.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "milestone": {
+      "description": "The project milestone it belongs to: an id (ms_…) or exact title from update_milestones; omit for small work that belongs to none.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
     }
   },
   "$defs": {

@@ -36,6 +36,16 @@ func (o *Orchestrator) PostUserMessage(ctx context.Context, userID, convID, cont
 	return o.PostUserMessageWith(ctx, UserMessage{UserID: userID, ConvID: convID, Content: content, Interrupt: interrupt, Meta: meta})
 }
 
+// TellCoordinator posts text to the project's coordinator as the user's message.
+func (o *Orchestrator) TellCoordinator(ctx context.Context, userID, projectID, text string) error {
+	_, conv, err := o.EnsureCoordinator(ctx, userID, projectID)
+	if err != nil {
+		return err
+	}
+	_, err = o.PostUserMessage(ctx, userID, conv, text, false, nil)
+	return err
+}
+
 // UserMessage is what the user sends to a conversation.
 type UserMessage struct {
 	UserID, ConvID, Content string

@@ -25,13 +25,15 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Item kinds (at_notification_items.kind, the keys of Prefs.Types).
+// Item kinds (at_notification_items.kind; Types switches those it names).
 const (
-	KindQuestion   = "question"
-	KindApproval   = "approval"
-	KindAcceptance = "acceptance"
-	KindAIRequest  = "ai_request"
-	KindTest       = "test"
+	KindQuestion      = core.WaitQuestion
+	KindApproval      = core.WaitApproval
+	KindAcceptance    = core.WaitAcceptance
+	KindAIRequest     = core.WaitAIRequest
+	KindMilestoneDone = core.FeedMilestoneDone
+	KindObserver      = core.FeedObserver
+	KindTest          = "test"
 )
 
 // Ops of the user event "notification" and of the pushes.

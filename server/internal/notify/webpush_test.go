@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
 // TestContentKeysRFC8291 derives the key and nonce of RFC 8291 Appendix A from its keys and salt.
@@ -171,27 +173,12 @@ func TestTexts(t *testing.T) {
 	if got := clip(strings.Repeat("长", 200), 140); len([]rune(got)) != 140 || !strings.HasSuffix(got, "…") {
 		t.Fatalf("clip long %q", got)
 	}
-	if got := cardSummary(KindQuestion, "lead-1", "", []byte(`{"questions":[{"question":"A 还是 B？"}]}`)); got != "lead-1 提问：A 还是 B？" {
+	qid := "q1"
+	if got := summaryOf(core.WaitingItem{QuestionID: &qid, Title: "A 还是 B？", Detail: "lead-1 提问"}); got != "lead-1 提问：A 还是 B？" {
 		t.Fatalf("question %q", got)
 	}
-	if got := cardSummary(KindApproval, "a1", "run rm", nil); got != "a1 请求确认：run rm" {
-		t.Fatalf("approval %q", got)
-	}
-	merr := "conflict"
-	if acceptanceSummary(nil) != "PR 已就绪，等你验收合并" || acceptanceSummary(&merr) != "合并未完成，等你处理：conflict" {
-		t.Fatal("acceptance summary")
-	}
-	no := 3
-	for _, c := range []struct {
-		p    place
-		want string
-	}{
-		{place{ProjectID: "p"}, "/projects/p"}, {place{ProjectID: "p", ThreadNo: &no}, "/projects/p/threads/3"},
-		{place{ProjectID: "p", Session: true, ThreadNo: &no}, "/sessions/p"},
-	} {
-		if got := c.p.path(); got != c.want {
-			t.Errorf("path %q, want %q", got, c.want)
-		}
+	if got := summaryOf(core.WaitingItem{Title: "t", Detail: "合并未完成，等你处理：conflict"}); got != "合并未完成，等你处理：conflict" {
+		t.Fatalf("acceptance %q", got)
 	}
 	if !bytes.Contains(apnsPayload(OpDismiss, Notification{Tag: "conv:c", UnreadTotal: 2}), []byte(`"content-available":1`)) {
 		t.Fatal("dismiss payload")

@@ -2,37 +2,18 @@ package notify
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// cardSummary is the body line of an open card: who asks and what.
-func cardSummary(kind, asker, text string, detail []byte) string {
-	if kind == KindApproval {
-		return clip(asker+" 请求确认："+text, bodyRunes)
+// summaryOf is the body line of something waiting: a card says who asks and what, the rest why.
+func summaryOf(w core.WaitingItem) string {
+	if w.QuestionID != nil {
+		return clip(w.Detail+"："+w.Title, bodyRunes)
 	}
-	if text == "" {
-		var d struct {
-			Questions []struct {
-				Question string `json:"question"`
-			} `json:"questions"`
-		}
-		if json.Unmarshal(detail, &d) == nil && len(d.Questions) > 0 {
-			text = d.Questions[0].Question
-		}
-	}
-	return clip(asker+" 提问："+text, bodyRunes)
-}
-
-// acceptanceSummary is the body line of a thread waiting on the user's acceptance.
-func acceptanceSummary(mergeError *string) string {
-	if mergeError != nil && *mergeError != "" {
-		return clip("合并未完成，等你处理："+*mergeError, bodyRunes)
-	}
-	return "PR 已就绪，等你验收合并"
+	return clip(w.Detail, bodyRunes)
 }
 
 // openRow is an item of the conversation being notified.

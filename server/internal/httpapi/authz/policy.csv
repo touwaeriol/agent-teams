@@ -95,6 +95,9 @@ p, user, /api/git/repos/:id/host-key/reset, POST
 p, user, /api/git/repos/:id/test, POST
 p, user, /api/git/repos/test, POST
 p, user, /api/me, GET
+p, user, /api/me/waiting, GET
+p, user, /api/me/feed, GET
+p, user, /api/me/feed/seen, POST
 p, user, /api/me/deletion-request, POST
 p, user, /api/me/deletion-request, DELETE
 p, user, /api/me/locale, PUT
@@ -169,6 +172,14 @@ p, user, /api/projects/:pid/threads, POST
 p, user, /api/projects/:pid/threads/:no, GET
 p, user, /api/projects/:pid/usage, GET
 p, user, /api/projects/:pid/waiting, GET
+p, user, /api/projects/:pid/home, GET
+p, user, /api/projects/:pid/changes, GET
+p, user, /api/projects/:pid/seen, POST
+p, user, /api/projects/:pid/milestones, GET
+p, user, /api/projects/:pid/milestones, PUT
+p, user, /api/projects/:pid/milestones/:mid, PATCH
+p, user, /api/projects/:pid/observer, GET
+p, user, /api/projects/:pid/observer/findings/:fid, PATCH
 p, user, /api/commands, GET
 p, user, /api/roles, GET
 p, user, /api/roles, PUT

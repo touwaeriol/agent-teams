@@ -130,6 +130,13 @@ type ThreadView struct {
 	Truncated         bool             `json:"truncated" doc:"Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)"`
 	Session           *ThreadSession   `json:"session" doc:"A session's (solo) employee's latest agent session on its node: working directory and context use. Null for other threads and before the employee's first session"`
 
+	Phase       ThreadPhase    `json:"phase" doc:"The thread's state in words: the one place it is worked out"`
+	StatusSince time.Time      `json:"status_since" doc:"When the thread got its current status"`
+	Goal        string         `json:"goal" doc:"What the thread is for, in one sentence (the title when none was given)"`
+	MilestoneID *string        `json:"milestone_id"`
+	Flows       []ThreadFlow   `json:"flows" doc:"The workflows its lead works by, as they were when it recorded them"`
+	Delivery    ThreadDelivery `json:"delivery"`
+
 	LeadBackgroundTasks int `json:"lead_background_tasks" doc:"Background tasks (run_in_background shells and agents) the lead's live session still runs; its runtime wakes the lead when one ends, so the platform does not remind it meanwhile. 0 for other runtimes and older daemons"`
 }
 

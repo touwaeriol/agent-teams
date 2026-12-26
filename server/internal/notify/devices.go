@@ -41,6 +41,7 @@ type DeviceInput struct {
 	DeviceName string               `json:"device_name,omitempty" maxLength:"100"`
 	APNsToken  string               `json:"apns_token,omitempty" maxLength:"200" doc:"iOS: the APNs device token (hex)"`
 	APNsEnv    string               `json:"apns_env,omitempty" enum:",production,sandbox" doc:"iOS: empty = the admin's default environment"`
+	BundleID   string               `json:"bundle_id,omitempty" maxLength:"200" pattern:"^[A-Za-z0-9.-]*$" doc:"iOS: the app's bundle id (the apps of one team share the key); empty = the configured one"`
 	WebPush    *WebPushSubscription `json:"web_push,omitempty"`
 	DesktopID  string               `json:"desktop_id,omitempty" maxLength:"200"`
 	FCMToken   string               `json:"fcm_token,omitempty" maxLength:"500"`
@@ -140,12 +141,12 @@ func (e *Engine) RegisterDevice(ctx context.Context, userID, sessionHash string,
 		if _, err := store.Exec(ctx, tx, `DELETE FROM at_push_devices WHERE token_hash = $1 AND user_id <> $2`, hash, userID); err != nil {
 			return err
 		}
-		return store.Raw(ctx, tx, `INSERT INTO at_push_devices (id, user_id, session_id, platform, device_name, token_hash, apns_env, sealed)
-		VALUES ($1, $3, $4, $5, $6, $7, $8, $9::jsonb)
+		return store.Raw(ctx, tx, `INSERT INTO at_push_devices (id, user_id, session_id, platform, device_name, token_hash, apns_env, sealed, bundle_id)
+		VALUES ($1, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
 		ON CONFLICT (user_id, token_hash) DO UPDATE SET session_id = EXCLUDED.session_id, platform = EXCLUDED.platform,
-			device_name = EXCLUDED.device_name, apns_env = EXCLUDED.apns_env, sealed = EXCLUDED.sealed, disabled_at = NULL,
+			device_name = EXCLUDED.device_name, apns_env = EXCLUDED.apns_env, bundle_id = EXCLUDED.bundle_id, sealed = EXCLUDED.sealed, disabled_at = NULL,
 			last_error = '', last_active_at = now(), updated_at = now()
-		RETURNING `+deviceCols, core.NewID("pdev"), sessionHash, userID, session, in.Platform, in.DeviceName, hash, in.APNsEnv, jsonText(sealed)).
+		RETURNING `+deviceCols, core.NewID("pdev"), sessionHash, userID, session, in.Platform, in.DeviceName, hash, in.APNsEnv, jsonText(sealed), in.BundleID).
 			Scan(&v).Error
 	})
 	return v, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,7 +15,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// item is one thing waiting on the user, as Sync finds it.
+// item is one thing waiting on the user, as at_notification_items keeps it.
 type item struct {
 	Kind           string
 	SourceID       string
@@ -23,25 +24,6 @@ type item struct {
 	ThreadNo       *int
 	Summary        string
 	URL            string
-}
-
-// place is where an item lives: its project and, for a thread or session, its thread.
-type place struct {
-	ProjectID string
-	Session   bool // project kind session: the page is /sessions/{project}
-	ThreadNo  *int
-}
-
-// path is the page of the place.
-func (p place) path() string {
-	switch {
-	case p.Session:
-		return "/sessions/" + p.ProjectID
-	case p.ThreadNo != nil:
-		return fmt.Sprintf("/projects/%s/threads/%d", p.ProjectID, *p.ThreadNo)
-	default:
-		return "/projects/" + p.ProjectID
-	}
 }
 
 // Sync brings the project's open items in line with what waits on the user (core.Store.Waiting):
@@ -55,11 +37,8 @@ func (e *Engine) Sync(ctx context.Context, projectID string) {
 }
 
 func (e *Engine) sync(ctx context.Context, tx *core.Tx, projectID string) error {
-	var p struct {
-		UserID string
-		Kind   string
-	}
-	err := store.Raw(ctx, tx, `SELECT user_id, kind FROM at_projects WHERE id = $1`, projectID).Scan(&p).Error
+	var p struct{ UserID string }
+	err := store.Raw(ctx, tx, `SELECT user_id FROM at_projects WHERE id = $1`, projectID).Scan(&p).Error
 	if err != nil || p.UserID == "" {
 		return err // the project is gone: its items went with it
 	}
@@ -67,7 +46,7 @@ func (e *Engine) sync(ctx context.Context, tx *core.Tx, projectID string) error 
 	if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('notify:' || $1))`, projectID); err != nil {
 		return err
 	}
-	open, err := waitingItems(ctx, tx, projectID, p.Kind == "session")
+	open, err := waitingItems(ctx, tx, p.UserID, projectID)
 	if err != nil {
 		return err
 	}
@@ -79,44 +58,15 @@ func (e *Engine) sync(ctx context.Context, tx *core.Tx, projectID string) error 
 	return e.resolve(ctx, tx, p.UserID, projectID, open)
 }
 
-// waitingItems lists the cards to the user and the acceptances that wait on the user in a project
-// (store.UserCardOpen, store.ReviewAwaitsUser).
-func waitingItems(ctx context.Context, tx *core.Tx, projectID string, session bool) ([]item, error) {
-	var cards []struct {
-		ID, ConversationID, Kind, Asker, Text string
-		ThreadID                              *string
-		No                                    *int
-		Detail                                []byte
+// waitingItems is what waits on the user in a project (core.WaitingItems), oldest first.
+func waitingItems(ctx context.Context, tx *core.Tx, userID, projectID string) ([]item, error) {
+	list, err := core.WaitingItems(ctx, tx, userID, projectID)
+	out := make([]item, 0, len(list))
+	for _, w := range slices.Backward(list) {
+		out = append(out, item{Kind: w.Kind, SourceID: w.ID, ConversationID: w.ConversationID, ThreadID: w.ThreadID,
+			ThreadNo: w.ThreadNo, Summary: summaryOf(w), URL: w.URL})
 	}
-	err := store.Raw(ctx, tx, `SELECT q.id, q.conversation_id, q.kind, q.asker, q.text, q.thread_id, t.no, q.detail
-		FROM at_questions q LEFT JOIN at_threads t ON t.id = q.thread_id
-		WHERE q.project_id = $1 AND `+store.UserCardOpen+` AND q.kind IN ('question', 'approval') ORDER BY q.created_at`, projectID).
-		Scan(&cards).Error
-	if err != nil {
-		return nil, err
-	}
-	var reviews []struct {
-		ID         string
-		No         int
-		MergeError *string
-	}
-	err = store.Raw(ctx, tx, `SELECT t.id, t.no, t.merge_error FROM at_threads t JOIN at_projects p ON p.id = t.project_id
-		WHERE t.project_id = $1 AND `+store.ReviewAwaitsUser+` ORDER BY t.no`, projectID).Scan(&reviews).Error
-	if err != nil {
-		return nil, err
-	}
-	out := make([]item, 0, len(cards)+len(reviews))
-	for _, q := range cards {
-		at := place{ProjectID: projectID, Session: session, ThreadNo: q.No}
-		out = append(out, item{Kind: q.Kind, SourceID: "q:" + q.ConversationID + ":" + q.ID, ConversationID: q.ConversationID,
-			ThreadID: q.ThreadID, ThreadNo: q.No, Summary: cardSummary(q.Kind, q.Asker, q.Text, q.Detail), URL: at.path() + "?card=" + q.ID})
-	}
-	for _, t := range reviews {
-		at := place{ProjectID: projectID, ThreadNo: &t.No}
-		out = append(out, item{Kind: KindAcceptance, SourceID: "review:" + t.ID, ConversationID: t.ID, ThreadID: &t.ID, ThreadNo: &t.No,
-			Summary: acceptanceSummary(t.MergeError), URL: at.path() + "?card=review"})
-	}
-	return out, nil
+	return out, err
 }
 
 // open records an open item; a new one (or one open again, like a second acceptance round after
@@ -238,9 +188,8 @@ func (e *Engine) Request(ctx context.Context, tx *core.Tx, emp core.Employee, m 
 	if strings.TrimSpace(summary) == "" {
 		summary = m.Content
 	}
-	at := place{ProjectID: emp.ProjectID, Session: p.Kind == "session", ThreadNo: no}
 	it := item{Kind: KindAIRequest, SourceID: fmt.Sprintf("msg:%d", m.ID), ConversationID: m.ConversationID, ThreadID: emp.WorkThreadID(),
-		ThreadNo: no, Summary: clip(summary, bodyRunes), URL: fmt.Sprintf("%s?msg=%d", at.path(), m.ID)}
+		ThreadNo: no, Summary: clip(summary, bodyRunes), URL: fmt.Sprintf("%s?msg=%d", core.ProjectPath(emp.ProjectID, p.Kind == "session", no), m.ID)}
 	return e.open(ctx, tx, p.UserID, emp.ProjectID, it)
 }
 
