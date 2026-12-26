@@ -16,7 +16,7 @@ import (
 const (
 	FindingOpen     = "open"
 	FindingHanded   = "handed"   // the user gave it to the coordinator
-	FindingIgnored  = "ignored"  // the user does not want to hear about it again
+	FindingIgnored  = "ignored"  // the user does not want to hear about it: this time (rule) or ever (goal)
 	FindingResolved = "resolved" // the problem went away by itself
 )
 
@@ -74,10 +74,14 @@ func RaiseFinding(ctx context.Context, tx *Tx, n NewFinding) (id string, raised 
 }
 
 // ResolveFindings ends the source's findings of a project whose problem is gone: the open and handed
-// over ones not named in still (dedupe keys). An ignored one stays, so it is never raised again.
+// over ones not named in still (dedupe keys). Ignoring a rule's finding is for this one time, so it ends
+// too and is raised when it happens again; an ignored one of the goal check stays, never raised again.
 func ResolveFindings(ctx context.Context, tx *Tx, projectID, source string, still []string) (int64, error) {
-	res := tx.Gorm(ctx).Model(&Finding{}).Where("project_id = ? AND source = ? AND status IN ?", projectID, source,
-		[]string{FindingOpen, FindingHanded}).Where("NOT (dedupe_key = ANY(?))", store.TextArray(orEmpty(still))).
+	ends := []string{FindingOpen, FindingHanded}
+	if source == FindingFromRule {
+		ends = append(ends, FindingIgnored)
+	}
+	res := tx.Gorm(ctx).Model(&Finding{}).Where("project_id = ? AND source = ? AND status IN ?", projectID, source, ends).Where("NOT (dedupe_key = ANY(?))", store.TextArray(orEmpty(still))).
 		Updates(map[string]any{"status": FindingResolved, "updated_at": gorm.Expr("now()")})
 	return res.RowsAffected, res.Error
 }
