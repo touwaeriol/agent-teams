@@ -1,10 +1,10 @@
-// Demo data for the mock API: the "agent team" project of the design canvas.
+// Demo data for the mock API: made-up projects; their goals, milestones and changes are in home.mjs.
 const now = Date.now();
 export const ago = (min) => new Date(now - min * 60_000).toISOString();
 
 export const me = {
-  id: "u1", email: "liu@example.com", display_name: "liu", role: "admin", active: true, max_nodes: null,
-  must_change_password: false, created_at: ago(60 * 24 * 4),
+  id: "u1", email: "lin@example.com", display_name: "lin", role: "admin", active: true, max_nodes: null,
+  must_change_password: false, created_at: ago(60 * 24 * 4), locale: "zh-CN",
 };
 
 const delivery = {
@@ -14,22 +14,23 @@ const delivery = {
 };
 
 const project = (id, name, extra = {}) => ({
+  repos: extra.repo ? [{ repo: extra.repo, branch: extra.branch ?? "main", git_connection_id: extra.git_connection_id ?? null }] : [], workflows_enabled: [], workflows_disabled: [], agent_runs_per_thread: 4,
   id, name, description: "", context: "", repo: null, branch: "main", git_connection_id: null, pinned: false, archived: false,
   work_mode: "worktree", auto_approve: false, merge_policy: "pr", delivery, waiting: 0,
-  icon: "", coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
+  icon: "", coordinator_pick: { agent: "claude", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
   threads_active: 0, created_at: ago(60 * 24 * 3), updated_at: ago(30), ...extra,
 });
 
 export const projects = [
-  project("p1", "agent team", {
+  project("p1", "小队指挥台", {
     icon: "color:#2E7D4F", auto_resume: true, lead_pick: { agent: "", model: "", effort: "medium" },
-    pinned: true, waiting: 3, threads_active: 2, repo: "touwaeriol/agent-teams", git_connection_id: "g1", updated_at: ago(1),
-    description: "多员工协作平台",
+    pinned: true, waiting: 4, merge_policy: "manual", threads_active: 2, repo: "acme/crew-console", git_connection_id: "g1", updated_at: ago(1),
+    description: "在网页上指挥一组 AI 员工干活",
     context: "后端 FastAPI + asyncpg，前端 React + Vite（pnpm）。改完跑 ruff、mypy、pytest 和 vite build。提交信息用中文。",
   }),
-  project("p2", "sup2api", { icon: "🚀", repo: "touwaeriol/sup2api", branch: "develop", git_connection_id: "g1", updated_at: ago(40) }),
-  project("p3", "new-api", { waiting: 1, repo: "touwaeriol/new-api", git_connection_id: "g1", updated_at: ago(90) }),
-  project("p4", "sakura-2api", { updated_at: ago(300) }),
+  project("p2", "口袋记账", { icon: "color:#C8622A", description: "三秒记一笔的记账小程序", repo: "acme/pocket-ledger", branch: "develop", git_connection_id: "g1", updated_at: ago(40) }),
+  project("p3", "天气卡片", { icon: "color:#4C7BD0", description: "桌面天气小组件", threads_active: 1, repo: "acme/weather-cards", git_connection_id: "g1", updated_at: ago(90) }),
+  project("p4", "读书笔记", { description: "把划线整理成笔记", updated_at: ago(300) }),
   project("p5", "旧官网", { archived: true }),
   project("p6", "实验田", { archived: true }),
 ];
@@ -39,10 +40,10 @@ const node = (id, name) => ({ id, name, online: true });
 const st = (state, bubble, extra = {}) => ({ state, substate: "", bubble, bubble_kind: "", task_id: "", task_kind: "", tier: "", role: "", since: ago(4), seq: 1, ...extra });
 const emp = (id, name, tier, role, title, runtime, nodeRef, lk, status) => ({ id, name, tier, role, title, runtime, node: nodeRef, look: lk, status });
 
-const RC = node("n1", "rc-erio");
-const CVP = node("n2", "cvp");
+const RC = node("n1", "studio-1");
+const CVP = node("n2", "studio-2");
 
-export const coordinator = emp("e0", "leader", "coordinator", "coordinator", "项目统筹", "claude", RC, look("#7A4FD1", "hoodie", "headset", "#3B2A20"), st("idle", ""));
+export const coordinator = emp("e0", "统筹", "coordinator", "coordinator", "项目统筹", "claude", RC, look("#7A4FD1", "hoodie", "headset", "#3B2A20"), st("idle", ""));
 
 const step = (id, pos, title, status, done = 0, total = 0) => ({ id, pos, title, status, auto_done: status === "done", tasks_total: total, tasks_done: done });
 const counts = (c) => ({ waiting: 0, questions_open: 0, approvals_open: 0, tasks_total: 0, tasks_done: 0, main_total: 0, main_done: 0, tasks_open: Math.max(0, (c.tasks_total ?? 0) - (c.tasks_done ?? 0)), ...c });
@@ -68,19 +69,23 @@ const thread = (no, title, status, extra) => ({
 });
 
 export const threads = [
-  thread(15, "部署 agent.prophey.ai 并重做前端", "running", {
+  thread(15, "部署正式环境", "running", {
+    brief: "把控制台部署到正式环境 https://console.example.com，跑通一次从新建项目到验收的完整流程。",
     branch: "thread/15-deploy", updated_at: ago(51), started_at: ago(300),
     members: [emp("e15l", "lead-15", "lead", "lead", "组长", "claude", RC, look("#C8622A", "suit", "none"), st("idle", "")), emp("e15d", "dev-1", "member", "dev", "开发", "claude", RC, look("#4C7BD0", "tee", "none"), st("idle", ""))],
-    summary: "已上线 agent.prophey.ai，测试全部通过。",
-    lead_last: { text: "Thread reopen shipped to agent.prophey.ai; tests pass\n剩下的等你确认。", at: ago(51) },
-    counts: counts({ tasks_total: 5, tasks_done: 5, main_total: 2, main_done: 2 }),
+    summary: "已部署到 console.example.com，健康检查和冒烟测试全部通过。",
+    main_tasks: [step("m151", 1, "准备服务器和域名", "done", 1, 1), step("m152", 2, "部署并跑健康检查", "done", 2, 2), step("m153", 3, "跑通一次完整流程", "done", 2, 2), step("m154", 4, "收尾：写部署说明", "doing", 0, 1)],
+    lead_last: { text: "部署完成，完整流程跑通了。\n我把部署说明写完就收尾。", at: ago(51) },
+    counts: counts({ tasks_total: 6, tasks_done: 5, main_total: 4, main_done: 3 }),
   }),
-  thread(14, "落地页 v2 改版", "running", {
+  thread(14, "落地页改版", "running", {
+    brief: "重做落地页：首屏说清楚产品是干什么的，加上定价，手机上也要好看。",
     branch: "thread/14-landing", updated_at: ago(2), started_at: ago(90),
     members: [emp("e14l", "lead-14", "lead", "lead", "组长", "claude", RC, look("#C8622A", "suit", "none"), st("idle", "")), emp("e14d", "designer-1", "member", "designer", "设计", "claude", CVP, look("#A2346B", "tee", "none"), st("typing", "调整首屏排版"))],
     summary: "首屏和定价区完成，正在调整移动端。",
-    lead_last: { text: "首屏和定价区已发布第 2 版，designer-1 在调移动端排版。", at: ago(2) },
-    counts: counts({ tasks_total: 4, tasks_done: 2, main_total: 2, main_done: 1 }),
+    main_tasks: [step("m141", 1, "首屏和定价区", "done", 2, 2), step("m142", 2, "手机端排版", "doing", 0, 1), step("m143", 3, "上线前检查：链接、速度、分享图", "todo", 0, 1)],
+    lead_last: { text: "首屏和定价区发布了第 2 版，designer-1 在调手机端排版。", at: ago(2) },
+    counts: counts({ tasks_total: 4, tasks_done: 2, main_total: 3, main_done: 1 }),
   }),
   thread(13, "Codex 员工接入", "running", {
     pinned_at: ago(30),
@@ -90,7 +95,7 @@ export const threads = [
     counts: counts({ waiting: 1, questions_open: 1, tasks_total: 6, tasks_done: 3, main_total: 3, main_done: 1 }),
     lead_last: { text: "代码部分已完成并通过测试，剩下要在节点上装好 codex 才能联调。", at: ago(9) },
     // The brief the coordinator handed the lead, from the user's project-chat message 1 (with a screenshot).
-    brief: "## 目标\n\n让 **Codex 员工**能像 Claude 员工一样接活、汇报和提问。\n\n## 要做\n\n1. 节点上实现 `CodexWorker`：启动、事件流解析、中断与恢复\n2. 员工配置里可以选 `codex`，模型在岗位里手动填写\n3. 提问 / 审批卡片在网页上能点，结果回传给 Codex\n4. 节点安装脚本检测并安装 codex CLI\n\n## 验收\n\n- 在 cvp 节点上用 Codex 员工跑通一个小任务\n- `go test ./...` 与 web 测试全部通过",
+    brief: "## 目标\n\n让 **Codex 员工**能像 Claude 员工一样领任务、汇报和提问。\n\n## 要做\n\n1. 节点上实现 `CodexWorker`：启动、事件流解析、中断与恢复\n2. 员工配置里可以选 `codex`，模型在岗位里手动填写\n3. 提问 / 审批卡片在网页上能点，结果回传给 Codex\n4. 节点安装脚本检测并安装 codex CLI\n\n## 验收\n\n- 在 studio-2 节点上用 Codex 员工跑通一个小任务\n- `go test ./...` 与 web 测试全部通过",
     dispatch: {
       opened_by: "coordinator",
       at: ago(66),
@@ -109,11 +114,11 @@ export const threads = [
       step("m124", 4, "联调验证：真实节点跑通", "todo", 0, 3),
       step("m125", 5, "开 PR 并交统筹验收", "todo"),
     ],
-    counts: counts({ waiting: 1, approvals_open: 1, tasks_total: 13, tasks_done: 7, main_total: 4, main_done: 2 }),
+    counts: counts({ waiting: 1, approvals_open: 1, tasks_total: 13, tasks_done: 7, main_total: 5, main_done: 2 }),
     lead_last: { text: "后端已合并进任务分支，网页卡片还差计划和子任务展示，预计再 1 小时。", at: ago(3) },
   }),
   thread(11, "项目菜单（置顶 / 归档 / 删除）", "review", {
-    branch: "thread/11-project-menu", updated_at: ago(20), pr_number: 41, pr_url: "https://github.com/touwaeriol/agent-teams/pull/41", pr_state: "open",
+    branch: "thread/11-project-menu", updated_at: ago(20), merge_policy: "manual", pr_number: 41, pr_url: "https://github.com/acme/crew-console/pull/41", pr_state: "open",
     members: [emp("e11l", "lead-11", "lead", "lead", "组长", "claude", RC, look("#C8622A", "suit", "none"), st("idle", "")), emp("e11d", "dev-1", "member", "dev", "开发", "claude", RC, look("#4C7BD0", "tee", "none"), st("idle", "已完成")), emp("e11q", "qa-1", "member", "qa", "测试", "codex", CVP, look("#3F8F6B", "coat", "glasses"), st("idle", "已完成"))],
     summary: "全部完成，测试 248 项通过，PR #41 等你验收。",
     main_tasks: [step("m111", 1, "后端字段与接口", "done", 2, 2), step("m112", 2, "侧栏菜单", "done", 3, 3), step("m113", 3, "测试与 PR", "done", 1, 1)],
@@ -131,12 +136,13 @@ export const threads = [
     branch: "thread/9-github-app", updated_at: ago(180), pr_number: 36, pr_state: "merged",
     members: [emp("e9l", "lead-9", "lead", "lead", "组长", "claude", RC, look("#C8622A", "suit", "none"), st("idle", "")), emp("e9d1", "dev-1", "member", "dev", "开发", "claude", RC, look("#4C7BD0", "tee", "none"), st("idle", "")), emp("e9d2", "dev-2", "member", "dev", "开发", "claude", CVP, look("#4C7BD0", "tee", "none"), st("idle", ""))],
     summary: "GitHub App 安装授权，令牌每次运行现取。",
-    main_tasks: [1, 2, 3, 4].map((i) => step(`m9${i}`, i, `步骤 ${i}`, "done", 1, 1)),
+    main_tasks: ["注册 GitHub App", "安装授权页", "令牌按需现取", "测试与 PR"].map((t, i) => step(`m9${i + 1}`, i + 1, t, "done", 1, 1)),
     counts: counts({ tasks_total: 4, tasks_done: 4, main_total: 4, main_done: 4 }),
   }),
   thread(6, "CI 缓存提速", "failed", {
     branch: "thread/6-ci-cache", updated_at: ago(60 * 24 * 2), summary: "缓存键冲突，两次重试都失败。",
-    counts: counts({ tasks_total: 2, tasks_done: 1, main_total: 1, main_done: 0 }),
+    main_tasks: [step("m61", 1, "复现并定位", "done", 1, 1), step("m62", 2, "修好缓存键", "doing", 0, 1)],
+    counts: counts({ tasks_total: 2, tasks_done: 1, main_total: 2, main_done: 1 }),
   }),
   thread(8, "旧版 YAML 团队配置迁移", "archived", {
     branch: "thread/8-yaml", updated_at: ago(60 * 26), summary: "迁移脚本已合并，旧配置自动转换。",
@@ -145,8 +151,51 @@ export const threads = [
   thread(7, "节点安装脚本", "archived", { branch: "thread/7-install", updated_at: ago(60 * 40), summary: "一行命令安装节点。" }),
 ];
 
+/** The other projects' threads: 天气卡片 is an older project whose work was never put into milestones. */
+const other = (pid, no, title, status, extra) => ({ ...thread(no, title, status, extra), id: `${pid}t${no}`, project_id: pid });
+const lead = (id, state = "idle") => [emp(id, "lead", "lead", "lead", "组长", "claude", RC, look("#C8622A", "suit", "none"), st(state, ""))];
+threads.push(
+  other("p3", 7, "小组件支持深色", "running", {
+    updated_at: ago(12), started_at: ago(140), members: lead("e3a", "typing"), summary: "颜色已经换好，正在核对图标在深色下的对比度。",
+    main_tasks: [step("p3m1", 1, "整理颜色", "done", 1, 1), step("p3m2", 2, "图标和背景适配", "doing", 1, 2), step("p3m3", 3, "测试与 PR", "todo", 0, 1)],
+    counts: counts({ tasks_total: 4, tasks_done: 2, main_total: 3, main_done: 1 }),
+  }),
+  other("p3", 6, "定位失败时给出手动选城市", "paused", {
+    updated_at: ago(60 * 26), started_at: ago(60 * 30), members: lead("e3b"), pause_reason: "user", summary: "城市列表做好了，先暂停，等深色做完再继续。",
+    main_tasks: [step("p3m4", 1, "城市列表", "done", 1, 1), step("p3m5", 2, "搜索和最近选过的", "todo", 0, 1)],
+    counts: counts({ tasks_total: 2, tasks_done: 1, main_total: 2, main_done: 1 }),
+  }),
+  other("p3", 5, "一周预报改成横向滑动", "done", { updated_at: ago(60 * 50), finished_at: ago(60 * 50), pr_number: 18, pr_state: "merged", summary: "一周预报可以左右滑，已合并。", counts: counts({ tasks_total: 3, tasks_done: 3, main_total: 2, main_done: 2 }) }),
+  other("p3", 4, "修复跨时区日期错一天", "done", { updated_at: ago(60 * 98), finished_at: ago(60 * 98), pr_number: 15, pr_state: "merged", summary: "按城市时区取日期，补了 6 个用例。", counts: counts({ tasks_total: 2, tasks_done: 2, main_total: 2, main_done: 2 }) }),
+  other("p4", 2, "导出成 Markdown", "done", { updated_at: ago(60 * 80), finished_at: ago(60 * 80), summary: "按书导出，一本一个文件。", counts: counts({ tasks_total: 2, tasks_done: 2, main_total: 1, main_done: 1 }) }),
+);
+
+const flowStep = (id, name, role, x, y, instructions, extra = {}) => ({ id, name, role, x: x * 240, y: y * 130, kind: "work", instructions, ...extra });
+const chain = (...ids) => ids.slice(1).map((to, i) => ({ from: ids[i], to, kind: "next" }));
+const flow = (id, name, description, min, steps, edges) => ({ id, name, description, enabled_by_default: true, delivery: id === "wf_research" ? "report" : "follow", steps, edges, created_at: ago(60 * 24 * 20), updated_at: ago(min) });
+/** GET /api/workflows; home.mjs says which threads follow them. */
+export const workflows = [
+  flow("wf_feature", "功能开发", "做一个新功能或较大的改动：先定方案，前后端并行，审查和测试都过了再交付。", 60 * 20, [
+    flowStep("plan", "定方案", "lead", 0, 1, "写清目标、改哪些地方、接口怎么约定、怎么算做完。"),
+    flowStep("back", "后端开发", "dev", 1, 0, "按约定的接口实现，带测试。"),
+    flowStep("front", "前端开发", "dev", 1, 2, "电脑和手机两种宽度都要看过。"),
+    flowStep("review", "审查", "review", 2, 1, "对照方案看改动，有问题退回。", { kind: "review" }),
+    flowStep("test", "测试", "qa", 3, 1, "跑全量测试，走一遍主要流程。", { kind: "review" }),
+  ], [{ from: "plan", to: "back", kind: "next" }, { from: "plan", to: "front", kind: "next" }, { from: "back", to: "review", kind: "next" }, { from: "front", to: "review", kind: "next" }, { from: "review", to: "test", kind: "next" }, { from: "review", to: "plan", kind: "reject" }]),
+  flow("wf_bugfix", "缺陷修复", "修一个已知的缺陷：先复现，再改，补上回归测试。", 60 * 24 * 2, [
+    flowStep("repro", "复现并定位", "dev", 0, 0, "写出能稳定复现的步骤或失败的测试，说明根因在哪一行。"),
+    flowStep("fix", "修复", "dev", 1, 0, "改根因，不绕过；改动尽量小。"),
+    flowStep("test", "回归测试", "qa", 2, 0, "先前失败的测试通过，再跑一遍相关的全部测试。", { kind: "review" }),
+  ], [...chain("repro", "fix", "test"), { from: "test", to: "fix", kind: "reject" }]),
+  flow("wf_research", "调研排查", "弄清一个问题或比较几个选项：只读代码和资料，给出结论，不改代码。", 60 * 24 * 6, [
+    flowStep("scope", "说清问题", "lead", 0, 0, "列出要回答的问题和判断标准。"),
+    flowStep("look", "分头调查", "research", 1, 0, "每个结论写明依据。", { multi: { count: 2, agents: ["claude", "antigravity"] } }),
+    flowStep("report", "写结论", "lead", 2, 0, "一页以内：结论、依据、建议。"),
+  ], chain("scope", "look", "report")),
+];
+
 const q = (id, thread_no, asker, kind, text, extra = {}) => ({
-  id, thread_no, asker, task_id: null, audience: "user", kind, text, options: [], detail: {}, blocking: true, answer: null, status: "open",
+  id, conversation_id: thread_no ? `t${thread_no}` : "c0", thread_no, asker, task_id: null, audience: "user", kind, text, options: [], detail: {}, blocking: true, answer: null, status: "open",
   decided_by: null, created_at: ago(5), answered_at: null, ...extra,
 });
 
@@ -155,13 +204,16 @@ export const questions = {
     q("q0", 12, "a1", "approval", "允许执行命令？", { detail: { tool_name: "Bash", input: { command: "pnpm test" }, reviewer: "lead-12", review: { by: "lead:lead-12", decision: "allow", reason: "任务要跑测试" } }, status: "answered", answer: "allow", decided_by: "lead:lead-12", answered_at: ago(4) }),
     q("q1", 12, "a2", "approval", "请求在容器中安装虚拟滚动依赖并执行前端测试", { detail: { tool_name: "Bash", input: { command: "npm add -D @tanstack/vue-virtual && npm test" }, reviewer: "lead-12", review: { by: "lead:lead-12", decision: "ask_user", reason: "要加新依赖，请你确认" } }, task_id: "t6" }),
   ],
-  t13: [q("q2", 13, "lead-13", "question", "节点上还没装 codex，先用 CODEX_API_KEY 还是你去登录？", { options: ["用 CODEX_API_KEY", "我去登录"] })],
+  t13: [q("q2", 13, "lead-13", "question", "节点上还没装 codex，先用 CODEX_API_KEY 还是你去登录？", { created_at: ago(8), options: ["用 CODEX_API_KEY", "我去登录"], detail: { questions: [{ question: "节点上还没装 codex，先用 CODEX_API_KEY 还是你去登录？", header: "登录方式", options: [
+    { label: "用 CODEX_API_KEY", description: "按用量计费，马上能用；以后可以再换成登录。", recommended: true },
+    { label: "我去登录", description: "用你的订阅额度，要你在节点上登录一次。" },
+  ] }] } })],
   c0: [
-    q("q8", null, "leader", "question", "会话也直接切成 Valkey 令牌、删掉 JWT 吗？", {
-      blocking: false, created_at: ago(3), options: ["也直接切", "先保留 JWT"],
-      detail: { questions: [{ question: "会话也直接切成 Valkey 令牌、删掉 JWT 吗？", header: "会话", options: [
-        { label: "也直接切", description: "去掉 JWT 和 refresh、开关、双读；上线后所有人要重新登录一次，三张旧会话表在迁移里删掉。", recommended: true },
-        { label: "先保留 JWT", description: "新登录走 Valkey 令牌，旧的 JWT 等过期；多维护一个版本的双读。" },
+    q("q8", null, "统筹", "question", "旧的登录令牌要不要一次切掉？", {
+      blocking: false, created_at: ago(3), options: ["一次切掉", "先留着"],
+      detail: { questions: [{ question: "旧的登录令牌要不要一次切掉？", header: "登录令牌", options: [
+        { label: "一次切掉", description: "代码最简单；上线后所有人要重新登录一次。", recommended: true },
+        { label: "先留着", description: "新登录用新令牌，旧的等它过期；要多维护一个版本。" },
       ] }] },
     }),
   ],
@@ -171,20 +223,20 @@ const msg = (id, role, author, content, min, meta = {}) => ({ id, role, author, 
 
 export const messages = {
   c0: [
-    msg("1", "user", "liu", "员工之间要能互相沟通，审批卡片要能在网页上点。另外 Codex 员工也接上。", 75),
-    msg("2", "leader", "leader", "这是两件独立的事，我开了两个任务分别去做，有结论会回到这里告诉你。", 74, { opens_thread: 12 }),
+    msg("1", "user", "lin", "员工之间要能互相沟通，审批卡片要能在网页上点。另外 Codex 员工也接上。", 75),
+    msg("2", "leader", "统筹", "这是两件独立的事，我开了两个任务分别去做，有结论会回到这里告诉你。", 74, { opens_thread: 12 }),
     msg("3", "system", "platform", "已开任务 #13", 74, { opens_thread: 13 }),
-    msg("4", "user", "liu", "项目菜单那个做完了吗？", 6),
-    msg("5", "leader", "leader", "#11「项目菜单」做完了：置顶、重命名、归档、删除都好了，测试通过。PR #41 在右侧“等你处理”里，点开就能验收。", 5),
-    { ...msg("6", "system", "leader", "会话已恢复", 4, { employee: "leader" }), kind: "resumed" },
-    msg("7", "leader", "leader", "现在开始改，改完照样走审查和设备验证。下面这个要你定一下：", 3.5),
+    msg("4", "user", "lin", "项目菜单那个做完了吗？", 6),
+    msg("5", "leader", "统筹", "#11「项目菜单」做完了：置顶、重命名、归档、删除都好了，测试通过。PR #41 在右侧“等你处理”里，点开就能验收。", 5),
+    { ...msg("6", "system", "统筹", "会话已恢复", 4, { employee: "统筹" }), kind: "resumed" },
+    msg("7", "leader", "统筹", "现在开始改，改完照样走审查和设备验证。下面这个要你定一下：", 3.5),
   ],
   t12: [
-    msg("a1", "user", "liu", "审批卡片要能在网页上直接点，员工之间也要能互相发消息。", 70),
-    msg("a2", "leader", "lead-12", "收到。拆成 4 个步骤、13 份小活：\n\n1. **后端通信**：信箱、提问、计划（dev-1）\n2. **审批走 permission-prompt-tool**（dev-1）\n3. **网页卡片**：提问 / 审批卡片、侧栏小圆点（dev-2）\n4. **联调测试**：PG 往返、超时不中断（qa-1）\n\n实现约定写在 `docs/agent-comms.md`，有结论我会在这里汇报。", 62),
+    msg("a1", "user", "lin", "审批卡片要能在网页上直接点，员工之间也要能互相发消息。", 70),
+    msg("a2", "leader", "lead-12", "收到。拆成 5 步、13 个小任务：\n\n1. **后端通信**：信箱、提问、计划（dev-1）\n2. **审批走 permission-prompt-tool**（dev-1）\n3. **网页卡片**：提问 / 审批卡片、侧栏小圆点（dev-2）\n4. **联调测试**：PG 往返、超时不中断（qa-1）\n\n实现约定写在 `docs/agent-comms.md`，有结论我会在这里汇报。", 62),
     msg("a3", "employee", "dev-1 → 组长", "审批工具的返回格式按 permission-prompt-tool 要求做好了，请审查。", 24),
-    msg("a4", "user", "liu", "卡片的按钮太挤了，照这个改，红框那块不要", 20, { attachments: [{ id: "img_seed", name: "截图.png", content_type: "image/svg+xml", size: 0 }] }),
-    msg("a42", "user", "liu", "需求和日志都在附件里，上周那份导出也附上了", 20, {
+    msg("a4", "user", "lin", "卡片的按钮太挤了，照这个改，红框那块不要", 20, { attachments: [{ id: "img_seed", name: "截图.png", content_type: "image/svg+xml", size: 0 }] }),
+    msg("a42", "user", "lin", "需求和日志都在附件里，上周那份导出也附上了", 20, {
       attachments: [
         { id: "img_spec", name: "需求说明.pdf", content_type: "application/pdf", size: 18_874_368 },
         { id: "img_data", name: "日志与数据.zip", content_type: "application/zip", size: 157_286_400 },
@@ -219,7 +271,7 @@ export const tasks = {
     task("t5", 12, "m122", "开发", "dev-1", "review", "审批走 permission-prompt-tool"),
     task("t7", 12, "m122", "测试", "qa-1", "running", "PG 往返测试"),
     task("t9", 12, "m124", "测试", "", "pending", "审批超过 5 分钟不中断", { depends_on: ["t6"] }),
-    ...[3, 4, 10, 11, 12].map((n) => task(`t${n}`, 12, "m122", "开发", "dev-1", "done", `后端旧任务 ${n}`)),
+    ...[3, 4, 10, 11, 12].map((n) => task(`t${n}`, 12, "m122", "开发", "dev-1", "done", `后端小任务 ${n}`)),
   ],
 };
 
@@ -258,7 +310,7 @@ export const sharedFiles = {
 export const memory = [
   memoryFile("MEMORY.md", "", "# 项目记忆\n- 用户喜欢小 PR，提交信息用中文。\n- 部署走滚动发布，不停渠道。\n- [testing.md](testing.md) — 怎么跑测试、常见失败\n- [github.md](github.md) — GitHub App 授权与令牌\n- [thread-summaries.md](thread-summaries.md) — 已结束任务的总结（最近 30 个）\n", "coordinator", 600),
   memoryFile("github.md", "GitHub App 授权与令牌", "# GitHub\n- 用 App 安装授权，令牌每次运行现取，不落盘。\n", "lead-1 · #9", 500),
-  memoryFile("testing.md", "怎么跑测试、常见失败", "# 测试\n- 后端测试在 at-dev 容器里跑。\n- 改完前端要跑 tsc 和 vite build，构建产物不提交。\n", "lead-1 · #10", 1000),
+  memoryFile("testing.md", "怎么跑测试、常见失败", "# 测试\n- 后端测试在 dev 容器里跑。\n- 改完前端要跑 tsc 和 vite build，构建产物不提交。\n", "lead-1 · #10", 1000),
   memoryFile("thread-summaries.md", "已结束任务的总结（最近 30 个）", "## #12 审批卡片\n员工工具走 /mcp；审批用 permission-prompt-tool，等待期间每 30 秒发心跳。\n", "platform", 2000),
 ];
 
@@ -273,13 +325,13 @@ export const deliverables = [
   deliverable("d5", "data", "审批耗时统计", 12, 60 * 20, "平均等待 4 分钟"),
   hosted("d8", "doc", "e2e 验收报告.html", 60 * 31, 381_800, "user", "report.html"),
   hosted("d9", "doc", "架构说明.md", 60 * 33, 24_100, "designer-1"),
-  hosted("d10", "design", "落地页 v2", 3, 208_600, "designer-1", "index.html", 14),
+  hosted("d10", "design", "落地页改版", 2, 208_600, "designer-1", "index.html", 14, 2),
   // History: an image published before images stopped being deliverables. The console hides it.
   hosted("d11", "design", "部署后的控制台截图.png", 52, 48_200, "dev-1", "console.png", 15),
 ];
 
-function hosted(id, kind, title, min, size, by, entry = title, thread_no = by === "user" ? null : 12) {
-  return { id, project_id: "p1", thread_no, kind, title, url: "", detail: { hosted: true, entry, size, version: 1, files: 1, by, render: entry.endsWith(".md") ? "markdown" : entry.endsWith(".html") ? "html" : "image" }, published_by: by, created_at: ago(min), updated_at: ago(min) };
+function hosted(id, kind, title, min, size, by, entry = title, thread_no = by === "user" ? null : 12, version = 1) {
+  return { id, project_id: "p1", thread_no, kind, title, url: "", detail: { hosted: true, entry, size, version, files: 1, by, render: entry.endsWith(".md") ? "markdown" : entry.endsWith(".html") ? "html" : "image" }, published_by: by, created_at: ago(min), updated_at: ago(min) };
 }
 
 export const schedules = [
@@ -292,8 +344,8 @@ export const usage = {
   days: 7, cost_usd_est: 18.42, turns: 214, tokens: tok(1_240_000, 182_000),
   by_day: [6, 5, 4, 3, 2, 1, 0].map((d, i) => ({ day: new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10), cost_usd: [1.2, 2.8, 0, 3.4, 4.1, 2.2, 4.72][i], tokens: tok(100_000, 15_000) })),
   by_thread: [
-    { thread_no: 12, title: "审批卡片与员工通信", cost_usd: 9.8, tokens: tok(640_000, 96_000) },
-    { thread_no: 13, title: "Codex 运行时", cost_usd: 5.1, tokens: tok(380_000, 52_000) },
+    { thread_no: 12, title: "员工通信与审批", cost_usd: 9.8, tokens: tok(640_000, 96_000) },
+    { thread_no: 13, title: "Codex 员工接入", cost_usd: 5.1, tokens: tok(380_000, 52_000) },
     { thread_no: null, title: "", cost_usd: 3.52, tokens: tok(220_000, 34_000) },
   ],
   by_employee: [
@@ -306,12 +358,12 @@ export const usage = {
 
 const later = (min) => new Date(now + min * 60_000).toISOString();
 const usageOf = (auth, windows, extra = {}) => ({ auth, status: "ok", windows, fetched_at: ago(3), received_at: ago(3), ...extra });
-// Four quota states: subscription with windows (cvp), fetch failed (rc-erio claude), API Key (ci-box), not logged in / still fetching (laptop).
+// Four quota states: subscription with windows (studio-2), fetch failed (studio-1 claude), API Key (ci-box), not logged in / still fetching (laptop).
 // clis (node.runtimes, #42): what each daemon with runtime_status last reported; old-box is an old daemon (clis empty, no 重新检测).
 const cli = (runtime, auth, version, min, extra = {}) => ({ runtime, installed: !!version, ...(version ? { version, path: `/usr/local/bin/${runtime}` } : {}), auth, expired: false, checked_at: ago(min), updated_at: ago(min + 30), ready: !!version && auth !== "none" && auth !== "unknown", ...extra });
 export const nodes = [
-  { id: "n1", name: "rc-erio", online: true, runtime_status: true, clis: [cli("claude", "subscription", "2.1.322", 2), cli("codex", "none", "", 2)], usage_supported: true, since: ago(120), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "agent_user", runtimes: { claude: { sdk: "0.3.325", cli: "2.1.322", auth: "subscription" }, codex: {} }, usage: { claude: { auth: "subscription", status: "error", windows: [], error: "读取 ~/.claude/.credentials.json 失败：令牌已过期，请在节点上重新运行 claude login", fetched_at: ago(12), received_at: ago(1) } }, capacity: { max_active_sessions: 4 }, active_sessions: 2, parked_sessions: 1, queued: 0, isolated: true, labels: [], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
-  { id: "n2", name: "cvp", online: true, runtime_status: true, clis: [cli("claude", "subscription", "2.1.322", 1), cli("codex", "chatgpt", "0.169.0", 1), cli("antigravity", "subscription", "1.5.14", 1, { path: "/usr/local/bin/agy" })], usage_supported: true, since: ago(120), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "sandbox", runtimes: { claude: { cli: "2.1.322", auth: "subscription" }, codex: { cli: "0.169.0", auth: "chatgpt" }, antigravity: { cli: "1.5.14", auth: "oauth" } },
+  { id: "n1", name: "studio-1", online: true, runtime_status: true, clis: [cli("claude", "subscription", "2.1.322", 2), cli("codex", "none", "", 2)], usage_supported: true, since: ago(120), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "agent_user", runtimes: { claude: { sdk: "0.3.325", cli: "2.1.322", auth: "subscription" }, codex: {} }, usage: { claude: { auth: "subscription", status: "error", windows: [], error: "读取 ~/.claude/.credentials.json 失败：令牌已过期，请在节点上重新运行 claude login", fetched_at: ago(12), received_at: ago(1) } }, capacity: { max_active_sessions: 4 }, active_sessions: 2, parked_sessions: 1, queued: 0, isolated: true, labels: [], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
+  { id: "n2", name: "studio-2", online: true, runtime_status: true, clis: [cli("claude", "subscription", "2.1.322", 1), cli("codex", "chatgpt", "0.169.0", 1), cli("antigravity", "subscription", "1.5.14", 1, { path: "/usr/local/bin/agy" })], usage_supported: true, since: ago(120), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "sandbox", runtimes: { claude: { cli: "2.1.322", auth: "subscription" }, codex: { cli: "0.169.0", auth: "chatgpt" }, antigravity: { cli: "1.5.14", auth: "oauth" } },
     usage: {
       claude: usageOf("subscription", [{ key: "five_hour", used_percent: 42, window_minutes: 300, resets_at: later(130) }, { key: "weekly", used_percent: 83.4, window_minutes: 10080, resets_at: later(60 * 24 * 3 + 200) }, { key: "weekly_model", label: "Fable", used_percent: 61, window_minutes: 10080, resets_at: later(60 * 24 * 3 + 200) }], { plan: "Max 20x" }),
       codex: usageOf("chatgpt", [{ key: "primary", used_percent: 96, window_minutes: 300, resets_at: later(25) }, { key: "secondary", used_percent: 37, window_minutes: 10080, resets_at: later(60 * 24 * 5) }], { plan: "Pro" }),
@@ -319,14 +371,14 @@ export const nodes = [
     capacity: { max_active_sessions: 4 }, active_sessions: 2, parked_sessions: 0, queued: 0, isolated: true, labels: ["big-disk"], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
   { id: "n3", name: "ci-box", online: true, runtime_status: true, clis: [cli("claude", "api_key", "2.1.325", 4), cli("codex", "chatgpt", "0.169.0", 4, { expired: true, ready: false, error: "~/.codex/auth.json 里的令牌已过期，请在节点上重新运行 codex login" }), cli("antigravity", "unknown", "", 4, { error: "agy not found" })], usage_supported: true, since: ago(300), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "sandbox", runtimes: { claude: { cli: "2.1.325", auth: "api_key" }, codex: { cli: "0.169.0", auth: "api_key" }, antigravity: { cli: "", auth: "none", installed: false } }, usage: { claude: { auth: "api_key", status: "unsupported", windows: [], fetched_at: ago(2), received_at: ago(2) }, codex: { auth: "api_key", status: "unsupported", windows: [], fetched_at: ago(2), received_at: ago(2) } }, capacity: { max_active_sessions: 2 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: true, labels: [], max_active_sessions: 2, park_after_s: null, created_at: ago(5000) },
   { id: "n4", name: "laptop", online: true, runtime_status: true, clis: [cli("claude", "none", "2.1.325", 0), cli("codex", "chatgpt", "0.169.0", 0), cli("antigravity", "none", "1.5.14", 0, { path: "/usr/local/bin/agy" })], usage_supported: true, since: ago(8), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "none", runtimes: { claude: { cli: "2.1.325", auth: "none" }, codex: { cli: "0.169.0", auth: "chatgpt" }, antigravity: { cli: "1.5.14", auth: "none" } }, usage: null, capacity: { max_active_sessions: 1 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: false, labels: [], max_active_sessions: 1, park_after_s: null, created_at: ago(100) },
-  { id: "n6", name: "dmit-backup", online: false, runtime_status: false, clis: [], usage_supported: false, since: null, last_seen_at: ago(180), version: "2.0.2", protocol: 2, isolation: "sandbox", runtimes: {}, usage: null, capacity: { max_active_sessions: 4 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: true, labels: [], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
+  { id: "n6", name: "backup-1", online: false, runtime_status: false, clis: [], usage_supported: false, since: null, last_seen_at: ago(180), version: "2.0.2", protocol: 2, isolation: "sandbox", runtimes: {}, usage: null, capacity: { max_active_sessions: 4 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: true, labels: [], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
   // Old daemon (no "usage" feature): subscription login but never any quota, and no "loading" hint.
   { id: "n5", name: "old-box", online: true, runtime_status: false, clis: [], usage_supported: false, since: ago(40), last_seen_at: ago(0), version: "2.0.1", protocol: 2, isolation: "none", runtimes: { claude: { cli: "2.1.300", auth: "subscription" }, codex: { cli: "0.160.0", auth: "chatgpt" } }, usage: null, capacity: { max_active_sessions: 1 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: false, labels: [], max_active_sessions: 1, park_after_s: null, created_at: ago(60) },
 ];
 
 export const nodeSessions = {
   n1: [
-    { session_id: "s1", employee: "统筹 · agent team", project: "agent team", thread_no: null, state: "active", runtime: "claude", last_active_at: ago(1) },
+    { session_id: "s1", employee: "统筹 · 小队指挥台", project: "小队指挥台", thread_no: null, state: "active", runtime: "claude", last_active_at: ago(1) },
     { session_id: "s2", employee: "lead-12", project: "员工通信与审批 · 只读", thread_no: 12, state: "active", runtime: "claude", last_active_at: ago(0) },
   ],
   n2: [
@@ -350,7 +402,7 @@ export const roles = [
     ],
     platform_only: true,
   }),
-  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列步骤、派子代理、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
+  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列步骤、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
     model: "claude-opus-5-6",
     runtimes: ["claude", "codex", "antigravity"],
     models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" },
@@ -362,8 +414,8 @@ export const roles = [
     read_only: true,
     compact_at_tokens: 800000,
   }),
-  role("r2", "member", "dev", "开发", "claude", ["n1", "n2"], "做组长派的开发工作，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"], compact_at_tokens: 256000 }),
-  role("r3", "member", "qa", "测试", "codex", ["n2"], "做组长派的测试工作：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
+  role("r2", "member", "dev", "开发", "claude", ["n1", "n2"], "领开发类小任务，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"], compact_at_tokens: 256000 }),
+  role("r3", "member", "qa", "测试", "codex", ["n2"], "领测试类小任务：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
   role("r4", "member", "review", "审查", "claude", ["n1"], "审查合并前的改动，指出问题，不改代码。", look("#4A4843", "suit", "glasses", "#1F1E1C"), { sort: 3, read_only: true, model: "opus" }),
   role("r5", "member", "research", "调研", "antigravity", ["n4"], "查资料、读代码，写调研结论。", look("#2F6FB0", "coat", "none", "#3B2A20"), { sort: 4, model: "gemini-4-neon-high" }),
 ];
@@ -387,21 +439,21 @@ export const rolePresets = [
 ];
 
 export const connections = [
-  { id: "g1", name: "touwaeriol", provider: "github", login: "touwaeriol", kind: "app", installation_id: 1234, created_at: ago(60 * 24 * 1), permissions: { contents: "write", pull_requests: "write" }, needs_permission_approval: false, installation_settings_url: "https://github.com/settings/installations/1234" },
+  { id: "g1", name: "acme", provider: "github", login: "acme", kind: "app", installation_id: 1234, created_at: ago(60 * 24 * 1), permissions: { contents: "write", pull_requests: "write" }, needs_permission_approval: false, installation_settings_url: "https://github.com/settings/installations/1234" },
 ];
 
 const repo = (full_name, default_branch, priv, used, min) => ({ full_name, private: priv, default_branch, description: "", html_url: `https://github.com/${full_name}`, pushed_at: ago(min), used_by_projects: used });
 export const repos = [
-  repo("touwaeriol/agent-teams", "main", true, [{ id: "p1", name: "agent team" }], 5),
-  repo("touwaeriol/sup2api", "develop", true, [{ id: "p2", name: "sup2api" }], 50),
-  repo("touwaeriol/new-api", "main", true, [{ id: "p3", name: "new-api" }], 90),
-  repo("touwaeriol/claude-relay-service", "main", false, [], 300),
-  ...Array.from({ length: 33 }, (_, i) => repo(`touwaeriol/repo-${i + 1}`, "main", i % 3 === 0, [], 1000 + i * 60)),
+  repo("acme/crew-console", "main", true, [{ id: "p1", name: "小队指挥台" }], 5),
+  repo("acme/pocket-ledger", "develop", true, [{ id: "p2", name: "口袋记账" }], 50),
+  repo("acme/weather-cards", "main", true, [{ id: "p3", name: "天气卡片" }], 90),
+  repo("acme/docs-site", "main", false, [], 300),
+  ...Array.from({ length: 33 }, (_, i) => repo(`acme/repo-${i + 1}`, "main", i % 3 === 0, [], 1000 + i * 60)),
 ];
 
 export const adminUsers = [
-  { ...me, email: "admin@prophey.ai", nodes: 2, running_tasks: 0, last_login_at: ago(5), max_running_threads: null },
-  { id: "u2", email: "dev@example.com", display_name: "小王", role: "user", active: true, max_nodes: null, must_change_password: false, created_at: ago(60 * 24), nodes: 1, running_tasks: 0, last_login_at: ago(600), max_running_threads: null },
+  { ...me, email: "admin@example.com", nodes: 2, running_tasks: 0, last_login_at: ago(5), max_running_threads: null },
+  { id: "u2", email: "dev@example.com", display_name: "小周", role: "user", active: true, max_nodes: null, must_change_password: false, created_at: ago(60 * 24), nodes: 1, running_tasks: 0, last_login_at: ago(600), max_running_threads: null },
   { id: "u3", email: "old@example.com", display_name: "", role: "user", active: false, max_nodes: null, must_change_password: false, created_at: ago(60 * 24 * 5), nodes: 0, running_tasks: 0, last_login_at: null, max_running_threads: null },
 ];
 
@@ -446,12 +498,12 @@ export const adminPlugins = [
 // session with its thread 1. session-controls, session-options and the context breakdown
 // (api.md) come from the templates below; server.mjs keeps the live state.
 const sessionProject = (id, name, status, min) =>
-  project(id, name, { kind: "session", title_source: "generated", session_status: status, repo: "touwaeriol/agent-teams", git_connection_id: "g1", repos: [{ repo: "touwaeriol/agent-teams", git_connection_id: "g1" }], updated_at: ago(min) });
+  project(id, name, { kind: "session", title_source: "generated", session_status: status, repo: "acme/crew-console", git_connection_id: "g1", repos: [{ repo: "acme/crew-console", git_connection_id: "g1" }], updated_at: ago(min) });
 projects.push(
   sessionProject("s1", "修复登录后的跳转", "finished", 2),
   sessionProject("s2", "补齐 Codex 回归用例", "working", 25),
   sessionProject("s3", "整理 README", "resolved", 120),
-  // A session without repositories: a local folder on rc-erio (pinned there).
+  // A session without repositories: a local folder on studio-1 (pinned there).
   { ...sessionProject("s4", "整理周会纪要", "finished", 8), repo: null, git_connection_id: null, repos: [] },
 );
 const soloEmp = (id, name, runtime, nodeRef, state = "idle", bubble = "") => emp(id, name, "lead", "dev", "开发", runtime, nodeRef, look("#4C7BD0", "tee", "none"), st(state, bubble));
@@ -467,10 +519,10 @@ export const sessionThreads = [
   { ...solo("s4", "整理周会纪要", "running", "claude", soloEmp("es4", "dev-2", "claude", RC), { cwd: "/srv/agent/projects/s4/threads/1/lead", context_used: 23000, context_max: 1000000 }), branch: "", repos: [] },
 ];
 Object.assign(messages, {
-  ts1: [msg("s1a", "user", "liu", "登录后应该回到原来的页面，现在总是跳到首页。", 30), msg("s1b", "leader", "dev-1", "找到了：`/login` 没带 `redirect` 参数。我改成登录前记下原地址，登录后跳回去，再补一个测试。", 28)],
-  ts2: [msg("s2a", "user", "liu", "把 approvals 包的回归用例补齐。", 26), msg("s2b", "leader", "qa-1", "好，先跑一遍现有用例看哪些分支没覆盖。", 25)],
-  ts4: [msg("s4a", "user", "liu", "把这几次周会的纪要整理成一份 Markdown，放在文件夹里。", 12), msg("s4b", "leader", "dev-2", "整理好了：`周会纪要-11月.md` 在工作目录里，按议题分了五节，待办单独列在最后。", 8)],
-  ts3: [msg("s3a", "user", "liu", "README 的安装步骤过时了，整理一下。", 130), msg("s3b", "leader", "rev-1", "改好了：安装、登录、开会话三段，PR 已开。", 121)],
+  ts1: [msg("s1a", "user", "lin", "登录后应该回到原来的页面，现在总是跳到首页。", 30), msg("s1b", "leader", "dev-1", "找到了：`/login` 没带 `redirect` 参数。我改成登录前记下原地址，登录后跳回去，再补一个测试。", 28)],
+  ts2: [msg("s2a", "user", "lin", "把 approvals 包的回归用例补齐。", 26), msg("s2b", "leader", "qa-1", "好，先跑一遍现有用例看哪些分支没覆盖。", 25)],
+  ts4: [msg("s4a", "user", "lin", "把这几次周会的纪要整理成一份 Markdown，放在文件夹里。", 12), msg("s4b", "leader", "dev-2", "整理好了：`周会纪要-11月.md` 在工作目录里，按议题分了五节，待办单独列在最后。", 8)],
+  ts3: [msg("s3a", "user", "lin", "README 的安装步骤过时了，整理一下。", 130), msg("s3b", "leader", "rev-1", "改好了：安装、登录、开会话三段，PR 已开。", 121)],
 });
 
 const modeOpt = (id, label, hint, applies = "now") => ({ id, label, hint, applies });
@@ -570,7 +622,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-opus-5-5",
     node_id: "n1",
-    node_name: "rc-erio",
+    node_name: "studio-1",
     status: "running",
     queue_reason: "",
     group: "frontend",
@@ -595,7 +647,7 @@ export const agentRuns = [
     result: null,
     timeline: [
       { at: ago(28), kind: "spawned", text: "组长 lead-12 派发任务（岗位 dev · claude-opus-5-5）", actor: "lead-12" },
-      { at: ago(27), kind: "started", text: "在节点 rc-erio 启动会话 ses_12_a1，检出分支 thread/12/agent/a1", actor: "platform" },
+      { at: ago(27), kind: "started", text: "在节点 studio-1 启动会话 ses_12_a1，检出分支 thread/12/agent/a1", actor: "platform" },
       { at: ago(23), kind: "tool", text: "Read web/src/pages/Office.vue", actor: "a1" },
       { at: ago(22), kind: "tool", text: "Edit web/src/pages/office/PixelWorkspace.vue", actor: "a1" },
       { at: ago(21), kind: "tool", text: "Edit web/src/components/app/agents/AgentOutputBody.vue", actor: "a1" },
@@ -644,7 +696,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-sonnet-5-5",
     node_id: "n2",
-    node_name: "cvp",
+    node_name: "studio-2",
     status: "running",
     queue_reason: "",
     group: "frontend",
@@ -669,7 +721,7 @@ export const agentRuns = [
     result: null,
     timeline: [
       { at: ago(22), kind: "spawned", text: "组长 lead-12 派发任务", actor: "lead-12" },
-      { at: ago(21), kind: "started", text: "在节点 cvp 启动会话 ses_12_a2", actor: "platform" },
+      { at: ago(21), kind: "started", text: "在节点 studio-2 启动会话 ses_12_a2", actor: "platform" },
       { at: ago(5), kind: "question", text: "发起权限审批：npm add -D @tanstack/vue-virtual && npm test", actor: "a2" },
     ],
     files: {
@@ -691,7 +743,7 @@ export const agentRuns = [
     runtime: "codex",
     model: "gpt-5.5-codex",
     node_id: "n2",
-    node_name: "cvp",
+    node_name: "studio-2",
     status: "running",
     queue_reason: "",
     group: "qa",
@@ -716,7 +768,7 @@ export const agentRuns = [
     result: null,
     timeline: [
       { at: ago(54), kind: "spawned", text: "组长 lead-12 派发任务", actor: "lead-12" },
-      { at: ago(54), kind: "started", text: "在节点 cvp 启动会话 ses_12_a3", actor: "platform" },
+      { at: ago(54), kind: "started", text: "在节点 studio-2 启动会话 ses_12_a3", actor: "platform" },
       { at: ago(2), kind: "warned", text: "距离超时还剩 6 分钟，已发送超时预警", actor: "platform" },
     ],
     files: {
@@ -738,7 +790,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-opus-5-5",
     node_id: "n1",
-    node_name: "rc-erio",
+    node_name: "studio-1",
     status: "running",
     queue_reason: "",
     group: "daemon",
@@ -763,7 +815,7 @@ export const agentRuns = [
     result: null,
     timeline: [
       { at: ago(28), kind: "spawned", text: "组长 lead-13 派发任务", actor: "lead-13" },
-      { at: ago(27), kind: "started", text: "在节点 rc-erio 启动会话 ses_13_a1", actor: "platform" },
+      { at: ago(27), kind: "started", text: "在节点 studio-1 启动会话 ses_13_a1", actor: "platform" },
       { at: ago(4), kind: "progress", text: "正在补齐 node/src/codex.test.ts 断线重连用例", actor: "a1" },
     ],
     files: {
@@ -821,7 +873,7 @@ export const agentRuns = [
     id: "ar_14_a1",
     thread_id: "t14",
     thread_no: 14,
-    thread_title: "落地页 v2 改版",
+    thread_title: "落地页改版",
     handle: "a1",
     title: "移动端首屏排版与暗色对比度微调",
     def_kind: "role",
@@ -829,7 +881,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-sonnet-5-5",
     node_id: "n2",
-    node_name: "cvp",
+    node_name: "studio-2",
     status: "interrupted",
     queue_reason: "",
     group: "ui",
@@ -850,12 +902,12 @@ export const agentRuns = [
     usage: runUsage(46_000, 6_800, 0.28, 7),
     instruction: "修正 390px 视口下落地页首屏标题折行与按钮间距。",
     inputs: { files: ["web/src/pages/Landing.vue"], context: "" },
-    output_tail: "Reconnecting to node cvp...",
+    output_tail: "Reconnecting to node studio-2...",
     result: null,
     timeline: [
       { at: ago(19), kind: "spawned", text: "组长 lead-14 派发任务", actor: "lead-14" },
-      { at: ago(18), kind: "started", text: "在节点 cvp 启动会话 ses_14_a1", actor: "platform" },
-      { at: ago(2), kind: "interrupted", text: "节点 cvp 连接短暂断开，平台正在恢复运行", actor: "platform" },
+      { at: ago(18), kind: "started", text: "在节点 studio-2 启动会话 ses_14_a1", actor: "platform" },
+      { at: ago(2), kind: "interrupted", text: "节点 studio-2 连接短暂断开，平台正在恢复运行", actor: "platform" },
     ],
     files: {
       base: "thread/14-landing",
@@ -876,7 +928,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-opus-5-5",
     node_id: "n1",
-    node_name: "rc-erio",
+    node_name: "studio-1",
     status: "completed",
     queue_reason: "",
     group: "backend",
@@ -897,7 +949,7 @@ export const agentRuns = [
     usage: runUsage(210_500, 31_200, 1.42, 22),
     instruction: "实现 GET /api/projects/:pid/agents、/agents/stats、/files 与 timeline 聚合。",
     inputs: { files: ["server/internal/orchapi/agents.go"], context: "" },
-    output_tail: "ok  \tgithub.com/touwaeriol/agent-teams/internal/orchapi\t3.41s",
+    output_tail: "ok  \tgithub.com/acme/crew-console/internal/orchapi\t3.41s",
     result: {
       status: "completed",
       summary: "已完成办公室运行列表、统计、分支文件改动与执行时间线接口，并通过全部 Go 测试与 OpenAPI 校验。",
@@ -909,7 +961,7 @@ export const agentRuns = [
     },
     timeline: [
       { at: ago(95), kind: "spawned", text: "组长 lead-12 派发任务", actor: "lead-12" },
-      { at: ago(94), kind: "started", text: "在节点 rc-erio 启动会话 ses_12_a0", actor: "platform" },
+      { at: ago(94), kind: "started", text: "在节点 studio-1 启动会话 ses_12_a0", actor: "platform" },
       { at: ago(68), kind: "deliverable", text: "发布交付物：员工通信实现约定 (d3)", actor: "a0" },
       { at: ago(62), kind: "finished", text: "已完成办公室运行列表、统计、分支文件改动与执行时间线接口", actor: "a0" },
       { at: ago(58), kind: "merged", text: "组长合并分支 thread/12/agent/a0 → thread/12-employee-comms (mg1)", actor: "lead-12" },
@@ -936,7 +988,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-sonnet-5-5",
     node_id: "n1",
-    node_name: "rc-erio",
+    node_name: "studio-1",
     status: "completed",
     queue_reason: "",
     group: "web",
@@ -988,7 +1040,7 @@ export const agentRuns = [
     runtime: "claude",
     model: "claude-opus-5-5",
     node_id: "n1",
-    node_name: "rc-erio",
+    node_name: "studio-1",
     status: "completed",
     queue_reason: "",
     group: "security",
@@ -1021,7 +1073,7 @@ export const agentRuns = [
     id: "ar_14_a0",
     thread_id: "t14",
     thread_no: 14,
-    thread_title: "落地页 v2 改版",
+    thread_title: "落地页改版",
     handle: "a0",
     title: "旧版落地页视觉基准截图对比",
     def_kind: "role",
@@ -1053,7 +1105,7 @@ export const agentRuns = [
     output_tail: "Error: browserType.launch: Executable doesn't exist",
     result: {
       status: "failed",
-      summary: "ci-box 未安装 Playwright Chromium，建议改派至 cvp 节点执行。",
+      summary: "ci-box 未安装 Playwright Chromium，建议改派至 studio-2 节点执行。",
       deliverables: [],
       checks: [{ command: "npx playwright test", ok: false, summary: "missing browser binary" }],
     },
