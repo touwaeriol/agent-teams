@@ -38,7 +38,8 @@ describe("locale files", () => {
     const i18n = createI18n({
       legacy: false,
       locale: "zh-CN",
-      messages: { "zh-CN": zh, en, ko, ja },
+      // By name only: a locale that still misses keys is for the test above to report, not a type error.
+      messages: { "zh-CN": zh, ...(LOCALES as unknown as Record<"en" | "ko" | "ja", typeof zh>) },
       warnHtmlMessage: false,
       messageResolver: (obj, p) => ((obj as Record<string, unknown>)[p] as string | undefined) ?? null,
     });

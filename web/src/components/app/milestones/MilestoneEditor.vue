@@ -58,7 +58,7 @@ function onHandleKey(e: KeyboardEvent, key: string) {
 const save = useAction((items: MilestoneInput[]) => milestoneActions.save(props.pid, base.value.rev, items), {
   invalidate: () => [keys.home(props.pid), ...waitingKeys(props.pid)],
   onSuccess: (list) => {
-    toast.success(draft.value ? $t("里程碑已确认") : $t("里程碑已保存"));
+    toast.success(draft.value ? $t("里程碑已确认，统筹会照着安排任务") : $t("里程碑已保存"));
     qc.setQueryData(keys.milestones(props.pid), list);
     emit("close");
   },

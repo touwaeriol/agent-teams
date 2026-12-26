@@ -42,7 +42,13 @@ const visit = useVisit(() => pid.value, () => (query.isFetching.value ? undefine
 
 const repos = computed(() => home.value?.project.repos?.map((r) => r.repo).join("、") || $t("未关联仓库"));
 const line = computed(() => (milestones.data.value ? homeLine(milestones.data.value, threads.value, splitting.value) : ""));
-const waiting = computed(() => home.value?.waiting ?? []);
+// The draft has its own place below: not a second time above it.
+const waiting = computed(() => home.value?.waiting.filter((w) => w.kind !== "milestones") ?? []);
+const waitingNote = computed(() => {
+  if (!line.value || splitting.value) return "none";
+  if (waiting.value.length) return "some";
+  return milestones.data.value?.state === "draft" ? "none" : "clear";
+});
 const editing = computed({
   get: () => route.query.edit === "1",
   set: (on) => void router.replace({ query: { ...route.query, edit: on ? "1" : undefined } }),
@@ -90,9 +96,9 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
             <h1 class="at-wrap text-xl font-semibold tracking-tight page-sm:text-[22px]">{{ home.project.name }}</h1>
             <p v-if="home.project.goal" class="at-wrap text-[13.5px] leading-5 text-muted-foreground">{{ home.project.goal }}</p>
             <p class="at-wrap text-[13.5px] leading-5" data-overview-status>
-              {{ line }}<template v-if="line && !splitting">{{ $t("，") }}<span v-if="waiting.length" class="font-semibold text-warn">{{ $t("有 {n} 件事等你", { n: waiting.length }) }}</span><span v-else class="text-muted-foreground">{{ $t("现在没有等你处理的事") }}</span></template>
+              {{ line }}<template v-if="waitingNote !== 'none'">{{ $t("，") }}<span v-if="waitingNote === 'some'" class="font-semibold text-warn">{{ $t("有 {n} 件事等你", { n: waiting.length }) }}</span><span v-else class="text-muted-foreground">{{ $t("现在没有等你处理的事") }}</span></template>
             </p>
-            <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+            <p class="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted-foreground">
               <span class="min-w-0 break-all font-mono">{{ repos }}</span>
               <span>· {{ $t("工作方式") }} {{ home.project.work_mode === "worktree" ? "worktree" : $t("独立克隆") }}</span>
               <span v-if="roles.data.value?.roles" class="single:hidden">· {{ $t("团队模板：{roles}", { roles: teamSummary(roles.data.value.roles) }) }}</span>

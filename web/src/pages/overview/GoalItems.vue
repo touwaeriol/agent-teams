@@ -1,22 +1,28 @@
 <script setup lang="ts">
 // 目标里的每一项: who works on each point of the goal, the ones nobody does standing out.
 import { $t } from "@/i18n";
-import { AlertCircle, Check, CircleDot, CircleDashed } from "lucide-vue-next";
-import type { Component } from "vue";
+import { AlertCircle, CircleDashed } from "lucide-vue-next";
 import { RouterLink } from "vue-router";
 import type { GoalItem } from "@/api/views";
+import MilestoneMark from "@/components/app/milestones/MilestoneMark.vue";
+import Spinner from "@/components/common/Spinner.vue";
 import { cn } from "@/lib/utils";
 import { goalLook, isMissing } from "./observer";
 
 defineProps<{ pid: string; items: GoalItem[]; titles: Map<number, string> }>();
-const ICON: Record<GoalItem["status"], Component> = { done: Check, active: CircleDot, waiting: CircleDot, review: CircleDot, todo: CircleDashed, missing: AlertCircle };
-const iconOf = (i: GoalItem) => ICON[isMissing(i) ? "missing" : i.status];
+const statusOf = (i: GoalItem) => (isMissing(i) ? "missing" : i.status);
 </script>
 
 <template>
   <div class="divide-y overflow-hidden rounded-xl border bg-panel" data-goal-items>
     <div v-for="i in items" :key="i.title" :class="cn('flex items-start gap-3 px-4 py-3', isMissing(i) && 'bg-bad/5')" :data-goal-missing="isMissing(i) || undefined">
-      <component :is="iconOf(i)" :class="cn('mt-0.5 size-4 shrink-0', goalLook(i).text)" :stroke-width="2" aria-hidden="true" />
+      <span :class="cn('mt-0.5 flex size-4 shrink-0 items-center justify-center', goalLook(i).text)" aria-hidden="true">
+        <MilestoneMark v-if="statusOf(i) === 'done'" status="done" />
+        <Spinner v-else-if="statusOf(i) === 'active'" decorative class="size-3.5" />
+        <AlertCircle v-else-if="statusOf(i) === 'missing'" class="size-4" :stroke-width="2" />
+        <CircleDashed v-else-if="statusOf(i) === 'todo'" class="size-4" :stroke-width="1.8" />
+        <span v-else class="size-2 rounded-full bg-current" />
+      </span>
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
         <span class="at-wrap text-[14px] font-medium leading-5">{{ i.title }}</span>
         <div class="flex flex-wrap items-center gap-1.5">

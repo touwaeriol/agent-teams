@@ -238,6 +238,7 @@ function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null
 /** Milestones were split, edited, confirmed or done: their lists, and the progress on the projects' cards. */
 function onMilestones(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.milestones(pid), WAITING_REFRESH_MS);
+  refreshHome(qc, pid);
   invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
 }
 

@@ -59,7 +59,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
   <section v-else-if="splitting" class="flex flex-col gap-2.5" data-milestone-splitting>
     <h2 class="text-[14px] font-semibold">{{ $t("里程碑") }}</h2>
     <div class="flex flex-col items-start gap-3 rounded-xl border bg-panel p-4">
-      <span class="flex items-center gap-2.5 text-[14px] font-semibold"><Spinner class="text-info" />{{ $t("统筹正在按你的目标拆里程碑") }}</span>
+      <span class="flex items-center gap-2.5 text-[14px] font-semibold"><Spinner decorative class="text-info" />{{ $t("统筹正在按你的目标拆里程碑") }}</span>
       <p class="text-[13px] leading-5 text-muted-foreground">{{ $t("拆好后会出现在这里，并通知你确认。这期间可以离开，也可以继续跟统筹补充要求。") }}</p>
       <el-button size="small" @click="router.push(`/projects/${pid}`)">{{ $t("看统筹在做什么") }}</el-button>
     </div>
@@ -72,7 +72,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
       <div class="flex items-center gap-2">
         <h2 class="text-[14px] font-semibold">{{ list.state === "ready" ? $t("里程碑") : $t("任务") }}</h2>
         <button v-if="list.state === 'ready'" type="button" class="tap-area rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground" data-milestone-edit @click="startEdit">{{ $t("编辑") }}</button>
-        <span v-else-if="ask.asked.value" class="flex items-center gap-1.5 text-xs text-muted-foreground" data-milestone-asked><Spinner />{{ $t("统筹正在整理里程碑") }}</span>
+        <span v-else-if="ask.asked.value" class="flex items-center gap-1.5 text-xs text-muted-foreground" data-milestone-asked><Spinner decorative />{{ $t("统筹正在整理里程碑") }}</span>
         <el-button v-else size="small" :loading="ask.send.isPending.value" :disabled="!ask.ready.value" data-milestone-ask @click="ask.send.mutate()"><Flag class="size-3.5" :stroke-width="1.8" /> {{ $t("让统筹整理里程碑") }}</el-button>
       </div>
       <TaskFilters v-if="live.length" v-model="filter" :threads="live" class="single:w-[calc(100%+2rem)]" />

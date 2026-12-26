@@ -1,5 +1,6 @@
 // Whether the coordinator is splitting the project's goal (or its tasks) into milestones right now.
 import { computed, ref, watch, type MaybeRefOrGetter, toValue } from "vue";
+import { useRouter } from "vue-router";
 import { conversations } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { useCoordinator, useMilestones, useProject } from "@/api/queries";
@@ -33,14 +34,18 @@ export function useSplitting(pid: MaybeRefOrGetter<string>, threads: MaybeRefOrG
   return computed(() => untouched.value && (busy.value || justCreated(project.data.value, now.value)));
 }
 
-/** 让统筹整理里程碑: my message to the coordinator; `asked` until it went through a turn. */
+/** 让统筹整理里程碑: my message to the coordinator (docs/v2/redesign.md), then its chat; `asked` until it went through a turn. */
 export function useAskForMilestones(pid: MaybeRefOrGetter<string>) {
   const { coordinator, busy } = useCoordinatorBusy(pid);
+  const router = useRouter();
   const asked = ref(false);
   watch(busy, (now, before) => before && !now && (asked.value = false));
-  const send = useAction(() => conversations.send(coordinator.data.value?.conversation_id ?? "", $t("请把这个项目整理成里程碑：每个写清名称和做到什么算完成，把现有的任务归进去。整理好后我来确认。")), {
+  const send = useAction(() => conversations.send(coordinator.data.value?.conversation_id ?? "", $t("请整理这个项目的里程碑：对照项目目标和现有任务，拆成 2 到 5 个里程碑，每个写清做到什么算完成，把现有任务归进去。拆好先给我确认，不要因此开新任务或改动进行中的任务。")), {
     success: $t("已告诉统筹，整理好后会请你确认"),
-    onSuccess: () => (asked.value = true),
+    onSuccess: () => {
+      asked.value = true;
+      void router.push(`/projects/${toValue(pid)}`);
+    },
   });
   return { asked, send, ready: computed(() => Boolean(coordinator.data.value)) };
 }

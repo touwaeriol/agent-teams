@@ -136,9 +136,9 @@ const dragging = computed(() => sorter.dragging.value !== null);
             <template #subtitle>
               <template v-if="isSession(p) || p.archived">{{ subtitle(p) }}</template>
               <template v-else>
-                <span class="block truncate">{{ projectProgress(p.milestones).line }}</span>
-                <span class="mt-0.5 flex items-center gap-2 text-xs">
-                  <MilestoneBar v-if="projectProgress(p.milestones).segments.length" :segments="projectProgress(p.milestones).segments" class="w-14 shrink-0 gap-0.5" />
+                <span class="block truncate">{{ projectProgress(p.milestones).line }}<template v-if="!projectProgress(p.milestones).segments.length"> · {{ subtitle(p) }}</template></span>
+                <span v-if="projectProgress(p.milestones).segments.length" class="mt-0.5 flex items-center gap-2 text-xs">
+                  <MilestoneBar :segments="projectProgress(p.milestones).segments" class="w-14 shrink-0 gap-0.5" />
                   <span class="truncate">{{ subtitle(p) }}</span>
                 </span>
               </template>
