@@ -68,11 +68,11 @@ describe("pending helpers", () => {
     expect(cardLink(list[0], { id: "s1", kind: "session" })).toEqual({ path: "/sessions/s1", query: { card: "x" } });
   });
 
-  it("sends the sidebar badge to the newest card, else the thread to accept, else the project", () => {
+  it("sends the sidebar badge to the newest card, else the thread to accept, else the project's home", () => {
     const project = { id: "p1", kind: "project" } as ProjectView;
     expect(waitingLanding(project, { questions: [ask("x", "1"), ask("y", "2")], reviews: [] })).toEqual({ path: "/projects/p1/threads/12", query: { card: "y" } });
     expect(waitingLanding(project, { questions: [], reviews: [thread(5)] })).toBe("/projects/p1/threads/5");
-    expect(waitingLanding(project, undefined)).toBe("/projects/p1");
+    expect(waitingLanding(project, undefined)).toBe("/projects/p1/overview");
   });
 });
 

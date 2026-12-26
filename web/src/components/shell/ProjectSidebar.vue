@@ -26,11 +26,10 @@ import { forgetThread, recentThreads, visitedAt } from "@/lib/recentNav";
 import { threadMark } from "@/lib/threadList";
 import { useDragSort } from "@/lib/dragSort";
 import { cn } from "@/lib/utils";
-import { threadGone } from "./lastBoard";
 import { lastProject } from "./lastProject";
 import { saveProjectOrder } from "./projectOrder";
 import ProjectRow from "./ProjectRow.vue";
-import { sidebarGroups, sidebarThreads, targetProjectId } from "./projects";
+import { sidebarGroups, sidebarThreads, targetProjectId, threadGone } from "./projects";
 import SidebarFooter from "./SidebarFooter.vue";
 import SideLink from "./SideLink.vue";
 

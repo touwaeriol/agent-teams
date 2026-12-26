@@ -373,7 +373,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     w2.unmount();
   }, 20_000);
 
-  it("lastBoard restore from another project and sibling thread navigation keep ‹ and ✕ inside the current project", async () => {
+  it("opening a thread from another project and sibling thread navigation keep ‹ and ✕ inside the current project", async () => {
     stubApi();
     window.history.replaceState(null, "", "/");
     const router = createRouter({
@@ -386,7 +386,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    // 1. From /projects/p2 -> lastBoard lands on /projects/p1/threads/12: ‹ stays in p1 (?sheet=threads), not back to p2.
+    // 1. From /projects/p2 to /projects/p1/threads/12: ‹ stays in p1 (?sheet=threads), not back to p2.
     await router.push("/projects/p2");
     await router.push("/projects/p1/threads/12");
     const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });

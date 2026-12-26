@@ -13,10 +13,13 @@ import type {
   GitCredentialView,
   GitRepoView,
   MessageView,
+  MilestoneList,
   NodeSession,
+  ObserverView,
   OfficeSnapshot,
   Page,
   ProjectAgentsPage,
+  ProjectHome,
   ProjectServersView,
   RolesBody,
   RoleView,
@@ -54,6 +57,12 @@ export const keys = {
   threads: (pid: string) => ["p", pid, "threads"] as const,
   waiting: (pid: string) => ["p", pid, "waiting"] as const,
   overview: (pid: string) => ["p", pid, "overview"] as const,
+  /** The project's home page in one answer. */
+  home: (pid: string) => ["p", pid, "home"] as const,
+  milestones: (pid: string) => ["p", pid, "milestones"] as const,
+  /** Every thread of one milestone (the home leaves out the ones that ended long ago). */
+  milestoneThreads: (pid: string, mid: string) => ["p", pid, "milestones", mid, "threads"] as const,
+  observer: (pid: string) => ["p", pid, "observer"] as const,
   deliverables: (pid: string, kind = "", q = "", noImages = false) => ["p", pid, "deliverables", kind, q, noImages] as const,
   allDeliverables: (pid: string) => ["p", pid, "deliverables"] as const,
   /** Deliverables looked up by id (ids mentioned in a message); under allDeliverables so events refresh them. */
@@ -253,6 +262,31 @@ export const useWaitingFor = (pids: MaybeRefOrGetter<string[]>) =>
 
 export const useOverview = (pid: Arg) =>
   useKeyed(() => keys.overview(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/overview", path({ pid: val(pid) }))), { enabled: has(pid) });
+
+/** GET /home; its milestones also fill keys.milestones, which the lists read, so opening the home asks once. */
+export async function fetchHome(qc: QueryClient, pid: string): Promise<ProjectHome> {
+  const home = (await unwrap(client.GET("/api/projects/{pid}/home", path({ pid })))) as ProjectHome;
+  qc.setQueryData<MilestoneList>(keys.milestones(pid), home.milestones);
+  return home;
+}
+
+export function useHome(pid: Arg) {
+  const qc = useQueryClient();
+  return useKeyed(() => keys.home(val(pid)), () => fetchHome(qc, val(pid)), { enabled: has(pid) });
+}
+
+export const useMilestones = (pid: Arg) =>
+  useKeyed(() => keys.milestones(val(pid)), async () => (await unwrap(client.GET("/api/projects/{pid}/milestones", path({ pid: val(pid) })))) as MilestoneList, { enabled: has(pid) });
+
+export const useMilestoneThreads = (pid: Arg, mid: Arg, enabled: Arg<boolean>) =>
+  useKeyed(
+    () => keys.milestoneThreads(val(pid), val(mid)),
+    () => unwrap(client.GET("/api/projects/{pid}/threads", { params: { path: { pid: val(pid) }, query: { milestone_id: val(mid) } } })),
+    { enabled: () => Boolean(toValue(pid) && toValue(mid)) && toValue(enabled) },
+  );
+
+export const useObserver = (pid: Arg) =>
+  useKeyed(() => keys.observer(val(pid)), async () => (await unwrap(client.GET("/api/projects/{pid}/observer", path({ pid: val(pid) })))) as ObserverView, { enabled: has(pid) });
 
 export const useTasks = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.tasks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/tasks", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });

@@ -21,9 +21,9 @@ useUserEvents(true);
 useProjectEvents(pid);
 const full = computed(() => route.meta.full === true);
 // Beside the rail (design #107 §2) the list column inside a project is its overview, not the project list
-// (‹ 项目 at its top goes back to that). ?sheet= picks the tab, as it opens the phone's sheet.
+// (‹ 项目 at its top goes back to that), except on the project's home pages (route meta.home). ?sheet= picks the tab, as it opens the phone's sheet.
 const mode = useNavMode();
-const column = computed(() => (overviewPlace(mode.value, false) === "column" && !full.value ? pid.value : undefined));
+const column = computed(() => (overviewPlace(mode.value, false) === "column" && !full.value && !route.meta.home ? pid.value : undefined));
 const { tab, set: setTab } = useColumnTab();
 watch(() => route.query.sheet, (s) => (tab.value = overviewTabOf(s) ?? tab.value), { immediate: true });
 </script>

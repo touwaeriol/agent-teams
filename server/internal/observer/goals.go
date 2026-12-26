@@ -25,19 +25,24 @@ type candidate struct {
 	MilestoneAt *time.Time // when its latest milestone was completed
 }
 
+// candidates are the projects to check against their goal, or projectID alone when it is one.
+func (e *Engine) candidates(ctx context.Context, projectID string) ([]candidate, error) {
+	var list []candidate
+	return list, store.Raw(ctx, e.core.Pool, `SELECT p.id, p.user_id, COALESCE(n.dnd->>'timezone', '') AS timezone,
+			(SELECT max(m.done_at) FROM at_milestones m WHERE m.project_id = p.id AND m.status = 'done') AS milestone_at
+		FROM at_projects p JOIN at_users u ON u.id = p.user_id AND u.active
+		LEFT JOIN at_user_notification_prefs n ON n.user_id = p.user_id
+		WHERE p.observer AND NOT p.archived AND p.kind <> 'session' AND btrim(p.goal) <> '' AND ($1 = '' OR p.id = $1)
+			AND EXISTS (SELECT 1 FROM at_threads t WHERE t.project_id = p.id) ORDER BY p.created_at`, projectID).Scan(&list).Error
+}
+
 // CheckGoals ends the checks that should not go on and starts the due ones. A project that fails
 // is logged and tried again at the next round.
 func (e *Engine) CheckGoals(ctx context.Context) (string, error) {
 	if err := e.stopStale(ctx); err != nil {
 		return "", err
 	}
-	var list []candidate
-	err := store.Raw(ctx, e.core.Pool, `SELECT p.id, p.user_id, COALESCE(n.dnd->>'timezone', '') AS timezone,
-			(SELECT max(m.done_at) FROM at_milestones m WHERE m.project_id = p.id AND m.status = 'done') AS milestone_at
-		FROM at_projects p JOIN at_users u ON u.id = p.user_id AND u.active
-		LEFT JOIN at_user_notification_prefs n ON n.user_id = p.user_id
-		WHERE p.observer AND NOT p.archived AND p.kind <> 'session' AND btrim(p.goal) <> ''
-			AND EXISTS (SELECT 1 FROM at_threads t WHERE t.project_id = p.id) ORDER BY p.created_at`).Scan(&list).Error
+	list, err := e.candidates(ctx, "")
 	if err != nil {
 		return "", err
 	}
@@ -86,9 +91,9 @@ func (e *Engine) checkProject(ctx context.Context, c candidate) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	check, due := e.due(c, last)
-	if !due {
-		return "", nil
+	check, at, err := e.next(ctx, c, last)
+	if err != nil || at.IsZero() || at.After(e.Now()) {
+		return "", err
 	}
 	p, err := e.orch.Project(ctx, c.ID)
 	if err != nil {
@@ -106,7 +111,7 @@ func (e *Engine) checkProject(ctx context.Context, c candidate) (string, error) 
 	if prev != nil && prev.InputsHash == check.InputsHash {
 		return core.CheckSkipped, e.end(ctx, check, core.CheckSkipped, "")
 	}
-	if free, err := e.mayStart(ctx, c.UserID, check.ID); err != nil || !free {
+	if free, err := e.mayStart(ctx, c.UserID); err != nil || !free {
 		return "", err
 	}
 	findings, err := goalFindings(ctx, e.core.Pool, c.ID)
@@ -121,21 +126,61 @@ func (e *Engine) checkProject(ctx context.Context, c candidate) (string, error) 
 	return core.CheckRunning, err
 }
 
-// due is the check to make now: one for each morning and each completed milestone. A failed one is
-// tried again, as the same check, after a while.
-func (e *Engine) due(c candidate, last *core.ObserverCheck) (core.ObserverCheck, bool) {
+// NextTry is when the project's latest check, which failed, is made again: past when it only waits its
+// turn, nil when it did not fail or none comes after it (switched off, archived).
+func (e *Engine) NextTry(ctx context.Context, projectID string, last *core.ObserverCheck) (*time.Time, error) {
+	if last == nil || last.Status != core.CheckFailed {
+		return nil, nil
+	}
+	list, err := e.candidates(ctx, projectID)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	_, at, err := e.next(ctx, list[0], last)
+	return &at, err
+}
+
+// next is the project's next check after last and when it is due.
+func (e *Engine) next(ctx context.Context, c candidate, last *core.ObserverCheck) (core.ObserverCheck, time.Time, error) {
+	tried := 0
+	if last != nil && last.Status == core.CheckFailed {
+		err := store.QueryRow(ctx, e.core.Pool, `SELECT count(*) FROM at_agent_runs WHERE parent_kind = 'observer' AND parent_id = $1`, last.ID).Scan(&tried)
+		if err != nil {
+			return core.ObserverCheck{}, time.Time{}, err
+		}
+	}
+	check, at := e.schedule(c, last, tried)
+	return check, at, nil
+}
+
+// schedule is the rule of next: one check for each morning and each completed milestone. A failed one
+// is tried again, as the same check, after ChecksRetry while it has sessions left (tried: those it
+// used). The time is zero while last is running.
+func (e *Engine) schedule(c candidate, last *core.ObserverCheck, tried int) (core.ObserverCheck, time.Time) {
 	now := e.Now()
-	since, trigger := e.morning(c.Timezone, now), triggerDaily
+	morning := e.morning(c.Timezone, now)
+	fresh := core.ObserverCheck{ID: core.NewID("oc"), ProjectID: c.ID, Trigger: triggerDaily, CreatedAt: now}
+	since := morning
 	if c.MilestoneAt != nil && c.MilestoneAt.After(since) {
-		since, trigger = *c.MilestoneAt, triggerMilestone
+		since, fresh.Trigger = *c.MilestoneAt, triggerMilestone
 	}
-	switch {
-	case last == nil || (last.Status != core.CheckRunning && last.CreatedAt.Before(since)):
-		return core.ObserverCheck{ID: core.NewID("oc"), ProjectID: c.ID, Trigger: trigger, CreatedAt: now}, true
-	case last.Status == core.CheckFailed && last.FinishedAt != nil && now.Sub(*last.FinishedAt) >= e.Limits.ChecksRetry:
-		return *last, true
+	if last == nil {
+		return fresh, since
 	}
-	return core.ObserverCheck{}, false
+	if last.Status == core.CheckRunning {
+		return core.ObserverCheck{}, time.Time{}
+	}
+	if last.CreatedAt.Before(since) {
+		return fresh, since
+	}
+	tomorrow := morning.AddDate(0, 0, 1)
+	if last.Status == core.CheckFailed && last.FinishedAt != nil && tried < e.Limits.ChecksTries {
+		if at := last.FinishedAt.Add(e.Limits.ChecksRetry); at.Before(tomorrow) {
+			return *last, at
+		}
+	}
+	fresh.Trigger = triggerDaily
+	return fresh, tomorrow
 }
 
 // defaultZone is the time zone of a user who never saved notification settings (notify.DefaultPrefs).
@@ -157,12 +202,12 @@ func (e *Engine) morning(zone string, now time.Time) time.Time {
 	return at
 }
 
-// mayStart: the user has less than ChecksPerUser checks going and this one has sessions left.
-func (e *Engine) mayStart(ctx context.Context, userID, checkID string) (bool, error) {
-	var going, tried int
-	err := store.QueryRow(ctx, e.core.Pool, `SELECT count(*) FILTER (WHERE status = ANY($3)), count(*) FILTER (WHERE parent_id = $2)
-		FROM at_agent_runs WHERE user_id = $1 AND parent_kind = 'observer'`, userID, checkID, store.TextArray(core.RunOpen)).Scan(&going, &tried)
-	return going < e.Limits.ChecksPerUser && tried < e.Limits.ChecksTries, err
+// mayStart: the user has less than ChecksPerUser checks going.
+func (e *Engine) mayStart(ctx context.Context, userID string) (bool, error) {
+	var going int
+	err := store.QueryRow(ctx, e.core.Pool, `SELECT count(*) FROM at_agent_runs WHERE user_id = $1 AND parent_kind = 'observer' AND status = ANY($2)`,
+		userID, store.TextArray(core.RunOpen)).Scan(&going)
+	return going < e.Limits.ChecksPerUser, err
 }
 
 // start stores the check as running and opens its session, in one transaction: with no node for it

@@ -137,6 +137,7 @@ type ObserverCheck struct {
 	Error      string     `json:"error"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
+	NextTryAt  *time.Time `json:"next_try_at,omitempty" gorm:"-" doc:"latest only: when the project is checked again after this failed check, about; past = as soon as it is its turn. Absent when it did not fail or no check comes (observer off)"`
 }
 
 // TableName maps ObserverCheck to at_observer_checks.

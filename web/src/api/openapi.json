@@ -6744,6 +6744,11 @@
               "null"
             ]
           },
+          "next_try_at": {
+            "description": "latest only: when the project is checked again after this failed check, about; past = as soon as it is its turn. Absent when it did not fail or no check comes (observer off)",
+            "format": "date-time",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "running",
