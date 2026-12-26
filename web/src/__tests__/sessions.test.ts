@@ -6,11 +6,11 @@ import { phaseLine } from "@/lib/phase";
 import { projectGroups } from "@/pages/projects";
 
 describe("sessions", () => {
-  it("routes a session to its own page and a project to its board", () => {
+  it("routes a session to its own page and a project to its home", () => {
     expect(isSession({ kind: "session" })).toBe(true);
     expect(isSession({ kind: "project" })).toBe(false);
     expect(homeOf({ id: "p1", kind: "session" })).toBe("/sessions/p1");
-    expect(homeOf({ id: "p2", kind: "project" })).toBe("/projects/p2");
+    expect(homeOf({ id: "p2", kind: "project" })).toBe("/projects/p2/overview");
   });
   it("names each repository's folder like the node does", () => {
     expect(repoDir("org/web")).toBe("org__web");

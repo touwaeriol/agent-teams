@@ -204,6 +204,7 @@ func (a *API) markFeedSeen(ctx context.Context, in *feedSeenInput) (*struct{}, e
 type Observer struct {
 	Enabled  bool                 `json:"enabled" doc:"The daily check against the goal is on (ProjectView.observer)"`
 	Check    *core.ObserverCheck  `json:"check" doc:"The latest completed check (null: none yet)"`
+	Latest   *core.ObserverCheck  `json:"latest" doc:"The latest check whatever came of it: skipped (nothing changed) or failed (error says why) as well (null: none yet)"`
 	Running  bool                 `json:"running" doc:"A check is going on"`
 	Findings []core.Finding       `json:"findings" doc:"Newest first, the ones that went away left out"`
 	Digests  []core.ProjectDigest `json:"digests" doc:"This project's part of the latest daily digests"`
@@ -237,11 +238,15 @@ func (a *API) observer(ctx context.Context, in *pidInput) (*observerOutput, erro
 	if o.Check, err = core.LatestCheck(ctx, q, p.ID, core.CheckCompleted); err != nil {
 		return nil, err
 	}
-	running, err := core.LatestCheck(ctx, q, p.ID, core.CheckRunning)
-	if err != nil {
+	if o.Latest, err = core.LatestCheck(ctx, q, p.ID, core.CheckRunning, core.CheckCompleted, core.CheckSkipped, core.CheckFailed); err != nil {
 		return nil, err
 	}
-	o.Running = running != nil
+	if o.Latest != nil {
+		if o.Latest.NextTryAt, err = a.e.Observer.NextTry(ctx, p.ID, o.Latest); err != nil {
+			return nil, err
+		}
+	}
+	o.Running = o.Latest != nil && o.Latest.Status == core.CheckRunning
 	if o.Findings, err = core.Findings(ctx, q, p.ID, []string{core.FindingOpen, core.FindingHanded, core.FindingIgnored}, findingsMax); err != nil {
 		return nil, err
 	}

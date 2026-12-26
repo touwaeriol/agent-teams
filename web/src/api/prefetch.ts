@@ -6,9 +6,9 @@
 import { useQueryClient, type FetchQueryOptions, type QueryClient } from "@tanstack/vue-query";
 import { getCurrentScope, onScopeDispose, watch } from "vue";
 import type { ThreadView } from "@/api/views";
-import { LIVE_MAX_MS, liveStaleTime } from "@/lib/liveCache";
+import { DEFAULT_STALE_MS, LIVE_MAX_MS, liveStaleTime } from "@/lib/liveCache";
 import { lastActivity } from "@/lib/threadList";
-import { fetchConversationModel, fetchCoordinator, fetchMessages, fetchQuestions, fetchThread, fetchThreads, keys, messagePaging } from "./queries";
+import { fetchConversationModel, fetchCoordinator, fetchMessages, fetchQuestions, fetchHome, fetchThread, keys, messagePaging } from "./queries";
 
 /** How long the pointer rests on a row before its data is fetched. */
 export const HOVER_MS = 150;
@@ -48,10 +48,10 @@ export async function prefetchThread(qc: QueryClient, tid: string): Promise<void
   ]);
 }
 
-/** What opening a project's board loads first: its thread list and coordinator. */
+/** What opening a project loads: its home, and the coordinator the message box at its bottom writes to. */
 export async function prefetchProject(qc: QueryClient, pid: string): Promise<void> {
   await Promise.all([
-    prefetch(qc, { queryKey: keys.threads(pid), queryFn: () => fetchThreads(pid), staleTime: liveStaleTime }),
+    prefetch(qc, { queryKey: keys.home(pid), queryFn: () => fetchHome(qc, pid), staleTime: DEFAULT_STALE_MS }),
     prefetch(qc, { queryKey: keys.coordinator(pid), queryFn: () => fetchCoordinator(pid), staleTime: liveStaleTime }),
   ]);
 }

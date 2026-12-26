@@ -30,9 +30,9 @@ const stalledFinish = "任务 #%d 的结束条件已满足，平台已提醒组�
 // endBlocker says why the thread (locked) cannot end now as far as its work goes ("" when it can):
 // it must be going, with no sub-agent run or merge_branch still open, no question card waiting on
 // the user, and
-//   - with pull requests: all of them merged, or (merge_policy pr) open in review with passing
+//   - with pull requests: all of them merged, or (delivered as pr) open in review with passing
 //     checks (ciPassed, or recorded earlier as finish_nudged_at);
-//   - with changes on a thread branch: a pull request opened for them;
+//   - with changes on a thread branch: a pull request opened for them, unless only a report is delivered;
 //   - without changes: nothing more.
 func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) (string, error) {
 	if !t.Active() {
@@ -66,7 +66,7 @@ func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 		return e.openPRBlocker(ctx, t, ciPassed), nil
 	case hasPR && t.PRState != "merged":
 		return "the PR is " + orDefault(t.PRState, "not merged"), nil
-	case branched && !hasPR:
+	case branched && !hasPR && !e.ReportOnly(ctx, t):
 		return "the thread branch has changes without a PR: call open_pr first", nil
 	}
 	return "", nil
@@ -92,20 +92,20 @@ func WaitsForUser(blocker string) bool {
 	return blocker == blockAcceptance || blocker == blockAccepting
 }
 
-// openPRBlocker says why a thread with open pull requests cannot end ("" under merge_policy pr in
+// openPRBlocker says why a thread with open pull requests cannot end ("" delivered as pr in
 // review once the checks passed: the PRs are left for a person to merge).
 func (e *Engine) openPRBlocker(ctx context.Context, t core.Thread, ciPassed bool) string {
-	policy := e.policy(ctx, t)
+	how := e.howDelivered(ctx, t)
 	switch {
 	case t.Status != "review":
 		return "the PR is open but the thread is not in review (failed checks or a rejection): fix it, then call finish to resubmit"
 	case t.PRState == "accepting":
 		return blockAccepting
-	case policy == "manual":
+	case how == core.DeliverManual:
 		return blockAcceptance
-	case policy == "pr" && (ciPassed || t.FinishNudgedAt != nil):
+	case how == core.DeliverPR && (ciPassed || t.FinishNudgedAt != nil):
 		return ""
-	case policy == "auto":
+	case how == core.DeliverAuto:
 		return "the PR checks have not passed yet (the platform merges the PR once they pass)"
 	}
 	return "the PR checks have not passed yet"
@@ -231,7 +231,7 @@ func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string
 }
 
 // FinishCalled requests the end after the lead called finish (in its own transaction, after the
-// tool's; the lead is in the turn that called it): see requestEnd. Open pull requests of a pr-policy thread in review have their checks
+// tool's; the lead is in the turn that called it): see requestEnd. Open pull requests of a thread delivered as pr in review have their checks
 // read now (outside the transaction), so finish does not wait for the merge loop's next pass. It
 // returns what still blocks the end ("" when the thread ends).
 func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, error) {
@@ -256,11 +256,11 @@ func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, err
 	return blocker, err
 }
 
-// checksNow reads whether the open pull requests of a pr-policy thread in review pass their
+// checksNow reads whether the open pull requests of a thread delivered as pr in review pass their
 // checks; read is false when it is not such a thread or they cannot be read.
 func (e *Engine) checksNow(ctx context.Context, threadID string) (passed, read bool) {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil || t.Status != "review" || t.PRState != "open" || e.policy(ctx, t) != "pr" {
+	if err != nil || t.Status != "review" || t.PRState != "open" || e.howDelivered(ctx, t) != core.DeliverPR {
 		return false, false
 	}
 	v, _, err := e.prCheck(ctx, t)

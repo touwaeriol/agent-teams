@@ -8,11 +8,11 @@ import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useProjects } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
+import { homeOf } from "@/components/app/session/session";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import { useIsMobile } from "@/lib/media";
-import { useBoardLink } from "./lastBoard";
 import { switchableProjects } from "./projects";
 
 const props = defineProps<{ project: ProjectView }>();
@@ -21,12 +21,11 @@ const projects = useProjects();
 const phone = useIsMobile();
 const q = ref("");
 const sheet = ref(false);
-const linkOf = useBoardLink();
 const list = computed(() => switchableProjects(projects.data.value ?? [], props.project.id, q.value));
 const go = (command: string) => {
   sheet.value = false;
   const p = (projects.data.value ?? []).find((x) => x.id === command);
-  void router.push(command === "new" ? "/projects/new" : command === "home" ? `/projects/${props.project.id}/overview` : p ? linkOf(p) : `/projects/${command}`);
+  void router.push(command === "new" ? "/projects/new" : command === "home" ? `/projects/${props.project.id}/overview` : p ? homeOf(p) : `/projects/${command}`);
 };
 const vFocus = { mounted: (el: HTMLElement) => setTimeout(() => el.focus(), 0) };
 const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[15px] active:bg-raised";

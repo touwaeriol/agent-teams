@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 环境 → 服务器: which of the user's servers this project uses, and per server which roles' employees
+// 代码和环境 → 服务器: which of the user's servers this project uses, and per server which roles' employees
 // may reach it; every role can be ticked, ticked roles that cannot run ssh or are built-in get a note
 // (their read-only / platform-only switches come from the role templates). Every tick saves at once
 // (PUT replaces the project's whole list).
@@ -14,7 +14,6 @@ import Loading from "@/components/common/Loading.vue";
 import { grantNotes } from "@/lib/roleRisk";
 import { endpoint, knownRolesOnly, toggleRole, toggleServer, withGrants, type Grant } from "@/lib/servers";
 import Heading from "./Heading.vue";
-import ServerAuditSection from "./ServerAuditSection.vue";
 
 const props = defineProps<{ projectId: string }>();
 const view = useProjectServers(() => props.projectId);
@@ -66,6 +65,5 @@ const save = (list: Grant[]) => put.mutate(knownRolesOnly(list, roles.value));
         <span v-for="n in notesOf(grantOf(s.id))" :key="n" class="text-xs text-warn" data-grant-note>{{ n }}</span>
       </div>
     </div>
-    <ServerAuditSection :project-id="projectId" :servers="view.data.value?.servers.map((x) => x.server) ?? []" />
   </div>
 </template>

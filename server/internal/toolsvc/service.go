@@ -334,7 +334,7 @@ func (s *Service) unavailable(e core.Employee, tool string) string {
 	if meta.Requires == "agent_run" && !e.IsRun() {
 		return "only a sub-agent run can use " + tool
 	}
-	if e.IsRun() && !slices.Contains(orchestrator.RunTools, tool) {
+	if e.IsRun() && !slices.Contains(orchestrator.RunToolsOf(e), tool) {
 		return "a sub-agent cannot use " + tool + "; hand in with report_result"
 	}
 	return ""
@@ -349,7 +349,7 @@ func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format
 
 // knownErrors are engine errors that are explanations for the model, not faults.
 var knownErrors = []error{core.ErrNotFound, core.ErrAttachmentExpired, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
-	delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
+	delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrRoleDisabled, orchestrator.ErrNoEmployee,
 	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 
 func (s *Service) ignoreUserErrors(err error) error {

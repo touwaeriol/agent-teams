@@ -65,7 +65,7 @@ type Engine struct {
 	PushTimeout time.Duration
 	// Now overrides the clock in tests (nil = time.Now).
 	Now func() time.Time
-	// AcceptTimeout bounds a background merge after accept (merge_policy pr or auto).
+	// AcceptTimeout bounds a background merge after accept (delivered as pr or auto).
 	AcceptTimeout time.Duration
 	// FinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
 	// coordinator is told (DefaultFinishEscalate).
@@ -73,7 +73,7 @@ type Engine struct {
 	// StallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
 	// before it is reminded, and again before the coordinator is told (DefaultStallGrace).
 	StallGrace time.Duration
-	// accepting holds the threads Accept is merging in the background (merge_policy pr or auto).
+	// accepting holds the threads Accept is merging in the background (delivered as pr or auto).
 	accepting sync.Map
 
 	// PushDone runs inside the transaction that recorded a push job's git.result.

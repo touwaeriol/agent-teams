@@ -19,6 +19,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
+import BackToSettings from "@/pages/projectSettings/BackToSettings.vue";
 import { agentFieldErrors } from "@/lib/agents";
 import { goBack } from "@/lib/back";
 import { compactProblem } from "@/lib/compact";
@@ -126,6 +127,7 @@ function add() {
       @change="(p) => setRole(selected!, p)" @remove="removeRole(selected!)" @close="close"
     />
     <div v-else class="flex w-full flex-col gap-4 single:px-4 single:pt-2">
+      <BackToSettings />
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("团队岗位") }}</h1>

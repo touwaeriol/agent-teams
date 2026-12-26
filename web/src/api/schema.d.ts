@@ -5301,6 +5301,8 @@ export interface components {
             enabled: boolean;
             /** @description Newest first, the ones that went away left out */
             findings: components["schemas"]["Finding"][] | null;
+            /** @description The latest check whatever came of it: skipped (nothing changed) or failed (error says why) as well (null: none yet) */
+            latest: components["schemas"]["ObserverCheck"];
             /** @description A check is going on */
             running: boolean;
         };
@@ -5312,11 +5314,23 @@ export interface components {
             finished_at: string | null;
             id: string;
             items: components["schemas"]["GoalItem"][] | null;
+            /**
+             * Format: date-time
+             * @description latest only: when the project is checked again after this failed check, about; past = as soon as it is its turn. Absent when it did not fail or no check comes (observer off)
+             */
+            next_try_at?: string;
             /** @enum {string} */
             status: "running" | "completed" | "skipped" | "failed";
             summary: string;
             /** @enum {string} */
             trigger: "daily" | "milestone";
+        };
+        ObserverUsage: {
+            /** Format: double */
+            cost_usd: number;
+            tokens: components["schemas"]["UsageTokens"];
+            /** Format: int64 */
+            turns: number;
         };
         OfficeSnapshot: {
             /** @description By thread number */
@@ -5609,12 +5623,15 @@ export interface components {
         };
         ProjectUsage: {
             by_day: components["schemas"]["DayUsage"][] | null;
+            /** @description The observer's sessions are the employee observer without a thread */
             by_employee: components["schemas"]["ProjectEmployeeUsage"][] | null;
             by_thread: components["schemas"]["ThreadUsage"][] | null;
             /** Format: double */
             cost_usd_est: number;
             /** Format: int64 */
             days: number;
+            /** @description The observer's checks against the goal; part of the totals and of by_thread's row without a thread */
+            observer: components["schemas"]["ObserverUsage"];
             tokens: components["schemas"]["UsageTokens"];
             /** Format: int64 */
             turns: number;

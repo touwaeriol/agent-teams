@@ -3,7 +3,6 @@ import type { ProjectView, ThreadView } from "@/api/views";
 import { isSession } from "@/components/app/session/session";
 import type { RecentThread } from "@/lib/recentNav";
 import { filterThreads, lastActivity, NO_FILTER } from "@/lib/threadList";
-import { threadGone } from "./lastBoard";
 
 export const SIDEBAR_RECENT_THREADS = 10;
 const EMPTY_VISITED: ReadonlyMap<string, number> = new Map();
@@ -88,13 +87,13 @@ const byVisited =
 export function targetProjectId(
   projects: ProjectView[],
   currentPid: string,
-  lastHome: string | null,
+  lastPage: string | null,
   visited: ReadonlyMap<string, number> = EMPTY_VISITED,
 ): string {
   const formal = projects.filter((p) => !isSession(p));
   const current = formal.find((p) => p.id === currentPid);
   if (current) return current.id;
-  const lastMatch = lastHome ? /^\/projects\/([^/]+)$/.exec(lastHome) : null;
+  const lastMatch = lastPage ? /^\/projects\/([^/]+)/.exec(lastPage) : null;
   const last = lastMatch ? formal.find((p) => p.id === lastMatch[1] && !p.archived) : undefined;
   if (last) return last.id;
   const live = formal.filter((p) => !p.archived);
@@ -102,6 +101,9 @@ export function targetProjectId(
   const sorted = (live.length ? live : formal).sort((a, b) => order(a, b) || Number(b.pinned) - Number(a.pinned));
   return sorted[0]?.id ?? "";
 }
+
+/** The thread was deleted (not listed) or archived. */
+export const threadGone = (threads: Pick<ThreadView, "no" | "status">[], no: number) => !threads.some((t) => t.no === no && t.status !== "archived");
 
 const liveThreads = (list: ThreadView[] | undefined) => (list ?? []).filter((t) => t.status !== "archived");
 

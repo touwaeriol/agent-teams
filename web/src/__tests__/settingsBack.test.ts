@@ -7,19 +7,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 import { keys } from "@/api/queries";
 import SettingsNav from "@/components/shell/SettingsNav.vue";
-import { backTarget, lastProject, nextLastProject, projectHome } from "@/components/shell/lastProject";
+import { backTarget, lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { isChunkLoadError, reloadTo, shouldReload } from "@/lib/staleChunk";
 import { makeRouter } from "@/router";
 
-describe("projectHome / backTarget", () => {
-  it("maps project and session pages to their home, anything else to null", () => {
-    expect(projectHome("/projects/p1")).toBe("/projects/p1");
-    expect(projectHome("/projects/p1/threads/3/tasks")).toBe("/projects/p1");
-    expect(projectHome("/sessions/s1")).toBe("/sessions/s1");
-    for (const path of ["/projects", "/projects/new", "/sessions/new", "/inbox", "/me", "/settings/team", "/"]) expect(projectHome(path)).toBeNull();
+describe("nextLastProject / backTarget", () => {
+  it("counts project and session pages only", () => {
+    for (const path of ["/projects/p1", "/projects/p1/threads/3/tasks", "/sessions/s1"]) expect(nextLastProject(null, path)).toBe(path);
+    for (const path of ["/projects", "/projects/new", "/sessions/new", "/inbox", "/me", "/settings/team", "/"]) expect(nextLastProject(null, path)).toBeNull();
   });
   it("keeps the last project across other pages, drops it on the projects list", () => {
-    expect(nextLastProject(null, "/projects/p1/threads/3")).toBe("/projects/p1");
     for (const path of ["/inbox", "/me", "/sessions/new", "/projects/new", "/settings/team", "/admin/users"]) expect(nextLastProject("/projects/p1", path)).toBe("/projects/p1");
     expect(nextLastProject("/projects/p1", "/sessions/s2")).toBe("/sessions/s2");
     expect(nextLastProject("/projects/p1", "/projects")).toBeNull();
@@ -79,9 +76,8 @@ describe("router keeps the last project", { timeout: 30_000 }, () => {
     await router.push("/projects/p1/threads/3");
     await router.push("/sessions/new");
     await router.push("/settings/team");
-    expect(lastProject.value).toBe("/projects/p1");
+    expect(lastProject.value).toBe("/projects/p1/threads/3");
     const nav = mount(SettingsNav, { props: { me: { id: "u", email: "ann@b.c", role: "member" } as never }, global: { plugins: [router] } });
-    // 返回项目 restores the board as it was left (lastBoard.ts): the open thread.
     expect(nav.get("a").attributes("href")).toBe("/projects/p1/threads/3");
     await router.push("/projects");
     expect(lastProject.value).toBeNull();

@@ -34,7 +34,7 @@ interface CacheRecord {
   state: DehydratedState;
 }
 
-const p3 = new Set(["threads", "coordinator", "waiting"]);
+const p3 = new Set(["threads", "coordinator", "waiting", "home", "milestones", "observer"]);
 const t3 = new Set(["tasks", "members"]);
 
 const c3 = new Set(["messages", "questions"]);
@@ -43,7 +43,7 @@ const c3 = new Set(["messages", "questions"]);
 const mainDeliverables = (key: QueryKey) => key.length === 6 && key[2] === "deliverables" && key[3] === "" && key[4] === "" && key[5] === true;
 
 /**
- * Keys written to disk: the user, projects, a project's thread list / coordinator / waiting / deliverable strip, threads
+ * Keys written to disk: the user, projects, a project's home / milestones / observer / thread list / coordinator / waiting / deliverable strip, threads
  * with their tasks and members, messages and questions (a cold start lays the chat out at once, without a jump).
  */
 export function persisted(key: QueryKey): boolean {

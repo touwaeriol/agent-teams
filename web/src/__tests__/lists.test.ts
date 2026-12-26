@@ -242,6 +242,31 @@ describe("ProjectList", () => {
     expect(w.findAll("[data-testid=project-row]").map((r) => r.get(".at-row-title").text())).toEqual(["api"]);
   });
 
+  it("long press opens the menu, and picking an item does it (项目设置)", async () => {
+    vi.useFakeTimers();
+    const w = mount({ render: () => h(ProjectList, { projects: [p("web")] }) }, { global: { plugins: plugins() }, attachTo: document.body });
+    await flushPromises();
+    w.get("[data-testid=project-row]").element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "touch", pointerId: 1, clientX: 5, clientY: 5 }));
+    vi.advanceTimersByTime(1000);
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", pointerId: 1, clientX: 5, clientY: 5 }));
+    await flushPromises();
+    const item = [...document.querySelectorAll<HTMLButtonElement>(".at-asheet button")].find((b) => b.textContent === "项目设置")!;
+    item.click();
+    vi.useRealTimers();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/web/settings");
+  });
+
+  it("opens a project at its home and shows how far its milestones are; a session shows neither", async () => {
+    const milestones = { state: "ready" as const, total: 3, done: 1, current: "能记一笔" };
+    const w = mount({ render: () => h(ProjectList, { projects: [p("api", { milestones }), p("fix", { kind: "session" })] }) }, { global: { plugins: plugins() }, attachTo: document.body });
+    await flushPromises();
+    const [fix, api] = w.findAll("[data-testid=project-row]");
+    expect(api.attributes("href") ?? api.get("a").attributes("href")).toBe("/projects/api/overview");
+    expect(api.text()).toContain("里程碑 1/3 · 能记一笔");
+    expect(fix.text()).not.toContain("里程碑");
+  });
+
   it("puts the projects first, then three recent threads and 查看全部, which shows the rest in place (#116)", async () => {
     const qc = new QueryClient();
     qc.setQueryData(["p", "web", "threads"], [1, 2, 3, 4, 5].map((no) => thread(no, { project_id: "web", updated_at: `2026-11-1${no}T00:00:00Z` })));

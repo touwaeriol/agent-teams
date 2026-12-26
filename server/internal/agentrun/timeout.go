@@ -78,7 +78,7 @@ func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error 
 	if err != nil || !working(run.Status) || halted(run) || run.TimeoutAt == nil || !run.TimeoutAt.Equal(a.Due) {
 		return ignoreMissing(err)
 	}
-	if a.Stage == stageCancel {
+	if a.Stage == stageCancel || run.Observer() { // the observer has no lead to warn
 		return e.timedOut(ctx, tx, run)
 	}
 	if run.WarnedAt != nil && !run.WarnedAt.Before(a.Due) {

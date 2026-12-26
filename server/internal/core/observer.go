@@ -16,7 +16,7 @@ import (
 const (
 	FindingOpen     = "open"
 	FindingHanded   = "handed"   // the user gave it to the coordinator
-	FindingIgnored  = "ignored"  // the user does not want to hear about it again
+	FindingIgnored  = "ignored"  // the user does not want to hear about it: this time (rule) or ever (goal)
 	FindingResolved = "resolved" // the problem went away by itself
 )
 
@@ -38,6 +38,7 @@ type Finding struct {
 	Title     string    `json:"title"`
 	Detail    string    `json:"detail"`
 	Status    string    `json:"status" enum:"open,handed,ignored,resolved"`
+	DedupeKey string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -70,6 +71,19 @@ func RaiseFinding(ctx context.Context, tx *Tx, n NewFinding) (id string, raised 
 		return "", false, err
 	}
 	return ids[0], true, nil
+}
+
+// ResolveFindings ends the source's findings of a project whose problem is gone: the open and handed
+// over ones not named in still (dedupe keys). Ignoring a rule's finding is for this one time, so it ends
+// too and is raised when it happens again; an ignored one of the goal check stays, never raised again.
+func ResolveFindings(ctx context.Context, tx *Tx, projectID, source string, still []string) (int64, error) {
+	ends := []string{FindingOpen, FindingHanded}
+	if source == FindingFromRule {
+		ends = append(ends, FindingIgnored)
+	}
+	res := tx.Gorm(ctx).Model(&Finding{}).Where("project_id = ? AND source = ? AND status IN ?", projectID, source, ends).Where("NOT (dedupe_key = ANY(?))", store.TextArray(orEmpty(still))).
+		Updates(map[string]any{"status": FindingResolved, "updated_at": gorm.Expr("now()")})
+	return res.RowsAffected, res.Error
 }
 
 // Findings lists a project's findings with these statuses, newest first.
@@ -123,6 +137,7 @@ type ObserverCheck struct {
 	Error      string     `json:"error"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
+	NextTryAt  *time.Time `json:"next_try_at,omitempty" gorm:"-" doc:"latest only: when the project is checked again after this failed check, about; past = as soon as it is its turn. Absent when it did not fail or no check comes (observer off)"`
 }
 
 // TableName maps ObserverCheck to at_observer_checks.
@@ -139,6 +154,17 @@ func LatestCheck(ctx context.Context, q DB, projectID string, statuses ...string
 	}
 	c.Items = orEmpty(c.Items)
 	return &c, nil
+}
+
+// SaveCheck stores a check, new or changed.
+func SaveCheck(ctx context.Context, tx *Tx, c *ObserverCheck) error {
+	c.Items = orEmpty(c.Items)
+	return tx.Gorm(ctx).Save(c).Error
+}
+
+// LockCheck loads a check FOR UPDATE.
+func LockCheck(ctx context.Context, tx *Tx, id string) (ObserverCheck, error) {
+	return take[ObserverCheck](tx.Gorm(ctx).Clauses(ForUpdate).Where("id = ?", id))
 }
 
 // EmitObserver tells the project's pages to refetch the observer's findings and check.

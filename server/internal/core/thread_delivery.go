@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"slices"
 )
 
@@ -39,10 +40,25 @@ type ThreadDelivery struct {
 // strictness orders the deliveries of several flows: report only counts when every flow says so.
 var strictness = []string{DeliverReport, DeliverAuto, DeliverPR, DeliverManual}
 
+// ErrDeliveryLoosened: recording other flows would deliver the thread with less say for the user.
+var ErrDeliveryLoosened = errors.New("the flows would loosen how the thread is delivered")
+
+// known is v, or manual for a value the platform does not know: when in doubt the user decides.
+func known(v string) string {
+	if slices.Contains(strictness, v) {
+		return v
+	}
+	return DeliverManual
+}
+
+func stricter(a, b string) bool { return slices.Index(strictness, a) > slices.Index(strictness, b) }
+
 // DeliveryOfThread is the one rule for how a thread is delivered: the user's choice for it, else the
 // strictest of its flows, else the project's policy. A pull request opened under report goes by
-// the project.
+// the project. A project that cannot be read has the policy ”, which is manual. SQL:
+// store.ThreadDelivery.
 func DeliveryOfThread(t Thread, policy string) ThreadDelivery {
+	policy = known(policy)
 	d := chosenDelivery(t, policy)
 	if d.Value == DeliverReport && t.PRNumber != nil {
 		return ThreadDelivery{Value: policy, Source: DeliveryFromProject}
@@ -56,11 +72,11 @@ func chosenDelivery(t Thread, policy string) ThreadDelivery {
 	}
 	best := ThreadDelivery{Source: DeliveryFromProject}
 	for _, f := range t.Flows {
-		d := ThreadDelivery{Value: f.Delivery, Source: DeliveryFromFlow}
+		d := ThreadDelivery{Value: known(f.Delivery), Source: DeliveryFromFlow}
 		if f.Delivery == DeliverFollow {
 			d = ThreadDelivery{Value: policy, Source: DeliveryFromProject}
 		}
-		if slices.Index(strictness, d.Value) > slices.Index(strictness, best.Value) {
+		if stricter(d.Value, best.Value) {
 			best = d
 		}
 	}
@@ -70,7 +86,31 @@ func chosenDelivery(t Thread, policy string) ThreadDelivery {
 	return best
 }
 
-// SetThreadFlows records the workflows the thread's lead works by.
-func SetThreadFlows(ctx context.Context, tx *Tx, threadID string, flows []ThreadFlow) error {
-	return UpdateThread(ctx, tx, threadID, map[string]any{"flows": jsonOf(orEmpty(flows))})
+// SetThreadFlows records the workflows the lead of the thread (locked) works by. Once some are
+// recorded, or a pull request is open, others may only keep the delivery or make it stricter
+// (ErrDeliveryLoosened): a lead must not get around the user's acceptance by naming another flow.
+// Clearing them is refused too: the next ones would pass as the first.
+func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow, policy string) error {
+	recorded := len(t.Flows) > 0
+	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows, policy)) {
+		return ErrDeliveryLoosened
+	}
+	if err := UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))}); err != nil {
+		return err
+	}
+	tx.NotifyProjectWaiting(t.ProjectID) // an acceptance may start waiting on the user
+	return nil
+}
+
+// loosens compares the flows alone (the user may take back their own choice for the thread), as
+// the thread is and with a pull request, under which report goes by the project.
+func loosens(t Thread, flows []ThreadFlow, policy string) bool {
+	t.Delivery = ""
+	opened := t
+	opened.PRNumber = new(int)
+	return slices.ContainsFunc([]Thread{t, opened}, func(old Thread) bool {
+		next := old
+		next.Flows = flows
+		return stricter(DeliveryOfThread(old, policy).Value, DeliveryOfThread(next, policy).Value)
+	})
 }
