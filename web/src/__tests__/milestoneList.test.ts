@@ -93,7 +93,7 @@ describe("the draft", () => {
     const calls = serve({});
     const { w } = await open(milestones([a], "draft"));
     await w.get("[data-ms-title]").setValue("");
-    await w.get("input[aria-label=完成标准]").setValue("能用");
+    await w.get("textarea[aria-label=完成标准]").setValue("能用");
     await w.get(saveButton).trigger("click");
     expect(writes(calls)).toEqual([]);
   });

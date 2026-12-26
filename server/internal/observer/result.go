@@ -12,6 +12,12 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
+// Statuses of a goal item without work under way.
+const (
+	itemTodo    = "todo"
+	itemMissing = "missing"
+)
+
 // result is report_result's data (resultSchema).
 type result struct {
 	Items      []core.GoalItem `json:"items"`
@@ -32,11 +38,11 @@ type issue struct {
 
 // key names the problem whatever its words: its kind with the thread it is about, else the point of
 // the goal, else (neither given) the title.
-func (i issue) key(threads map[int]string) string {
+func (i issue) key(threads map[int]thread) string {
 	about := "text:" + plain(i.Title)
 	switch {
-	case i.Thread != nil && threads[*i.Thread] != "":
-		about = "thread:" + threads[*i.Thread]
+	case i.Thread != nil && threads[*i.Thread].ID != "":
+		about = "thread:" + threads[*i.Thread].ID
 	case plain(i.Item) != "":
 		about = "item:" + plain(i.Item)
 	}
@@ -79,21 +85,37 @@ func (e *Engine) observed(ctx context.Context, tx *core.Tx, run core.AgentRun, r
 		check.Status, check.Error = core.CheckFailed, why
 		return core.SaveCheck(ctx, tx, &check)
 	}
-	threads, err := threadIDs(ctx, tx, run.ProjectID)
+	threads, err := threadsOf(ctx, tx, run.ProjectID)
 	if err != nil {
 		return err
 	}
 	for i := range r.Items {
-		r.Items[i].Threads = slices.DeleteFunc(r.Items[i].Threads, func(no int) bool { return threads[no] == "" })
-		if r.Items[i].Threads == nil {
-			r.Items[i].Threads = []int{}
-		}
+		settleItem(&r.Items[i], threads)
 	}
 	check.Status, check.Error, check.Items, check.Summary = core.CheckCompleted, "", r.Items, r.Conclusion
 	if err := core.SaveCheck(ctx, tx, &check); err != nil {
 		return err
 	}
 	return e.raiseIssues(ctx, tx, run, r.Issues, threads)
+}
+
+// settleItem leaves an item the threads that exist. One with threads is not missing, whatever the model
+// says (it calls one missing whose thread fell short): it is as far as they are.
+func settleItem(it *core.GoalItem, threads map[int]thread) {
+	it.Threads = slices.DeleteFunc(it.Threads, func(no int) bool { return threads[no].ID == "" })
+	if it.Threads == nil {
+		it.Threads = []int{}
+	}
+	if it.Status != itemMissing || len(it.Threads) == 0 {
+		return
+	}
+	it.Status = itemTodo
+	for _, s := range []struct{ thread, item string }{{"running", "active"}, {"review", "review"}, {"waiting", "waiting"}, {"paused", "waiting"}} {
+		if slices.ContainsFunc(it.Threads, func(no int) bool { return threads[no].Status == s.thread }) {
+			it.Status = s.item
+			return
+		}
+	}
 }
 
 // resultOf reads a run's result, or says why there is none.
@@ -112,7 +134,7 @@ func resultOf(run core.AgentRun, res protocol.AgentResult) (result, string) {
 	return r, ""
 }
 
-func (e *Engine) raiseIssues(ctx context.Context, tx *core.Tx, run core.AgentRun, issues []issue, threads map[int]string) error {
+func (e *Engine) raiseIssues(ctx context.Context, tx *core.Tx, run core.AgentRun, issues []issue, threads map[int]thread) error {
 	before, err := goalFindings(ctx, tx, run.ProjectID)
 	if err != nil {
 		return err
@@ -125,8 +147,8 @@ func (e *Engine) raiseIssues(ctx context.Context, tx *core.Tx, run core.AgentRun
 		}
 		still = append(still, key)
 		n := core.NewFinding{ProjectID: run.ProjectID, Source: core.FindingFromGoal, Severity: is.Severity, DedupeKey: key, Title: is.Title, Detail: is.Detail}
-		if is.Thread != nil && threads[*is.Thread] != "" {
-			id := threads[*is.Thread]
+		if is.Thread != nil && threads[*is.Thread].ID != "" {
+			id := threads[*is.Thread].ID
 			n.ThreadID = &id
 		}
 		if _, err := e.raise(ctx, tx, run.UserID, n); err != nil {
@@ -137,16 +159,19 @@ func (e *Engine) raiseIssues(ctx context.Context, tx *core.Tx, run core.AgentRun
 	return err
 }
 
-// threadIDs maps the project's thread numbers to their ids.
-func threadIDs(ctx context.Context, q core.DB, projectID string) (map[int]string, error) {
-	var rows []struct {
-		No int
-		ID string
-	}
-	err := store.Raw(ctx, q, `SELECT no, id FROM at_threads WHERE project_id = $1`, projectID).Scan(&rows).Error
-	out := make(map[int]string, len(rows))
+// thread is a task of the project as a check's result needs it.
+type thread struct {
+	No         int
+	ID, Status string
+}
+
+// threadsOf maps the project's thread numbers to its threads.
+func threadsOf(ctx context.Context, q core.DB, projectID string) (map[int]thread, error) {
+	var rows []thread
+	err := store.Raw(ctx, q, `SELECT no, id, status FROM at_threads WHERE project_id = $1`, projectID).Scan(&rows).Error
+	out := make(map[int]thread, len(rows))
 	for _, r := range rows {
-		out[r.No] = r.ID
+		out[r.No] = r
 	}
 	return out, err
 }

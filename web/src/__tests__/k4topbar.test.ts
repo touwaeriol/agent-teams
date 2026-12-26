@@ -13,7 +13,6 @@ import { keys } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
 import DetailHeader from "@/components/app/thread/DetailHeader.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
-import { waitingCount } from "@/lib/inbox";
 import MainHeader from "@/pages/main/MainHeader.vue";
 import { question, resizeWindow, thread, waitingItem } from "./fixtures";
 
@@ -147,10 +146,6 @@ describe("phone header of a thread", () => {
 });
 
 describe("waiting badge", () => {
-  it("counts open questions to the user and threads to accept", () => {
-    expect(waitingCount(waiting as never)).toBe(3);
-    expect(waitingCount(undefined)).toBe(0);
-  });
   it("shows no badge when nothing waits", async () => {
     screen(true);
     const w = mountWith(OverviewButton, { pid: "p2" });

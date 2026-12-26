@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -290,6 +291,25 @@ func TestRaiseFinding(t *testing.T) {
 	fs, err = Findings(w.ctx, w.s.Pool, "p1", []string{FindingOpen}, 10)
 	if err != nil || len(fs) != 1 || fs[0].Title != "3 天" || fs[0].TitleText == nil || fs[0].TitleText.Params["n"] != "3" || fs[0].DetailText != nil {
 		t.Fatalf("findings %+v %v", fs, err)
+	}
+}
+
+// TestFindingsOrder: the serious ones come first, then the newest, also when only some are asked for.
+func TestFindingsOrder(t *testing.T) {
+	w := newStaffWorld(t)
+	for i, severity := range []string{FindingSerious, FindingNormal, FindingSerious, FindingNormal} {
+		w.exec(`INSERT INTO at_observer_findings (id, project_id, source, severity, dedupe_key, title, created_at)
+			VALUES ($1, 'p1', 'goal', $2, $1, $1, now() + make_interval(mins => $3))`, fmt.Sprint("f", i), severity, i)
+	}
+	for limit, want := range map[int]string{10: "f2,f0,f3,f1", 2: "f2,f0"} {
+		fs, err := Findings(w.ctx, w.s.Pool, "p1", []string{FindingOpen}, limit)
+		var ids []string
+		for _, f := range fs {
+			ids = append(ids, f.ID)
+		}
+		if got := strings.Join(ids, ","); err != nil || got != want {
+			t.Errorf("first %d: %s %v, want %s", limit, got, err, want)
+		}
 	}
 }
 

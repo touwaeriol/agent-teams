@@ -35,25 +35,25 @@ export function useMergeWatch(items: () => WaitingItem[]) {
     for (const [id, i] of [...watching.entries()]) {
       const t = cachedThreadOf(i);
       const stillInList = current.some((x) => x.id === id);
-      const merged = t?.pr_state === "merged" || t?.status === "done" || (!stillInList && !t?.merge_error);
-      if (merged) {
+      if (t?.pr_state === "merged" || t?.status === "done") {
         watching.delete(id);
         if (i.thread_no !== null) toast.success($t("#{no} 已合并", { no: i.thread_no }));
         if (stillInList) void qc.invalidateQueries({ queryKey: keys.myWaiting });
-      } else if (t && t.pr_state !== "accepting") {
-        // Failed / reopened without merging: stop watching until the user retries.
+      } else if (!t || t.pr_state !== "accepting") {
+        // Failed / reopened / sent back without merging: stop watching without toasting.
         watching.delete(id);
       }
     }
     stop();
     if (!watching.size) return;
     const active = [...watching.values()];
-    const queryKeys = [
-      keys.myWaiting,
-      ...active.map((i) => keys.thread(i.conversation_id)),
-      ...[...new Set(active.map((i) => i.project_id))].flatMap(waitingKeys),
-    ];
-    timer = setInterval(() => queryKeys.forEach((queryKey) => void qc.invalidateQueries({ queryKey })), 2000);
+    const threadKeys = active.map((i) => keys.thread(i.conversation_id));
+    const listKeys = [keys.myWaiting, ...[...new Set(active.map((i) => i.project_id))].flatMap(waitingKeys)];
+    timer = setInterval(() => {
+      // Keep refetching watched thread keys even after an auto/pr retry leaves /api/me/waiting and unmounts its card.
+      threadKeys.forEach((queryKey) => void qc.invalidateQueries({ queryKey, refetchType: "all" }));
+      listKeys.forEach((queryKey) => void qc.invalidateQueries({ queryKey }));
+    }, 2000);
   }
 
   watch([items, cacheTick], sync, { immediate: true });

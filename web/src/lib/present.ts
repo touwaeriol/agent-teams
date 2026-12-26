@@ -163,10 +163,6 @@ export function leadOf(t: Pick<ThreadView, "members">): EmployeeBrief | undefine
   return t.members.find((m) => m.tier === "lead");
 }
 
-export function teamText(t: Pick<ThreadView, "members">): string {
-  return t.members.filter((m) => m.tier === "member").map((m) => m.name).join("、") || "—";
-}
-
 const TASK_LOOK: Record<TaskStatus, Look> = {
   pending: { tone: INK.gray, label: $t("待领取") },
   claimed: { tone: INK.doing, label: $t("已领取"), spin: true },

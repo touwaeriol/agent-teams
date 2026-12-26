@@ -4106,10 +4106,10 @@ func TestRedesignMigration(t *testing.T) {
 	}
 	for id, want := range map[string]string{"p1": "sell tickets", "p2": ""} {
 		var goal string
-		var observer, digest bool
-		if err := db.QueryRow(`SELECT goal, observer, digest FROM at_projects WHERE id = $1`, id).Scan(&goal, &observer, &digest); err != nil ||
-			goal != want || observer || !digest {
-			t.Fatalf("%s: goal %q observer %v digest %v %v", id, goal, observer, digest, err)
+		var observer, digest, since bool
+		if err := db.QueryRow(`SELECT goal, observer, digest, observer_since <= now() FROM at_projects WHERE id = $1`, id).Scan(&goal, &observer, &digest, &since); err != nil ||
+			goal != want || observer || !digest || !since {
+			t.Fatalf("%s: goal %q observer %v digest %v since %v %v", id, goal, observer, digest, since, err)
 		}
 	}
 	thread("th2", 2) // as the previous image inserts them

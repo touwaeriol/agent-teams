@@ -22,6 +22,7 @@ const (
 type candidate struct {
 	ID, UserID  string
 	Timezone    string
+	Since       time.Time  // when it could first compare (observer_since), its first task there too
 	MilestoneAt *time.Time // when its latest milestone was completed
 }
 
@@ -29,6 +30,7 @@ type candidate struct {
 func (e *Engine) candidates(ctx context.Context, projectID string) ([]candidate, error) {
 	var list []candidate
 	return list, store.Raw(ctx, e.core.Pool, `SELECT p.id, p.user_id, COALESCE(n.dnd->>'timezone', '') AS timezone,
+			GREATEST(p.observer_since, (SELECT min(t.created_at) FROM at_threads t WHERE t.project_id = p.id)) AS since,
 			(SELECT max(m.done_at) FROM at_milestones m WHERE m.project_id = p.id AND m.status = 'done') AS milestone_at
 		FROM at_projects p JOIN at_users u ON u.id = p.user_id AND u.active
 		LEFT JOIN at_user_notification_prefs n ON n.user_id = p.user_id
@@ -153,15 +155,20 @@ func (e *Engine) next(ctx context.Context, c candidate, last *core.ObserverCheck
 	return check, at, nil
 }
 
-// schedule is the rule of next: one check for each morning and each completed milestone. A failed one
+// schedule is the rule of next: one check for each morning and each completed milestone after Since,
+// so that a new project or one just switched on waits for the next morning. A failed one
 // is tried again, as the same check, after ChecksRetry while it has sessions left (tried: those it
 // used). The time is zero while last is running.
 func (e *Engine) schedule(c candidate, last *core.ObserverCheck, tried int) (core.ObserverCheck, time.Time) {
 	now := e.Now()
 	morning := e.morning(c.Timezone, now)
 	fresh := core.ObserverCheck{ID: core.NewID("oc"), ProjectID: c.ID, Trigger: triggerDaily, CreatedAt: now}
+	tomorrow := morning.AddDate(0, 0, 1)
 	since := morning
-	if c.MilestoneAt != nil && c.MilestoneAt.After(since) {
+	if c.Since.After(morning) {
+		since = tomorrow
+	}
+	if m := c.MilestoneAt; m != nil && m.After(morning) && m.After(c.Since) {
 		since, fresh.Trigger = *c.MilestoneAt, triggerMilestone
 	}
 	if last == nil {
@@ -173,7 +180,6 @@ func (e *Engine) schedule(c candidate, last *core.ObserverCheck, tried int) (cor
 	if last.CreatedAt.Before(since) {
 		return fresh, since
 	}
-	tomorrow := morning.AddDate(0, 0, 1)
 	if last.Status == core.CheckFailed && last.FinishedAt != nil && tried < e.Limits.ChecksTries {
 		if at := last.FinishedAt.Add(e.Limits.ChecksRetry); at.Before(tomorrow) {
 			return *last, at
