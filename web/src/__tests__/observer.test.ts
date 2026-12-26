@@ -26,6 +26,7 @@ it("a point without a task is missing whatever the check called it", () => {
   expect(isMissing({ title: "x", status: "todo", threads: [] })).toBe(true);
   expect(goalLook({ title: "x", status: "active", threads: [] }).label).toBe("没排进计划");
   expect(goalLook({ title: "x", status: "active", threads: [3] }).label).toBe("进行中");
+  expect(goalLook({ title: "x", status: "todo", threads: [3] }).label).toBe("未完成");
 });
 
 it("checkLine: a check that found nothing changed counts as looked, a failed one does not", () => {
@@ -65,6 +66,14 @@ describe("the observer's page", () => {
     }
     expect(writes(calls).map((c) => [c.path.slice(-2), (c.body as { status: string }).status])).toEqual([["f1", "handed"], ["f2", "ignored"], ["f3", "open"]]);
     expect(w.findAll("[data-findings-handled] button")).toHaveLength(1); // a handed one cannot be taken back
+  });
+
+  it("marks the serious findings with a word, open or handled", async () => {
+    serve({});
+    const { w } = await open(view({ findings: [finding("f1", { severity: "serious" }), finding("f2"), finding("f3", { severity: "serious", status: "handed" })] }));
+    expect(w.get("[data-finding=f1]").text()).toContain("严重");
+    expect(w.get("[data-finding=f2]").text()).not.toContain("严重");
+    expect(w.get("[data-findings-handled]").text()).toContain("严重");
   });
 
   it("off: says it uses the model quota and switches it on here", async () => {

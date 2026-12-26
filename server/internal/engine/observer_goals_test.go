@@ -47,7 +47,15 @@ func startGoalTeam(t *testing.T, tune func(*engine.Engine)) *goalTeam {
 		}
 	}))}
 	g.setGoal("做一个能下单的商城")
+	g.sinceLongAgo(t)
 	return g
+}
+
+// sinceLongAgo makes this morning's check due: the projects have been watched and had tasks for days.
+func (g *goalTeam) sinceLongAgo(t *testing.T) {
+	t.Helper()
+	g.sql(t, `UPDATE at_projects SET observer_since = now() - interval '3 days'`)
+	g.sql(t, `UPDATE at_threads SET created_at = now() - interval '3 days'`)
 }
 
 func (g *goalTeam) setGoal(goal string) {
@@ -191,7 +199,7 @@ func TestGoalCheck(t *testing.T) {
 		t.Fatalf("the check left %d entries in the chats", after-before)
 	}
 	h := g.home(t)
-	if len(h.Threads) != 1 || h.Threads[0].Counts.RunsOpen != 1 || len(h.Findings) != 2 || h.Findings[0].TitleText != nil || h.Findings[1].TitleText != nil {
+	if len(h.Threads) != 1 || h.Threads[0].Counts.RunsOpen != 1 || len(h.Findings) != 2 || h.Findings[0].TitleText != nil || h.Findings[1].TitleText != nil || h.Findings[0].Severity != core.FindingSerious {
 		t.Fatalf("home %+v", h)
 	}
 	if n := g.count(t, `SELECT count(*) FROM at_feed WHERE kind = 'observer_finding' AND push_at IS NOT NULL`); n != 1 {
@@ -266,7 +274,8 @@ func TestIgnoredFindingStays(t *testing.T) {
 	}
 }
 
-// TestGoalCheckNotDue: no goal, the observer off, an archived project or no task yet: no check at all.
+// TestGoalCheckNotDue: no goal, the observer off, an archived project or no task yet: no check at all; one
+// just switched on, given its goal or its first task waits for the next morning, other changes start nothing over.
 func TestGoalCheckNotDue(t *testing.T) {
 	g := startGoalTeam(t, nil)
 	path := "/api/projects/" + g.projectID
@@ -277,7 +286,19 @@ func TestGoalCheckNotDue(t *testing.T) {
 			t.Errorf("%v: %q", c.off, did)
 		}
 		g.b.must(200, "PATCH", path, c.on, nil)
+		if _, archived := c.on["archived"]; !archived {
+			if did := g.check(t); did != "" {
+				t.Errorf("at once after %v: %q", c.on, did)
+			}
+			g.sinceLongAgo(t)
+		}
 	}
+	g.sql(t, `UPDATE at_threads SET created_at = now()`)
+	if did := g.check(t); did != "" {
+		t.Errorf("at once after the first task: %q", did)
+	}
+	g.sinceLongAgo(t)
+	g.b.must(200, "PATCH", path, map[string]any{"goal": "g2", "observer": true, "name": "改名"}, nil)
 	g.b.must(201, "POST", "/api/projects", map[string]any{"name": "空的", "goal": "还没开始"}, nil)
 	if did := g.check(t); did != "开始 1 个" {
 		t.Errorf("with everything on: %q", did)
@@ -478,6 +499,7 @@ func TestGoalChecksPerUser(t *testing.T) {
 		g.b.must(201, "POST", "/api/projects", map[string]any{"name": name, "goal": "目标" + name}, &p)
 		g.b.must(201, "POST", "/api/projects/"+p.ID+"/threads", map[string]any{"title": "T", "brief": "b"}, nil)
 	}
+	g.sinceLongAgo(t)
 	if did := g.check(t); did != "开始 2 个" {
 		t.Fatalf("first round: %q", did)
 	}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { filterTasks, groupByMilestone, groupCount, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow } from "@/components/app/milestones/milestones";
+import { filterTasks, groupByMilestone, groupCount, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
+import { groupThreads } from "@/lib/threadList";
 import { milestone, thread, waitingItem } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 const step = (id: string, status: "todo" | "doing" | "done") => ({ id, title: `步骤 ${id}`, status, pos: 0, auto_done: false, tasks_total: 0, tasks_done: 0 });
 const counts = (main_total: number, main_done: number) => ({ ...thread(1).counts, main_total, main_done });
@@ -42,6 +44,15 @@ describe("groups and filters", () => {
     expect(filterTasks(list, "all")).toHaveLength(4);
     expect(filterTasks(list, "review").map((t) => t.no)).toEqual([4]);
     expect(filterTasks(list, "done").map((t) => t.no)).toEqual([3]);
+  });
+  it("keeps a task in the group the lists show it in", () => {
+    const tasks = Object.entries({ "failed past the grace": "waiting", failed: "done", "paused by the user": "idle", "lead working": "active", "manual acceptance": "waiting" }).map(([name, group], i) => {
+      const t = thread(i + 1, { status: name.startsWith("failed") ? "failed" : "running", phase: serverPhase(name) });
+      expect(groupThreads([t]).map((g) => g.id), name).toEqual([group]);
+      return t;
+    });
+    const nos = (f: TaskFilter) => filterTasks(tasks, f).map((t) => t.no);
+    expect({ doing: nos("doing"), wait: nos("wait"), review: nos("review"), done: nos("done") }).toEqual({ doing: [3, 4], wait: [1], review: [5], done: [2] });
   });
 });
 

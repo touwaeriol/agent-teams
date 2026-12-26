@@ -504,10 +504,17 @@ func SetProjectRepoBase(ctx context.Context, db *gorm.DB, projectID, repo, base 
 	return res.RowsAffected > 0, res.Error
 }
 
+// observerSince restarts observer_since when the observer is switched on or the project gets the goal it
+// had none of (1: observer, 2: goal, as they will be; the columns are still the old ones).
+const observerSince = `CASE WHEN (NOT observer AND ?) OR (btrim(goal) = '' AND btrim(?) <> '') THEN now() ELSE observer_since END`
+
 // UpdateProject applies changes and bumps updated_at.
 func (s *Store) UpdateProject(ctx context.Context, userID, id string, changes []Change) (Project, error) {
 	set := changeMap(changes)
 	set["updated_at"] = gorm.Expr("now()")
+	on, _ := set["observer"].(bool)
+	goal, _ := set["goal"].(string)
+	set["observer_since"] = gorm.Expr(observerSince, on, goal)
 	if err := Changed(s.g(ctx).Table("at_projects").Where("id = ? AND user_id = ?", id, userID).Updates(set)); err != nil {
 		return Project{}, err
 	}

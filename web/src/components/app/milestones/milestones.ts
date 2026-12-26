@@ -2,7 +2,7 @@
 // Pure: milestones.test.ts.
 import { $t } from "@/i18n";
 import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
-import { ACCEPTANCE_LABEL, threadPhase } from "@/lib/phase";
+import { ACCEPTANCE_LABEL, threadPhase, type ListGroupId } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
 import { stepAt } from "@/lib/threadList";
 
@@ -13,18 +13,18 @@ export const isDone = (t: ThreadView): boolean => ENDED.includes(threadKind(t));
 export const liveThreads = (threads: ThreadView[]): ThreadView[] => threads.filter((t) => t.status !== "archived");
 
 export type TaskFilter = "all" | "doing" | "wait" | "review" | "done";
-/** The states each filter keeps (none: all of them). */
-export const TASK_FILTERS: readonly { id: TaskFilter; label: string; kinds: readonly ThreadKind[] }[] = [
-  { id: "all", label: $t("全部"), kinds: [] },
-  { id: "doing", label: $t("进行中"), kinds: ["doing", "idle", "queued", "paused"] },
-  { id: "wait", label: $t("等你决定"), kinds: ["wait"] },
-  { id: "review", label: ACCEPTANCE_LABEL, kinds: ["review"] },
-  { id: "done", label: $t("已完成"), kinds: [...ENDED, "failed"] },
+/** What each filter keeps, by the group the lists show a task in (what waits is split: a decision or the acceptance). */
+export const TASK_FILTERS: readonly { id: TaskFilter; label: string; keeps: (group: ListGroupId, kind: ThreadKind) => boolean }[] = [
+  { id: "all", label: $t("全部"), keeps: () => true },
+  { id: "doing", label: $t("进行中"), keeps: (group) => group === "active" || group === "idle" },
+  { id: "wait", label: $t("等你决定"), keeps: (group, kind) => group === "waiting" && kind !== "review" },
+  { id: "review", label: ACCEPTANCE_LABEL, keeps: (group, kind) => group === "waiting" && kind === "review" },
+  { id: "done", label: $t("已完成"), keeps: (group) => group === "done" },
 ];
 
 export function filterTasks(threads: ThreadView[], filter: TaskFilter): ThreadView[] {
-  const kinds = TASK_FILTERS.find((f) => f.id === filter)?.kinds ?? [];
-  return kinds.length ? threads.filter((t) => kinds.includes(threadKind(t))) : threads;
+  const keeps = TASK_FILTERS.find((f) => f.id === filter)?.keeps;
+  return keeps ? threads.filter((t) => keeps(threadPhase(t).group, threadKind(t))) : threads;
 }
 
 /** Text and bar colours of a thread's state; states not named are quiet. */

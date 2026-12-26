@@ -24,6 +24,7 @@ func TestDue(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		zone      string
+		since     time.Duration // ago; 0: long ago
 		milestone *time.Time
 		last      *core.ObserverCheck
 		want      string // trigger; "" = not due
@@ -40,10 +41,22 @@ func TestDue(t *testing.T) {
 		"failed a while ago":         {last: check(core.CheckFailed, 70*time.Minute), want: "", again: true},
 		"failed yesterday":           {last: check(core.CheckFailed, 20*time.Hour), want: triggerDaily},
 		// 21:00 the day before in New York: that day's 08:00 was 13 hours ago.
-		"another time zone": {zone: "America/New_York", last: check(core.CheckCompleted, 12*time.Hour)},
-		"unknown time zone": {zone: "Mars/Base", last: check(core.CheckCompleted, 12*time.Hour), want: triggerDaily},
+		"another time zone":                {zone: "America/New_York", last: check(core.CheckCompleted, 12*time.Hour)},
+		"on before this morning":           {since: 3 * time.Hour, want: triggerDaily},
+		"on after this morning":            {since: time.Hour},
+		"on again after a failed check":    {since: time.Minute, last: check(core.CheckFailed, 70*time.Minute)},
+		"on after this morning, long idle": {since: time.Hour, last: check(core.CheckCompleted, 72*time.Hour)},
+		"on 11:00 yesterday in New York":   {zone: "America/New_York", since: 10 * time.Hour},
+		"on 07:00 yesterday in New York":   {zone: "America/New_York", since: 14 * time.Hour, want: triggerDaily},
+		"milestone before it was on":       {since: time.Hour, milestone: ptr(now.Add(-90 * time.Minute))},
+		"milestone after it was on":        {since: time.Hour, milestone: ptr(now.Add(-time.Minute)), want: triggerMilestone},
+		"unknown time zone":                {zone: "Mars/Base", last: check(core.CheckCompleted, 12*time.Hour), want: triggerDaily},
 	} {
-		got, at := e.schedule(candidate{ID: "p", Timezone: c.zone, MilestoneAt: c.milestone}, c.last, 1)
+		var since time.Time
+		if c.since > 0 {
+			since = now.Add(-c.since)
+		}
+		got, at := e.schedule(candidate{ID: "p", Timezone: c.zone, Since: since, MilestoneAt: c.milestone}, c.last, 1)
 		due := !at.IsZero() && !at.After(now)
 		if !due {
 			got = core.ObserverCheck{}
@@ -87,9 +100,39 @@ func TestNextTry(t *testing.T) {
 	}
 }
 
+// TestSinceNextMorning: switched on after 08:00, the first check is the next morning's.
+func TestSinceNextMorning(t *testing.T) {
+	now := time.Date(2026, 12, 26, 2, 0, 0, 0, time.UTC) // 10:00 in Shanghai
+	e := &Engine{Limits: DefaultLimits(), Now: func() time.Time { return now }}
+	want := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	if check, at := e.schedule(candidate{Since: now}, nil, 0); !at.Equal(want) || check.Trigger != triggerDaily {
+		t.Fatalf("%v %q, want %v", at, check.Trigger, want)
+	}
+}
+
+// TestSettleItem: an item with a thread is never missing: it is as far as its threads.
+func TestSettleItem(t *testing.T) {
+	threads := map[int]thread{1: {ID: "a", Status: "done"}, 2: {ID: "b", Status: "running"}, 3: {ID: "c", Status: "review"}, 4: {ID: "d", Status: "paused"}}
+	for _, c := range []struct {
+		status string
+		nos    []int
+		want   string
+		left   int
+	}{
+		{"missing", nil, "missing", 0}, {"missing", []int{77}, "missing", 0}, {"missing", []int{1}, "todo", 1}, {"missing", []int{1, 2, 3}, "active", 3},
+		{"missing", []int{3}, "review", 1}, {"missing", []int{4, 77}, "waiting", 1}, {"done", []int{2}, "done", 1}, {"todo", nil, "todo", 0},
+	} {
+		it := core.GoalItem{Status: c.status, Threads: c.nos}
+		settleItem(&it, threads)
+		if it.Status != c.want || it.Threads == nil || len(it.Threads) != c.left {
+			t.Errorf("%s %v: %+v, want %s", c.status, c.nos, it, c.want)
+		}
+	}
+}
+
 // TestIssueKey: a problem keeps its key in other words; another kind, thread or point is another.
 func TestIssueKey(t *testing.T) {
-	threads := map[int]string{3: "th_3", 4: "th_4"}
+	threads := map[int]thread{3: {ID: "th_3"}, 4: {ID: "th_4"}}
 	base := issue{Kind: "uncovered", Item: "支付 功能", Title: "没人做支付"}
 	same := issue{Kind: "uncovered", Item: "「支付」功能", Title: "支付这一块还没有任务负责"}
 	if base.key(threads) != same.key(threads) {
