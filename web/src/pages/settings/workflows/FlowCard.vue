@@ -28,9 +28,9 @@ const delivery = computed(() => deliveryLabel(props.flow.delivery));
       <span class="text-sm font-semibold">{{ flow.name }}</span>
       <span v-if="flow.description" class="text-[13px] leading-5 text-muted-foreground">{{ flow.description }}</span>
     </div>
-    <!-- On a phone the steps scroll in a row of their own and the delivery has the next one; wider, all is one row (contents). -->
-    <div class="scroll-thin flex flex-col gap-1.5 sm:flex-row sm:items-center sm:overflow-x-auto sm:pb-1">
-      <div v-if="view.columns.length > 0" data-flow-steps class="scroll-thin flex items-center gap-1.5 overflow-x-auto pb-1 sm:contents">
+    <!-- One row while it fits the card; else the delivery wraps under the steps, which then scroll: it never covers them. -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <div v-if="view.columns.length > 0" data-flow-steps class="scroll-thin flex max-w-full items-center gap-1.5 overflow-x-auto pb-1">
         <template v-for="(col, i) in view.columns" :key="i">
           <span v-if="i > 0" class="shrink-0 text-muted-foreground" aria-hidden="true">→</span>
           <div class="flex shrink-0 flex-col gap-1.5">
@@ -47,14 +47,11 @@ const delivery = computed(() => deliveryLabel(props.flow.delivery));
           </div>
         </template>
       </div>
-      <div class="flex items-center gap-1.5 sm:contents">
+      <div class="flex max-w-full items-center gap-1.5 pb-1">
         <span v-if="view.columns.length > 0" class="shrink-0 text-muted-foreground" aria-hidden="true">→</span>
-        <!-- It stays in sight when the steps do not fit: they scroll under it. -->
-        <div data-flow-delivery class="min-w-0 flex-1 sm:sticky sm:right-0 sm:-ml-1.5 sm:flex-none sm:bg-panel sm:pl-1.5">
-          <div class="flex items-center gap-2 rounded-lg border border-teal-500/40 bg-teal-500/[0.05] px-2 py-1.5 sm:block sm:w-[128px]">
-            <div class="shrink-0 truncate text-xs font-semibold">{{ DELIVERY_BOX }}</div>
-            <div class="min-w-0 truncate text-[11px] font-medium text-teal-700 dark:text-teal-300" :title="delivery">{{ delivery }}</div>
-          </div>
+        <div data-flow-delivery class="w-max min-w-[128px] rounded-lg border border-teal-500/40 bg-teal-500/[0.05] px-2 py-1.5">
+          <div class="truncate text-xs font-semibold">{{ DELIVERY_BOX }}</div>
+          <div class="truncate text-[11px] font-medium text-teal-700 dark:text-teal-300" :title="delivery">{{ delivery }}</div>
         </div>
       </div>
     </div>
