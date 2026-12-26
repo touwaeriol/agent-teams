@@ -1,5 +1,5 @@
 // How a task is delivered (docs/v2/redesign.md §2): the one place for the names and explanations of the choices, for a
-// flow's last step, a project's default and a task's own setting.
+// flow's last step and a project's default.
 import type { FlowDelivery, ProjectView } from "@/api/views";
 import { $t } from "@/i18n";
 

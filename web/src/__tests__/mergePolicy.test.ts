@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadDelivery, ThreadView } from "@/api/views";
 import { awaitsAcceptance, showReviewCard, threadKind, threadLine } from "@/lib/present";
-import { deliveryOf } from "@/components/app/thread/task";
 import { listGroupOf } from "@/lib/threadList";
 import { waitingItemsOf } from "@/lib/inbox";
 import { threadPhase } from "@/lib/phase";
@@ -27,7 +26,7 @@ describe("thread.delivery.value & thread.phase", () => {
     expect(awaitsAcceptance(review("auto"))).toBe(false);
     expect(awaitsAcceptance(review("report"))).toBe(false);
     expect(awaitsAcceptance(review("auto", { merge_error: "合并失败：冲突" }))).toBe(true);
-    expect(awaitsAcceptance(thread(1, { status: "running", delivery: { value: "manual", source: "thread" } }))).toBe(false);
+    expect(awaitsAcceptance(thread(1, { status: "running", delivery: { value: "manual", source: "flow" } }))).toBe(false);
   });
 
   it("places pr and auto review threads in active (进行中), and manual or failed-merge threads in waiting (待验收)", () => {
@@ -62,7 +61,6 @@ describe("thread.delivery.value & thread.phase", () => {
     expect(showReviewCard(older("auto", { merge_error: "冲突" }))).toBe(true);
     expect(threadLine(older("auto"))).toBe("PR #7 检查通过后自动合并");
     expect(showReviewCard(older("manual", { status: "running" }))).toBe(false);
-    expect(deliveryOf(older("manual"))).toBeNull();
     expect(threadPhase({ ...older("manual"), phase: { ...review("pr").phase! } }).id).toBe("checks"); // the server's word wins
   });
 });

@@ -5,7 +5,7 @@ import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { CHAT_OPEN_KEY } from "@/components/app/thread/chatOpen";
-import { deliveryOf, goalOf, milestoneOf, taskBranchesWithoutPr, taskState } from "@/components/app/thread/task";
+import { goalOf, milestoneOf, taskBranchesWithoutPr, taskState } from "@/components/app/thread/task";
 import ThreadDetail from "@/components/app/thread/ThreadDetail.vue";
 import { prLines } from "@/components/app/threadviews/delivery";
 import { question, thread } from "./fixtures";
@@ -62,34 +62,9 @@ describe("task.ts pure helpers", () => {
     expect(mergedWaiting).toMatchObject({ phase: "merging", tone: "doing", label: "进行中", text: "PR 已合并，等组长收尾" });
   });
 
-  it("resolves goal (with fallback to title), delivery source, and milestone", () => {
+  it("resolves goal (with fallback to title), and milestone", () => {
     expect(goalOf(thread(12, { title: "员工通信", goal: "提问与审批能在网页点" }))).toBe("提问与审批能在网页点");
     expect(goalOf(thread(12, { title: "员工通信", goal: "" }))).toBe("员工通信");
-
-    expect(
-      deliveryOf(
-        thread(12, {
-          delivery: { value: "manual", source: "flow" },
-          flows: [{ id: "f1", name: "功能开发", delivery: "manual" }],
-        }),
-      ),
-    ).toMatchObject({ mode: "manual", label: "等我验收", from: "按“功能开发”流程", own: false, hasFlowRule: true });
-
-    expect(
-      deliveryOf(
-        thread(12, {
-          delivery: { value: "report", source: "thread" },
-          flows: [{ id: "f1", name: "功能开发", delivery: "manual" }],
-        }),
-      ),
-    ).toMatchObject({ mode: "report", label: "交报告，不开 PR", from: "只改了这个任务", own: true, hasFlowRule: true });
-
-    expect(deliveryOf(thread(12, { delivery: { value: "auto", source: "project" } }))).toMatchObject({
-      mode: "auto",
-      label: "检查通过后自动合并",
-      from: "按项目默认",
-      own: false,
-    });
 
     const list = {
       state: "ready" as const,
@@ -115,7 +90,7 @@ describe("task.ts pure helpers", () => {
     const reportWithBranch = thread(16, {
       status: "done",
       branch: "thread/16-audit",
-      delivery: { value: "report", source: "thread" },
+      delivery: { value: "report", source: "flow" },
       repos: [
         { repo: "acme/console", base_branch: "main", branch_created: true, pr_number: null, pr_url: null, pr_state: "" },
         { repo: "acme/docs", base_branch: "main", branch_created: false, pr_number: null, pr_url: null, pr_state: "" },
@@ -148,12 +123,8 @@ describe("task.ts pure helpers", () => {
 
 describe("ThreadDetail progress-first & chat interactions", () => {
   async function mountTask(path: string, t = thread(12, { id: "t12", title: "员工通信", goal: "网页直接点卡片" }), extraFetch?: (url: string, init?: RequestInit) => Response | undefined) {
-    const calls: { method: string; url: string; body?: unknown }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
-      const method = input instanceof Request ? input.method : (init?.method ?? "GET");
-      const rawBody = input instanceof Request ? await input.clone().text().catch(() => "") : String(init?.body ?? "");
-      calls.push({ method, url, body: rawBody ? JSON.parse(rawBody) : undefined });
       const custom = extraFetch?.(url, init);
       if (custom) return custom;
       if (url.includes("/milestones")) {
@@ -182,23 +153,14 @@ describe("ThreadDetail progress-first & chat interactions", () => {
       attachTo: document.body,
     });
     for (let i = 0; i < 6; i++) await flushPromises();
-    return { w, router, calls };
+    return { w, router };
   }
 
-  it("remembers expanding 和组长直接说 across tasks, folds back on 看进展, and patches per-task delivery", async () => {
-    const { w, calls } = await mountTask("/projects/p1/threads/12");
+  it("remembers expanding 和组长直接说 across tasks, and folds back on 看进展", async () => {
+    const { w } = await mountTask("/projects/p1/threads/12");
     expect(w.find("[data-task-overview]").exists()).toBe(true);
     expect(w.text()).toContain("审批在网页完成");
-    expect(w.text()).toContain("等我验收");
-    expect(w.text()).toContain("按“功能开发”流程");
-
-    // Change delivery for this task only via PATCH /api/threads/t12
-    await w.get("[data-change-delivery]").trigger("click");
-    await flushPromises();
-    const autoBtn = document.body.querySelector<HTMLButtonElement>('[data-delivery-option="auto"]')!;
-    autoBtn.click();
-    await flushPromises();
-    expect(calls.some((c) => c.method === "PATCH" && c.url.includes("/api/threads/t12") && (c.body as { delivery?: string })?.delivery === "auto")).toBe(true);
+    expect(w.get("[data-task-facts]").text()).not.toContain("交付");
 
     // Expand chat -> remembered in localStorage
     await w.get("[data-open-chat]").trigger("click");
@@ -241,13 +203,18 @@ describe("ThreadDetail progress-first & chat interactions", () => {
     wMsg.unmount();
   });
 
-  it("colours a PR's state by its look, not by its words, and leaves the delivery row out when the server gives none", async () => {
+  it("colours a PR's state by its look, not by its words", async () => {
     const t = thread(12, { id: "t12", pr_number: 41, pr_url: "https://github.com/acme/console/pull/41", pr_state: "merged" });
     const { w } = await mountTask("/projects/p1/threads/12", t);
     expect(w.get<HTMLElement>("[data-pr-state]").element.style.color).toBe("rgb(46, 125, 79)"); // INK.done
-    expect(w.find("[data-task-delivery]").exists()).toBe(true);
-    await w.setProps({ thread: { ...t, delivery: undefined } as never });
-    expect(w.find("[data-task-delivery]").exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("says a report will come where the task delivers one", async () => {
+    const { w } = await mountTask("/projects/p1/threads/12");
+    expect(w.get("[data-task-results]").text()).toContain("设计稿、文档和 PR 会出现在这里");
+    await w.setProps({ thread: thread(12, { id: "t12", delivery: { value: "report", source: "flow" } }) });
+    expect(w.get("[data-task-results]").text()).toContain("做完后报告会出现在这里");
     w.unmount();
   });
 
