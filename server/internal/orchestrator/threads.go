@@ -662,6 +662,9 @@ func (o *Orchestrator) notifyCoordinator(ctx context.Context, tx *core.Tx, t cor
 	if line == "" {
 		line = o.leadLine(ctx, tx, t.ID)
 	}
+	if next == "done" {
+		line = mergedLine(ctx, tx, t.ID) + line
+	}
 	if sent, err := o.notifyParent(ctx, tx, t, next, line); err != nil || sent {
 		return err
 	}
@@ -700,6 +703,15 @@ func (o *Orchestrator) notifyParent(ctx context.Context, tx *core.Tx, t core.Thr
 		Meta: map[string]any{"relay": relay}}
 	_, err = o.Deliver(ctx, tx, lead, Delivery{Text: text, Kind: "system", Priority: "later", Record: rec})
 	return err == nil, err
+}
+
+// mergedLine says that the thread's PRs are merged ("" when not): the lead wrote its line before the
+// user accepted, so it may still say that the PR waits.
+func mergedLine(ctx context.Context, q core.DB, threadID string) string {
+	if t, err := core.ThreadByID(ctx, q, threadID); err != nil || t.PRState != "merged" {
+		return ""
+	}
+	return "（PR 已合并）"
 }
 
 // summaryLine is the first line of the thread's summary (finish), "" when it has none.

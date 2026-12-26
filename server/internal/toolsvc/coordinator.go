@@ -170,7 +170,7 @@ func (s *Service) threadStatus(ctx context.Context, tx *core.Tx, c *call) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	return okJSON(statusText(out, phase), out), nil
+	return okJSON(statusText(out, phase, t.PRState), out), nil
 }
 
 // closeThread marks a thread of the project done for the coordinator (close_thread).
@@ -238,7 +238,7 @@ func (s *Service) statusOf(ctx context.Context, tx *core.Tx, t core.Thread) (pro
 	return out, core.PhaseOf(v), nil
 }
 
-func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase) string {
+func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase, prState string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "#%d %s [%s]\n", r.No, r.Title, r.Status)
 	fmt.Fprintf(&b, "Status note (as on the page): %s\n", phase.Text())
@@ -255,7 +255,7 @@ func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase) string {
 		fmt.Fprintf(&b, "The lead last said: %s\n", *r.LeadLastReply)
 	}
 	if r.PRURL != nil {
-		fmt.Fprintf(&b, "PR: %s\n", *r.PRURL)
+		fmt.Fprintf(&b, "PR: %s [%s]\n", *r.PRURL, prState)
 	}
 	for _, line := range r.Recent {
 		fmt.Fprintf(&b, "· %s\n", line)
