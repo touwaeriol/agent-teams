@@ -21,6 +21,7 @@ import FindingList from "./overview/FindingList.vue";
 import GoalItems from "./overview/GoalItems.vue";
 import { checkLine, isMissing, retryLine } from "./overview/observer";
 import SideBox from "./overview/SideBox.vue";
+import { titleOf } from "@/lib/words";
 import { useMoveFinding } from "./overview/useMoveFinding";
 
 const route = useRoute();
@@ -103,7 +104,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           <h2 class="text-[14px] font-semibold">{{ $t("处理过的") }}</h2>
           <div class="divide-y rounded-xl border bg-panel">
             <div v-for="f in handled" :key="f.id" class="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-              <span class="at-wrap min-w-0 flex-1 text-muted-foreground">{{ f.title }}</span>
+              <span class="at-wrap min-w-0 flex-1 text-muted-foreground">{{ titleOf(f) }}</span>
               <span class="shrink-0 text-xs text-muted-foreground">{{ f.status === "handed" ? $t("已交给统筹") : $t("已忽略") }}</span>
               <el-button v-if="f.status === 'ignored'" size="small" text :disabled="move.isPending.value" @click="restore(f)">{{ $t("恢复提醒") }}</el-button>
             </div>

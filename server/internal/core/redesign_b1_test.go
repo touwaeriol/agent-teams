@@ -370,6 +370,11 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		for _, e := range list {
+			if e.TitleText == nil || e.TitleText.String() != e.Title || (e.DetailText != nil) != (e.Kind == FeedStepDone) {
+				t.Fatalf("not translatable: %+v", e)
+			}
+		}
 		return list
 	}
 	kinds := func() string {

@@ -13,6 +13,7 @@ import ListRow from "@/components/common/ListRow.vue";
 import Loading from "@/components/common/Loading.vue";
 import PullToRefresh from "@/components/common/PullToRefresh.vue";
 import { $t } from "@/i18n";
+import { detailOf, titleOf } from "@/lib/words";
 import { compareIsoNano, feedEntryMeta, feedEntryUrl, feedKindOf, groupFeedDays, isFeedUnread } from "./feed";
 
 const props = defineProps<{ list?: boolean }>();
@@ -81,7 +82,7 @@ const refresh = () => feed.refetch();
           :key="e.id"
           :to="feedEntryUrl(e) || undefined"
           :static="!feedEntryUrl(e)"
-          :title="e.title"
+          :title="titleOf(e)"
           :subtitle="feedEntryMeta(e)"
           :inset="68"
           data-activity
@@ -129,10 +130,10 @@ const refresh = () => feed.refetch();
           </span>
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-2">
-              <span class="min-w-0 truncate text-sm font-medium leading-5">{{ e.title }}</span>
+              <span class="min-w-0 truncate text-sm font-medium leading-5">{{ titleOf(e) }}</span>
               <span v-if="unread(e)" class="size-2 shrink-0 rounded-full bg-info" :aria-label="$t('未读')" data-feed-unread />
             </span>
-            <span v-if="e.detail" class="block text-[13px] leading-5 text-muted-foreground">{{ e.detail }}</span>
+            <span v-if="e.detail" class="block text-[13px] leading-5 text-muted-foreground">{{ detailOf(e) }}</span>
             <span class="block text-xs leading-5 text-muted-foreground">{{ feedEntryMeta(e) }}</span>
           </span>
         </component>

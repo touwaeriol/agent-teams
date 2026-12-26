@@ -47,7 +47,8 @@ ALTER TABLE at_workflows
 
 -- What happened, one row per event the user may want to see: the project home reads those since
 -- at_projects.seen_at, the inbox (动态) the kinds core.FeedKinds lists there. Kept 90 days.
--- project_id is NULL for the digest of every project; data: {"projects": [{"project_id", "text"}]}.
+-- project_id is NULL for the digest of every project; data: {"projects": [{"project_id", "text"}]};
+-- title_text, detail_text in data: the platform's words as translatable messages (core.Words).
 -- push_at: when it is due as a system notification (NULL: never), pushed_at: when it was dealt with.
 CREATE TABLE at_feed (
   id         BIGSERIAL PRIMARY KEY,
@@ -97,6 +98,7 @@ CREATE TABLE at_observer_findings (
   dedupe_key TEXT NOT NULL,
   title      TEXT NOT NULL,
   detail     TEXT NOT NULL DEFAULT '',
+  data       JSONB NOT NULL DEFAULT '{}',                               -- title_text, detail_text: a rule's words as translatable messages
   status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handed', 'ignored', 'resolved')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),

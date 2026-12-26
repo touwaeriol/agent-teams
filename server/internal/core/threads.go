@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -231,11 +232,11 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		if row.Goal != "" && row.Goal != row.Title {
 			detail = row.Goal
 		}
-		feed = &NewFeed{Kind: FeedThreadOpened, Title: fmt.Sprintf("#%d %s 已开始", row.No, row.Title), Detail: detail, URL: url}
+		feed = &NewFeed{Kind: FeedThreadOpened, Words: titled(msg.T("#{no} {title} 已开始", "no", row.No, "title", row.Title)), Detail: detail, URL: url}
 	case status == "done" && row.Prev != "done" && row.Prev != "archived":
-		feed = &NewFeed{Kind: FeedThreadDone, Title: fmt.Sprintf("#%d %s 已完成", row.No, row.Title), Detail: feedExcerpt(row.Summary), URL: url}
+		feed = &NewFeed{Kind: FeedThreadDone, Words: titled(msg.T("#{no} {title} 已完成", "no", row.No, "title", row.Title)), Detail: feedExcerpt(row.Summary), URL: url}
 	case status == "failed" && row.Prev != "failed" && row.Prev != "archived":
-		feed = &NewFeed{Kind: FeedThreadFailed, Title: fmt.Sprintf("#%d %s 失败", row.No, row.Title), Detail: feedExcerpt(row.Summary), URL: url}
+		feed = &NewFeed{Kind: FeedThreadFailed, Words: titled(msg.T("#{no} {title} 失败", "no", row.No, "title", row.Title)), Detail: feedExcerpt(row.Summary), URL: url}
 	case status == "review" && row.Prev != "review" && row.Prev != "archived" && AwaitsUser(cur, row.MergePolicy):
 		f := reviewFeed(row.ProjectID, row.No, row.Title, row.PRNumber, row.MergeError)
 		feed = &f
@@ -250,13 +251,13 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 func reviewFeed(projectID string, no int, title string, prNumber *int, mergeError *string) NewFeed {
 	url := ProjectPath(projectID, false, &no) + "?card=review"
 	if deref(mergeError) != "" {
-		return NewFeed{Kind: FeedThreadReview, Title: fmt.Sprintf("#%d %s 合并未完成，等你处理", no, title), Detail: *mergeError, URL: url}
+		return NewFeed{Kind: FeedThreadReview, Words: titled(msg.T("#{no} {title} 合并未完成，等你处理", "no", no, "title", title)), Detail: *mergeError, URL: url}
 	}
 	detail := ""
 	if prNumber != nil {
 		detail = fmt.Sprintf("PR #%d", *prNumber)
 	}
-	return NewFeed{Kind: FeedThreadReview, Title: fmt.Sprintf("#%d %s 等你验收", no, title), Detail: detail, URL: url}
+	return NewFeed{Kind: FeedThreadReview, Words: titled(msg.T("#{no} {title} 等你验收", "no", no, "title", title)), Detail: detail, URL: url}
 }
 
 func feedExcerpt(s string) string {
@@ -310,7 +311,7 @@ func RecordPROpened(ctx context.Context, tx *Tx, threadID, repo string, number i
 		return err
 	}
 	return AddFeed(ctx, tx, NewFeed{UserID: th.UserID, ProjectID: &th.ProjectID, ThreadID: &threadID, Kind: FeedPROpened,
-		Title: fmt.Sprintf("#%d %s 开出 PR #%d", th.No, th.Title, number), Detail: repo,
+		Words: titled(msg.T("#{no} {title} 开出 PR #{pr}", "no", th.No, "title", th.Title, "pr", number)), Detail: repo,
 		URL: ProjectPath(th.ProjectID, false, &th.No), Data: map[string]any{"repo": repo, "pr_number": number, "pr_url": prURL}})
 }
 
@@ -330,12 +331,12 @@ func RecordPRMerged(ctx context.Context, tx *Tx, t Thread) error {
 		AND COALESCE((data->>'pr_number')::int, 0) = $3)`, t.ID, FeedPRMerged, prNo).Scan(&seen); err != nil || seen {
 		return err
 	}
-	title := fmt.Sprintf("#%d %s 的 PR 已合并", t.No, t.Title)
+	title := msg.T("#{no} {title} 的 PR 已合并", "no", t.No, "title", t.Title)
 	if prNo > 0 {
-		title = fmt.Sprintf("#%d %s 的 PR #%d 已合并", t.No, t.Title, prNo)
+		title = msg.T("#{no} {title} 的 PR #{pr} 已合并", "no", t.No, "title", t.Title, "pr", prNo)
 	}
 	return AddFeed(ctx, tx, NewFeed{UserID: t.UserID, ProjectID: &t.ProjectID, ThreadID: &t.ID, Kind: FeedPRMerged,
-		Title: title, URL: ProjectPath(t.ProjectID, false, &t.No), Data: map[string]any{"pr_number": prNo}})
+		Words: titled(title), URL: ProjectPath(t.ProjectID, false, &t.No), Data: map[string]any{"pr_number": prNo}})
 }
 
 // RecordThreadMergeError records a thread_review feed entry when a thread stays in review with a

@@ -191,7 +191,7 @@ func TestGoalCheck(t *testing.T) {
 		t.Fatalf("the check left %d entries in the chats", after-before)
 	}
 	h := g.home(t)
-	if len(h.Threads) != 1 || h.Threads[0].Counts.RunsOpen != 1 || len(h.Findings) != 2 {
+	if len(h.Threads) != 1 || h.Threads[0].Counts.RunsOpen != 1 || len(h.Findings) != 2 || h.Findings[0].TitleText != nil || h.Findings[1].TitleText != nil {
 		t.Fatalf("home %+v", h)
 	}
 	if n := g.count(t, `SELECT count(*) FROM at_feed WHERE kind = 'observer_finding' AND push_at IS NOT NULL`); n != 1 {

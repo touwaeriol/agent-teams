@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -124,7 +125,7 @@ func (e *Engine) runUserDigest(ctx context.Context, userID string, now time.Time
 		}
 		queued = true
 		return core.AddFeed(ctx, tx, core.NewFeed{
-			UserID: userID, Kind: core.FeedDigest, Title: built.title, Detail: built.body, URL: "/inbox?tab=activity",
+			UserID: userID, Kind: core.FeedDigest, Words: core.Words{TitleText: &built.title}, Detail: built.body, URL: "/inbox?tab=activity",
 			Data: core.DigestData{Projects: built.parts, Hash: built.hash}, PushAt: &now,
 		})
 	})
@@ -141,7 +142,7 @@ func saveDigestAt(ctx context.Context, tx *core.Tx, userID string, p Prefs, now 
 
 type builtDigest struct {
 	changed bool
-	title   string
+	title   msg.Text
 	body    string
 	hash    string
 	parts   []core.DigestPart
@@ -206,7 +207,7 @@ func (e *Engine) buildDigest(ctx context.Context, tx *core.Tx, userID string, pr
 	if len(parts) == 1 {
 		return builtDigest{
 			changed: true,
-			title:   clip(singleName+" · 每日摘要", titleRunes),
+			title:   msg.T("{project} · 每日摘要", "project", clip(singleName, titleRunes-10)),
 			body:    clip(parts[0].Text, bodyRunes),
 			hash:    hash,
 			parts:   parts,
@@ -214,7 +215,7 @@ func (e *Engine) buildDigest(ctx context.Context, tx *core.Tx, userID string, pr
 	}
 	return builtDigest{
 		changed: true,
-		title:   clip(fmt.Sprintf("每日摘要 · %d 个项目", len(parts)), titleRunes),
+		title:   msg.T("每日摘要 · {n} 个项目", "n", len(parts)),
 		body:    clip(formatCombinedDigest(msTotal, tasksTotal, otherTotal, waitTotal, driftTotal), bodyRunes),
 		hash:    hash,
 		parts:   parts,

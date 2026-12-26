@@ -3418,6 +3418,10 @@
           "detail": {
             "type": "string"
           },
+          "detail_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "detail as a translatable message (absent: detail is somebody's own words)"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -3457,6 +3461,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "title_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "title as a translatable message (absent: title is somebody's own words)"
           },
           "url": {
             "description": "Page to open (a path of this site; '' = none)",
@@ -3706,6 +3714,10 @@
           "detail": {
             "type": "string"
           },
+          "detail_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "detail as a translatable message (absent: detail is somebody's own words)"
+          },
           "id": {
             "type": "string"
           },
@@ -3742,6 +3754,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "title_text": {
+            "$ref": "#/components/schemas/Text",
+            "description": "title as a translatable message (absent: title is somebody's own words)"
           },
           "updated_at": {
             "format": "date-time",
@@ -13339,7 +13355,7 @@
           },
           "detail_text": {
             "$ref": "#/components/schemas/Text",
-            "description": "detail as a translatable message"
+            "description": "detail as a translatable message (absent: detail is somebody's own words)"
           },
           "id": {
             "description": "Names the thing while it waits (also the notification's source)",

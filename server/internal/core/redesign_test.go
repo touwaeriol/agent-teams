@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -190,7 +191,7 @@ func TestFeed(t *testing.T) {
 		return w.s.InTx(w.ctx, func(tx *Tx) error { return AddFeed(w.ctx, tx, n) })
 	}
 	for _, n := range []NewFeed{
-		{ProjectID: &p, ThreadID: &th.ID, Kind: FeedPROpened, Title: "PR"},
+		{ProjectID: &p, ThreadID: &th.ID, Kind: FeedPROpened, Words: titled(msg.T("#{no} {title} 的 PR 已合并", "no", 1, "title", "A")), Detail: "o/r", Data: map[string]any{"repo": "o/r"}},
 		{ProjectID: &p, ThreadID: &th.ID, Kind: FeedThreadDone, Title: "完成"},
 		{Kind: FeedDigest, Title: "摘要", Data: DigestData{Projects: []DigestPart{{"p1", "一切顺利"}, {"p2", "别的"}}}},
 	} {
@@ -218,6 +219,15 @@ func TestFeed(t *testing.T) {
 	}
 	if got := kinds(ProjectChanges(w.ctx, w.s.Pool, "u2", p, hourAgo, 10)); got != "" {
 		t.Fatalf("another user's changes %s", got)
+	}
+	// The platform's own words come translatable, beside what else data holds; the rest as it was written.
+	w.exec(`UPDATE at_feed SET data = jsonb_set(data, '{held}', 'true') WHERE kind = 'pr_opened' AND data->>'repo' = 'o/r'`)
+	es, err := ProjectChanges(w.ctx, w.s.Pool, "u1", p, hourAgo, 10)
+	if err != nil || es[0].TitleText != nil || es[0].DetailText != nil || es[0].Title != "完成" {
+		t.Fatalf("somebody's words %+v %v", es, err)
+	}
+	if e := es[1]; e.TitleText == nil || e.Title != "#1 A 的 PR 已合并" || e.TitleText.String() != e.Title || e.DetailText != nil || e.Detail != "o/r" {
+		t.Fatalf("the platform's words %+v", e)
 	}
 	top, err := InboxFeed(w.ctx, w.s.Pool, "u1", 0, 1)
 	if kinds(top, err) != "digest" || top[0].ProjectID != nil {
@@ -268,7 +278,17 @@ func TestRaiseFinding(t *testing.T) {
 		}
 	}
 	fs, err := Findings(w.ctx, w.s.Pool, "p1", []string{FindingOpen}, 10)
-	if err != nil || len(fs) != 1 || fs[0].Title != "又卡了" || fs[0].Severity != FindingNormal {
+	if err != nil || len(fs) != 1 || fs[0].Title != "又卡了" || fs[0].Severity != FindingNormal || fs[0].TitleText != nil {
+		t.Fatalf("findings %+v %v", fs, err)
+	}
+	// Back in the platform's words.
+	w.exec(`UPDATE at_observer_findings SET status = 'resolved' WHERE id = $1`, id)
+	w.tx(func(tx *Tx) error {
+		_, _, err := RaiseFinding(w.ctx, tx, NewFinding{ProjectID: "p1", Source: FindingFromRule, DedupeKey: "k", Words: titled(msg.T("{n} 天", "n", 3))})
+		return err
+	})
+	fs, err = Findings(w.ctx, w.s.Pool, "p1", []string{FindingOpen}, 10)
+	if err != nil || len(fs) != 1 || fs[0].Title != "3 天" || fs[0].TitleText == nil || fs[0].TitleText.Params["n"] != "3" || fs[0].DetailText != nil {
 		t.Fatalf("findings %+v %v", fs, err)
 	}
 }

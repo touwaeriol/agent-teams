@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { previewOf } from "@/lib/deliverableGroups";
 import { timeAgo } from "@/lib/utils";
+import { titleOf } from "@/lib/words";
 import { changeNote, type Visit } from "./logic";
 import SideBox from "./SideBox.vue";
 
@@ -26,7 +27,7 @@ const list = computed(() => previewOf(props.visit?.items ?? [], expanded.value, 
         :class="['-mx-2 flex flex-col gap-0.5 rounded-lg px-2 py-2', e.url && 'transition-colors hover:bg-raised/60']"
         :data-change="e.id"
       >
-        <span class="at-wrap text-[13px] font-medium leading-[19px]">{{ e.thread_no ? `#${e.thread_no} ${e.title}` : e.title }}</span>
+        <span class="at-wrap text-[13px] font-medium leading-[19px]">{{ titleOf(e) }}</span>
         <span class="at-wrap text-xs text-muted-foreground">{{ changeNote(e) }}</span>
       </component>
     </div>
