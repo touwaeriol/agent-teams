@@ -115,7 +115,7 @@ describe("Settings · 工作流程", () => {
     expect(spy.mock.calls.filter((c) => (c[0] as Request).method !== "GET")).toEqual([]);
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
-    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false, delivery: "follow" })]);
+    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false })]); // follow is left out: the server's default
   });
 });
 
@@ -350,6 +350,7 @@ describe("Project settings · 流程和交付", () => {
     expect([on("a"), on("b")]).toEqual(["true", "false"]);
     expect(card("a").get("[data-flow-delivery]").text()).toContain("跟随项目默认");
     expect(card("b").get("[data-flow-delivery]").text()).toContain("交报告，不开 PR");
+    expect(card("a").get("[data-flow-steps]").find("[data-flow-delivery]").exists()).toBe(false); // it never covers the steps, which scroll on their own
     expect(w.text()).toContain("当前启用了 1 个流程");
 
     await card("b").get("[role=switch]").trigger("click");

@@ -61,6 +61,15 @@ type Store struct {
 	// Waiting runs after NotifyProjectWaiting told the owner (the system notifications follow what
 	// waits on the user: notify.Engine.Sync); nil: nothing more. Set while the engine is built.
 	Waiting func(ctx context.Context, projectID string)
+	// Now is the clock (default time.Now; tests replace it).
+	Now func() time.Time
+}
+
+func (s *Store) now() time.Time {
+	if s != nil && s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // Artifacts is where deliverable versions are stored and read.
@@ -70,7 +79,7 @@ func (s *Store) Artifacts() artifacts.Store {
 
 // New returns a Store; pub may be nil (no realtime hints).
 func New(pool *store.Pool, pub Publisher) *Store {
-	return &Store{Pool: pool, Pub: pub, Online: func(string) bool { return false }, Blobs: blobstore.None{}, Memory: NoMemoryFiles{DB: pool}}
+	return &Store{Pool: pool, Pub: pub, Online: func(string) bool { return false }, Blobs: blobstore.None{}, Memory: NoMemoryFiles{DB: pool}, Now: time.Now}
 }
 
 // Tx is one transaction plus what to do after it commits.

@@ -197,9 +197,6 @@ func recordStepsDone(ctx context.Context, tx *Tx, threadID string, steps []strin
 	if len(fresh) == 0 {
 		return nil
 	}
-	if err := LockProject(ctx, tx, th.ProjectID); err != nil {
-		return err
-	}
 	title := fmt.Sprintf("#%d %s：完成步骤「%s」", th.No, th.Title, fresh[0])
 	if len(fresh) > 1 {
 		title = fmt.Sprintf("#%d %s：完成「%s」等 %d 个步骤", th.No, th.Title, fresh[0], len(fresh))
