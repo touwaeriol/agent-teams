@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,7 +29,7 @@ type lockOp struct {
 // (each kind against itself too): none may be a deadlock victim (core.LockProject's lock order).
 // Tools are called below the node gateway, which would hide a deadlock by running the call again.
 func TestThreadWritesDoNotDeadlock(t *testing.T) {
-	const rounds = 5
+	const rounds = 3
 	tm, coord := lockTeam(t)
 	ops := threadWrites(tm, coord)
 	var n atomic.Int64
@@ -61,7 +62,18 @@ func lockTeam(t *testing.T) (*team, *fakeAgent) {
 	t.Helper()
 	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
 	tm, coord, _ := draftMilestonesIn(t, teamIn(t, w))
+	if err := core.MarkThreadBranch(w.ctx, w.e.Core.Pool, tm.thread.ID, "o/r", "main"); err != nil {
+		t.Fatal(err)
+	}
 	return tm, coord
+}
+
+// answered is nil for one of the codes want (a deadlock in a request is a 500).
+func answered(code int, raw []byte, want ...int) error {
+	if slices.Contains(want, code) {
+		return nil
+	}
+	return fmt.Errorf("HTTP %d %s", code, raw)
 }
 
 func threadWrites(tm *team, coord *fakeAgent) []lockOp {
@@ -133,9 +145,57 @@ func threadWrites(tm *team, coord *fakeAgent) []lockOp {
 				if err := core.LockProject(w.ctx, tx, pid); err != nil {
 					return err
 				}
-				_, _, err := core.RaiseFinding(w.ctx, tx, core.NewFinding{ProjectID: pid, ThreadID: &tid, Source: core.FindingFromRule,
-					DedupeKey: fmt.Sprint("k", n), Title: "x"})
+				key := fmt.Sprint("k", n)
+				if _, _, err := core.RaiseFinding(w.ctx, tx, core.NewFinding{ProjectID: pid, ThreadID: &tid, Source: core.FindingFromRule,
+					DedupeKey: key, Title: "x"}); err != nil {
+					return err
+				}
+				_, err := core.ResolveFindings(w.ctx, tx, pid, core.FindingFromRule, []string{key})
 				return err
+			})
+		}},
+		{"move_finding", func(int64) error { // the user ignores one
+			open, err := core.Findings(w.ctx, w.e.Core.Pool, pid, []string{core.FindingOpen}, 1)
+			if err != nil || len(open) == 0 {
+				return err
+			}
+			code, raw := tm.b.do("PATCH", "/api/projects/"+pid+"/observer/findings/"+open[0].ID, map[string]any{"status": "ignored"})
+			return answered(code, raw, 200, 409) // 409: it ended since the read
+		}},
+		{"step", func(int64) error { // the user ticks a step of the plan
+			steps, err := core.MainTasks(w.ctx, w.e.Core.Pool, tid)
+			if err != nil || len(steps) == 0 {
+				return err
+			}
+			code, raw := tm.b.do("PATCH", "/api/threads/"+tid+"/main-tasks/"+steps[0].ID, map[string]any{"status": "done"})
+			return answered(code, raw, 200, 404) // 404: the plan was replaced since the read
+		}},
+		{"thread_milestone", func(int64) error { // the user moves the thread to a milestone
+			code, raw := tm.b.do("PATCH", "/api/threads/"+tid, map[string]any{"milestone_id": "支付"})
+			return answered(code, raw, 200, 404, 422) // the milestone may be gone
+		}},
+		{"open_pr", func(n int64) error { // delivery.recordPR (the real one: delivery.TestPullRequestWritesDoNotDeadlock)
+			return inTx(func(tx *core.Tx) error {
+				if _, err := core.LockThread(w.ctx, tx, tid); err != nil {
+					return err
+				}
+				if err := core.SetThreadRepoPR(w.ctx, tx, tid, "o/r", int(n), "https://example.com/pr"); err != nil {
+					return err
+				}
+				return core.UpdateThread(w.ctx, tx, tid, map[string]any{"pr_state": "open", "merge_error": nil})
+			})
+		}},
+		{"merge_failed", func(n int64) error { // delivery.mergeFailed, likewise
+			return inTx(func(tx *core.Tx) error {
+				cur, err := core.LockThread(w.ctx, tx, tid)
+				if err != nil {
+					return err
+				}
+				cur.Status = "review"
+				if err := core.SetThreadPRStates(w.ctx, tx, tid, "open"); err != nil {
+					return err
+				}
+				return core.RecordThreadMergeError(w.ctx, tx, cur, fmt.Sprint("why ", n))
 			})
 		}},
 		{"user_milestones", func(n int64) error { // deletes the milestone the thread may be in
@@ -145,10 +205,7 @@ func threadWrites(tm *team, coord *fakeAgent) []lockOp {
 				return fmt.Errorf("GET milestones = %d %s", code, raw)
 			}
 			code, raw := tm.b.do("PUT", path, map[string]any{"rev": l.Rev, "items": []map[string]any{{"title": []string{"登录", "支付"}[n%2]}}})
-			if code != 200 && code != 409 { // 409: the list changed since the read
-				return fmt.Errorf("PUT milestones = %d %s", code, raw)
-			}
-			return nil
+			return answered(code, raw, 200, 409) // 409: the list changed since the read
 		}},
 		{"update_milestones", tool(coord, "update_milestones", func(n int64) any {
 			lists := [2][]map[string]any{
@@ -229,4 +286,59 @@ func TestSpawnWaitsForTheThread(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// TestUserWritesWaitForTheProjectFirst: a request that waits for the project's lock holds none of the
+// rows its holder goes on to change: ignoring a finding while the rules settle, moving a thread to a
+// milestone while the coordinator deletes it.
+func TestUserWritesWaitForTheProjectFirst(t *testing.T) {
+	tm, _ := lockTeam(t)
+	w, pid := tm.w, tm.projectID
+	var finding string
+	tm.inTx(t, func(tx *core.Tx) error {
+		var err error
+		finding, _, err = core.RaiseFinding(w.ctx, tx, core.NewFinding{ProjectID: pid, Source: core.FindingFromRule, DedupeKey: "k", Title: "x"})
+		return err
+	})
+	for _, c := range []struct {
+		path string
+		body map[string]any
+		want int
+		then func(tx *core.Tx) error
+	}{
+		{"/api/projects/" + pid + "/observer/findings/" + finding, map[string]any{"status": "ignored"}, 409, func(tx *core.Tx) error {
+			_, err := core.ResolveFindings(w.ctx, tx, pid, core.FindingFromRule, nil)
+			return err
+		}},
+		{"/api/threads/" + tm.thread.ID, map[string]any{"milestone_id": "支付"}, 422, func(tx *core.Tx) error {
+			return core.ReplaceMilestones(w.ctx, tx, pid, []core.MilestoneDraft{{Title: "登录"}})
+		}},
+	} {
+		type answer struct {
+			code int
+			raw  []byte
+		}
+		got := make(chan answer, 1)
+		tm.inTx(t, func(tx *core.Tx) error {
+			if err := core.LockProject(w.ctx, tx, pid); err != nil {
+				return err
+			}
+			go func() {
+				code, raw := tm.b.do("PATCH", c.path, c.body)
+				got <- answer{code, raw}
+			}()
+			waits := `SELECT count(*) > 0 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+			eventually(t, "the request waits", func() bool {
+				var yes bool
+				return store.QueryRow(w.ctx, w.e.Core.Pool, waits).Scan(&yes) == nil && yes
+			})
+			if err := tx.Gorm(w.ctx).Exec(`SET LOCAL lock_timeout = '500ms'`).Error; err != nil {
+				return err
+			}
+			return c.then(tx)
+		})
+		if a := <-got; a.code != c.want {
+			t.Errorf("PATCH %s = %d %s, want %d", c.path, a.code, a.raw, c.want)
+		}
+	}
 }

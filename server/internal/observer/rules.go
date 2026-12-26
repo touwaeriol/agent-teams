@@ -101,6 +101,15 @@ func (e *Engine) ruleProjects(ctx context.Context, found []problem) (map[string]
 func (e *Engine) settleRules(ctx context.Context, projectID, owner string, found []problem) (raised int, resolved int64, err error) {
 	err = e.core.InTx(ctx, func(tx *core.Tx) error {
 		raised = 0
+		var threads []string
+		for _, p := range found {
+			if p.ThreadID != nil {
+				threads = append(threads, *p.ThreadID)
+			}
+		}
+		if err := core.LockThreads(ctx, tx, "id = ANY(?)", store.TextArray(threads)); err != nil {
+			return err
+		}
 		if err := core.LockProject(ctx, tx, projectID); err != nil {
 			return err
 		}
