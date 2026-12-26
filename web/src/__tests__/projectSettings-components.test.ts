@@ -138,10 +138,10 @@ describe("项目设置 dialog", () => {
 });
 
 describe("项目设置 · 通知和确认、岗位", () => {
-  it("says the observer uses the model quota, and saves the observer, digest and push switches", async () => {
+  it("says when the observer runs, that it uses the model quota and what stays on without it, and saves the observer, digest and push switches", async () => {
     const spy = api([["PATCH", /\/projects\/p1$/, project], ["PUT", /\/me\/notifications$/, mine]]);
     const { w } = await mountWith(live(NotifySection));
-    expect(w.text()).toContain("会用你的模型额度");
+    for (const said of ["每天早上 8 点和里程碑完成时", "会用你的模型额度", "关掉后，没推进、CI 失败、节点离线这类问题仍会提示"]) expect(w.text()).toContain(said);
     expect(switchOn("项目观察员").getAttribute("aria-checked")).toBe("false");
     await click(switchOn("项目观察员"));
     await click(switchOn("每日摘要"));

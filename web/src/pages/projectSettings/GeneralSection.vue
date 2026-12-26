@@ -20,7 +20,7 @@ const update = useUpdate(() => props.project.id);
 <template>
   <div class="flex flex-col">
     <Heading>{{ $t("目标和名称") }}</Heading>
-    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("目标会交给统筹拆里程碑，也会交给观察员对照检查有没有跑偏。") }}</p>
+    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("目标会交给统筹拆里程碑；开着“项目观察员”时，也会定期对照它检查有没有跑偏。") }}</p>
     <GoalField :project="project" />
     <Row :title="$t('名称和图标')"><NameAndIcon :project="project" /></Row>
     <Divider />

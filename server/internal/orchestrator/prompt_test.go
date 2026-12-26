@@ -279,3 +279,17 @@ func TestCoordinatorMilestonesPrompt(t *testing.T) {
 		}
 	}
 }
+
+// TestLeadGuideDelivery: the wrap-up goes by how the thread is delivered, not by the project alone,
+// and a report thread ends without a PR.
+func TestLeadGuideDelivery(t *testing.T) {
+	g := guide(core.Employee{Tier: "lead"}, &core.Thread{})
+	for _, want := range []string{"its recorded workflows' last step", "Delivered as a report, it needs no PR"} {
+		if !strings.Contains(g, want) {
+			t.Errorf("lead guide lacks %q", want)
+		}
+	}
+	if strings.Contains(g, "merge_policy") {
+		t.Error("lead guide still goes by merge_policy")
+	}
+}
