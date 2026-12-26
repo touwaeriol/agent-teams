@@ -10,8 +10,8 @@ import (
 // request (core.ThreadRepo.NeedsPR) and forgets the thread branch of those whose changes are all
 // in the base already (ghops.Absorbed): the work reached the base another way, for example a
 // member branch's pull request merged straight into it, so there is nothing left to open a PR
-// for and the thread can end. Their thread branches are deleted on the host (as for a reopened
-// thread whose PR merged), so new work cuts them again from the updated base. It returns the
+// for and the thread can end. Their thread branches stay on the host (orchestrator/branches.go), and
+// new work starts them again from the updated base. It returns the
 // repositories that still wait for a pull request. A repository it cannot judge (GitHub
 // unreachable) is left waiting.
 func (e *Engine) ForgetAbsorbed(ctx context.Context, threadID string) ([]string, error) {
@@ -61,7 +61,6 @@ func (e *Engine) ForgetAbsorbed(ctx context.Context, threadID string) ([]string,
 	if err != nil || merging {
 		return append(left, absorbed...), err
 	}
-	e.orch.DeleteThreadBranches(ctx, t, absorbed)
 	return left, nil
 }
 

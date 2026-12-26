@@ -33,3 +33,16 @@ func TestErrorClasses(t *testing.T) {
 		t.Errorf("405 not explained: %s", s)
 	}
 }
+
+// TestRebaseHint: only a merge GitHub refuses under the rebase method suggests another method.
+func TestRebaseHint(t *testing.T) {
+	for _, c := range []struct {
+		method string
+		status int
+		want   bool
+	}{{"rebase", 405, true}, {"rebase", 409, true}, {"rebase", 403, false}, {"rebase", 502, false}, {"squash", 405, false}, {"merge", 409, false}} {
+		if got := rebaseHint(c.method, &github.Error{Status: c.status}) != ""; got != c.want {
+			t.Errorf("%s %d: hint %v", c.method, c.status, got)
+		}
+	}
+}

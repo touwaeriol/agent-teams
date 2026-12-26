@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 )
 
 // ReopenByCoordinator is Reopen's cause when the coordinator messages a finished thread.
@@ -147,27 +146,4 @@ func (o *Orchestrator) reopenNote(ctx context.Context, tx *core.Tx, t core.Threa
 		return err
 	}
 	return tx.EmitMessage(ctx, t.ProjectID, &t.ID, m)
-}
-
-// DeleteThreadBranches removes a thread's absorbed branches on the host, so the next
-// delivery creates them again from the updated base. Failures are logged: a branch left behind
-// would be reused by EnsureThreadBranch, so the warning names it.
-func (o *Orchestrator) DeleteThreadBranches(ctx context.Context, t core.Thread, slugs []string) {
-	if o.gh == nil {
-		return
-	}
-	p, err := o.Project(ctx, t.ProjectID)
-	if err != nil {
-		return
-	}
-	repos := o.Repos(ctx, p)
-	for _, slug := range slugs {
-		r, ok := ghops.Find(repos, slug)
-		if !ok {
-			continue
-		}
-		if err := o.gh.DeleteRef(ctx, r, t.Branch); err != nil {
-			o.log.Warn("delete merged thread branch", "thread_id", t.ID, "repo", slug, "branch", t.Branch, "err", err)
-		}
-	}
 }

@@ -338,15 +338,18 @@ WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
 
 加锁顺序：任务（`core.LockThread`，多个按 id 顺序）→ 项目（`core.LockProject`）→ 成员和其他行；任务的 PR 行（`at_thread_repos`）在任务之后、项目之前。`AddFeed` 会锁项目，所以有任务的动态要先锁任务再记。每条事件都会更新项目行，所以要改任务的事务，在发第一条事件之前就先锁任务；网络和文件操作期间两把锁都不持有。
 
-归档会连带子任务，所以先用 `core.LockThreadTree` 把任务和它的子任务一起按 id 顺序锁好，接着锁它们的 PR 行，再开始改和发事件，状态以锁内读到的为准。已经锁了任务或项目的事务不能再调 `Orch.Archive`，除非锁的就是这一整棵（`PATCH status=archived` 在改标题之前就锁）。删除任务用 `core.LockThreadForDelete`，锁的是同样的行、同样的顺序，只是更强（`FOR UPDATE`）：删父任务会改子任务的行，也会等这些任务还没提交的新行。`open_subthread` 先锁父任务，所以归档、删除期间不会漏掉新开的子任务。
+归档会连带子任务，所以先用 `core.LockThreadTree` 把任务和它的子任务一起按 id 顺序锁好，接着锁它们的 PR 行，再开始改和发事件，状态以锁内读到的为准。已经锁了任务或项目的事务不能再调 `Orch.Archive`，除非锁的就是这一整棵（`PATCH status=archived` 在改标题之前就锁）。删除任务用 `core.LockThreadForDelete`，锁的是同样的行、同样的顺序，只有要删的任务更强（`FOR UPDATE`，等它还没提交的新行）。子任务仍是 `FOR NO KEY UPDATE`：外键 `SET NULL` 只改 `parent_id`，它不在唯一索引里，这个级别就够；用 `FOR UPDATE` 会和持有项目锁、正在给子任务加行（开会话）的事务死锁。`open_subthread` 先锁父任务，所以归档、删除期间不会漏掉新开的子任务。
 
 任务结束后的清理是 River 任务，在结束任务的那个事务里插入，请求断开、服务重启都不会丢（`delivery/cleanup_jobs.go`）：`thread_checkouts_clean` 给用过的节点发 `git.cleanup`，`thread_branches_delete` 删成员和子代理的分支。轮到它时任务已经重新进行就跳过，等下次结束再清：前者先锁任务，在锁内看状态并插入命令；后者每删一条分支前重看一次。取仓库、取令牌或删除失败都返回错误，由 River 重试（最多 `jobs.HostAttempts` 次，约一小时），分支不存在算成功。
 
-PR 已合并的任务重新打开后，任务分支只从记录里去掉（`branch_created=false`），GitHub 上的分支**不删也不回退**：发出去的删除请求可能超时后才生效，加锁、事先核对都挡不住它删掉之后的新提交。规则在 `orchestrator/branches.go`，以分支头和已合并 PR 的 head 提交比较：
+两种情况下任务分支只从记录里去掉（`branch_created=false`）：PR 已合并的任务重新打开；`finish` 发现任务分支的内容已经由别的途径进了基准分支（`delivery.ForgetAbsorbed`）。GitHub 上的分支**不删也不回退**：发出去的删除请求可能超时后才生效，加锁、事先核对都挡不住它删掉之后的新提交。规则在 `orchestrator/branches.go`，看分支头的内容在不在任务**现在的**基准分支里：
 
-- 相同：内容已经进了基准分支。下次有新工作时，`EnsureThreadBranch` 用非强制更新把它快进到基准分支（squash / rebase 合并过的，用一个内容等于基准分支、父提交是两者的提交）。分支已经被别人推进时 GitHub 回 422，重新判断，最多 3 次。
-- 不同，且内容不在基准分支里：是合并之后又推的提交。分支保留，重新记为任务的分支（`branch_created=true`、没有 PR，所以 `NeedsPR` 成立，`open_pr` 能交付，`finish` 不会漏掉），并通知组长。重新打开时插入的 `merged_branch_check` 负责检查，先走到 `EnsureThreadBranch` 的由它处理，只通知一次。
-- 读不到或改不动分支：`EnsureThreadBranch` 报错，不接着用已合并的旧分支。
+- 在：有一个 head 就是它的已合并 PR，并且合进的就是现在的基准分支；或者它是基准分支的祖先、改动已全部在基准分支里（`ghops.Absorbed`，没有 PR 也算）。下次有新工作时，`EnsureThreadBranch` 用非强制更新把它快进到基准分支（squash / rebase 合并过的，用一个内容等于基准分支、父提交是两者的提交）。分支已经被别人推进时 GitHub 回 422，重新判断，最多 3 次。
+- 不在，但有已合并的 PR：PR 合进了别的分支、合并后换了任务的基准，或合并之后又推了提交。这时推进会造出一个「历史里有这些提交、内容里没有」的提交，以后互相合并时会静默丢文件，所以分支保留，重新记为任务的分支（`branch_created=true`、没有 PR，所以 `NeedsPR` 成立，`open_pr` 能交付，`finish` 不会漏掉），并通知组长 PR 合进了哪条分支。重新打开时插入的 `merged_branch_check` 负责检查，先走到 `EnsureThreadBranch` 的由它处理，只通知一次。
+- 不在，也没有已合并的 PR：接着用这条分支。
+- 读不到或改不动分支：`EnsureThreadBranch` 报错，不接着用旧分支。
+
+项目的合并方式是 rebase 时，在旧提交上重新开始的分支，GitHub 可能没法 rebase。合并被拒（405 / 409）时，报错里提示可以把合并方式改成 squash 或 merge 再试。
 
 `thread_branches_delete` 和 `merged_branch_check` 走 `jobs.HostQueue`（每个实例最多同时 2 个），GitHub 慢不影响请求和别的后台任务。
 

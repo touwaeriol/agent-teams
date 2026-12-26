@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -582,19 +583,23 @@ func (g *GitHub) Merge(ctx context.Context, r Repo, base, head, message string) 
 
 // PR is the part of a pull request the engines read.
 type PR struct {
-	Number    int    `json:"number"`
-	HTMLURL   string `json:"html_url"`
-	State     string `json:"state"`
-	Merged    bool   `json:"merged"`
-	Mergeable *bool  `json:"mergeable"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
+	Number    int        `json:"number"`
+	HTMLURL   string     `json:"html_url"`
+	State     string     `json:"state"`
+	Merged    bool       `json:"merged"`
+	MergedAt  *time.Time `json:"merged_at"`
+	Mergeable *bool      `json:"mergeable"`
+	Additions int        `json:"additions"`
+	Deletions int        `json:"deletions"`
 	// MergeCommitSHA is the commit a merged pull request left on its base.
 	MergeCommitSHA string `json:"merge_commit_sha"`
 	Head           struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
 	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 }
 
 // CreatePR opens a pull request head → base.
@@ -619,30 +624,19 @@ func (g *GitHub) OpenPRFor(ctx context.Context, r Repo, head, base string) (PR, 
 	return out[0], true, nil
 }
 
-// MergedHeads are the commits the merged pull requests from branch took in: their heads at the merge
-// (none for a standalone repository, which has no pull requests).
-func (g *GitHub) MergedHeads(ctx context.Context, r Repo, branch string) ([]string, error) {
+// MergedPRs are the merged pull requests from branch, newest first: Head is what the merge took in, Base
+// where it went (none for a standalone repository, which has no pull requests).
+func (g *GitHub) MergedPRs(ctx context.Context, r Repo, branch string) ([]PR, error) {
 	if r.git != nil {
 		return nil, nil
 	}
 	owner := r.Slug[:strings.Index(r.Slug, "/")]
 	q := url.Values{"state": {"closed"}, "head": {owner + ":" + branch}, "per_page": {"100"}}
-	var prs []struct {
-		MergedAt *time.Time `json:"merged_at"`
-		Head     struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-	}
+	var prs []PR
 	if _, err := g.call(ctx, r, http.MethodGet, "/pulls?"+q.Encode(), nil, &prs); err != nil {
 		return nil, err
 	}
-	var heads []string
-	for _, pr := range prs {
-		if pr.MergedAt != nil {
-			heads = append(heads, pr.Head.SHA)
-		}
-	}
-	return heads, nil
+	return slices.DeleteFunc(prs, func(pr PR) bool { return pr.MergedAt == nil }), nil // a list has no merged field
 }
 
 // GetPR reads a pull request.

@@ -80,8 +80,8 @@ func (o *Orchestrator) startPoint(ctx context.Context, q core.DB, t core.Thread,
 }
 
 // EnsureThreadBranch creates the thread branch in a repository from the thread's base there,
-// the first time the thread delivers something to it (branches are created lazily). A branch left from a
-// merged pull request is brought to the base first (leftBranch).
+// the first time the thread delivers something to it (branches are created lazily). A branch left
+// there whose work is in the base is brought to the base first (leftBranch).
 func (o *Orchestrator) EnsureThreadBranch(ctx context.Context, t core.Thread, r ghops.Repo) error {
 	var err error
 	for range 3 { // 422: another delivery moved the branch in the meantime, look again
@@ -102,10 +102,10 @@ func (o *Orchestrator) startThreadBranch(ctx context.Context, t core.Thread, r g
 	case err != nil:
 	case left.head == "":
 		_, err = o.gh.EnsureBranch(ctx, r, t.Branch, base)
-	case left.merged:
+	case left.in:
 		err = o.renewBranch(ctx, t, r, base, left.head)
-	case left.extra:
-		return o.keepBranch(ctx, t, r.Slug, base, left.head)
+	case left.from != nil:
+		return o.keepBranch(ctx, t, r.Slug, base, left)
 	}
 	if err != nil {
 		return fmt.Errorf("在 %s 上从 %s 创建任务分支 %s 失败：%w", r.Slug, base, t.Branch, err)

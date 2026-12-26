@@ -319,7 +319,7 @@ func (f *fakeGitHub) listPRs(w http.ResponseWriter, r *http.Request) {
 		defer f.mu.Unlock()
 		for k, pr := range f.pulls {
 			if strings.HasPrefix(k, repo+"#") && pr.head == head && pr.merged {
-				out = append(out, map[string]any{"number": pr.number, "merged_at": "2026-01-01T00:00:00Z",
+				out = append(out, map[string]any{"number": pr.number, "merged_at": "2026-01-01T00:00:00Z", "base": map[string]string{"ref": pr.base},
 					"head": map[string]string{"ref": pr.head, "sha": cmp.Or(pr.mergedHead, f.refs[key(repo, head)])}})
 			}
 		}
