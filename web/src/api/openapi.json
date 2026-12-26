@@ -7076,19 +7076,8 @@
             "description": "Allow everything in this thread (needs sandbox isolation)",
             "type": "boolean"
           },
-          "delivery": {
-            "description": "How this thread is delivered, ahead of its workflows and the project; '' = by them again",
-            "enum": [
-              "",
-              "pr",
-              "auto",
-              "manual",
-              "report"
-            ],
-            "type": "string"
-          },
           "goal": {
-            "description": "What it is for, in one sentence; '' = the title says it",
+            "description": "What it is for, in one sentence; '' = the title says it. A change is told to the lead; refused (409 bad_state) once the thread ended",
             "maxLength": 300,
             "type": "string"
           },
@@ -11305,9 +11294,8 @@
         "additionalProperties": false,
         "properties": {
           "source": {
-            "description": "thread = the user set it for this thread; flow = its workflows (the strictest of several); project = the project's merge_policy",
+            "description": "flow = its workflows (the strictest of several); project = the project's merge_policy",
             "enum": [
-              "thread",
               "flow",
               "project"
             ],

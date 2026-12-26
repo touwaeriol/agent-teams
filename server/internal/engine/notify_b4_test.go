@@ -268,7 +268,7 @@ func TestUpgradeBaselineOnlyCountsLegacyItemsOnce(t *testing.T) {
 
 	// - 1 pre-upgrade question already pushed (status='sent' in at_notification_items) & 1 pre-upgrade manual acceptance already pushed
 	thAcc := newLegacyThread("旧待验收")
-	tm.sql(t, `UPDATE at_threads SET status = 'review', delivery = 'manual', status_since = NULL, updated_at = now() - interval '4 days' WHERE id = $1`, thAcc.ID)
+	tm.sql(t, `UPDATE at_threads SET status = 'review', flows = '[{"id":"wf_m","name":"要验收","delivery":"manual"}]', status_since = NULL, updated_at = now() - interval '4 days' WHERE id = $1`, thAcc.ID)
 	tm.sql(t, `INSERT INTO at_questions (conversation_id, id, project_id, thread_id, asker, audience, kind, text, status, created_at)
 		VALUES ($1, 'q_old_sent', $2, $1, 'lead-1', 'user', 'question', '旧提问？', 'open', now() - interval '1 day')`, tm.thread.ID, tm.projectID)
 

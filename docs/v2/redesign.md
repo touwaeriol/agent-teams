@@ -18,10 +18,10 @@
 | `at_projects.roles_disabled` | 本项目不用的成员岗位（role key） | 随项目；岗位改名、删除时在保存岗位的同一事务里跟着改 |
 | `at_projects.seen_at` | 用户看项目变化看到哪了。项目只属于一个用户，所以是列不是表 | 随项目 |
 | `at_milestones` | 里程碑：`pos` 顺序、`title`、`done_when` 完成标准、`status` todo / doing / done、`done_at` | 随项目；删一条时它的任务变成不归类 |
-| `at_threads.milestone_id`、`goal` | 所属里程碑；一句话目标（空 = 看标题） | 随任务 |
+| `at_threads.milestone_id`、`goal` | 所属里程碑；一句话目标（空 = 看标题），用户可以改，见 §2「改任务目标」 | 随任务 |
 | `at_threads.status_since` | 进入当前状态的时间，`core.SetThreadStatus` 写；老任务为空，视图回退到结束或更新时间 | 随任务 |
 | `at_threads.flows` | 组长登记的流程**快照** `[id, name, delivery]`：之后改流程不影响进行中的任务怎么结束 | 随任务 |
-| `at_threads.delivery` | 用户给这个任务单独定的交付方式，空 = 没改 | 随任务 |
+| `at_threads.delivery` | **已停用**（#177）：2.2.1 及以前是用户给单个任务定的交付方式。现在不读也不写，列留着是因为 2.2.1 的代码还会读它，留着就能只换镜像回滚；等不再需要回滚到 2.2.1 时用迁移删掉 | 随任务 |
 | `at_workflows.delivery` | 流程的最后一步「交付」：follow / pr / auto / manual / report，默认 follow | 随流程 |
 | `at_feed` | 发生过的事，一行一件；项目首页的「变化」和收件箱的「动态」读同一张表。`data` 除了各类自己的内容，还放平台文案的 `title_text`、`detail_text` | 90 天，每日维护 |
 | `at_users.feed_seen_at` | 用户看动态看到哪了 | 随用户 |
@@ -40,7 +40,7 @@
 |---|---|---|
 | 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目；宽限期 `core.WaitingGrace`（10 分钟） | 首页、项目角标、`ThreadCounts.waiting`、`/waiting`、`/api/me/waiting`、通知 |
 | 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note`、`note_text` | `ThreadView.phase`、thread_status |
-| 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾、验收、自动合并（`delivery` 的 `howDelivered`）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
+| 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾、验收、自动合并（`delivery` 的 `howDelivered`）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
 | 哪些事进动态、哪些推送 | `core.FeedKinds`、`core.AddFeed`、`notify.Engine.Sweep` | `InboxFeed`、内置后台任务 `notifications`（里程碑完成、观察员严重偏离每项目每天最多 3 条、免打扰结束后合并补发、按用户时区的每日摘要） |
 
 ### 交付方式怎么执行
@@ -49,9 +49,9 @@
 
 | 情况 | 行为 |
 |---|---|
-| 待验收改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
-| auto 途中改成 manual（改任务或改项目） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
-| 改项目默认 | `Hooks.ProjectUpdated` 立即让跟随项目的任务重新判断：改松时继续合并，改严时停下、进「等你处理」并记一条待验收动态。用户单独定的和由流程定的不受影响 |
+| 待验收的项目默认改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
+| auto 途中改成 manual（改项目，或组长登记了更严的流程） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
+| 改项目默认 | `Hooks.ProjectUpdated` 立即让跟随项目的任务重新判断：改松时继续合并，改严时停下、进「等你处理」并记一条待验收动态。由流程定的不受影响 |
 | pr 已提醒收尾、甚至组长已调 finish，再改成 manual | 这一回合结束时重新判断，不结束，等验收 |
 | 用户已点验收，再改交付方式 | 验收有效，继续合并；要停就点退回 |
 | report，没有 PR | `finish` 直接结束。任务分支上有改动也不要求开 PR：分支在结束和归档后都保留，平台在最终汇报末尾写明分支和仓库。计划没做完时仍拒绝 |
@@ -61,9 +61,27 @@
 
 - 没登记 = 项目默认。项目没启用、或不存在的流程名被拒绝，返回里列出可用的。
 - 登记过的名字保留当时的快照：之后流程被改、停用、删除，或又建了同名流程，再次登记这个名字仍用原快照。重复的名字只记一次。
-- 第一次登记不受限制。登记过之后，或 PR 已经开出，只能让交付方式不变或更严，也不能清空；比较时不看用户单独改的值，并且「现在」和「开了 PR 之后」都不能变松。被拒时整次 `update_plan` 不生效，提示请用户在任务页改。用户改不受限制。
-- 升级前就开着的组长会话拿不到 `flows` 这个参数，会话重开之前登记不了流程，任务按项目默认或用户单独设的方式交付。
+- 第一次登记不受限制。登记过之后，或 PR 已经开出，只能让交付方式不变或更严，也不能清空；「现在」和「开了 PR 之后」都不能变松。被拒时整次 `update_plan` 不生效，并告诉组长：改流程的交付步骤只对之后登记的任务有效（快照）；只有跟随项目的任务（没登记流程，或登记的是「跟随项目默认」）能请用户改项目默认来放松。
+- 升级前就开着的组长会话拿不到 `flows` 这个参数，会话重开之前登记不了流程，任务按项目默认交付。
 - 流程渲染给组长的文字以「Delivery（交付）」结尾，写明由平台执行、不能改也不能跳过。
+
+没有「给单个任务改交付方式」（#177 去掉）：2.2.0、2.2.1 的客户端发来的 `PATCH /api/threads/{tid}` 带 `delivery` 会得到 422，整个请求都不生效。
+
+### 改任务目标
+
+用户用 `PATCH /api/threads/{tid}` 的 `goal` 改。换行和连续空白压成一个空格；空串 = 恢复用标题。有效目标（`Thread.GoalOrTitle`，空时等于标题）没变就不通知。判断、保存、通知在同一个事务里，先锁任务（`orchapi.setGoal`、`orchestrator.UserChangedGoal`），所以同时改几次也只各通知一次，原目标不会写错。
+
+| 任务状态 | 组长怎么知道 |
+|---|---|
+| running / waiting / review | 立即收到平台消息「用户改了任务目标」（新目标、原目标、要它检查计划和正在跑的子代理），会叫醒它 |
+| paused / queued | 不启动也不恢复。消息只记在任务对话里（`meta.goal_unseen`、`goal_was`），随组长的下一条消息（包括第一次开始时的 brief）一起带上，直到有一条送达 |
+| 没有任何节点能跑组长 | 目标照常保存，通知同上一行 |
+| done / failed / archived | 409 `bad_state`，不保存 |
+| 会话（Solo） | 没有组长，只保存，不通知 |
+
+一条消息里最多一段通知，「原目标」是组长知道的那个（`core.GoalWas`）：正在路上的消息说过的目标；没有就是第一次还没带过的修改之前的目标。所以暂停时改了、恢复后又改，只说一次；组长从没听说过的来回修改不说也不叫醒；已经有消息带过（即使没送达）再改回去，照常说。
+
+组长的会话打开时，`goal` 不为空的任务在系统提示词里有「Thread goal」一节；子代理和会话没有。观察员的材料里本来就有任务目标，改了以后 `inputs_hash` 随之变，下次检查不会跳过。
 
 ### 等你处理的 kind
 
@@ -109,8 +127,8 @@
 | ProjectView | `goal`、`observer`、`digest`、`roles_disabled`、`milestones`（`state`、`done`、`total`、`current`） |
 | `POST /api/projects` | `goal` |
 | `PATCH /api/projects/{pid}` | `goal`、`observer`、`digest`、`roles_disabled`（整表替换，只收成员岗位） |
-| ThreadView | `phase`、`status_since`、`goal`、`milestone_id`、`flows`、`delivery`（`value` 和 `source`：thread / flow / project） |
-| `PATCH /api/threads/{tid}` | `goal`、`milestone_id`（空串 = 不归类）、`delivery`（空串 = 恢复默认） |
+| ThreadView | `phase`、`status_since`、`goal`、`milestone_id`、`flows`、`delivery`（`value` 和 `source`：flow / project） |
+| `PATCH /api/threads/{tid}` | `goal`（空串 = 用标题；改了会通知组长，已结束的任务 409，见 §2）、`milestone_id`（空串 = 不归类） |
 | `GET /api/projects/{pid}/waiting` | `items`；`questions`、`reviews` 照旧给老客户端 |
 | 流程和模板 | `delivery`；保存时不带 = 不变，新建时不带 = follow |
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
@@ -183,12 +201,26 @@
 
 `roles_disabled` 在 `orchestrator.MemberRoles` 一处过滤，组长看到的名单里没有停用的岗位；`spawn_agent` 和 `open_thread` 点名停用的岗位会报错并说明原因。正在跑的子代理不受影响。
 
+### 升级到 2.2.2 之前
+
+2.2.2 起忽略 `at_threads.delivery`。以前单独设成 `manual` 的任务升级后按流程或项目默认交付，可能被**自动合并**。升级前先只读查一次：
+
+```sql
+SELECT t.id, p.name, t.no, t.title, t.status, t.delivery, p.merge_policy
+FROM at_threads t JOIN at_projects p ON p.id = t.project_id
+WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
+```
+
+有结果就先让用户决定怎么处理，再升级。
+
 ### 回滚到旧镜像
+
+以下是换回 2.2.0 之前的镜像。换回 2.2.0、2.2.1 没有迁移要退，直接换镜像即可。
 
 库留在 01010，**不做 goose down**（Down 会删掉新数据），只换镜像：旧镜像的 `migrate up` 遇到更高的版本会正常退出，`serve` 和 `/readyz` 也不拒绝。但换镜像之前必须做完第 1、2 步，漏掉的后果是：
 
 - **漏第 1 步**：旧代码不认识没有任务的 run。观察员的回合一结束，旧服务就处理不了这条消息，断开连接等守护进程重发，如此反复。这个节点上的**所有**会话都会卡住，而且不会自己恢复（15 分钟超时也取消不掉这个 run）。
-- **漏第 2 步**：旧代码只看项目的 `merge_policy`。自动合并的项目里，单独设成（或流程要求）手动验收的任务，PR 会在旧服务启动后几秒内被**直接合并**，撤不回来。
+- **漏第 2 步**：旧代码只看项目的 `merge_policy`。自动合并的项目里，流程要求手动验收的任务，PR 会在旧服务启动后几秒内被**直接合并**，撤不回来。
 
 规则检查没有会话，不用管。步骤：
 
@@ -218,9 +250,8 @@
 
    ```sql
    WITH strict AS (
-     SELECT t.project_id, '任务 #' || t.no || ' ' || t.title AS why, d.v AS delivery FROM at_threads t
-     CROSS JOIN LATERAL (SELECT t.delivery AS v WHERE t.delivery <> ''
-       UNION SELECT f->>'delivery' FROM jsonb_array_elements(t.flows) f WHERE t.delivery = '') d
+     SELECT t.project_id, '任务 #' || t.no || ' ' || t.title AS why, f->>'delivery' AS delivery FROM at_threads t
+     CROSS JOIN LATERAL jsonb_array_elements(t.flows) f
      WHERE t.status NOT IN ('done', 'archived')
      UNION ALL
      SELECT p.id, '流程 ' || w.name, w.delivery FROM at_workflows w JOIN at_projects p ON p.user_id = w.user_id

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Status, one-line goal, blocker/doing/result/reason, delivery rule, and milestone — one fact per row. */
+/** Status, goal (edited in place), blocker/doing/result/reason, and milestone — one fact per row. */
 import { computed } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
@@ -11,15 +11,13 @@ import { useThreadLifecycle } from "@/components/app/threadLifecycle";
 import { $t } from "@/i18n";
 import { questionAnchor } from "@/lib/jump";
 import { timeAgo } from "@/lib/utils";
-import { deliveryOf, goalOf, milestoneOf, taskState, type TaskAction } from "./task";
-import TaskDelivery from "./TaskDelivery.vue";
+import { milestoneOf, taskState, type TaskAction } from "./task";
+import TaskGoal from "./TaskGoal.vue";
 import TaskPill from "./TaskPill.vue";
 
 const props = defineProps<{ pid: string; thread: ThreadView; anchorId?: string }>();
 const emit = defineEmits<{ chat: [] }>();
 const state = computed(() => taskState(props.thread));
-const delivery = computed(() => deliveryOf(props.thread));
-const goal = computed(() => goalOf(props.thread));
 const project = useProject(() => props.pid);
 const milestones = useMilestones(() => props.pid);
 const milestonesReady = computed(() => (milestones.data.value?.state ?? project.data.value?.milestones?.state) === "ready");
@@ -53,9 +51,9 @@ const ROW = "contents";
         </el-button>
       </dd>
     </div>
-    <div v-if="goal" :class="ROW">
+    <div :class="ROW" data-task-goal>
       <dt class="text-muted-foreground">{{ $t("目标") }}</dt>
-      <dd class="at-wrap">{{ goal }}</dd>
+      <dd class="at-wrap min-w-0"><TaskGoal :key="thread.id" :thread="thread" /></dd>
     </div>
     <div :class="ROW">
       <dt class="text-muted-foreground">{{ state.key }}</dt>
@@ -64,10 +62,6 @@ const ROW = "contents";
         <template v-else>{{ state.text }}</template>
         <span v-if="state.note" class="block text-[13px] leading-5 text-muted-foreground">{{ state.note }}</span>
       </dd>
-    </div>
-    <div v-if="delivery" :class="ROW" data-task-delivery>
-      <dt class="text-muted-foreground">{{ $t("交付") }}</dt>
-      <dd><TaskDelivery :thread="thread" :info="delivery" /></dd>
     </div>
     <div v-if="milestonesReady" :class="ROW">
       <dt class="text-muted-foreground">{{ $t("里程碑") }}</dt>

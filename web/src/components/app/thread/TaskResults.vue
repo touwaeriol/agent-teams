@@ -9,7 +9,7 @@ import { prLines } from "@/components/app/threadviews/delivery";
 import { $t } from "@/i18n";
 import { useCopy } from "@/lib/copy";
 import { isLibraryDeliverable } from "@/lib/library";
-import { deliveryOf, needsAcceptance, taskBranchesWithoutPr } from "./task";
+import { needsAcceptance, taskBranchesWithoutPr } from "./task";
 
 const props = defineProps<{ pid: string; thread: ThreadView }>();
 const emit = defineEmits<{ all: [] }>();
@@ -42,7 +42,7 @@ const check = computed(() => {
 });
 const empty = computed(() => {
   if (["done", "failed", "archived"].includes(props.thread.status)) return $t("没有留下文件或 PR");
-  return deliveryOf(props.thread)?.mode === "report" ? $t("做完后报告会出现在这里") : $t("还没有。设计稿、文档和 PR 会出现在这里");
+  return props.thread.delivery?.value === "report" ? $t("做完后报告会出现在这里") : $t("还没有。设计稿、文档和 PR 会出现在这里");
 });
 const ROW = "flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left text-sm";
 </script>

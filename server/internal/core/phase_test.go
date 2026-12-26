@@ -45,7 +45,7 @@ func TestPhaseOf(t *testing.T) {
 		{"paused", ThreadView{Status: "paused", PauseReason: "rate_limit"}, "paused", "已暂停：Claude 使用限额用完，已暂停"},
 		{"checks pr", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}}, "checks", "进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
 		{"checks auto", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "project"}}, "checks", "进行中：等 PR 检查通过，通过后平台自动合并"},
-		{"thread auto over project manual", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "thread"}}, "checks",
+		{"flow auto over project manual", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "flow"}}, "checks",
 			"进行中：等 PR 检查通过，通过后平台自动合并"},
 		{"flow pr over project manual", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "flow"}}, "checks",
 			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
