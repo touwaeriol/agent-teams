@@ -39,8 +39,28 @@
 |---|---|---|
 | 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目 | 首页、`/waiting`、`/api/me/waiting`、通知；角标待 B1 接上 |
 | 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note` | `ThreadView.phase`、thread_status |
-| 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾流程待 B3 接上 |
+| 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾、验收、自动合并（`delivery` 的 `howDelivered`）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
 | 哪些事进动态、哪些推送 | `core.FeedKinds` | `InboxFeed`；推送待 B4 |
+
+### 交付方式怎么执行
+
+读不到项目、或遇到不认识的取值，一律按 manual。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
+
+| 情况 | 行为 |
+|---|---|
+| 待验收改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
+| auto 途中改成 manual（改任务或改项目） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
+| pr 已提醒收尾、甚至组长已调 finish，再改成 manual | 这一回合结束时重新判断，不结束，等验收 |
+| 用户已点验收，再改交付方式 | 验收有效，继续合并；要停就点退回 |
+| report，没有 PR | `finish` 直接结束。任务分支上有改动也不要求开 PR：分支在结束和归档后都保留，平台在最终汇报末尾写明分支和仓库。计划没做完时仍拒绝 |
+| report，开了 PR | 按项目默认 |
+
+组长登记流程（`update_plan` 的 `flows`）：
+
+- 没登记 = 项目默认。项目没启用、或不存在的流程名被拒绝，返回里列出可用的。
+- 登记过的名字保留当时的快照：之后流程被改、停用、删除，或又建了同名流程，再次登记这个名字仍用原快照。重复的名字只记一次。
+- 第一次登记不受限制。登记过之后，或 PR 已经开出，只能让交付方式不变或更严，也不能清空；比较时不看用户单独改的值，并且「现在」和「开了 PR 之后」都不能变松。被拒时整次 `update_plan` 不生效，提示请用户在任务页改。用户改不受限制。
+- 流程渲染给组长的文字以「Delivery（交付）」结尾，写明由平台执行、不能改也不能跳过。
 
 ### 等你处理的 kind
 
@@ -100,7 +120,7 @@
 | `update_milestones`（统筹，新） | 整表替换，像 update_plan。每条 `title`，可选 `id`、`done_when`、`status`、`threads`（给了就是这个里程碑的全部任务编号）。不给的字段保持原样。返回每条的 id 和是否还是草稿 |
 | `open_thread` | 可选 `goal`、`milestone`（id 或准确标题） |
 | `list_threads` | 每个任务多 `goal`、`milestone`（标题） |
-| `update_plan`（组长） | 可选 `flows`：这个任务所用流程的名称，`[]` = 不按流程，不给 = 不变。组长只能登记用了哪个流程，不能改交付方式 |
+| `update_plan`（组长） | 可选 `flows`：这个任务所用流程的名称，`[]` = 不按流程，不给 = 不变。组长只能登记用了哪个流程，不能改交付方式，也不能靠换流程放松它（§2） |
 
 新参数都可选，协议版本不变；工具表由服务端下发，节点不用升级。
 
@@ -137,7 +157,7 @@
 |---|---|---|
 | B1 等你处理、状态、变化 | 补齐 kind 并让角标同源；`AddFeed` 接到任务、PR、交付物、步骤事件；首页接口瘦身 | `core/waiting_items.go`、`core/waiting.go`、`core/phase.go`、`core/threadviews.go`、`core/views.go`、`core/threads.go`、`core/tasks.go`（计划步骤）、`core/delivery.go`（交付物）、`store/projects.go`、`orchapi/redesign.go` 的首页部分、`orchapi/project.go`、`notify/items.go` |
 | B2 里程碑和目标 | 统筹提示词（目标、拆分、维护）、完成时记动态、改名查重 | `core/milestones.go`、`orchapi/milestones.go`、`toolsvc/milestones.go`、`toolsvc/coordinator.go`、`orchestrator/prompt.go` |
-| B3 交付 | 收尾、验收、自动合并按 `DeliveryOfThread`；组长提示词里的收尾说明；流程渲染 | `core/thread_delivery.go`、`delivery/*`、`workflows/*`、`toolsvc/lead.go`、`orchapi/threads.go` |
+| B3 交付 | 收尾、验收、自动合并按 `DeliveryOfThread`；组长提示词里的收尾说明；流程渲染 | `core/thread_delivery.go`、`store/thread_delivery.go`、`delivery/*`、`workflows/*`、`toolsvc/lead.go`、`orchapi/threads.go` |
 | B4 通知 | 推送新种类、每日摘要、免打扰补发、按设备的 Bundle ID | `notify/*`（除 `items.go`）、`core/feed.go`、`orchapi/notifications.go`、`mobile/` 里注册设备的地方 |
 | B5 观察员和停用岗位 | 规则检查、对照检查、`roles_disabled` 生效 | `core/observer.go`、新包 `internal/observer`、`core/agent_run*.go`、`agentrun/*`、`orchestrator/runs.go`、`orchestrator/threads.go` 的 `MemberRoles`、`internal/roles`、`orchapi/redesign.go` 的观察员部分 |
 | W1 首页和导航 | 首页、项目列表、观察员页、导航 | `web/src/pages/Overview.vue`、`pages/overview/`、`pages/ProjectsIndex.vue`、`components/app/projects/`、`components/shell/`、`lib/navigation.ts`、`router.ts` |
@@ -156,7 +176,7 @@
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-B3 要改的读 `merge_policy` 的地方：`store.ReviewAwaitsUser`、`core.AwaitsUser`、`core.PhaseOf`、`delivery/pr.go` 的 `policy()` 和扫描待合并任务的 SQL、`delivery/accept.go`、`delivery/finish.go`、`delivery/resubmit.go`。SQL 里不能调 `DeliveryOfThread`，要么取出来在 Go 里判断，要么写成一段 SQL 并用同一组用例测两边一致。
+还直接读 `merge_policy`、等 B1 和 B2 合入后由 B3 接上的地方：`store.ReviewAwaitsUser`（换成 `store.ThreadDelivery`）、`core.AwaitsUser`、`ThreadCounts.MergePolicy`、`core.PhaseOf` 和它的 `reviewNotes`、`orchestrator/prompt.go` 的收尾几行。接上之前，单独改成或由流程定为 manual 的任务不会被自动合并，但也不会出现在「等你处理」里。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 
