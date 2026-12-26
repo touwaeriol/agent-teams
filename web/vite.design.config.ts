@@ -1,4 +1,4 @@
-// The static design demo (#175): `npx vite build -c vite.design.config.ts` → dist-design/. One classic script that
+// The static design demo (#176): `npx vite build -c vite.design.config.ts` → dist-design/. One classic script that
 // answers its own API calls (src/design/demo), relative addresses only, fonts inlined (a sandboxed page is another
 // origin to its own files). The pages around it are src/design/demo/host/, copied as they are.
 import { readFileSync } from "node:fs";

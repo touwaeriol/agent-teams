@@ -429,7 +429,7 @@ async function answer(res, cid, qid, req) {
   const t = threadById(cid);
   if (t) {
     t.counts.waiting = Math.max(0, t.counts.waiting - 1);
-    emit("thread", { thread: threadOut(t) });
+    emit("thread", { thread: threadOut(t) }, t.project_id);
   }
   emit("question", { thread_no: q.thread_no, question: q });
   emit("project", { project_id: "p1", op: "waiting" }, "user"); // the sidebar badge refetches (#92)
@@ -492,8 +492,9 @@ const routes = [
   // MOCK_THREADS_MS delays the list (default 0), to see a thread opened at its address before the list arrives.
   ["GET", /^\/api\/projects\/([^/]+)\/threads$/, async (req, res, [pid], url) => {
     const mid = url.searchParams.get("milestone_id");
+    const statuses = url.searchParams.get("status")?.split(",");
     await sleep(Number(process.env.MOCK_THREADS_MS ?? 0));
-    json(res, 200, threadsOf(pid).filter((t) => !mid || t.milestone_id === mid).map(threadOut));
+    json(res, 200, threadsOf(pid).filter((t) => (!mid || t.milestone_id === mid) && (!statuses || statuses.includes(t.status))).map(threadOut));
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/threads\/(\d+)$/, (req, res, [pid, no]) => {
     const t = threadsOf(pid).find((x) => x.no === Number(no));
@@ -708,16 +709,28 @@ const routes = [
   }],
   ["POST", /^\/api\/threads\/([^/]+)\/(archive|unarchive)$/, (req, res, [tid, op]) => {
     const t = threadById(tid);
-    if (op === "archive") Object.assign(t, { archived_from: t.status, status: "archived" });
-    else Object.assign(t, { status: ["done", "failed"].includes(t.archived_from) ? t.archived_from : "paused" });
-    emit("thread", { thread: threadOut(t) });
-    json(res, 200, t);
+    CHANGES[op](t).forEach((x) => emit("thread", { thread: threadOut(x) }, x.project_id));
+    json(res, 200, threadOut(t));
+  }],
+  // The batch endpoint proposed in #176 (not on the server yet): each thread on its own, archived subthreads in `done` too.
+  ["POST", /^\/api\/projects\/([^/]+)\/threads\/batch$/, async (req, res, [pid]) => {
+    const { action, ids } = await body(req);
+    const done = new Map();
+    const skipped = [];
+    for (const id of [...ids].sort()) {
+      const t = threadsOf(pid).find((x) => x.id === id);
+      const refusal = t ? refuses(action, t) : ["not_found", "没有这个任务"];
+      if (refusal) skipped.push({ id, no: t?.no ?? 0, code: refusal[0], reason: refusal[1] });
+      else for (const x of CHANGES[action](t)) done.set(x.id, x);
+    }
+    done.forEach((x) => emit("thread", { thread: threadOut(x) }, pid));
+    json(res, 200, { done: [...done.values()].map(({ id, no }) => ({ id, no })), skipped: skipped.filter((x) => !done.has(x.id)) });
   }],
   ["DELETE", /^\/api\/threads\/([^/]+)$/, (req, res, [tid]) => {
     const t = threadById(tid);
     state.threads = state.threads.filter((x) => x.id !== tid);
     state.deliverables.forEach((d) => d.thread_no === t.no && (d.thread_no = null));
-    emit("thread", { deleted: { id: t.id, no: t.no } });
+    emit("thread", { deleted: { id: t.id, no: t.no } }, t.project_id);
     json(res, 204);
   }],
   ["POST", /^\/api\/projects\/([^/]+)\/attachments$/, async (req, res) => {
@@ -828,13 +841,13 @@ const routes = [
   ["PUT", /^\/api\/threads\/([^/]+)\/reminder$/, async (req, res, [tid]) => {
     const t = threadById(tid);
     Object.assign(t, { remind_at: (await body(req)).at, reminded_at: null });
-    emit("thread", { thread: threadOut(t) });
+    emit("thread", { thread: threadOut(t) }, t.project_id);
     json(res, 200, threadOut(t));
   }],
   ["DELETE", /^\/api\/threads\/([^/]+)\/reminder$/, (req, res, [tid]) => {
     const t = threadById(tid);
     Object.assign(t, { remind_at: null, reminded_at: null });
-    emit("thread", { thread: threadOut(t) });
+    emit("thread", { thread: threadOut(t) }, t.project_id);
     json(res, 200, threadOut(t));
   }],
   ["POST", /^\/api\/threads\/([^/]+)\/feedback$/, async (req, res, [tid]) => {
@@ -883,17 +896,17 @@ const routes = [
     // The first try of a thread fails (to show merge_error and 重试合并), a retry merges.
     if (op === "accept") {
       Object.assign(t, { pr_state: "accepting", merge_error: null });
-      const failed = !mergeTried.has(tid);
+      const failed = !mergeTried.has(tid) && !t.merges_first_time;
       mergeTried.add(tid);
       setTimeout(() => {
         if (failed) Object.assign(t, { pr_state: "open", merge_error: "与基准分支 develop 有冲突，请让组长先解决冲突" });
         else Object.assign(t, { status: "done", pr_state: "merged", merge_error: null });
-        emit("thread", { thread: threadOut(t) });
+        emit("thread", { thread: threadOut(t) }, t.project_id);
       }, Number(process.env.MOCK_MERGE_MS ?? 3000));
     }
     if (op === "reject") Object.assign(t, { status: "running", merge_error: null });
     if (op === "open-pr") Object.assign(t, { status: "review", pr_number: 42, pr_url: "https://github.com/acme/crew-console/pull/42" });
-    emit("thread", { thread: threadOut(t) });
+    emit("thread", { thread: threadOut(t) }, t.project_id);
     json(res, 200, threadOut(t));
   }],
   ["GET", /^\/api\/nodes$/, (req, res) => json(res, 200, state.nodes)],
@@ -1208,6 +1221,28 @@ function waiting(pid) {
     questions: Object.entries(state.questions).filter(([cid]) => pidOf(cid) === pid).flatMap(([, list]) => list).filter((q) => q.status === "open" && q.audience === "user"),
     reviews: threadsOf(pid).map(threadOut).filter((t) => t.phase?.id === "acceptance"),
   };
+}
+
+/** One change of a thread (POST /threads/batch, archive, unarchive); returns every thread it changed. */
+const CHANGES = {
+  complete: (t) => [Object.assign(t, { completed_from: t.status, status: "done", finished_at: now(), updated_at: now() })],
+  reopen: (t) => [Object.assign(t, { status: "running", finished_at: null, updated_at: now() })],
+  archive: (t) => {
+    if (t.status === "archived") return [];
+    Object.assign(t, { archived_from: t.status, status: "archived" });
+    return [t, ...threadsOf(t.project_id).filter((x) => x.parent_no === t.no).flatMap((x) => CHANGES.archive(x))];
+  },
+  unarchive: (t) => [Object.assign(t, { status: ["done", "failed"].includes(t.archived_from) ? t.archived_from : "paused", archived_from: "" })],
+  pin: (t) => [Object.assign(t, { pinned_at: now() })],
+  unpin: (t) => [Object.assign(t, { pinned_at: null })],
+};
+function refuses(action, t) {
+  const ended = ["done", "failed"].includes(t.status);
+  if (action === "complete" && t.status === "review") return ["pr_awaiting", "任务还有等待合并的 PR"];
+  if (action === "complete" && (ended || t.status === "archived")) return ["not_active", "任务已经结束"];
+  if (action === "reopen" && !ended) return ["bad_state", "任务没有结束"];
+  if (action === "unarchive" && t.status !== "archived") return ["not_archived", "任务没有归档"];
+  return null;
 }
 
 const PUBLIC = new Set(["/auth/login", "/auth/register"]);

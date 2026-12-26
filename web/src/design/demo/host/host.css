@@ -13,23 +13,19 @@ button { cursor: pointer; }
 .seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 7px; background: none; font-size: 13px; line-height: 1; color: var(--muted); white-space: nowrap; }
 .seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 :root.dark .seg button[aria-selected="true"], :root.dark .seg button[aria-pressed="true"] { background: #363b50; }
-.jump { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-.jump select { height: 32px; max-width: 150px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
+.plain { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; }
+.plain:hover { background: var(--raised); }
+#scenes { display: flex; flex: none; align-items: center; gap: 6px; overflow-x: auto; padding: 7px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+#scenes span { flex: none; margin-right: 4px; color: var(--muted); }
+#scenes button { flex: none; height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); }
+#scenes button:hover { background: var(--raised); color: var(--text); }
+#scenes button[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--panel); }
 main { position: relative; min-height: 0; flex: 1; }
 section { position: absolute; inset: 0; overflow: auto; }
 #app { overflow: hidden; }
 #stage { position: absolute; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
 #stage.device { border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 12px 36px rgb(0 0 0 / .14); }
 #frame { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
-.wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 64px; }
-.empty { padding: 96px 24px; text-align: center; color: var(--muted); }
-.pair { margin: 0 0 48px; }
-.pair h2 { margin: 0 0 4px; font-size: 18px; }
-.pair p { margin: 0 0 12px; max-width: 760px; color: var(--muted); }
-.pair .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.pair figure { margin: 0; }
-.pair figcaption { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
-.pair img { display: block; width: 100%; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
 #doc article { max-width: 820px; margin: 0 auto; padding: 32px 24px 80px; line-height: 1.75; }
 #doc h1, #doc h2, #doc h3 { line-height: 1.35; }
 #doc table { width: 100%; border-collapse: collapse; }
@@ -37,22 +33,18 @@ section { position: absolute; inset: 0; overflow: auto; }
 #doc img { max-width: 100%; }
 #fab { display: none; }
 
-/* Between a phone and a laptop: the controls that still fit. */
-@media (max-width: 1020px) { .jump span { display: none; } .jump select { max-width: 118px; } #bar { padding: 0 8px; gap: 8px; } .seg button { padding: 0 8px; } #tools { gap: 6px; } }
-@media (max-width: 880px) and (min-width: 700px) { #tabs button { max-width: 74px; overflow: hidden; text-overflow: ellipsis; } }
-
 /* A real phone: the app fills the screen; the bar becomes a menu behind a small floating button. */
 @media (max-width: 699px) {
   #stage, #stage.device { border-radius: 0; box-shadow: none; }
   #fab { position: fixed; right: 0; top: 42%; z-index: 3; display: flex; width: 24px; height: 44px; align-items: center; justify-content: center; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--panel); opacity: .7; box-shadow: 0 2px 8px rgb(0 0 0 / .14); }
   #bar { position: fixed; right: 34px; top: 42%; z-index: 2; display: none; width: min(300px, calc(100vw - 60px)); height: auto; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 32px rgb(0 0 0 / .22); transform: translateY(-40%); }
   #bar.open { display: flex; }
+  #scenes { display: none; }
+  #scenes.open { position: fixed; right: 34px; top: calc(42% - 12px); transform: translateY(-100%); z-index: 2; display: flex; flex-wrap: wrap; width: min(300px, calc(100vw - 60px)); padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
   #tools { flex-direction: column; align-items: stretch; gap: 12px; }
   #widths { display: none; }
   .seg button { flex: 1; height: 34px; padding: 0 6px; }
-  .jump select { max-width: none; flex: 1; height: 40px; font-size: 16px; }
-  .pair .two { grid-template-columns: 1fr; }
-}
+    }
 
 /* The design document. */
 #doc article { font-size: 15px; }
@@ -68,16 +60,7 @@ section { position: absolute; inset: 0; overflow: auto; }
 #doc .tw th { background: var(--raised); font-weight: 600; white-space: nowrap; }
 #doc .tw tr:last-child td { border-bottom: 0; }
 
-/* A comparison picture, opened large. */
-.pair img { cursor: zoom-in; }
-#zoom { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: #0c0d13; color: #fff; }
-#zoom .top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
-#zoom .top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#zoom .seg { background: rgb(255 255 255 / .14); }
-#zoom .seg button { color: #d8dae3; }
-#zoom .seg button[aria-pressed="true"] { background: #fff; color: #1f1e1c; }
-#zoom .close { width: 36px; height: 36px; border: 0; border-radius: 9px; background: rgb(255 255 255 / .14); font-size: 20px; line-height: 1; }
-#zoom .pic { min-height: 0; flex: 1; overflow: auto; padding: 0 14px 14px; text-align: center; }
-#zoom .pic img { max-width: 100%; border-radius: 8px; vertical-align: top; }
-.pair.phone .two { max-width: 760px; }
-@media (max-width: 699px) { #doc article { padding: 24px 16px 72px; } #doc h1 { font-size: 22px; } .wrap { padding: 20px 14px 56px; } #zoom .pic img { max-width: none; width: 200vw; } #zoom .pic img.phone { width: 100%; } #zoom .top span { display: none; } }
+@media (max-width: 699px) { #doc article { padding: 24px 16px 72px; } #doc h1 { font-size: 22px; } }
+#doc h2:first-of-type { margin-top: 28px; }
+#doc code { padding: 1px 5px; border-radius: 5px; background: var(--raised); font-size: 13px; }
+#doc .note { color: var(--muted); font-size: 14px; }

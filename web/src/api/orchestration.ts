@@ -22,6 +22,7 @@ import type {
   QuestionView,
   SearchResult,
   TaskView,
+  ThreadBatchResult,
   ThreadDetail,
   ThreadView,
   WaitingView,
@@ -79,6 +80,9 @@ export interface OrchestrationPaths {
     post: Op<Ok<QuestionView>, Cid & { qid: string }, never, { answer: string; reason?: string }>;
   };
 
+  "/api/projects/{pid}/threads/batch": {
+    post: Op<Ok<ThreadBatchResult>, Pid, never, { action: "complete" | "archive" | "unarchive" | "reopen" | "pin" | "unpin"; ids: string[] }>;
+  };
   "/api/threads/{tid}": {
     get: Op<Ok<ThreadDetail>, Tid, { include?: string }>;
     patch: Op<Ok<ThreadView>, Tid, never, { title?: string; status?: "paused" | "running" | "archived"; auto_approve?: boolean }>;

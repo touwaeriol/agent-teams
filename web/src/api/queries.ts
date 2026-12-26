@@ -63,6 +63,7 @@ export const keys = {
   milestones: (pid: string) => ["p", pid, "milestones"] as const,
   /** Every thread of one milestone (the home leaves out the ones that ended long ago). */
   milestoneThreads: (pid: string, mid: string) => ["p", pid, "milestones", mid, "threads"] as const,
+  archivedThreads: (pid: string) => ["p", pid, "threads", "archived"] as const,
   observer: (pid: string) => ["p", pid, "observer"] as const,
   deliverables: (pid: string, kind = "", q = "", noImages = false) => ["p", pid, "deliverables", kind, q, noImages] as const,
   allDeliverables: (pid: string) => ["p", pid, "deliverables"] as const,
@@ -281,10 +282,22 @@ export function useHome(pid: Arg) {
 export const useMilestones = (pid: Arg) =>
   useKeyed(() => keys.milestones(val(pid)), async () => (await unwrap(client.GET("/api/projects/{pid}/milestones", path({ pid: val(pid) })))) as MilestoneList, { enabled: has(pid) });
 
+/** The project's archived threads, asked for only while they are shown. Under keys.threads, so what refreshes the list refreshes them. */
+export const useArchivedThreads = (pid: Arg, enabled: Arg<boolean>) =>
+  useKeyed(
+    () => keys.archivedThreads(val(pid)),
+    () => unwrap(client.GET("/api/projects/{pid}/threads", { params: { path: { pid: val(pid) }, query: { status: "archived" } } })),
+    { enabled: () => Boolean(toValue(pid)) && toValue(enabled) },
+  );
+
+/** Every thread of a milestone, archived ones too. */
+export const fetchMilestoneThreads = (pid: string, mid: string) =>
+  unwrap(client.GET("/api/projects/{pid}/threads", { params: { path: { pid }, query: { milestone_id: mid } } }));
+
 export const useMilestoneThreads = (pid: Arg, mid: Arg, enabled: Arg<boolean>) =>
   useKeyed(
     () => keys.milestoneThreads(val(pid), val(mid)),
-    () => unwrap(client.GET("/api/projects/{pid}/threads", { params: { path: { pid: val(pid) }, query: { milestone_id: val(mid) } } })),
+    () => fetchMilestoneThreads(val(pid), val(mid)),
     { enabled: () => Boolean(toValue(pid) && toValue(mid)) && toValue(enabled) },
   );
 

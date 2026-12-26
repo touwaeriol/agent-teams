@@ -7,13 +7,14 @@ import { ago } from "./fixtures.mjs";
 const SPLIT_MS = Number(process.env.MOCK_SPLIT_MS ?? 6000);
 const DAY = 60 * 24;
 
-const GOALS = {
+/** Exported for the static design demo, which adds its own project (src/design/demo/data.ts). */
+export const GOALS = {
   p1: "让团队在网页上指挥一组 AI 员工干活：分派、审批、验收都在一个地方，手机上也能处理。",
   p2: "记一笔账只要三秒，月底一眼看清钱花在哪。",
   p3: "抬头就能看到今天的天气，不用打开手机。",
 };
 const milestone = (id, title, done_when, status, threads = [], done_at = null) => ({ id, title, done_when, status, threads, done_at, created_at: ago(DAY * 6), updated_at: ago(DAY) });
-const PLANS = {
+export const PLANS = {
   p1: { confirmed: true, items: [
     milestone("ms_1", "能建项目、能开工", "从新建项目到第一次分派不用离开网页", "done", [9, 10], ago(DAY * 4)),
     milestone("ms_2", "审批和验收都能在网页完成", "提问、权限请求、PR 验收都有卡片，答完马上继续", "doing", [11, 12, 13]),
@@ -111,12 +112,14 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   const revOf = (plan) => `${plan.items.length}-${Math.max(0, ...plan.items.map((m) => Date.parse(m.updated_at)))}`;
   function milestones(pid) {
     const plan = planOf(pid);
-    const threads = threadsOf(pid).filter((t) => t.status !== "archived");
+    const threads = threadsOf(pid);
     const items = plan.items.map(({ threads: _t, ...m }, pos) => {
-      const mine = threads.filter((t) => t.milestone_id === m.id);
-      return { ...m, pos, tasks_total: mine.length, tasks_done: mine.filter((t) => t.status === "done").length };
+      const mine = threads.filter((t) => t.milestone_id === m.id && (t.status !== "archived" || t.archived_from === "done"));
+      // As proposed in #176: a task archived after it was done still counts (tasks_archived of them).
+      const put = mine.filter((t) => t.status === "archived").length;
+      return { ...m, pos, tasks_total: mine.length, tasks_done: mine.filter((t) => t.status === "done").length + put, tasks_archived: put };
     });
-    return { state: stateOf(plan), rev: revOf(plan), items };
+    return { state: stateOf(plan), rev: revOf(plan), items, archived: threads.filter((t) => t.status === "archived").length };
   }
   function brief(pid) {
     const { state: s, items } = milestones(pid);
