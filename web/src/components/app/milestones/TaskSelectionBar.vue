@@ -6,10 +6,13 @@ import { $t } from "@/i18n";
 import { Archive, ArchiveRestore, CircleCheck, MoreHorizontal, X } from "lucide-vue-next";
 import { computed } from "vue";
 import { whyNone, type BatchAction } from "@/components/app/threadBatch";
+import { usePlatform } from "@/lib/platform";
 import { SELECTION_BOTTOM, SELECTION_TOP } from "./milestones";
 import { useTaskList } from "./useTaskList";
 
 const list = useTaskList();
+/** As tall as the NavBar it covers. */
+const android = usePlatform().platform === "android";
 const count = computed(() => list.picked.value.length);
 const LOOK = { complete: { icon: CircleCheck, label: $t("解决") }, archive: { icon: Archive, label: $t("归档") }, unarchive: { icon: ArchiveRestore, label: $t("取消归档") } };
 /** 取消归档 only when an archived task is picked. */
@@ -31,7 +34,7 @@ const ACTION = "flex items-center justify-center gap-1.5 font-medium transition-
 <template>
   <template v-if="list.single.value">
     <Teleport defer :to="`#${SELECTION_TOP}`">
-      <div class="absolute inset-x-0 top-0 z-30 flex items-center border-b bg-background px-2 pt-[var(--safe-top)]" data-selection-top>
+      <div :class="['absolute inset-x-0 top-0 z-30 flex box-content items-center border-b bg-background px-2 pt-[var(--safe-top)]', android ? 'h-16' : 'h-14']" data-selection-top>
         <button type="button" class="h-11 min-w-16 px-2 text-left text-[15px] text-info" @click="list.clear">{{ $t("取消") }}</button>
         <span class="flex-1 text-center text-[15px] font-semibold" aria-live="polite">{{ $t("已选 {n}", { n: count }) }}</span>
         <button type="button" class="h-11 min-w-16 px-2 text-right text-[15px] text-info" @click="list.pickAll">{{ $t("全选") }}</button>

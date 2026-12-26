@@ -59,7 +59,10 @@ const SCENES: Record<string, () => Promise<unknown>> = {
   "menu-running": () => rightClick(150),
   "menu-review": () => rightClick(156),
   "menu-done": () => rightClick(140),
-  picked: () => pick(154, 140, 139, 138),
+  picked: async () => {
+    (await row(156)).scrollIntoView({ block: "center" });
+    await pick(154, 140, 139, 138);
+  },
   confirm: async () => {
     await pick(151, 150, 154, 140, 139, 138);
     await press("[data-act=archive]");
@@ -69,7 +72,7 @@ const SCENES: Record<string, () => Promise<unknown>> = {
     await press("[data-act=archive]");
   },
   tidy: async () => {
-    await press("[data-milestone-id=sm_2] [data-milestone-menu] button");
+    await press("[data-milestone-id=sm_2] button[aria-label=里程碑的操作]");
     await wait(250);
     await press(".at-menu .el-dropdown-menu__item:nth-child(2)");
   },

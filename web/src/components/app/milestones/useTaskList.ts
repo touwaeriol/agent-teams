@@ -9,7 +9,7 @@ import { currentUserId, keys, waitingKeys } from "@/api/queries";
 import type { ThreadView, WaitingItem } from "@/api/views";
 import { batchConfirm, batchDone, INVERSE, planBatch, type BatchAction, type BatchConfirm, type BatchPlan } from "@/components/app/threadBatch";
 import { STEPS } from "@/components/app/threadLifecycle";
-import { threadLink } from "@/components/app/threadMenu";
+import { menuItems, threadLink } from "@/components/app/threadMenu";
 import type { ThreadSwipeKey } from "@/components/app/threadSwipe";
 import type { MenuPoint } from "@/components/common/PointMenu.vue";
 import { useSingleColumn } from "@/components/shell/nav";
@@ -203,7 +203,10 @@ export function provideTaskList(o: Options) {
   function actOn(action: BatchAction, at: number | null) {
     const focused = at === null ? undefined : known.value.get(at);
     const tasks = picking.value ? picked.value : focused ? [focused] : [];
-    if (tasks.length) act(action, tasks);
+    if (!tasks.length) return;
+    // The menu shows the same key at 重新打开 of a finished task.
+    const reopens = action === "complete" && tasks.length === 1 && menuItems(tasks[0]).reopen;
+    act(reopens ? "reopen" : action, tasks);
   }
   /** Keys that work on what is picked wherever the focus is; the others need the focus in the list. */
   const ANYWHERE: readonly TaskKey[] = ["archive", "complete", "clear"];

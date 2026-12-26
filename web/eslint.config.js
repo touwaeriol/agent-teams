@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/", "node_modules/", "src/api/schema.d.ts", "src/components.d.ts", "mock/"] },
+  { ignores: ["dist/", "dist-design/", "node_modules/", "src/api/schema.d.ts", "src/components.d.ts", "mock/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...vue.configs["flat/recommended"],

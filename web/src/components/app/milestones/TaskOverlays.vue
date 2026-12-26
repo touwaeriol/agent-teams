@@ -31,7 +31,7 @@ const asking = computed({ get: () => list.asking.value !== null, set: (on: boole
 </script>
 
 <template>
-  <ThreadMenu v-if="task" :key="task.id" row :thread="task" :at="list.menu.value!.at" :selectable="list.selectable()" v-on="list.menuOn(task)" />
+  <ThreadMenu v-if="task" :key="task.id" row :thread="task" :at="list.menu.value!.at" :selectable="list.selectable() && !list.isPicked(task.no)" v-on="list.menuOn(task)" />
   <PointMenu v-else-if="list.menu.value" :at="list.menu.value.at" :label="$t('批量操作')" popper-class="w-64" @command="onBatch">
     <template #menu><BatchMenuItems /></template>
   </PointMenu>
