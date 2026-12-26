@@ -36,13 +36,7 @@ type batchAction struct {
 var batchActions = map[string]batchAction{
 	"complete": {audit: "thread_complete", summary: "用户在页面上把 %d 个任务标记为完成。",
 		unchanged: func(t core.Thread) bool { return t.Status == "done" },
-		run: func(o *Orchestrator, ctx context.Context, tx *core.Tx, t core.Thread) ([]core.Thread, *upNote, error) {
-			if err := completable(ctx, tx, t); err != nil {
-				return nil, nil, err
-			}
-			report, err := o.changeStatus(ctx, tx, t, "done", "")
-			return changed(t, report, "done", completedByUser, err)
-		}},
+		run:       (*Orchestrator).batchComplete},
 	"reopen": {audit: "thread_reopen", summary: "用户重新打开了 %d 个任务。",
 		unchanged: func(t core.Thread) bool { return !core.ThreadEnded(t.Status) },
 		run: func(o *Orchestrator, ctx context.Context, tx *core.Tx, t core.Thread) ([]core.Thread, *upNote, error) {
@@ -62,6 +56,15 @@ var batchActions = map[string]batchAction{
 		}},
 	"pin":   pinAction("thread_pin", true),
 	"unpin": pinAction("thread_unpin", false),
+}
+
+// batchComplete is Complete with the report left to the batch.
+func (o *Orchestrator) batchComplete(ctx context.Context, tx *core.Tx, t core.Thread) ([]core.Thread, *upNote, error) {
+	if err := completable(ctx, tx, t); err != nil {
+		return nil, nil, err
+	}
+	report, err := o.changeStatus(ctx, tx, t, "done", "")
+	return changed(t, report, "done", completedByUser, err)
 }
 
 func pinAction(audit string, pinned bool) batchAction {
