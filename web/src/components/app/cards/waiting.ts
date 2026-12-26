@@ -17,6 +17,7 @@ import { $t } from "@/i18n";
 import { waitingItemsOf } from "@/lib/inbox";
 import { REVIEW_CARD } from "@/lib/jump";
 import { pendingCards } from "@/lib/pending";
+import { ownName, personAction, speakerLabel } from "@/lib/people";
 import { showReviewCard } from "@/lib/present";
 import { toast } from "@/lib/toast";
 
@@ -45,6 +46,48 @@ export const WAITING_KINDS: Record<WaitingKind, WaitingKindSpec> = {
 };
 
 export const waitingKindOf = (kind: WaitingKind): WaitingKindSpec => WAITING_KINDS[kind] ?? WAITING_KINDS.question;
+
+/**
+ * Concise role/reason label for a WaitingItem row ("统筹提问", "组长提问", "a2 请求权限", "等你验收"),
+ * normalizing raw server/mock `detail` strings ("coordinator 提问", "统筹 提问", "lead-13 提问", "a2 请求确认",
+ * "PR 已就绪，等你验收合并") through `lib/people.ts`.
+ */
+export function waitingWhatOf(item: WaitingItem): string {
+  const raw = (item.detail ?? "").trim();
+  if (item.kind === "question") {
+    const m = raw.match(/^(.*?)\s*提问$/);
+    if (m) {
+      const asker = m[1].trim();
+      const who = item.thread_no === null && !ownName(asker) ? $t("统筹") : speakerLabel(asker || (item.thread_no === null ? "" : "lead"));
+      return personAction(who, $t("提问"));
+    }
+    return raw || personAction(item.thread_no === null ? $t("统筹") : $t("组长"), $t("提问"));
+  }
+  if (item.kind === "approval") {
+    const m = raw.match(/^(.*?)\s*请求(?:确认|权限)$/);
+    if (m) {
+      const asker = m[1].trim();
+      const who = item.thread_no === null && !ownName(asker) ? $t("统筹") : speakerLabel(asker || (item.thread_no === null ? "" : "lead"));
+      return personAction(who, $t("请求权限"));
+    }
+    return raw || $t("请求权限");
+  }
+  if (item.kind === "acceptance") {
+    if (!raw || raw === "PR 已就绪，等你验收合并" || raw === $t("PR 已就绪，等你验收合并") || raw === $t("等你验收")) {
+      return $t("等你验收");
+    }
+    return raw;
+  }
+  if (item.kind === "ai_request") {
+    const m = raw.match(/^(.*?)\s*请你回复$/);
+    if (m) {
+      const asker = m[1].trim();
+      const who = item.thread_no === null && !ownName(asker) ? $t("统筹") : speakerLabel(asker || (item.thread_no === null ? "" : "lead"));
+      return personAction(who, $t("请你回复"));
+    }
+  }
+  return raw || waitingKindOf(item.kind).label;
+}
 
 export function waitingItemUrl(item: WaitingItem): string {
   if (item.url) return item.url;
@@ -164,7 +207,7 @@ export function fabCards(items: WaitingItem[], ownQuestions: QuestionView[] | un
         : isCoordinatorInlineCard(i) && i.question_id
           ? i.question_id
           : waitingAnchorId(i, TASK_CARD, false);
-      const what = i.detail || waitingKindOf(i.kind).label;
+      const what = waitingWhatOf(i);
       const label = i.thread_no !== null ? `#${i.thread_no} ${what}` : what;
       return {
         label,

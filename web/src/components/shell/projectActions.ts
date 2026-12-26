@@ -29,11 +29,11 @@ export function useProjectActions() {
   const router = useRouter();
   const qc = useQueryClient();
   const update = useAction((v: { id: string; body: ProjectPatch }) => projectActions.update(v.id, v.body), {
-    invalidate: [keys.projects],
+    invalidate: [keys.projects, keys.myWaiting],
     onSuccess: (_d, v) => void qc.invalidateQueries({ queryKey: keys.project(v.id) }),
   });
   const remove = useAction((id: string) => projectActions.remove(id), {
-    invalidate: [keys.projects],
+    invalidate: [keys.projects, keys.myWaiting],
     success: $t("项目已删除"),
     onSuccess: () => void router.push("/projects"),
   });

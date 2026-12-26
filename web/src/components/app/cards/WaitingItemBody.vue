@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { keys, useQuestions, useThread } from "@/api/queries";
-import type { QuestionView, ThreadDetail, ThreadView, WaitingItem, WaitingView } from "@/api/views";
+import type { ProjectHome, QuestionView, ThreadDetail, ThreadView, WaitingItem, WaitingView } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
 import { REVIEW_CARD } from "@/lib/jump";
 import { leadOf } from "@/lib/present";
@@ -24,9 +24,10 @@ const props = withDefaults(
     item: WaitingItem;
     variant?: CardVariant;
     thread?: ThreadView;
+    threads?: ThreadView[];
     anchor?: string;
   }>(),
-  { variant: "soft", thread: undefined, anchor: REVIEW_CARD },
+  { variant: "soft", thread: undefined, threads: () => [], anchor: REVIEW_CARD },
 );
 
 const qc = useQueryClient();
@@ -45,16 +46,19 @@ const cachedQuestion = computed<QuestionView | undefined>(() => {
 const question = computed<QuestionView | undefined>(() => questionsQuery.data.value?.find((q) => q.id === props.item.question_id) ?? cachedQuestion.value);
 const questionLoading = computed(() => isQuestionCard.value && !question.value && questionsQuery.isLoading.value);
 
+const matchIn = (list: ThreadView[] | undefined) =>
+  list?.find((t) => t.id === props.item.conversation_id || (props.item.thread_no !== null && t.no === props.item.thread_no));
 const matchedPropThread = computed(() =>
   props.thread && (props.thread.id === props.item.conversation_id || (props.item.thread_no !== null && props.thread.no === props.item.thread_no))
     ? props.thread
-    : undefined,
+    : matchIn(props.threads),
 );
 const threadQuery = useThread(() => (isAcceptance.value && !matchedPropThread.value ? props.item.conversation_id : undefined));
 const cachedThread = computed<ThreadView | undefined>(() => {
   if (matchedPropThread.value) return matchedPropThread.value;
-  const list = qc.getQueryData<ThreadView[]>(keys.threads(props.item.project_id));
-  const hit = list?.find((t) => t.id === props.item.conversation_id || (props.item.thread_no !== null && t.no === props.item.thread_no));
+  const hit =
+    matchIn(qc.getQueryData<ThreadView[]>(keys.threads(props.item.project_id))) ??
+    matchIn(qc.getQueryData<ProjectHome>(keys.home(props.item.project_id))?.threads);
   if (hit) return hit;
   return qc.getQueryData<WaitingView>(keys.waiting(props.item.project_id))?.reviews?.find((t) => t.id === props.item.conversation_id);
 });
@@ -66,7 +70,8 @@ const leadName = computed(() => {
   const t =
     matchedPropThread.value ??
     qc.getQueryData<ThreadDetail>(keys.thread(props.item.conversation_id)) ??
-    qc.getQueryData<ThreadView[]>(keys.threads(props.item.project_id))?.find((x) => x.no === props.item.thread_no);
+    matchIn(qc.getQueryData<ThreadView[]>(keys.threads(props.item.project_id))) ??
+    matchIn(qc.getQueryData<ProjectHome>(keys.home(props.item.project_id))?.threads);
   return t ? leadOf(t)?.name : undefined;
 });
 </script>

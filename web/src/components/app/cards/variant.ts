@@ -2,7 +2,7 @@
 // aside), `mobile` (44 px buttons in a grid).
 import { $t } from "@/i18n";
 import type { QuestionView } from "@/api/views";
-import { personName } from "@/lib/people";
+import { isLeadHandle, ownName, personAction, speakerLabel } from "@/lib/people";
 
 export type CardVariant = "soft" | "plain" | "mobile";
 
@@ -22,12 +22,12 @@ export const CODE: Record<CardVariant, string> = {
 };
 
 export function askerTitle(q: QuestionView, leadName?: string): string {
-  if (q.kind === "approval") return $t("{asker} 请求权限", { asker: personName(q.asker) });
-  return q.asker === leadName || q.asker.startsWith("lead") ? $t("组长提问") : $t("{asker} 提问", { asker: personName(q.asker) });
+  const who = q.thread_no == null && !ownName(q.asker) ? $t("统筹") : speakerLabel(q.asker, leadName);
+  return personAction(who, q.kind === "approval" ? $t("请求权限") : $t("提问"));
 }
 
 /** Who asks, when it is not the person the chat is with (the lead in a thread, the coordinator). */
 export function askerName(q: QuestionView, leadName?: string): string | undefined {
-  if (q.asker === leadName || q.asker.startsWith("lead") || q.asker === "coordinator" || !q.thread_no) return undefined;
+  if (q.asker === leadName || isLeadHandle(q.asker) || !ownName(q.asker) || !q.thread_no) return undefined;
   return q.asker;
 }

@@ -109,7 +109,7 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
 
           <div :class="['grid grid-cols-1 items-start gap-5', !splitting && 'lg:grid-cols-[minmax(0,1fr)_320px]']">
             <div class="flex min-w-0 flex-col gap-4">
-              <WaitingCards :items="waiting" collapsed />
+              <WaitingCards :items="waiting" :threads="threads" collapsed />
               <MilestoneList v-model:editing="editing" :pid="pid" :threads="threads" :waiting="waiting" @open="openTask" />
               <p v-if="endedCut(threads)" class="text-xs text-muted-foreground">{{ $t("这里只带最近结束的 {n} 个任务，更早的在统筹页的任务列表里。", { n: HOME_ENDED }) }}</p>
             </div>

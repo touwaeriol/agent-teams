@@ -23,6 +23,7 @@ import {
   waitingProjectSource,
   waitingSourceTitle,
   waitingSourceUrl,
+  waitingWhatOf,
 } from "./waiting";
 import WaitingItemBody from "./WaitingItemBody.vue";
 
@@ -90,7 +91,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
             <span class="min-w-0 flex-1">
               <span v-if="opened !== i.id" class="block truncate text-sm font-medium leading-5">{{ i.title }}</span>
               <span class="block truncate text-xs leading-5 text-muted-foreground">
-                <span :class="spec(i).tone">{{ i.detail || spec(i).label }}</span>
+                <span :class="spec(i).tone">{{ waitingWhatOf(i) }}</span>
                 <template v-if="collapsedSource(i)"> · {{ collapsedSource(i) }}</template>
                 · {{ timeAgo(i.at) }}
               </span>
@@ -98,9 +99,9 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
             <ChevronDown :class="['size-4 shrink-0 text-muted-foreground transition-transform', opened === i.id || '-rotate-90']" :stroke-width="1.8" aria-hidden="true" />
           </button>
           <div v-if="opened === i.id" class="flex flex-col gap-2 px-3 pb-3 page-sm:px-4 page-sm:pb-4">
-            <WaitingItemBody :item="i" :variant="variant" :thread="thread" :anchor="itemAnchor(i)" />
-            <RouterLink :to="waitingItemUrl(i)" class="self-start px-1 text-xs text-muted-foreground hover:text-foreground">
-              {{ i.thread_no === null ? $t("去统筹里看") : spec(i).actionLabel }}
+            <WaitingItemBody :item="i" :variant="variant" :thread="thread" :threads="threads" :anchor="itemAnchor(i)" />
+            <RouterLink :to="waitingSourceUrl(i)" class="self-start px-1 text-xs text-muted-foreground hover:text-foreground">
+              {{ i.thread_no === null ? $t("去统筹里看") : $t("看这个任务") }}
             </RouterLink>
           </div>
         </template>
@@ -109,7 +110,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
           <RouterLink :to="waitingItemUrl(i)" class="min-w-0 flex-1">
             <span class="block truncate text-sm font-medium leading-5">{{ i.title }}</span>
             <span class="block truncate text-xs leading-5 text-muted-foreground">
-              <span :class="spec(i).tone">{{ i.detail || spec(i).label }}</span>
+              <span :class="spec(i).tone">{{ waitingWhatOf(i) }}</span>
               <template v-if="collapsedSource(i)"> · {{ collapsedSource(i) }}</template>
               · {{ timeAgo(i.at) }}
             </span>
@@ -128,7 +129,7 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
       <section v-for="i in items" :key="i.id" :id="outerAnchor(i)" class="flex flex-col gap-1.5">
         <div v-if="!hideSource && showProject" class="flex items-center gap-2 px-1 text-xs text-muted-foreground" data-card-source>
           <span class="min-w-0 flex-1 truncate">
-            <b :class="spec(i).tone">{{ spec(i).label }}</b> · {{ waitingProjectSource(i) }} · {{ timeAgo(i.at) }}
+            <b :class="spec(i).tone">{{ waitingWhatOf(i) }}</b> · {{ waitingProjectSource(i) }} · {{ timeAgo(i.at) }}
           </span>
           <RouterLink v-if="spec(i).inline" :to="waitingItemUrl(i)" class="shrink-0 hover:text-foreground">
             {{ i.thread_no === null ? $t("去对话里看") : spec(i).actionLabel }}
@@ -137,9 +138,9 @@ const toggle = (id: string) => (opened.value = opened.value === id ? null : id);
         <p v-else-if="!hideSource" class="flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground" data-card-source>
           <component :is="spec(i).icon" :class="['size-3.5 shrink-0', spec(i).tone]" :stroke-width="1.9" aria-hidden="true" />
           <RouterLink :to="waitingSourceUrl(i)" class="min-w-0 truncate font-medium text-foreground/85 hover:underline">{{ waitingSourceTitle(i, threads) }}</RouterLink>
-          <span class="shrink-0">· {{ i.detail || spec(i).label }} · {{ timeAgo(i.at) }}</span>
+          <span class="shrink-0">· {{ waitingWhatOf(i) }} · {{ timeAgo(i.at) }}</span>
         </p>
-        <WaitingItemBody :item="i" :variant="variant" :thread="thread" :anchor="itemAnchor(i)" />
+        <WaitingItemBody :item="i" :variant="variant" :thread="thread" :threads="threads" :anchor="itemAnchor(i)" />
       </section>
     </div>
   </section>

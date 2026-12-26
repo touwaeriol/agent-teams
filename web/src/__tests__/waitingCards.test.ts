@@ -11,6 +11,7 @@ import {
   TASK_CARD,
   threadWaitingItems,
   WAITING_KINDS,
+  waitingWhatOf,
   type WaitingKind,
 } from "@/components/app/cards/waiting";
 import { question, thread } from "./fixtures";
@@ -78,6 +79,15 @@ describe("waiting helpers", () => {
   it("keeps an accepting review card in threadWaitingItems until merge settles", () => {
     const t = thread(11, { id: "t11", status: "review", merge_policy: "manual", pr_state: "accepting" });
     expect(threadWaitingItems([], t).map((i) => i.kind)).toEqual(["acceptance"]);
+  });
+
+  it("normalizes raw server/mock detail strings into 统筹提问 / 组长提问 / a2 请求权限 / 等你验收 via people.ts", () => {
+    expect(waitingWhatOf(makeItem("question", { thread_no: null, detail: "统筹 提问" }))).toBe("统筹提问");
+    expect(waitingWhatOf(makeItem("question", { thread_no: null, detail: "coordinator 提问" }))).toBe("统筹提问");
+    expect(waitingWhatOf(makeItem("question", { thread_no: 13, detail: "lead-13 提问" }))).toBe("组长提问");
+    expect(waitingWhatOf(makeItem("approval", { thread_no: 12, detail: "a2 请求确认" }))).toBe("a2 请求权限");
+    expect(waitingWhatOf(makeItem("acceptance", { thread_no: 11, detail: "PR 已就绪，等你验收合并" }))).toBe("等你验收");
+    expect(waitingWhatOf(makeItem("acceptance", { thread_no: 11, detail: "合并未完成，等你处理：冲突" }))).toBe("合并未完成，等你处理：冲突");
   });
 });
 
@@ -166,6 +176,27 @@ describe("WaitingCards component", () => {
     await rows[2].trigger("click");
     await flushPromises();
     expect(w.text()).toContain("通过并合并");
+    w.unmount();
+  });
+
+  it("renders per-kind leading icons, semantic colors (orange/blue/purple) and normalized people labels in collapsed mode", () => {
+    const items: WaitingItem[] = [
+      makeItem("question", { id: "q:c0:q8", thread_no: null, detail: "统筹 提问" }),
+      makeItem("approval", { id: "q:t12:q1", thread_no: 12, detail: "a2 请求确认" }),
+      makeItem("question", { id: "q:t13:q2", thread_no: 13, detail: "lead-13 提问" }),
+      makeItem("acceptance", { id: "review:t11", thread_no: 11, detail: "PR 已就绪，等你验收合并" }),
+    ];
+    const w = mountCards({ items, collapsed: true });
+    const rows = w.findAll("[data-waiting-row]");
+    expect(rows).toHaveLength(4);
+    expect(rows[0].find("svg.text-warn").exists()).toBe(true);
+    expect(rows[0].text()).toContain("统筹提问");
+    expect(rows[1].find("svg.text-info").exists()).toBe(true);
+    expect(rows[1].text()).toContain("a2 请求权限");
+    expect(rows[2].find("svg.text-warn").exists()).toBe(true);
+    expect(rows[2].text()).toContain("组长提问");
+    expect(rows[3].find("svg").classes()).toContain("text-[#7A4FD1]");
+    expect(rows[3].text()).toContain("等你验收");
     w.unmount();
   });
 

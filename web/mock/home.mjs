@@ -126,7 +126,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
 
   const cardItem = (q, p) => {
     const t = threadsOf(p.id).find((x) => x.no === q.thread_no);
-    const base = t ? `/projects/${p.id}/threads/${t.no}` : `/projects/${p.id}`;
+    const base = p.kind === "session" ? `/sessions/${p.id}` : t ? `/projects/${p.id}/threads/${t.no}` : `/projects/${p.id}`;
     return { id: `q:${q.conversation_id}:${q.id}`, kind: q.kind, question_id: q.id, conversation_id: q.conversation_id, thread_no: q.thread_no, thread_title: t?.title ?? "", project_id: p.id, project_name: p.name,
       title: q.text || q.detail.questions?.[0]?.question || "", detail: `${q.asker} ${q.kind === "approval" ? "请求确认" : "提问"}`, url: `${base}?card=${q.id}`, at: q.created_at };
   };
@@ -141,7 +141,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
     return [...questions.map((q) => cardItem(q, p)), ...reviews.map((t) => threadItem(t, p)), ...(stateOf(planOf(pid)) === "draft" ? [draftItem(p)] : [])].sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  const projectOut = (p) => ({ ...p, waiting: p.kind === "session" ? p.waiting : waitingItems(p.id).length, milestones: brief(p.id) });
+  const projectOut = (p) => ({ ...p, waiting: waitingItems(p.id).length, milestones: brief(p.id) });
   function threadOut(t) {
     const { set_delivery = "", ...view } = t;
     const policy = projectOf(t.project_id)?.merge_policy ?? "pr";

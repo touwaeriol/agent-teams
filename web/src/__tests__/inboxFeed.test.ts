@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { FeedEntry, WaitingItem } from "@/api/views";
 import { compareIsoNano, feedEntryUrl, groupFeedDays, isFeedUnread } from "@/components/app/inbox/feed";
+import { useInbox } from "@/components/app/inbox/useInbox";
 import Inbox from "@/pages/Inbox.vue";
+import { defineComponent } from "vue";
 import { thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -199,6 +201,35 @@ describe("Inbox.vue waiting & activity feed", () => {
     await w.get("[data-feed-mark-read]").trigger("click");
     await flushPromises();
     expect(w.find("[data-feed-unread]").exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("keeps inbox badge count equal to the full GET /api/me/waiting total across projects (including milestone drafts and non-thread items)", async () => {
+    const items: WaitingItem[] = [
+      { id: "q:c0:q8", kind: "question", project_id: "p1", project_name: "小队指挥台", thread_no: null, thread_title: "", conversation_id: "c0", question_id: "q8", title: "切掉旧令牌？", detail: "统筹 提问", url: "/projects/p1?card=q8", at: "2026-12-26T05:00:00Z" },
+      { id: "q:t12:q1", kind: "approval", project_id: "p1", project_name: "小队指挥台", thread_no: 12, thread_title: "通信", conversation_id: "t12", question_id: "q1", title: "安装依赖", detail: "a2 请求确认", url: "/projects/p1/threads/12?card=q1", at: "2026-12-26T04:55:00Z" },
+      { id: "q:t13:q2", kind: "question", project_id: "p1", project_name: "小队指挥台", thread_no: 13, thread_title: "Codex", conversation_id: "t13", question_id: "q2", title: "登录方式", detail: "lead-13 提问", url: "/projects/p1/threads/13?card=q2", at: "2026-12-26T04:50:00Z" },
+      { id: "review:t11", kind: "acceptance", project_id: "p1", project_name: "小队指挥台", thread_no: 11, thread_title: "项目菜单", conversation_id: "t11", question_id: null, title: "项目菜单", detail: "PR 已就绪，等你验收合并", url: "/projects/p1/threads/11?card=review", at: "2026-12-26T04:40:00Z" },
+      { id: "milestones:p2", kind: "milestones", project_id: "p2", project_name: "口袋记账", thread_no: null, thread_title: "", conversation_id: "", question_id: null, title: "里程碑草稿待确认", detail: "确认后按计划推进", url: "/projects/p2/overview", at: "2026-12-26T04:30:00Z" },
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/me/waiting")) return json({ items });
+      if (url.includes("/api/projects")) return json([{ id: "p1", waiting: 4, archived: false }, { id: "p2", waiting: 1, archived: false }]);
+      return json([]);
+    });
+    const Probe = defineComponent({
+      setup() {
+        const { count } = useInbox();
+        return { count };
+      },
+      template: "<span data-badge>{{ count }}</span>",
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(Probe, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+    for (let i = 0; i < 4; i++) await flushPromises();
+    // p1 (4) + p2 milestone draft (1) = 5, never dropping p2's milestone draft to 4
+    expect(w.get("[data-badge]").text()).toBe("5");
     w.unmount();
   });
 });
