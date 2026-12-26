@@ -75,6 +75,18 @@ func ProjectMilestones(ctx context.Context, q DB, projectID string) (MilestoneLi
 	return l, nil
 }
 
+// Lines writes the list for the coordinator, a milestone per line with its id.
+func (l MilestoneList) Lines() string {
+	lines := make([]string, len(l.Items))
+	for i, m := range l.Items {
+		lines[i] = fmt.Sprintf("%d. %s [%s] %s", i+1, m.ID, m.Status, m.Title)
+		if m.DoneWhen != "" {
+			lines[i] += " — " + m.DoneWhen
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // milestonesRev changes with every insert, update and delete (at least one of count and latest does).
 func milestonesRev(items []Milestone) string {
 	var last int64
@@ -92,7 +104,8 @@ type MilestoneDraft struct {
 }
 
 // ReplaceMilestones stores the whole list in this order; milestones left out are deleted and their
-// threads belong to none. The caller holds the project's row (LockProject).
+// threads belong to none. An emptied list starts over: the next split is a draft again. The caller
+// holds the project's row (LockProject).
 func ReplaceMilestones(ctx context.Context, tx *Tx, projectID string, drafts []MilestoneDraft) error {
 	if len(drafts) > MaxMilestones {
 		return ErrMilestonesTooMany
@@ -118,7 +131,14 @@ func ReplaceMilestones(ctx context.Context, tx *Tx, projectID string, drafts []M
 		}
 		keep = append(keep, id)
 	}
-	return tx.Gorm(ctx).Where("project_id = ? AND NOT (id = ANY(?))", projectID, store.TextArray(keep)).Delete(&Milestone{}).Error
+	if err := tx.Gorm(ctx).Where("project_id = ? AND NOT (id = ANY(?))", projectID, store.TextArray(keep)).Delete(&Milestone{}).Error; err != nil {
+		return err
+	}
+	tx.NotifyProjectWaiting(projectID) // a draft may have appeared or gone
+	if len(drafts) > 0 {
+		return nil
+	}
+	return tx.Gorm(ctx).Table("at_projects").Where("id = ?", projectID).Update("milestones_confirmed_at", nil).Error
 }
 
 // putMilestone writes one draft on its row among cur (by id, else by the title of one not taken) or a new one.
@@ -138,44 +158,119 @@ func putMilestone(ctx context.Context, tx *Tx, projectID string, pos int, d Mile
 		}
 		return m.ID, tx.Gorm(ctx).Create(&m).Error
 	}
-	return cur[i].ID, UpdateMilestone(ctx, tx, projectID, cur[i].ID, MilestoneChange{Pos: &pos, Title: &d.Title, DoneWhen: d.DoneWhen, Status: nilIfEmpty(d.Status)})
+	return cur[i].ID, changeMilestone(ctx, tx, cur[i], MilestoneChange{Pos: &pos, Title: &d.Title, DoneWhen: d.DoneWhen, Status: nilIfEmpty(d.Status), PushDone: true})
 }
 
 // MilestoneChange is what UpdateMilestone writes (nil: unchanged).
 type MilestoneChange struct {
 	Pos                     *int
 	Title, DoneWhen, Status *string
+	// PushDone makes its completion a system notification: someone else than the user marked it.
+	PushDone bool
 }
 
-// UpdateMilestone changes one milestone; done_at follows the status.
+// UpdateMilestone changes one milestone; another one's title is refused. The caller holds the
+// project's row (LockProject).
 func UpdateMilestone(ctx context.Context, tx *Tx, projectID, id string, ch MilestoneChange) error {
-	set := map[string]any{}
-	if ch.Pos != nil {
-		set["pos"] = *ch.Pos
+	cur, err := find[Milestone](tx.Gorm(ctx).Model(&Milestone{}).Select("*").Where("project_id = ?", projectID))
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(cur, func(m Milestone) bool { return m.ID == id })
+	if i < 0 {
+		return ErrNotFound
 	}
 	if ch.Title != nil {
 		title := strings.TrimSpace(*ch.Title)
-		if title == "" {
+		if title == "" || slices.ContainsFunc(cur, func(m Milestone) bool { return m.ID != id && m.Title == title }) {
 			return ErrMilestoneTitle
 		}
-		set["title"] = title
+		ch.Title = &title
 	}
-	if ch.DoneWhen != nil {
-		set["done_when"] = strings.TrimSpace(*ch.DoneWhen)
-	}
-	if ch.Status != nil {
-		set["status"], set["done_at"] = *ch.Status, nil
-		if *ch.Status == MilestoneDone {
-			set["done_at"] = gorm.Expr("COALESCE(done_at, now())")
-		}
-	}
-	return Changed(tx.Gorm(ctx).Model(&Milestone{}).Where("project_id = ? AND id = ?", projectID, id).Updates(stamped(set)))
+	return changeMilestone(ctx, tx, cur[i], ch)
 }
 
-// ConfirmMilestones makes the project's milestones the agreed ones (the user saved or accepted them).
-func ConfirmMilestones(ctx context.Context, tx *Tx, projectID string) error {
-	return Changed(tx.Gorm(ctx).Table("at_projects").Where("id = ?", projectID).
-		Update("milestones_confirmed_at", gorm.Expr("COALESCE(milestones_confirmed_at, now())")))
+// changeMilestone writes what differs from m (nothing: the list's rev stays); done_at follows the
+// status, and reaching done is recorded as a change of the project.
+func changeMilestone(ctx context.Context, tx *Tx, m Milestone, ch MilestoneChange) error {
+	set := map[string]any{}
+	if ch.Pos != nil && *ch.Pos != m.Pos {
+		set["pos"] = *ch.Pos
+	}
+	if ch.Title != nil && *ch.Title != m.Title {
+		set["title"], m.Title = *ch.Title, *ch.Title
+	}
+	if ch.DoneWhen != nil && strings.TrimSpace(*ch.DoneWhen) != m.DoneWhen {
+		m.DoneWhen = strings.TrimSpace(*ch.DoneWhen)
+		set["done_when"] = m.DoneWhen
+	}
+	done := false
+	if ch.Status != nil && *ch.Status != m.Status {
+		set["status"], set["done_at"] = *ch.Status, nil
+		if done = *ch.Status == MilestoneDone; done {
+			set["done_at"] = gorm.Expr("now()")
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	if err := Changed(tx.Gorm(ctx).Model(&Milestone{}).Where("id = ?", m.ID).Updates(stamped(set))); err != nil || !done {
+		return err
+	}
+	return feedMilestoneDone(ctx, tx, m, ch.PushDone)
+}
+
+func feedMilestoneDone(ctx context.Context, tx *Tx, m Milestone, push bool) error {
+	n := NewFeed{ProjectID: &m.ProjectID, Kind: FeedMilestoneDone, Title: m.Title, Detail: m.DoneWhen, URL: ProjectPath(m.ProjectID, false, nil)}
+	if err := store.QueryRow(ctx, tx, `SELECT user_id FROM at_projects WHERE id = $1`, m.ProjectID).Scan(&n.UserID); err != nil {
+		return MapErr(err)
+	}
+	if push {
+		now := time.Now()
+		n.PushAt = &now
+	}
+	return AddFeed(ctx, tx, n)
+}
+
+// ConfirmMilestones makes the project's milestones the agreed ones; false: they were already, or
+// there are none.
+func ConfirmMilestones(ctx context.Context, tx *Tx, projectID string) (bool, error) {
+	res := tx.Gorm(ctx).Table("at_projects").Where(`id = ? AND milestones_confirmed_at IS NULL
+		AND EXISTS (SELECT 1 FROM at_milestones m WHERE m.project_id = at_projects.id)`, projectID).
+		Update("milestones_confirmed_at", gorm.Expr("now()"))
+	if res.Error != nil || res.RowsAffected == 0 {
+		return false, res.Error
+	}
+	tx.NotifyProjectWaiting(projectID)
+	return true, nil
+}
+
+// MilestonesUnseenMeta marks the message in the coordinator's chat that says the user changed the
+// milestones, until the coordinator has seen them: the msg_id of the delivery that carries the
+// list ("" = none yet). A carrier that has not arrived does not count.
+const MilestonesUnseenMeta = "milestones_unseen"
+
+const unseenMilestones = ` conversation_id = ? AND kind = '` + EventKind + `' AND meta->>'` + MilestonesUnseenMeta + `' IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM at_messages c WHERE c.meta->>'msg_id' = at_messages.meta->>'` + MilestonesUnseenMeta + `' AND c.delivered_at IS NOT NULL)`
+
+// MilestonesNoteWaits: such a message is already there and nothing carries the list yet.
+func MilestonesNoteWaits(ctx context.Context, q DB, conversationID string) (bool, error) {
+	n, err := count(q.Gorm(ctx).Table("at_messages").Where("conversation_id = ? AND kind = ? AND meta->>'"+MilestonesUnseenMeta+"' = ''", conversationID, EventKind))
+	return n > 0, err
+}
+
+// CarryMilestones makes the delivery msgID the one that shows the coordinator the user's changes
+// of the milestones; false: it has seen them all.
+func CarryMilestones(ctx context.Context, tx *Tx, conversationID, msgID string) (bool, error) {
+	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta || jsonb_build_object('`+MilestonesUnseenMeta+`', ?::text) WHERE`+unseenMilestones,
+		msgID, conversationID)
+	return res.RowsAffected > 0, res.Error
+}
+
+// SeeMilestones notes that the coordinator is shown the list now; false: it had seen every change.
+func SeeMilestones(ctx context.Context, tx *Tx, conversationID string) (bool, error) {
+	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta - '`+MilestonesUnseenMeta+`' WHERE`+unseenMilestones, conversationID)
+	return res.RowsAffected > 0, res.Error
 }
 
 // MilestoneByRef finds a milestone of the project by id or exact title (ErrMilestoneUnknown).

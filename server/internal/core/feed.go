@@ -104,21 +104,18 @@ type NewFeed struct {
 	Detail    string
 	URL       string
 	Data      any
-	PushAt    *time.Time // when it is due as a system notification (nil: never, except milestone_done)
+	PushAt    *time.Time // when it is due as a system notification (nil: never)
 	PushedAt  *time.Time // already pushed in this transaction (digest)
 }
 
 // AddFeed records something that happened, in the transaction it happened in, and tells the
-// user's pages (user event feed). Milestone completions fill PushAt by themselves; observer
-// findings only push when the caller sets PushAt (serious ones).
+// user's pages (user event feed). Callers set PushAt when a system notification is wanted
+// (coordinator-completed milestones and serious observer findings; user-marked milestones leave it nil).
 func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	if _, ok := FeedKinds[n.Kind]; !ok {
 		return ErrConflict
 	}
 	now := feedNow(tx.store).UTC()
-	if n.PushAt == nil && n.Kind == FeedMilestoneDone {
-		n.PushAt = &now
-	}
 	n.URL = feedURL(ctx, tx, n)
 	row := map[string]any{"user_id": n.UserID, "project_id": n.ProjectID, "thread_id": n.ThreadID, "kind": n.Kind,
 		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt, "pushed_at": n.PushedAt, "created_at": now}

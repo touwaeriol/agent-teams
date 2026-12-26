@@ -28,6 +28,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/memfiles"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/notify"
+	"github.com/touwaeriol/agent-teams/server/internal/observer"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/servergit"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
@@ -86,8 +87,10 @@ type Engine struct {
 	Jobs *jobs.Registry
 	// Notify sends the system notifications of what waits on the user (#135).
 	Notify *notify.Engine
-	GH     *ghops.GitHub
-	SSH    *sshgw.Gateway
+	// Observer watches the projects by rules and against their goals.
+	Observer *observer.Engine
+	GH       *ghops.GitHub
+	SSH      *sshgw.Gateway
 	// ServerGit installs and cleans up repository tokens on remote servers (server_git_access).
 	ServerGit *servergit.Service
 	FS        *userfs.Service
@@ -133,6 +136,7 @@ func New(d Deps) (*Engine, error) {
 	cs.Waiting = e.Notify.Sync
 	e.Tools.Notify = e.Notify
 	e.wireRuns()
+	e.Observer = observer.New(cs, e.Orch, e.Runs, d.Log)
 	e.Orch.Kick = e.Runs.Kick
 	e.Tools.Schedules = e.Timers
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded

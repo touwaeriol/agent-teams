@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,10 +33,22 @@ type localRunner struct {
 	ran  []string
 }
 
+// env is the "server"'s environment: HOME = the temp dir, and none of the caller's git settings
+// (an agent session injects credential helpers through GIT_CONFIG_*, which beat any config file).
+func (r *localRunner) env(extra ...string) []string {
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+	return append(append(env, "HOME="+r.home, "GIT_CONFIG_NOSYSTEM=1"), extra...)
+}
+
 func (r *localRunner) sh(line string, stdin []byte) (string, error) {
 	r.ran = append(r.ran, line)
-	cmd := exec.Command("sh", "-c", line)
-	cmd.Env = append(os.Environ(), "HOME="+r.home)
+	// /dev/shm is shared by every test run of this user: give each "server" its own.
+	shm := r.home + "/shm"
+	if err := os.MkdirAll(shm, 0o700); err != nil {
+		return "", err
+	}
+	cmd := exec.Command("sh", "-c", strings.ReplaceAll(line, "/dev/shm", shm))
+	cmd.Env = r.env()
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -166,7 +179,7 @@ func (f *fixture) addSession(project, name, role string) string {
 func (f *fixture) fill(url string) string {
 	f.t.Helper()
 	cmd := exec.Command("git", "credential", "fill")
-	cmd.Env = append(os.Environ(), "HOME="+f.run.home, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false", "SSH_ASKPASS=/bin/false")
+	cmd.Env = f.run.env("GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false", "SSH_ASKPASS=/bin/false")
 	cmd.Stdin = strings.NewReader("url=" + url + "\n\n")
 	out, _ := cmd.Output()
 	for _, line := range strings.Split(string(out), "\n") {
@@ -230,7 +243,6 @@ func TestGrantInstallsTokenForThatRepository(t *testing.T) {
 		!strings.HasSuffix(row.Path, "/acme__app/"+itoa(f.now.Add(30*time.Minute).Unix())+"-"+row.ID) {
 		t.Fatalf("row %+v", row)
 	}
-	t.Cleanup(func() { _ = os.Remove(row.Path) })
 }
 
 // TestSweepRevokesAndDeletes: an expired token is revoked and its file deleted; the row forgets
@@ -314,7 +326,7 @@ func (f *fixture) git(dir string, args ...string) string {
 	f.t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+f.run.home)
+	cmd.Env = f.run.env()
 	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
 }
@@ -393,9 +405,6 @@ func TestStandaloneSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := f.onlyRow()
-	t.Cleanup(func() {
-		_ = os.RemoveAll(strings.TrimSuffix(row.Path, "/"+row.Path[strings.LastIndex(row.Path, "/")+1:]))
-	})
 	if b, err := os.ReadFile(row.Path); err != nil || string(b) != key {
 		t.Fatalf("key file %q %v", b, err)
 	}
@@ -421,7 +430,7 @@ func TestStandaloneSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("sh", f.run.home+"/.agent-teams/git-ssh", dir, "git@git.example.com", "git-upload-pack 'grp/app.git'")
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	cmd.Env = f.run.env("PATH=" + bin + ":" + os.Getenv("PATH"))
 	out, err := cmd.Output()
 	if err != nil || !strings.Contains(string(out), "-i "+row.Path) || !strings.Contains(string(out), "UserKnownHostsFile="+dir+"/known_hosts") {
 		t.Fatalf("wrapper %q %v", out, err)

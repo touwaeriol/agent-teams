@@ -157,6 +157,10 @@ func (s *Store) ReplaceRoles(ctx context.Context, userID string, roles []Role) e
 			keep = append(keep, r.ID)
 		}
 	}
+	before, err := s.Roles(ctx, userID)
+	if err != nil {
+		return err
+	}
 	templates := func() *gorm.DB { return s.g(ctx).Table("at_roles").Where("user_id = ? AND project_id IS NULL", userID) }
 	if err := s.g(ctx).Where("user_id = ? AND project_id IS NULL AND NOT (id = ANY(?))", userID, keep).Delete(&Role{}).Error; err != nil {
 		return err
@@ -171,7 +175,53 @@ func (s *Store) ReplaceRoles(ctx context.Context, userID string, roles []Role) e
 			return err
 		}
 	}
+	return s.moveDisabledRoles(ctx, userID, before, roles)
+}
+
+// moveDisabledRoles keeps the projects' roles_disabled true to the saved roles: a renamed role goes
+// by its new name, one that is gone (or no longer a member's) is dropped.
+func (s *Store) moveDisabledRoles(ctx context.Context, userID string, before, after []Role) error {
+	names := roleNames(before, after)
+	var projects []struct {
+		ID            string
+		RolesDisabled []string `gorm:"serializer:pgtext"`
+	}
+	if err := s.g(ctx).Table("at_projects").Select("id, roles_disabled").Where("user_id = ? AND roles_disabled <> '{}'", userID).
+		Find(&projects).Error; err != nil {
+		return err
+	}
+	for _, p := range projects {
+		next := TextArray{}
+		for _, old := range p.RolesDisabled {
+			if n := names[old]; n != "" && !slices.Contains(next, n) {
+				next = append(next, n)
+			}
+		}
+		if slices.Equal(next, p.RolesDisabled) {
+			continue
+		}
+		if err := s.g(ctx).Table("at_projects").Where("id = ?", p.ID).Update("roles_disabled", next).Error; err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// roleNames maps the member roles' names before a save to their names after it (by id, else a role
+// saved anew under the same name); those that are gone are left out.
+func roleNames(before, after []Role) map[string]string {
+	byID, out := map[string]string{}, map[string]string{}
+	for _, r := range after {
+		if r.Tier == "member" {
+			byID[r.ID], out[r.Role] = r.Role, r.Role
+		}
+	}
+	for _, r := range before {
+		if n, kept := byID[r.ID]; kept {
+			out[r.Role] = n
+		}
+	}
+	return out
 }
 
 func roleColumns(r *Role) map[string]any {

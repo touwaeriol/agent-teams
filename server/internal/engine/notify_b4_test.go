@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/notify"
@@ -31,9 +32,10 @@ func TestNotificationsJobWakesOnFeedPush(t *testing.T) {
 	owner := tm.ownerID(t)
 	seen := len(tm.notes(t))
 	tm.inTx(t, func(tx *core.Tx) error {
+		now := time.Now()
 		return core.AddFeed(tm.w.ctx, tx, core.NewFeed{
 			UserID: owner, ProjectID: &tm.projectID, Kind: core.FeedMilestoneDone,
-			Title: "首期闭环", Detail: "全部核心任务已合并",
+			Title: "首期闭环", Detail: "全部核心任务已合并", PushAt: &now,
 		})
 	})
 

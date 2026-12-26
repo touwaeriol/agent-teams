@@ -46,7 +46,15 @@ type ProjectUsage struct {
 	Turns      int64                  `json:"turns"`
 	ByDay      []DayUsage             `json:"by_day"`
 	ByThread   []ThreadUsage          `json:"by_thread"`
-	ByEmployee []ProjectEmployeeUsage `json:"by_employee"`
+	ByEmployee []ProjectEmployeeUsage `json:"by_employee" doc:"The observer's sessions are the employee observer without a thread"`
+	Observer   ObserverUsage          `json:"observer" doc:"The observer's checks against the goal; part of the totals and of by_thread's row without a thread"`
+}
+
+// ObserverUsage is what the observer's checks used.
+type ObserverUsage struct {
+	Turns   int64       `json:"turns"`
+	CostUSD float64     `json:"cost_usd"`
+	Tokens  UsageTokens `json:"tokens"`
 }
 
 // DayUsage is one day of a project's usage (UTC days).
@@ -208,7 +216,7 @@ func (a *API) projectUsage(ctx context.Context, in *usageQuery) (*projectUsageOu
 	}
 	out := ProjectUsage{Days: usageDays(in.Days), ByDay: []DayUsage{}, ByThread: []ThreadUsage{}, ByEmployee: []ProjectEmployeeUsage{}}
 	since := time.Now().Add(-time.Duration(out.Days) * 24 * time.Hour)
-	steps := []func(context.Context, string, time.Time, *ProjectUsage) error{a.usageTotals, a.usageByDay, a.usageByThread, a.usageByEmployee}
+	steps := []func(context.Context, string, time.Time, *ProjectUsage) error{a.usageTotals, a.usageByDay, a.usageByThread, a.usageByEmployee, a.usageOfObserver}
 	for _, step := range steps {
 		if err := step(ctx, p.ID, since, &out); err != nil {
 			return nil, err
@@ -276,4 +284,11 @@ func (a *API) usageByEmployee(ctx context.Context, pid string, since time.Time, 
 		out.ByEmployee = append(out.ByEmployee, e)
 	}
 	return rows.Err()
+}
+
+func (a *API) usageOfObserver(ctx context.Context, pid string, since time.Time, out *ProjectUsage) error {
+	o := &out.Observer
+	return store.QueryRow(ctx, a.e.Core.Pool, `SELECT count(*), `+usageSums+` FROM at_usage u JOIN at_agent_sessions s ON s.id = u.session_id
+		JOIN at_agent_runs r ON r.id = s.run_id AND r.parent_kind = 'observer' WHERE u.project_id = $1 AND u.created_at >= $2`,
+		pid, since).Scan(&o.Turns, &o.CostUSD, &o.Tokens.Input, &o.Tokens.Output, &o.Tokens.CacheRead, &o.Tokens.CacheWrite)
 }

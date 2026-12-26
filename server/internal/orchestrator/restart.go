@@ -41,6 +41,9 @@ func (o *Orchestrator) resumeCut(ctx context.Context, tx *core.Tx, s core.AgentS
 		return ignoreMissing(err)
 	}
 	e := sc.Employee // a project member in the session's thread
+	if e.Observer() {
+		return o.observerLost(ctx, tx, *e.Run)
+	}
 	if e.ProjectMember() && e.CurrentThreadID == nil {
 		return nil // its thread is gone: nothing to resume there
 	}

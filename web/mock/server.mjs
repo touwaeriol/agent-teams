@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import * as F from "./fixtures.mjs";
 import { serverRoutes } from "./servers.mjs";
+import { settingsRoutes } from "./settings.mjs";
 
 const PORT = Number(process.env.MOCK_PORT ?? 3001);
 const { ago, ...data } = F;
@@ -454,7 +455,7 @@ const routes = [
   }],
   ["POST", /^\/api\/projects$/, async (req, res) => {
     const b = await body(req);
-    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
+    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, goal: b.goal ?? "", context: b.context ?? "", merge_policy: b.merge_policy ?? "pr", repos: b.repos ?? [], observer: true, coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     json(res, 201, p);
   }],
@@ -980,6 +981,7 @@ const routes = [
 ];
 
 // Remote servers (api.md §3.9.1): mock/servers.mjs.
+routes.push(...settingsRoutes({ json, fail, body }));
 routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles, projects: () => state.projects }));
 
 // Sessions (多仓库会话, #53; sessions.md, api.md): session-controls, session-options, POST

@@ -29,7 +29,7 @@ const leadEventPriority = "next"
 // finish moves a run to a final status with its result, queues the result's delivery and, after
 // the commit, starts queued runs on the slot it freed.
 func (e *Engine) finish(ctx context.Context, tx *core.Tx, run core.AgentRun, status string, res protocol.AgentResult) (core.AgentRun, error) {
-	res.Handle, res.Status = protocol.AgentHandle(run.Handle), protocol.AgentFinalStatus(status)
+	res.Handle, res.Status = resultHandle(run), protocol.AgentFinalStatus(status)
 	usage, err := runUsage(ctx, tx, run, e.Now())
 	if err != nil {
 		return run, err
@@ -43,7 +43,7 @@ func (e *Engine) finish(ctx context.Context, tx *core.Tx, run core.AgentRun, sta
 	if run, err = e.set(ctx, tx, run, status, ch); err != nil {
 		return run, err
 	}
-	if err := e.queueDelivery(ctx, tx, run); err != nil {
+	if err := e.handOver(ctx, tx, run, res); err != nil {
 		return run, err
 	}
 	if err := core.EndRunSchedules(ctx, tx, run.ID); err != nil {
@@ -52,6 +52,18 @@ func (e *Engine) finish(ctx context.Context, tx *core.Tx, run core.AgentRun, sta
 	user := run.UserID
 	tx.AfterCommit(func(ctx context.Context) { e.KickUser(ctx, user) })
 	return run, nil
+}
+
+// handOver passes a final run's result on: to the thread's lead by a deliver job, the observer's to
+// its check at once.
+func (e *Engine) handOver(ctx context.Context, tx *core.Tx, run core.AgentRun, res protocol.AgentResult) error {
+	if !run.Observer() {
+		return e.queueDelivery(ctx, tx, run)
+	}
+	if err := e.orch.EndObserver(ctx, tx, run); err != nil || e.Observed == nil {
+		return err
+	}
+	return e.Observed(ctx, tx, run, res)
 }
 
 // runUsage adds up the usage of the run's sessions and its running time.

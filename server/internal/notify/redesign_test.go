@@ -187,10 +187,16 @@ func TestMilestoneAndObserverNotifications(t *testing.T) {
 	p1, _, t1 := f.seedProject(t, f.user, "计费系统")
 	p2, _, _ := f.seedProject(t, f.user, "网关")
 
-	// 1. Milestone done (caller leaves PushAt and URL empty): auto-filled and pushed.
+	// 1. Milestone done: coordinator sets PushAt (pushed; empty URL defaults to /overview), whereas a
+	// user-marked milestone leaves PushAt nil (recorded in feed, not pushed).
 	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone,
+			Title: "用户自标完成", Detail: "不发推送"}); err != nil {
+			return err
+		}
 		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone,
-			Title: "能下单、能付款", Detail: "2 个任务已完成"})
+			Title: "能下单、能付款", Detail: "2 个任务已完成", PushAt: &now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +276,8 @@ func TestMilestoneAndObserverNotifications(t *testing.T) {
 	}
 	// Another milestone_done in p1 on the same day still pushes (only observer_finding counts toward the 3/day cap).
 	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
-		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "第二个里程碑"})
+		now := clock
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "第二个里程碑", PushAt: &now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +341,8 @@ func TestMilestoneAndObserverNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
-		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "静音里程碑"})
+		now := clock
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "静音里程碑", PushAt: &now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -405,10 +413,11 @@ func TestQuietHoursOvernightCatchUp(t *testing.T) {
 	// 01:30 +08:00 (after midnight, still inside 23:00–08:00 quiet hours!): milestone finishes in p1 and pMuted.
 	clock = time.Date(2027, 4, 2, 1, 30, 0, 0, shanghai)
 	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
-		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "支付闭环"}); err != nil {
+		now := clock
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedMilestoneDone, Title: "支付闭环", PushAt: &now}); err != nil {
 			return err
 		}
-		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pMuted, Kind: core.FeedMilestoneDone, Title: "静音里程碑"})
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pMuted, Kind: core.FeedMilestoneDone, Title: "静音里程碑", PushAt: &now})
 	}); err != nil {
 		t.Fatal(err)
 	}

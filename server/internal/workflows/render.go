@@ -15,6 +15,18 @@ var kindText = map[string]string{
 
 const renderGuide = `The flow chart is a reference for running the work with subagents: you decide what each step needs (a step that names a role suggests the role for its subagent; steps whose role is the lead, decision steps with no role or the lead's, and summary or wrap-up steps are yours to do). Spawn a subagent (spawn_agent) for each work step; when a step has several "then" arrows, those steps run in parallel: spawn them in the same turn. A "then" arrow is an order, not always a dependency: wait for a step's result before spawning only the steps that need its output (its code or conclusion). The platform does not review the work: for a review step, spawn a read-only subagent (read_only=true) to check what the steps before it produced, or check it yourself when that is quicker. When several arrows point into a step, read the step's Join line: it says which of them to wait for. When a step has several "branch" arrows, take only one: choose by the condition on the line, spawn nothing for the steps of the branches not taken, and at the join wait only for the branch actually taken. When a review or decision step fails, follow its "reject" arrow: have the step it points to redone (message_agent its subagent when it is still running, else spawn a new one with the findings), then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. Independent subproblems of one thread may each follow a flow of their own and start at the same time. You may adjust the flow or add subagents for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to spawn_agent), or be marked "Multi" (several copies of the same work done independently by subagents; candidates are not merged by themselves: the step's Multi line and the review after it say how). The chart is a reference: you may run a Multi step with one subagent when the agents are unavailable or the user does not want the cost, and say so.`
 
+// deliveryText says how a thread that works by the flow ends.
+var deliveryText = map[string]string{
+	"follow": "As the project is set up (its merge policy).",
+	"pr":     "Once the PR checks pass you wrap up; the PR is left for a person to merge.",
+	"auto":   "The platform merges the PR once its checks pass; then you wrap up.",
+	"manual": "The user accepts the PR on the page; only then the platform merges it, which ends the thread.",
+	"report": "Your final report (finish) is the result, no PR is needed: changes on the thread branch stay there, so name the branch and what is on it in the report. A PR opened anyway is delivered as the project is set up.",
+}
+
+// recordGuide is how the lead tells the platform which flows, and so which delivery, apply.
+const recordGuide = ` When you start, record the flow you work by with update_plan (flows: its name; several when you combine them): the last step of the recorded flows, Delivery, decides how the thread ends (the strictest of several: manual, then pr, then auto; report only when all say so). Record none when you work by none: the thread is then delivered as the project is set up. Once recorded, other flows cannot make the delivery looser; only the user can, on the thread's page, and the user's choice for the thread goes ahead of the flows.`
+
 const multiGuide = `This project has %d workflows, each for a different kind of work. Before starting each piece of work, pick the flow that best fits it (combine several if needed), say in your reply which flow you are following, then run the work by it. Rules inside every flow:`
 
 // Team is what rendering knows of the user's team: Titles maps member role keys to their titles
@@ -37,7 +49,7 @@ func RenderTeam(flows []Flow, team Team) string {
 		return renderOne(flows[0], team)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Workflows (%d)\n"+multiGuide+" %s\n", len(flows), len(flows), renderGuide)
+	fmt.Fprintf(&b, "## Workflows (%d)\n"+multiGuide+" %s\n", len(flows), len(flows), renderGuide+recordGuide)
 	for _, w := range flows {
 		b.WriteString("\n### Flow: " + w.Name + "\n")
 		writeFlow(&b, w, team)
@@ -52,7 +64,7 @@ func Render(w Flow, titles map[string]string) string { return renderOne(w, Team{
 
 func renderOne(w Flow, team Team) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Workflow: %s\n%s\n", w.Name, renderGuide)
+	fmt.Fprintf(&b, "## Workflow: %s\n%s\n", w.Name, renderGuide+recordGuide)
 	writeFlow(&b, w, team)
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -81,6 +93,8 @@ func writeFlow(b *strings.Builder, w Flow, team Team) {
 			b.WriteString("   " + l + "\n")
 		}
 	}
+	fmt.Fprintf(b, "%d. Delivery (交付, the last step, carried out by the platform: you can neither change nor skip it)\n   %s\n",
+		len(w.Steps)+1, deliveryText[w.Delivery])
 }
 
 func instructionsLine(s FlowStep) string {

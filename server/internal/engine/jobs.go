@@ -61,6 +61,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Description: msg.K("推送里程碑完成与观察员提醒、免打扰结束后合并补发、按用户时区发送每日摘要"),
 		Wake:        e.Notify.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Notify.Sweep(ctx) }})
+	for _, j := range e.Observer.Jobs() {
+		add(j)
+	}
 	if !e.FS.Enabled() {
 		return
 	}

@@ -1,13 +1,17 @@
 package toolsvc
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
+	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
 
 // updatePlan replaces the plan (step ids kept by title).
@@ -36,6 +40,61 @@ func (s *Service) updatePlan(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, err
 	}
 	return okText(fmt.Sprintf("plan updated (%d steps)", len(steps))), tx.EmitThread(ctx, t.ID)
+}
+
+// recordFlows stores the workflows update_plan names on the thread.
+func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, names []string) error {
+	p, err := s.store.On(tx).ProjectOf(ctx, t.UserID, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	if t, err = core.LockThread(ctx, tx, t.ID); err != nil {
+		return err
+	}
+	followed, err := workflows.ForProject(ctx, tx, t.UserID, p.WorkflowsEnabled, p.WorkflowsDisabled)
+	if err != nil {
+		return err
+	}
+	flows, err := flowsNamed(names, t.Flows, followed)
+	if err != nil {
+		return err
+	}
+	if err = core.SetThreadFlows(ctx, tx, t, flows, p.MergePolicy); errors.Is(err, core.ErrDeliveryLoosened) {
+		return refuse("the plan was not saved: these flows would loosen how the thread is delivered (its last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s); if it should be looser, ask the user to change the delivery on the thread's page",
+			cmp.Or(flowNames(t.Flows), "none"))
+	}
+	return err
+}
+
+// flowsNamed resolves the names, each once. One recorded before stays as it was then, also when
+// the workflow was edited, turned off or deleted since; a new one must be one the project follows.
+func flowsNamed(names []string, recorded []core.ThreadFlow, followed []workflows.Flow) ([]core.ThreadFlow, error) {
+	known := slices.Clone(recorded)
+	for _, w := range followed {
+		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery})
+	}
+	flows := make([]core.ThreadFlow, 0, len(names))
+	for _, name := range names {
+		byName := func(f core.ThreadFlow) bool { return f.Name == strings.TrimSpace(name) }
+		i := slices.IndexFunc(known, byName)
+		if i < 0 {
+			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as the project is set up", name, cmp.Or(flowNames(known), "none"))
+		}
+		if !slices.ContainsFunc(flows, byName) {
+			flows = append(flows, known[i])
+		}
+	}
+	return flows, nil
+}
+
+func flowNames(flows []core.ThreadFlow) string {
+	names := []string{}
+	for _, f := range flows {
+		if !slices.Contains(names, f.Name) {
+			names = append(names, f.Name)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // openPR opens the pull request after the commit (GitHub call).
@@ -122,6 +181,12 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	if err != nil {
 		return Result{}, err
 	}
+	report := end == finishNeedsPR && s.deliv.ReportOnly(ctx, t)
+	if report {
+		if err := openWork(ctx, tx, t); err != nil { // open_pr checks it otherwise
+			return Result{}, err
+		}
+	}
 	answer := ""
 	if end == finishWithPR {
 		// A thread back in running with its PRs open (failed checks, a reject) is resubmitted
@@ -147,7 +212,7 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	case finishDelivered:
 		note += "The changes are on the thread branch " + t.Branch + " of a standalone Git repository (no PRs there: pushing the thread branch delivers them); name the branch in the final report. "
 	case finishNeedsPR:
-		return Result{Later: func(ctx context.Context) Result { return s.finishAbsorbed(ctx, c.emp(), t.ID, summary, note) }}, nil
+		return Result{Later: func(ctx context.Context) Result { return s.finishAbsorbed(ctx, c.emp(), t, summary, note, report) }}, nil
 	}
 	if answer != "" {
 		note += answer + " "
@@ -195,17 +260,21 @@ const (
 // finishAbsorbed runs after finish found thread branches without a PR: those whose changes are all
 // in their base already (merged another way, such as a member branch's own PR) are forgotten, and
 // when none is left the end is requested as for a thread without changes; otherwise the lead
-// opens the PR.
-func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, threadID, summary, note string) Result {
-	left, err := s.deliv.ForgetAbsorbed(ctx, threadID)
+// opens the PR, or (report) the changes stay on the thread branch and the final report says so.
+func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, t core.Thread, summary, note string, report bool) Result {
+	left, err := s.deliv.ForgetAbsorbed(ctx, t.ID)
 	if err != nil {
 		return failure(err)
 	}
-	if len(left) > 0 {
+	switch {
+	case len(left) > 0 && report:
+		kept := fmt.Sprintf("（平台）这个任务只交付报告，改动没有开 PR，留在任务分支 %s（%s）。", t.Branch, strings.Join(left, "、"))
+		return s.requestEnd(ctx, lead, t.ID, summary+"\n\n"+kept, note+"This thread delivers a report, so no PR is needed: the changes stay on the thread branch "+t.Branch+", and your final report says so. ")
+	case len(left) > 0:
 		return okText(note + "The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
-			"): call open_pr(title, body), wait for the checks (and the merge or acceptance, as the project is set up), and once you get the \"可以收尾\" reminder " + finishAgain + ".")
+			"): call open_pr(title, body), wait for the checks (and the merge or acceptance, as the thread is delivered), and once you get the \"可以收尾\" reminder " + finishAgain + ".")
 	}
-	return s.requestEnd(ctx, lead, threadID, summary, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ")
+	return s.requestEnd(ctx, lead, t.ID, summary, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ")
 }
 
 // What finish does besides recording the summary.

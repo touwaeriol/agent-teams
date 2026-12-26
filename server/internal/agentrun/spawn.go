@@ -95,10 +95,12 @@ func (e *Engine) defRole(ctx context.Context, q core.DB, t core.Thread, name str
 			return r, nil
 		}
 	}
-	if prefix, ok := legacyRolePrefix(name); ok {
-		if r, ok := byRole[prefix]; ok {
-			return r, nil
-		}
+	prefix, _ := legacyRolePrefix(name)
+	if r, ok := byRole[prefix]; ok {
+		return r, nil
+	}
+	if err := e.orch.CheckRoleOn(ctx, q, t.ProjectID, name, emp.Role, prefix); err != nil {
+		return store.Role{}, err
 	}
 	return store.Role{}, ErrUnknownAgent
 }

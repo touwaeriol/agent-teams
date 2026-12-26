@@ -38,7 +38,7 @@ describe("locale files", () => {
     const i18n = createI18n({
       legacy: false,
       locale: "zh-CN",
-      messages: { "zh-CN": zh, en, ko, ja },
+      messages: { "zh-CN": zh, ...(LOCALES as Record<"en" | "ko" | "ja", typeof zh>) },
       warnHtmlMessage: false,
       messageResolver: (obj, p) => ((obj as Record<string, unknown>)[p] as string | undefined) ?? null,
     });
