@@ -80,18 +80,34 @@ func (o *Orchestrator) startPoint(ctx context.Context, q core.DB, t core.Thread,
 }
 
 // EnsureThreadBranch creates the thread branch in a repository from the thread's base there,
-// the first time the thread delivers something to it (branches are created lazily).
+// the first time the thread delivers something to it (branches are created lazily). A branch left from a
+// merged pull request is brought to the base first (leftBranch).
 func (o *Orchestrator) EnsureThreadBranch(ctx context.Context, t core.Thread, r ghops.Repo) error {
-	if tr, err := core.ThreadRepoOf(ctx, o.core.Pool, t.ID, r.Slug); err == nil && tr.BranchCreated {
-		return nil
+	var err error
+	for range 3 { // 422: another delivery moved the branch in the meantime, look again
+		if tr, err := core.ThreadRepoOf(ctx, o.core.Pool, t.ID, r.Slug); err == nil && tr.BranchCreated {
+			return nil
+		}
+		if err = o.startThreadBranch(ctx, t, r); ghops.Status(err) != 422 {
+			break
+		}
 	}
-	if left, err := o.mergedBranchLeft(ctx, t.ID, r.Slug); err != nil {
-		return err
-	} else if left { // the thread was reopened after its PR merged: not to be built on
-		o.DeleteThreadBranches(ctx, t, []string{r.Slug})
-	}
+	return err
+}
+
+func (o *Orchestrator) startThreadBranch(ctx context.Context, t core.Thread, r ghops.Repo) error {
 	base := o.BaseFor(ctx, o.core.Pool, t, r)
-	if _, err := o.gh.EnsureBranch(ctx, r, t.Branch, base); err != nil {
+	left, err := o.leftBranch(ctx, t, r, base)
+	switch {
+	case err != nil:
+	case left.head == "":
+		_, err = o.gh.EnsureBranch(ctx, r, t.Branch, base)
+	case left.merged:
+		err = o.renewBranch(ctx, t, r, base, left.head)
+	case left.extra:
+		return o.keepBranch(ctx, t, r.Slug, base, left.head)
+	}
+	if err != nil {
 		return fmt.Errorf("在 %s 上从 %s 创建任务分支 %s 失败：%w", r.Slug, base, t.Branch, err)
 	}
 	return core.MarkThreadBranch(ctx, o.core.Pool, t.ID, r.Slug, base)

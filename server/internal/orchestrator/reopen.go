@@ -27,9 +27,9 @@ const ReopenBySchedule = "schedule"
 // the old summary moves into a note in the thread chat and is cleared and finished_at is cleared.
 // Pull requests that are merged or closed are
 // history: their rows lose the PR so open_pr opens a new one and finish works again. A
-// repository whose PR merged also forgets its thread branch, and that branch is deleted on the
-// host by a job after the commit (its work is in the base): new work cuts the thread branch again from
-// the updated base. A closed (unmerged) PR keeps its branch and its commits.
+// repository whose PR merged also forgets its thread branch (its work is in the base): new work starts
+// again from the updated base (EnsureThreadBranch). Commits pushed to it after the merge are kept, and the
+// lead is told (keepBranch). A closed (unmerged) PR keeps its branch and its commits.
 // The coordinator is told "[Thread #n · 标题 · running] 用户重新打开了任务 #n。", unless it
 // reopened the thread itself (ReopenByCoordinator).
 func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, cause string) error {
@@ -149,7 +149,7 @@ func (o *Orchestrator) reopenNote(ctx context.Context, tx *core.Tx, t core.Threa
 	return tx.EmitMessage(ctx, t.ProjectID, &t.ID, m)
 }
 
-// DeleteThreadBranches removes a thread's merged (or absorbed) branches on the host, so the next
+// DeleteThreadBranches removes a thread's absorbed branches on the host, so the next
 // delivery creates them again from the updated base. Failures are logged: a branch left behind
 // would be reused by EnsureThreadBranch, so the warning names it.
 func (o *Orchestrator) DeleteThreadBranches(ctx context.Context, t core.Thread, slugs []string) {
