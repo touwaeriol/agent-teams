@@ -6,6 +6,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 type milestonesOutput struct{ Body core.MilestoneList }
@@ -58,43 +59,55 @@ func (a *API) putMilestones(ctx context.Context, in *putMilestonesInput) (*miles
 	for i, m := range in.Body.Items {
 		drafts[i] = core.MilestoneDraft{ID: m.ID, Title: m.Title, DoneWhen: m.DoneWhen}
 	}
-	return a.changeMilestones(ctx, in.PID, func(tx *core.Tx, projectID string) error {
-		cur, err := core.ProjectMilestones(ctx, tx, projectID)
-		if err != nil {
-			return err
-		}
+	return a.changeMilestones(ctx, in.PID, func(tx *core.Tx, cur core.MilestoneList, projectID string) (bool, error) {
 		if cur.Rev != in.Body.Rev {
-			return core.ErrMilestonesStale
+			return false, core.ErrMilestonesStale
 		}
 		if err := core.ReplaceMilestones(ctx, tx, projectID, drafts); err != nil {
-			return err
+			return false, err
 		}
-		return core.ConfirmMilestones(ctx, tx, projectID)
+		confirmed, err := core.ConfirmMilestones(ctx, tx, projectID)
+		return confirmed && cur.State == store.MilestonesDraft, err
 	})
 }
 
 func (a *API) patchMilestone(ctx context.Context, in *patchMilestoneInput) (*milestonesOutput, error) {
 	b := in.Body
-	return a.changeMilestones(ctx, in.PID, func(tx *core.Tx, projectID string) error {
-		return core.UpdateMilestone(ctx, tx, projectID, in.MID, core.MilestoneChange{Title: b.Title, DoneWhen: b.DoneWhen, Status: b.Status})
+	return a.changeMilestones(ctx, in.PID, func(tx *core.Tx, _ core.MilestoneList, projectID string) (bool, error) {
+		return false, core.UpdateMilestone(ctx, tx, projectID, in.MID, core.MilestoneChange{Title: b.Title, DoneWhen: b.DoneWhen, Status: b.Status})
 	})
 }
 
-// changeMilestones runs one change of the user's under the project's lock and returns the list.
-func (a *API) changeMilestones(ctx context.Context, pid string, change func(tx *core.Tx, projectID string) error) (*milestonesOutput, error) {
+// changeMilestones runs one change of the user's to the list under the project's lock, lets the
+// coordinator know of it and returns the new list. change reports whether it confirmed a draft.
+func (a *API) changeMilestones(ctx context.Context, pid string, change func(tx *core.Tx, cur core.MilestoneList, projectID string) (bool, error)) (*milestonesOutput, error) {
 	_, p, err := a.project(ctx, pid)
 	if err != nil {
 		return nil, err
+	}
+	if !p.MilestonesConfirmed && p.MilestonesTotal > 0 {
+		a.e.Orch.WarmProject(ctx, p.ID) // confirming may open the coordinator's session
 	}
 	var l core.MilestoneList
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error {
 		if err := core.LockProject(ctx, tx, p.ID); err != nil {
 			return err
 		}
-		if err := change(tx, p.ID); err != nil {
+		cur, err := core.ProjectMilestones(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		confirmed, err := change(tx, cur, p.ID)
+		if err != nil {
 			return err
 		}
 		if l, err = core.ProjectMilestones(ctx, tx, p.ID); err != nil {
+			return err
+		}
+		if l.Rev == cur.Rev && !confirmed {
+			return nil // saved as it was
+		}
+		if err := a.e.Orch.UserChangedMilestones(ctx, tx, p, confirmed); err != nil {
 			return err
 		}
 		return tx.EmitMilestones(ctx, p.ID)

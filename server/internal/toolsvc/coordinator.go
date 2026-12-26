@@ -78,12 +78,16 @@ func focusOf(in []protocol.RepoFocus) []orchestrator.RepoFocus {
 
 // noteOpened puts a clickable "opened #n" line in the coordinator conversation (meta.opens_thread).
 func (s *Service) noteOpened(ctx context.Context, tx *core.Tx, c *call, t core.Thread) error {
+	return s.noteInChat(ctx, tx, c, fmt.Sprintf("开了任务 #%d · %s", t.No, t.Title), map[string]any{"opens_thread": t.No})
+}
+
+// noteInChat records what the coordinator did as a line in its conversation.
+func (s *Service) noteInChat(ctx context.Context, tx *core.Tx, c *call, text string, meta map[string]any) error {
 	conv, err := s.orch.ConversationOf(ctx, tx, c.emp())
 	if err != nil {
 		return err
 	}
-	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "system", Author: c.emp().Name, Kind: "note",
-		Content: fmt.Sprintf("开了任务 #%d · %s", t.No, t.Title), Meta: map[string]any{"opens_thread": t.No}})
+	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "system", Author: c.emp().Name, Kind: "note", Content: text, Meta: meta})
 	if err != nil {
 		return err
 	}
@@ -122,6 +126,9 @@ func (s *Service) listThreads(ctx context.Context, tx *core.Tx, c *call) (Result
 	}
 	out := protocol.ListThreadsResult{Threads: []protocol.ThreadSummary{}}
 	var lines []string
+	if len(milestones.Items) > 0 {
+		lines = append(lines, milestonesText("milestones", milestones), "threads:")
+	}
 	for _, t := range threads {
 		counts, parent := badges[t.ID], (*protocol.ThreadNo)(parentOf(t))
 		out.Threads = append(out.Threads, protocol.ThreadSummary{No: protocol.ThreadNo(t.No), Title: t.Title,
@@ -143,8 +150,8 @@ func (s *Service) listThreads(ctx context.Context, tx *core.Tx, c *call) (Result
 		}
 		lines = append(lines, line)
 	}
-	if len(lines) == 0 {
-		return okJSON("no threads yet", out), nil
+	if len(threads) == 0 {
+		lines = append(lines, "no threads yet")
 	}
 	return okJSON(strings.Join(lines, "\n"), out), nil
 }
