@@ -207,6 +207,10 @@ var (
 	// WaitingGrace (alias t = at_threads).
 	FailedAwaitsUser = `t.status = 'failed'
 		AND COALESCE(t.status_since, t.finished_at, t.updated_at) <= now() - ` + waitingGraceSQL
+	// ThreadPhaseDone is a project's thread in the page's done group (core.PhaseOf): done, or failed and
+	// still the coordinator's to handle, with no reminder that fired (alias t = at_threads). A session's
+	// thread is also done between its turns (sessionStatusCol), which this leaves out.
+	ThreadPhaseDone = `t.reminded_at IS NULL AND (t.status = 'done' OR t.status = 'failed' AND NOT (` + FailedAwaitsUser + `))`
 	// LeadDownAwaitsUser is a thread whose lead has been offline, broken or without a capable node
 	// for at least WaitingGrace while the thread needs it to move (alias t = at_threads, p = at_projects).
 	LeadDownAwaitsUser = `EXISTS (SELECT 1 FROM at_employees e JOIN at_employee_status st ON st.employee_id = e.id

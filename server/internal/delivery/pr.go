@@ -656,6 +656,10 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 
 func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed []core.CheckView) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
+		t, err := core.LockThread(ctx, tx, t.ID)
+		if err != nil || t.Status != "review" { // archived or rejected while the checks were read
+			return ignoreMissing(err)
+		}
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(v, failed, true),
 			"done_pending_at": nil}); err != nil {
 			return err

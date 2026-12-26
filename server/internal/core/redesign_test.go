@@ -40,7 +40,7 @@ func (w *staffWorld) milestones() MilestoneList {
 
 // TestMilestones: the list is stored in order as a draft until confirmed; a row keeps its threads
 // when it is renamed by id or matched by title; one left out frees its threads; progress leaves
-// archived threads out; rev changes with every write.
+// out threads archived before they were done; rev changes with every write.
 func TestMilestones(t *testing.T) {
 	w := newStaffWorld(t)
 	if l := w.milestones(); l.State != "none" || len(l.Items) != 0 {
@@ -111,6 +111,33 @@ func TestMilestones(t *testing.T) {
 	}
 	if _, err := MilestoneByRef(w.ctx, w.s.Pool, "p1", "登录"); err != ErrMilestoneUnknown {
 		t.Fatalf("by a gone title: %v", err)
+	}
+}
+
+// TestDoneCountIsThePhase: MilestoneList.Done counts the threads PhaseOf puts in the done group.
+func TestDoneCountIsThePhase(t *testing.T) {
+	w := newStaffWorld(t)
+	for i, set := range []string{"status = 'done'", "status = 'done', reminded_at = now()", "status = 'running'", "status = 'paused'",
+		"status = 'failed', status_since = now()", "status = 'failed', status_since = now(), reminded_at = now()",
+		"status = 'failed', status_since = now() - interval '11 minutes'",
+		"status = 'failed', status_since = NULL, finished_at = now() - interval '11 minutes'",
+		"status = 'archived', archived_from = 'done'"} {
+		w.exec(`UPDATE at_threads SET `+set+` WHERE id = $1`, w.thread(fmt.Sprint("T", i)).ID)
+	}
+	ts, err := Threads(w.ctx, w.s.Pool, "p1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{}
+	for _, th := range ts {
+		v, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, th)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[v.Phase.Group]++
+	}
+	if l := w.milestones(); l.Done != want["done"] || l.Archived != want["archived"] || l.Done != 2 || l.Archived != 1 {
+		t.Fatalf("done %d archived %d, the phases say %v", l.Done, l.Archived, want)
 	}
 }
 
