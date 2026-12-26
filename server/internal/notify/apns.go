@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
@@ -229,7 +230,8 @@ func (e *Engine) sendAPNs(ctx context.Context, d device, action string, n Notifi
 	if err != nil {
 		return outcome{Err: err, Retry: true}
 	}
-	if !s.Enabled || s.BundleID == "" {
+	topic := cmp.Or(d.BundleID, s.BundleID)
+	if !s.Enabled || topic == "" {
 		return outcome{Err: errAPNsOff}
 	}
 	token, err := e.providerToken(s)
@@ -255,11 +257,12 @@ func (e *Engine) sendAPNs(ctx context.Context, d device, action string, n Notifi
 	if action == OpDismiss {
 		pushType, priority = "background", "5"
 	}
-	for k, v := range map[string]string{"authorization": "bearer " + token, "apns-topic": s.BundleID, "apns-collapse-id": n.Tag,
+	for k, v := range map[string]string{"authorization": "bearer " + token, "apns-topic": topic, "apns-collapse-id": n.Tag,
 		"apns-push-type": pushType, "apns-priority": priority, "content-type": "application/json"} {
 		req.Header.Set(k, v)
 	}
-	out := e.doPush(req, apnsTokenGone)
+	hasBundleID := d.BundleID != ""
+	out := e.doPush(req, func(code int, body string) bool { return apnsTokenGone(code, body, hasBundleID) })
 	if out.Code == http.StatusForbidden && apnsReason(out.Body) == "ExpiredProviderToken" {
 		// Sign again on the next try; any other 403 (InvalidProviderToken…) is the admin's settings,
 		// and signing again at once would only earn TooManyProviderTokenUpdates.
@@ -277,13 +280,18 @@ func apnsReason(body string) string {
 }
 
 // apnsTokenGone tells an answer meaning the device token no longer works (410 Unregistered, 400
-// BadDeviceToken / DeviceTokenNotForTopic).
-func apnsTokenGone(code int, body string) bool {
+// BadDeviceToken, or 400 DeviceTokenNotForTopic when the device reported its own bundle_id).
+// Legacy iOS app builds registered without bundle_id, so sendAPNs falls back to the admin's one
+// configured BundleID; an old client of the other edition (Global vs China) then gets 400
+// DeviceTokenNotForTopic even though its APNs token is valid. Keeping such a device active avoids
+// silently disabling its pushes: once the admin switches the fallback topic or the user updates
+// the app (which refreshes its registration with bundle_id on launch), pushes work right away.
+func apnsTokenGone(code int, body string, hasBundleID bool) bool {
 	if code == http.StatusGone {
 		return true
 	}
 	reason := apnsReason(body)
-	return code == http.StatusBadRequest && (reason == "BadDeviceToken" || reason == "DeviceTokenNotForTopic")
+	return code == http.StatusBadRequest && (reason == "BadDeviceToken" || hasBundleID && reason == "DeviceTokenNotForTopic")
 }
 
 // ResealKeys re-wraps the DEKs of the VAPID and APNs keys and of every push device with the

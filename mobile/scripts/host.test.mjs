@@ -27,7 +27,7 @@ function plugin(methods = {}) {
   return p;
 }
 
-function load(plugins, store = {}, { platform = "android", pathname = "/index.html", search = "", hash = "", session = {}, dark, intervals = [] } = {}) {
+function load(plugins, store = {}, { platform = "android", pathname = "/index.html", search = "", hash = "", session = {}, dark, intervals = [], build = { version: "1.2.3" } } = {}) {
   const win = new EventTarget();
   const style = new Map();
   Object.assign(win, {
@@ -35,7 +35,7 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
     innerHeight: 900,
     Capacitor: { Plugins: plugins, getPlatform: () => platform },
     AgentTeamsServers: { normalizeState: (s) => ({ server: (s && s.server) || null }) },
-    AgentTeamsBuild: { version: "1.2.3" },
+    AgentTeamsBuild: build,
   });
   const replaced = [];
   const pushed = [];
@@ -320,6 +320,58 @@ test("onPushToken refreshes quietly on startup when granted and replays cached t
   PushNotifications.emit("registration", { value: "TOKEN_AFTER_STOP" });
   await tick();
   assert.equal(received.length, 2);
+});
+
+test("iOS push registration carries bundleId from native AgentTeamsPush or AgentTeamsBuild.appId (Global and CN editions)", async () => {
+  const makePn = (tok) => {
+    const pn = plugin({ checkPermissions: { receive: "granted" } });
+    pn.register = () => {
+      pn.calls.push(["register"]);
+      pn.emit("registration", { value: tok });
+      return Promise.resolve();
+    };
+    return pn;
+  };
+
+  // Native plugin bundleId takes precedence over build-info.
+  const cnPn = makePn("CN_TOKEN");
+  const cnPush = plugin({ getEnvironment: { apnsEnv: "production", bundleId: "ai.prophey.agentteams.cn" } });
+  const cn = load({ PushNotifications: cnPn, AgentTeamsPush: cnPush }, {}, {
+    platform: "ios",
+    build: { version: "2.2.0", edition: "global", appId: "ai.prophey.agentteams" },
+  });
+  await tick();
+  assert.deepEqual(plain(await cn.host.pushStatus()), {
+    supported: true,
+    permission: "granted",
+    apnsEnv: "production",
+    bundleId: "ai.prophey.agentteams.cn",
+  });
+  const cnTokens = [];
+  cn.host.onPushToken((info) => cnTokens.push(plain(info)));
+  await tick();
+  assert.deepEqual(cnTokens, [{ token: "CN_TOKEN", apnsEnv: "production", bundleId: "ai.prophey.agentteams.cn" }]);
+  assert.deepEqual(plain(await cn.host.requestPushPermission()), {
+    permission: "granted",
+    token: "CN_TOKEN",
+    apnsEnv: "production",
+    bundleId: "ai.prophey.agentteams.cn",
+  });
+
+  // Fallback to AgentTeamsBuild.appId when the native plugin reports only apnsEnv.
+  const globalPn = makePn("GLOBAL_TOKEN");
+  const globalPush = plugin({ getEnvironment: { apnsEnv: "sandbox" } });
+  const global = load({ PushNotifications: globalPn, AgentTeamsPush: globalPush }, {}, {
+    platform: "ios",
+    build: { version: "2.2.0", edition: "global", appId: "ai.prophey.agentteams" },
+  });
+  await tick();
+  assert.deepEqual(plain(await global.host.requestPushPermission()), {
+    permission: "granted",
+    token: "GLOBAL_TOKEN",
+    apnsEnv: "sandbox",
+    bundleId: "ai.prophey.agentteams",
+  });
 });
 
 test("onNotificationOpen buffers cold-start taps, routes live taps, and rejects unsafe external URLs", () => {

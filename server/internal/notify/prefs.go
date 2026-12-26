@@ -103,25 +103,59 @@ func (p Prefs) Check() error {
 	return nil
 }
 
+// allowsFeed reports whether kind in projectID is enabled and not muted (ignoring quiet hours).
+func (p Prefs) allowsFeed(kind, projectID string) bool {
+	return p.Enabled && p.Types.on(kind) && (projectID == "" || !slices.Contains(p.MutedProjects, projectID))
+}
+
 // Allows reports whether an item of kind in project may raise a system notification at now.
 func (p Prefs) Allows(kind, projectID string, now time.Time) bool {
-	return p.Enabled && p.Types.on(kind) && !slices.Contains(p.MutedProjects, projectID) && !p.DND.quiet(now)
+	return p.allowsFeed(kind, projectID) && !p.DND.quiet(now)
 }
 
 // quiet reports whether now falls in the quiet hours.
 func (d DND) quiet(now time.Time) bool {
+	_, ok := d.until(now)
+	return ok
+}
+
+// until reports when the quiet hours covering now end in d.Timezone (false when outside them).
+func (d DND) until(now time.Time) (time.Time, bool) {
 	loc, err := time.LoadLocation(d.Timezone)
 	start, okStart := minuteOf(d.Start)
 	end, okEnd := minuteOf(d.End)
 	if !d.Enabled || err != nil || !okStart || !okEnd || start == end {
-		return false
+		return time.Time{}, false
 	}
 	t := now.In(loc)
 	m := t.Hour()*60 + t.Minute()
+	y, mo, day := t.Date()
 	if start < end {
-		return m >= start && m < end
+		if m < start || m >= end {
+			return time.Time{}, false
+		}
+		return time.Date(y, mo, day, end/60, end%60, 0, 0, loc), true
 	}
-	return m >= start || m < end
+	if m >= start {
+		return time.Date(y, mo, day+1, end/60, end%60, 0, 0, loc), true
+	}
+	if m < end {
+		return time.Date(y, mo, day, end/60, end%60, 0, 0, loc), true
+	}
+	return time.Time{}, false
+}
+
+// locOf resolves a user's IANA zone, falling back to Asia/Shanghai and UTC.
+func locOf(tz string) *time.Location {
+	if tz != "" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			return loc
+		}
+	}
+	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		return loc
+	}
+	return time.UTC
 }
 
 // minuteOf parses HH:MM into minutes after midnight.

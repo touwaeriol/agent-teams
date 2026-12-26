@@ -54,7 +54,12 @@ func engineOn(t *testing.T, db *store.Store, keys ...string) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(core.New(db.Pool, nil), db, jobs.New(db.Pool, slog.Default()), v, slog.Default())
+	reg := jobs.New(db.Pool, slog.Default())
+	e := New(core.New(db.Pool, nil), db, reg, v, slog.Default())
+	if err := reg.Build(); err != nil {
+		t.Fatal(err)
+	}
+	return e
 }
 
 func (f *pushFixture) audit(t *testing.T) string {
@@ -361,18 +366,18 @@ func TestResealKeys(t *testing.T) {
 	}
 }
 
-// TestUnreadTotalIsTheInboxCount: the app badge counts what the inbox lists (open cards to the user
-// and acceptances waiting on the user) in unarchived projects, muted ones included, and no
-// notify_user request; it equals the sum of the projects' waiting counts, and the user stream's
-// greeting carries it.
+// TestUnreadTotalIsTheInboxCount: the app badge counts everything waiting on the user
+// (core.WaitingItems, unanswered notify_user requests included) in unarchived projects, muted ones
+// included; it equals the sum of the projects' waiting counts, and the user stream's greeting
+// carries it.
 func TestUnreadTotalIsTheInboxCount(t *testing.T) {
 	f := newPushFixture(t)
-	seed := func(name string) string {
+	seed := func(name, msgID string) string {
 		p, err := f.db.CreateProject(f.ctx, f.user, store.NewProject{Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := strings.NewReplacer("$1", "'"+p.ID+"'", "$2", "'th_"+name+"'", "$3", "'"+f.user+"'", "$4", "'"+name+"-c'")
+		r := strings.NewReplacer("$1", "'"+p.ID+"'", "$2", "'th_"+name+"'", "$3", "'"+f.user+"'", "$4", "'"+name+"-c'", "$5", "'msg:"+msgID+"'")
 		for _, q := range []string{`UPDATE at_projects SET merge_policy = 'manual' WHERE id = $1`,
 			`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ($2, $3, 't', $1, 'thread'), ($4, $3, 'c', $1, 'coordinator')`,
 			`INSERT INTO at_threads (id, project_id, user_id, no, title, status) VALUES ($2, $1, $3, 1, 't', 'review')`,
@@ -380,15 +385,15 @@ func TestUnreadTotalIsTheInboxCount(t *testing.T) {
 				($4, 'q1', $1, NULL, 'lead', 'user', 'question', 'x', 'open'), ($4, 'q2', $1, NULL, 'lead', 'user', 'question', 'x', 'answered'),
 				($4, 'q3', $1, $2, 'lead', 'lead', 'question', 'x', 'open')`,
 			`INSERT INTO at_notification_items (id, user_id, project_id, conversation_id, collapse_key, kind, source_id, summary, url, status)
-				VALUES ('ntf_' || $1, $3, $1, $4, 'conv:' || $4, 'ai_request', 'msg:1' || $2, '', '', 'sent')`} {
+				VALUES ('ntf_' || $1, $3, $1, $4, 'conv:' || $4, 'ai_request', $5, 'ask', '', 'sent')`} {
 			if _, err := store.Exec(f.ctx, f.db.Pool, r.Replace(q)); err != nil {
 				t.Fatalf("%s: %v", q, err)
 			}
 		}
 		return p.ID
 	}
-	seed("live")
-	muted, archived := seed("muted"), seed("archived")
+	seed("live", "1")
+	muted, archived := seed("muted", "2"), seed("archived", "3")
 	prefs := DefaultPrefs()
 	prefs.MutedProjects = []string{muted}
 	if err := f.e.SavePrefs(f.ctx, f.user, prefs); err != nil {
@@ -411,11 +416,15 @@ func TestUnreadTotalIsTheInboxCount(t *testing.T) {
 			inbox += p.Waiting
 		}
 	}
-	if total != 4 || total != inbox {
-		t.Fatalf("badge %d, inbox %d, want 4 (card + acceptance in the live and the muted project)", total, inbox)
+	items, err := core.WaitingItems(f.ctx, f.db.Pool, f.user, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 6 || total != inbox || total != len(items) {
+		t.Fatalf("badge %d, inbox %d, items %d, want 6 (card + acceptance + ai_request in the live and the muted project)", total, inbox, len(items))
 	}
 	typ, data, err := f.e.Badge(f.user)(f.ctx)
-	if err != nil || typ != EventType || string(data) != `{"op":"badge","tag":"badge","unread_total":4}` {
+	if err != nil || typ != EventType || string(data) != `{"op":"badge","tag":"badge","unread_total":6}` {
 		t.Fatalf("greeting %s %s %v", typ, data, err)
 	}
 }

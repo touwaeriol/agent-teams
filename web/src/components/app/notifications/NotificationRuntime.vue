@@ -58,7 +58,7 @@ onMounted(() => {
   syncOnce(kind);
   const desk = desktop?.onNavigate?.(go);
   const open = host?.onNotificationOpen?.(go);
-  const token = host?.onPushToken?.(({ token, apnsEnv }) => void registerIos(token, apnsEnv).catch(() => {}));
+  const token = host?.onPushToken?.(({ token, apnsEnv, bundleId }) => void registerIos(token, apnsEnv, bundleId).catch(() => {}));
   const update = host?.onUpdateAvailable?.(offerUpdate);
   const badge = startBadgeSync({ kind, total: async () => (await fetchMyNotifications()).unread_total, emit: emitNotification });
   [desk, open, token, update, badge].forEach((stop) => stop && stops.push(stop));

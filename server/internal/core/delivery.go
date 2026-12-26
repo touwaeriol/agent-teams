@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
 
 	"gorm.io/gorm"
 
@@ -20,15 +22,19 @@ type NewDeliverable struct {
 	PublishedBy string
 }
 
-// InsertDeliverable stores a deliverable.
+// InsertDeliverable stores a deliverable and records its feed entry in the same transaction.
 func InsertDeliverable(ctx context.Context, tx *Tx, n NewDeliverable) (Deliverable, error) {
 	if n.Detail == nil {
 		n.Detail = map[string]any{}
 	}
 	detail, _ := json.Marshal(n.Detail)
-	return rawOne[Deliverable](ctx, tx, `INSERT INTO at_deliverables AS d (id, project_id, thread_id, kind, title, url,
+	d, err := rawOne[Deliverable](ctx, tx, `INSERT INTO at_deliverables AS d (id, project_id, thread_id, kind, title, url,
 		detail, published_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+deliverableCols,
 		NewID("dl"), n.ProjectID, n.ThreadID, n.Kind, n.Title, n.URL, detail, n.PublishedBy)
+	if err != nil {
+		return d, err
+	}
+	return d, recordDeliverableFeed(ctx, tx, d, 0)
 }
 
 // DeliverableByID loads a deliverable of a user.
@@ -79,14 +85,85 @@ func Deliverables(ctx context.Context, q DB, projectID string, f DeliverableFilt
 	return find[Deliverable](g.Order("d.id DESC").Limit(f.Limit))
 }
 
-// UpdateDeliverable changes title/detail.
+// UpdateDeliverable changes title/detail; publishing a new version records a feed entry.
 func UpdateDeliverable(ctx context.Context, tx *Tx, id string, title *string, detail map[string]any) (Deliverable, error) {
+	prevVer := 0
+	if detail != nil {
+		if old, err := take[Deliverable](deliverables(ctx, tx).Where("d.id = ?", id)); err == nil {
+			prevVer = deliverableVersion(old.Detail)
+		}
+	}
 	var raw []byte
 	if detail != nil {
 		raw, _ = json.Marshal(detail)
 	}
-	return rawOne[Deliverable](ctx, tx, `UPDATE at_deliverables AS d SET title = COALESCE($2, d.title),
+	d, err := rawOne[Deliverable](ctx, tx, `UPDATE at_deliverables AS d SET title = COALESCE($2, d.title),
 		detail = COALESCE($3::jsonb, d.detail), updated_at = now() WHERE d.id = $1 RETURNING `+deliverableCols, id, title, raw)
+	if err != nil || detail == nil {
+		return d, err
+	}
+	return d, recordDeliverableFeed(ctx, tx, d, prevVer)
+}
+
+func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable, prevVer int) error {
+	hosted, _ := d.Detail["hosted"].(bool)
+	render, _ := d.Detail["render"].(string)
+	if hosted && render == "image" {
+		return nil
+	}
+	ver := deliverableVersion(d.Detail)
+	if ver <= prevVer {
+		return nil
+	}
+	var p struct{ UserID, Kind string }
+	if err := store.Raw(ctx, tx, `SELECT user_id, kind FROM at_projects WHERE id = $1`, d.ProjectID).Scan(&p).Error; err != nil || p.UserID == "" || p.Kind == store.KindSession {
+		return err
+	}
+	if err := LockProject(ctx, tx, d.ProjectID); err != nil {
+		return err
+	}
+	no, err := threadNoOf(ctx, tx, d.ThreadID)
+	if err != nil {
+		return err
+	}
+	title := fmt.Sprintf("发布交付物「%s」", d.Title)
+	if ver > 1 {
+		title = fmt.Sprintf("「%s」发布了第 %d 版", d.Title, ver)
+	}
+	if no != nil {
+		title = fmt.Sprintf("#%d %s", *no, title)
+	}
+	url := fmt.Sprintf("/projects/%s/deliverables/%s", d.ProjectID, d.ID)
+	if !hosted && d.Kind != "design" {
+		url = fmt.Sprintf("/projects/%s/deliverables", d.ProjectID)
+		if no != nil {
+			url = ProjectPath(d.ProjectID, false, no)
+		}
+	}
+	return AddFeed(ctx, tx, NewFeed{UserID: p.UserID, ProjectID: &d.ProjectID, ThreadID: d.ThreadID, Kind: FeedDeliverable,
+		Title: title, Detail: d.Kind, URL: url, Data: map[string]any{"deliverable_id": d.ID, "version": ver}})
+}
+
+func deliverableVersion(detail map[string]any) int {
+	switch v := detail["version"].(type) {
+	case int:
+		if v > 0 {
+			return v
+		}
+	case float64:
+		if v >= 1 {
+			return int(v)
+		}
+	case json.Number:
+		if n, err := strconv.Atoi(v.String()); err == nil && n > 0 {
+			return n
+		}
+	case string:
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 1
 }
 
 // DeleteDeliverable removes a deliverable.

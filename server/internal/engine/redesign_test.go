@@ -196,7 +196,7 @@ func TestSeenPositions(t *testing.T) {
 		return f
 	}
 	add("一")
-	if c, f := changes(), feed(); c.SeenAt != nil || len(c.Items) != 1 || f.Unseen != 1 || f.NextCursor == nil {
+	if c, f := changes(), feed(); c.SeenAt != nil || len(c.Items) != 2 || c.Items[0].Title != "一" || c.Items[1].Kind != core.FeedThreadOpened || f.Unseen != 1 || f.NextCursor == nil {
 		t.Fatalf("changes %+v feed %+v", c, f)
 	}
 	far := map[string]any{"at": time.Now().Add(24 * time.Hour)}

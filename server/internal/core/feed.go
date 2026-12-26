@@ -2,12 +2,37 @@ package core
 
 import (
 	"context"
+	"net/url"
+	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
+
+// FeedPushChannel is the fanout channel (under the relayed "user:*" prefix) hinted when a feed row
+// with push_at commits, so the notifications job runs at once.
+const FeedPushChannel = "user:notify:feed"
+
+var feedClocks sync.Map // *Store → func() time.Time
+
+// SetFeedClock ties AddFeed's timestamps on s to clock (tests with a fake clock).
+func SetFeedClock(s *Store, clock func() time.Time) {
+	if s != nil && clock != nil {
+		feedClocks.Store(s, clock)
+	}
+}
+
+func feedNow(s *Store) time.Time {
+	if s != nil {
+		if fn, ok := feedClocks.Load(s); ok {
+			return fn.(func() time.Time)()
+		}
+	}
+	return time.Now()
+}
 
 // Feed kinds (at_feed.kind).
 const (
@@ -80,24 +105,80 @@ type NewFeed struct {
 	URL       string
 	Data      any
 	PushAt    *time.Time // when it is due as a system notification (nil: never)
+	PushedAt  *time.Time // already pushed in this transaction (digest)
 }
 
 // AddFeed records something that happened, in the transaction it happened in, and tells the
-// user's pages (user event feed).
+// user's pages (user event feed). Callers set PushAt when a system notification is wanted
+// (coordinator-completed milestones and serious observer findings; user-marked milestones leave it nil).
 func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	if _, ok := FeedKinds[n.Kind]; !ok {
 		return ErrConflict
 	}
+	now := feedNow(tx.store).UTC()
+	n.URL = feedURL(ctx, tx, n)
 	row := map[string]any{"user_id": n.UserID, "project_id": n.ProjectID, "thread_id": n.ThreadID, "kind": n.Kind,
-		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt}
+		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt, "pushed_at": n.PushedAt, "created_at": now}
 	if n.Data != nil {
 		row["data"] = jsonb(n.Data)
 	}
 	if err := tx.Gorm(ctx).Table("at_feed").Create(row).Error; err != nil {
 		return err
 	}
-	_, err := tx.EmitUser(ctx, n.UserID, EvFeed, map[string]any{"project_id": n.ProjectID, "kind": n.Kind})
-	return err
+	if _, err := tx.EmitUser(ctx, n.UserID, EvFeed, map[string]any{"project_id": n.ProjectID, "kind": n.Kind}); err != nil {
+		return err
+	}
+	if n.PushAt != nil && n.PushedAt == nil {
+		tx.hint(FeedPushChannel, n.UserID)
+	}
+	return nil
+}
+
+// feedURL fills or normalizes the target page of a feed entry so older bundled clients that lack
+// newer routes (/projects/:pid/observer) still land on the project overview or inbox.
+func feedURL(ctx context.Context, tx *Tx, n NewFeed) string {
+	switch n.Kind {
+	case FeedDigest:
+		return orDefault(n.URL, "/inbox?tab=activity")
+	case FeedMilestoneDone:
+		if n.URL == "" && n.ProjectID != nil {
+			return "/projects/" + *n.ProjectID + "/overview"
+		}
+	case FeedObserver:
+		if n.ProjectID != nil {
+			return observerFeedURL(ctx, tx, *n.ProjectID, n)
+		}
+	}
+	return n.URL
+}
+
+func observerFeedURL(ctx context.Context, tx *Tx, projectID string, n NewFeed) string {
+	overview := "/projects/" + projectID + "/overview"
+	obsPrefix := "/projects/" + projectID + "/observer"
+	if n.URL != "" && !strings.HasPrefix(n.URL, obsPrefix) {
+		return n.URL
+	}
+	var fid string
+	if u, err := url.Parse(n.URL); err == nil {
+		fid = u.Query().Get("finding")
+	}
+	if fid == "" {
+		if m, ok := n.Data.(map[string]any); ok {
+			if s, _ := m["finding_id"].(string); s != "" {
+				fid = s
+			} else if s, _ := m["id"].(string); s != "" {
+				fid = s
+			}
+		}
+	}
+	if fid == "" && n.Title != "" {
+		_ = store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT id FROM at_observer_findings
+			WHERE project_id = $1 AND title = $2 ORDER BY updated_at DESC, id DESC LIMIT 1), '')`, projectID, n.Title).Scan(&fid)
+	}
+	if fid != "" {
+		return overview + "?finding=" + url.QueryEscape(fid)
+	}
+	return overview
 }
 
 func feed(ctx context.Context, q DB, userID string) *gorm.DB {
@@ -154,6 +235,7 @@ type ProjectDigest struct {
 // DigestData is at_feed.data of a digest entry.
 type DigestData struct {
 	Projects []DigestPart `json:"projects"`
+	Hash     string       `json:"hash,omitempty"`
 }
 
 // DigestPart is one project's lines in a digest.
