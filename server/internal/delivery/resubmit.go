@@ -16,8 +16,8 @@ func (e *Engine) resubmitTx(ctx context.Context, tx *core.Tx, t core.Thread, for
 	if t.Status != "running" && t.Status != "waiting" {
 		return false, nil
 	}
-	prs, _, err := e.openPRs(ctx, t)
-	if err != nil || len(prs) == 0 {
+	open, err := anyOpenPR(ctx, tx, t.ID)
+	if err != nil || !open {
 		return false, err
 	}
 	if err := e.prReadyIn(ctx, tx, t, force); err != nil {
@@ -52,13 +52,13 @@ func (e *Engine) resubmit(ctx context.Context, threadID string, force bool) (boo
 
 // reviewWait says what a thread in review waits for by how it is delivered (and CI
 // mode: in the background nothing waits for the checks).
-func (e *Engine) reviewWait(ctx context.Context, t core.Thread) string {
+func (e *Engine) reviewWait(ctx context.Context, q core.DB, t core.Thread) string {
 	when, after := "once the PR checks all pass", "once the checks pass"
-	if e.ciInBackground(ctx, e.core.Pool, t.ProjectID) {
+	if e.ciInBackground(ctx, q, t.ProjectID) {
 		when = "right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)"
 		after = "without waiting for GitHub CI"
 	}
-	switch e.howDelivered(ctx, t) {
+	switch e.howDelivered(ctx, q, t) {
 	case core.DeliverAuto:
 		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: call finish with your final report as the summary"
 	case core.DeliverManual:
@@ -95,10 +95,10 @@ func (e *Engine) FinishWithPR(ctx context.Context, tx *core.Tx, t core.Thread) (
 		return "", err
 	}
 	if resubmitted {
-		return "The thread is resubmitted for acceptance (review): " + e.reviewWait(ctx, t) + ".", nil
+		return "The thread is resubmitted for acceptance (review): " + e.reviewWait(ctx, tx, t) + ".", nil
 	}
-	if prs, _, err := e.openPRs(ctx, t); err != nil || t.Status != "review" || len(prs) == 0 {
+	if open, err := anyOpenPR(ctx, tx, t.ID); err != nil || t.Status != "review" || !open {
 		return "", err
 	}
-	return "The thread is in review: " + e.reviewWait(ctx, t) + ".", nil
+	return "The thread is in review: " + e.reviewWait(ctx, tx, t) + ".", nil
 }

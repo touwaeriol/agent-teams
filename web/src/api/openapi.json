@@ -11427,7 +11427,7 @@
             ]
           },
           "merge_policy": {
-            "description": "The project's: how the thread ends once its PRs are open (architecture.md §8.4)",
+            "description": "Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report",
             "enum": [
               "pr",
               "auto",
@@ -11974,7 +11974,7 @@
             ]
           },
           "merge_policy": {
-            "description": "The project's: how the thread ends once its PRs are open (architecture.md §8.4)",
+            "description": "Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report",
             "enum": [
               "pr",
               "auto",

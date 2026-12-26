@@ -302,7 +302,7 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 			return nil, err
 		}
 	}
-	s.hooks.ProjectUpdated(ctx, p.User.ID, row.ID)
+	s.hooks.ProjectUpdated(ctx, current, row)
 	s.events.User(ctx, p.User.ID, "project", map[string]any{"project_id": row.ID, "op": "update"})
 	return &projectOutput{Body: s.projectView(row, s.deliveryDefault(ctx))}, nil
 }

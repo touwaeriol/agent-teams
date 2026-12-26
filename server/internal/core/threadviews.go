@@ -113,10 +113,19 @@ func (b viewBatch) counts() error {
 	m, err := ThreadCountsByID(b.ctx, b.q, b.ts)
 	for i, t := range b.ts {
 		b.vs[i].Counts = m[t.ID]
-		b.vs[i].MergePolicy = m[t.ID].MergePolicy
 		b.vs[i].Delivery = DeliveryOfThread(t, m[t.ID].MergePolicy)
+		b.vs[i].MergePolicy = legacyPolicy(b.vs[i].Delivery, m[t.ID].MergePolicy)
 	}
 	return err
+}
+
+// legacyPolicy is ThreadView.merge_policy: clients from before delivery judge by it whether the
+// thread waits for the user's acceptance, and do not know report.
+func legacyPolicy(d ThreadDelivery, projectPolicy string) string {
+	if d.Value == DeliverReport {
+		return projectPolicy
+	}
+	return d.Value
 }
 
 // phases runs last: PhaseOf reads the rest of the view.

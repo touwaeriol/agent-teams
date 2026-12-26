@@ -44,12 +44,13 @@
 
 ### 交付方式怎么执行
 
-读不到项目、或遇到不认识的取值，一律按 manual。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
+读不到项目、或遇到不认识的取值，一律按 manual。事务里读交付方式和仓库都用这个事务的连接（`howDelivered`、`reposIn` 的 `q`），不另取连接。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
 
 | 情况 | 行为 |
 |---|---|
 | 待验收改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
 | auto 途中改成 manual（改任务或改项目） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
+| 改项目默认 | `Hooks.ProjectUpdated` 立即让跟随项目的任务重新判断：改松时继续合并，改严时停下、进「等你处理」并记一条待验收动态。用户单独定的和由流程定的不受影响 |
 | pr 已提醒收尾、甚至组长已调 finish，再改成 manual | 这一回合结束时重新判断，不结束，等验收 |
 | 用户已点验收，再改交付方式 | 验收有效，继续合并；要停就点退回 |
 | report，没有 PR | `finish` 直接结束。任务分支上有改动也不要求开 PR：分支在结束和归档后都保留，平台在最终汇报末尾写明分支和仓库。计划没做完时仍拒绝 |
@@ -107,7 +108,7 @@
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
 | `POST /api/me/push-devices` | `bundle_id` |
 
-`ThreadView.merge_policy` 仍是项目的设置，老客户端读它；新页面读 `delivery`。
+`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给项目的设置。新页面只读 `delivery`。
 
 交付步骤是流程的一个字段，不是 `steps` 里的一项：它必须唯一且在最后，做成字段就不用校验，老页面也不会遇到不认识的步骤。编辑器把它画成固定的最后一步，不存坐标。
 
@@ -274,12 +275,12 @@
 | `orchestrator/prompt.go` | B2 | B3 只改组长收尾那几行，在 B2 合入后；观察员的提示词在 `internal/observer/prompt.go` |
 | `engine/jobs.go` | B4 | B5 在末尾加自己的一行 |
 | `cmd/atctl/wire.go`、`engine/engine.go`、`toolsvc/service.go` | B5 | B4 只加接线行 |
-| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B3 改 `ReviewAwaitsUser`、`AwaitsUser` 和计数里的 merge_policy，在 B1 合入后；B5 不碰 |
+| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B5 不碰 |
 | `orchapi/redesign.go` | 按上表分段 | 改多了可以拆成 `home.go`、`observer.go` |
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 与 `ThreadView.merge_policy` 仍保留项目的默认设置供老客户端读取，新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 

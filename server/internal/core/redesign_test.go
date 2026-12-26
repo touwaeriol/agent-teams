@@ -13,10 +13,10 @@ import (
 func TestPhaseGroups(t *testing.T) {
 	now := time.Now()
 	for want, vs := range map[string][]ThreadView{
-		"waiting":  {{Status: "waiting"}, {Status: "running", RemindedAt: &now}, {Status: "review", MergePolicy: "manual"}},
-		"active":   {{Status: "queued"}, {Status: "running"}, {Status: "review", MergePolicy: "pr"}},
+		"waiting":  {{Status: "waiting"}, {Status: "running", RemindedAt: &now}, {Status: "review", Delivery: ThreadDelivery{Value: "manual", Source: "project"}}},
+		"active":   {{Status: "queued"}, {Status: "running"}, {Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "project"}}},
 		"paused":   {{Status: "paused"}},
-		"done":     {{Status: "done"}, {Status: "failed"}},
+		"done":     {{Status: "done"}, {Status: "failed", StatusSince: now}},
 		"archived": {{Status: "archived"}},
 	} {
 		for _, v := range vs {

@@ -95,11 +95,39 @@ func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow, p
 	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows, policy)) {
 		return ErrDeliveryLoosened
 	}
-	if err := UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))}); err != nil {
+	return UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))})
+}
+
+// MergePolicyChanged shows a project's new merge_policy on the going threads that follow it: their
+// views are sent again, and those that now wait for the user's acceptance get their feed entry.
+// Threads delivered by the user's own choice or by their flows are left alone. One transaction per
+// thread, which locks the thread before the project as the merge loop does; what waits on the user
+// is notified whatever failed.
+func (s *Store) MergePolicyChanged(ctx context.Context, projectID, was, now string) error {
+	ts, err := Threads(ctx, s.Pool, projectID, []string{"queued", "running", "waiting", "review", "paused"})
+	errs := []error{err}
+	for _, t := range ts {
+		if DeliveryOfThread(t, was).Value != DeliveryOfThread(t, now).Value {
+			errs = append(errs, s.InTx(ctx, func(tx *Tx) error { return showPolicyChange(ctx, tx, t.ID, was, now) }))
+		}
+	}
+	errs = append(errs, s.InTx(ctx, func(tx *Tx) error { tx.NotifyProjectWaiting(projectID); return nil }))
+	return errors.Join(errs...)
+}
+
+func showPolicyChange(ctx context.Context, tx *Tx, threadID, was, now string) error {
+	t, err := LockThread(ctx, tx, threadID)
+	if err != nil {
 		return err
 	}
-	tx.NotifyProjectWaiting(t.ProjectID) // an acceptance may start waiting on the user
-	return nil
+	if !t.Solo() && !AwaitsUser(t, was) && AwaitsUser(t, now) {
+		f := reviewFeed(t.ProjectID, t.No, t.Title, t.PRNumber, t.MergeError)
+		f.UserID, f.ProjectID, f.ThreadID = t.UserID, &t.ProjectID, &t.ID
+		if err := AddFeed(ctx, tx, f); err != nil {
+			return err
+		}
+	}
+	return tx.EmitThread(ctx, t.ID)
 }
 
 // loosens compares the flows alone (the user may take back their own choice for the thread), as

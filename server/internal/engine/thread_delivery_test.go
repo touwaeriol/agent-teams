@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
 
@@ -357,5 +358,164 @@ func TestReportTakenBackInTurn(t *testing.T) {
 	}
 	if got := text(c.lead.mustCall("finish", map[string]string{"summary": "结论"})); !strings.Contains(got, "call open_pr") {
 		t.Fatalf("finish %q", got)
+	}
+}
+
+// flowCase is a running thread with changes on its thread branch in a project with policy; its lead
+// recorded a flow delivered as delivery (” = none) with update_plan.
+func newFlowCase(t *testing.T, policy, delivery string) *absorbedCase {
+	t.Helper()
+	c := newAbsorbedCase(t)
+	c.changed("src/a.go", "blob-a2", "blob-a1")
+	c.b.must(200, "PATCH", "/api/projects/"+c.view(t).ProjectID, map[string]any{"merge_policy": policy}, nil)
+	plan := map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}}
+	if delivery != "" {
+		c.b.must(201, "POST", "/api/workflows", map[string]any{"name": "流程", "delivery": delivery, "steps": []map[string]any{{"id": "a", "name": "做"}}}, nil)
+		plan["flows"] = []string{"流程"}
+	}
+	c.lead.mustCall("update_plan", plan)
+	return c
+}
+
+func (c *absorbedCase) view(t *testing.T) core.ThreadView {
+	t.Helper()
+	var v core.ThreadView
+	c.b.must(200, "GET", "/api/threads/"+c.thread.ID, nil, &v)
+	return v
+}
+
+func (c *absorbedCase) merges() int {
+	c.gh.mu.Lock()
+	defer c.gh.mu.Unlock()
+	return c.gh.mergesSent
+}
+
+// waits checks every place that says whether the thread's acceptance waits on the user: 等你处理
+// (all projects and this one), the badges of the project and the thread, the thread's phase and
+// the open notification.
+func (c *absorbedCase) waits(t *testing.T, want bool) {
+	t.Helper()
+	n, kinds := 0, ""
+	if want {
+		n, kinds = 1, "acceptance"
+	}
+	list := func(items []core.WaitingItem) string {
+		var out []string
+		for _, it := range items {
+			out = append(out, it.Kind)
+		}
+		return strings.Join(out, ",")
+	}
+	v := c.view(t)
+	var mine orchapi.WaitingList
+	c.b.must(200, "GET", "/api/me/waiting", nil, &mine)
+	var page orchapi.Waiting
+	c.b.must(200, "GET", "/api/projects/"+v.ProjectID+"/waiting", nil, &page)
+	var p struct{ Waiting int }
+	c.b.must(200, "GET", "/api/projects/"+v.ProjectID, nil, &p)
+	if list(mine.Items) != kinds || list(page.Items) != kinds || p.Waiting != n || v.Counts.Waiting != n || (v.Phase.ID == "acceptance") != want {
+		t.Fatalf("waits %v: mine %q page %q project %d thread %d phase %s", want, list(mine.Items), list(page.Items), p.Waiting, v.Counts.Waiting, v.Phase.ID)
+	}
+	eventually(t, "the notification follows", func() bool {
+		var open int64
+		err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_notification_items").
+			Where("thread_id = ? AND kind = 'acceptance' AND status <> 'resolved'", c.thread.ID).Count(&open).Error
+		return err == nil && int(open) == n
+	})
+}
+
+func (c *absorbedCase) openPR(t *testing.T) {
+	t.Helper()
+	c.lead.mustCall("open_pr", map[string]any{"title": "改", "body": "完成"})
+}
+
+// TestManualFlowWaitsOnUser: a manual flow in an auto project: once its PR is open the thread
+// waits on the user everywhere and nothing is merged; the acceptance merges it and ends the wait.
+func TestManualFlowWaitsOnUser(t *testing.T) {
+	c := newFlowCase(t, "auto", "manual")
+	c.waits(t, false)
+	c.openPR(t)
+	time.Sleep(700 * time.Millisecond) // a few loop ticks
+	c.waits(t, true)
+	if v := c.view(t); v.Status != "review" || v.PRState != "open" || c.merges() != 0 {
+		t.Fatalf("%s pr_state %q merges %d", v.Status, v.PRState, c.merges())
+	}
+	c.b.must(200, "POST", "/api/threads/"+c.thread.ID+"/accept", nil, nil)
+	eventually(t, "done", func() bool { return c.status(t) == "done" })
+	c.waits(t, false)
+	if v := c.view(t); v.PRState != "merged" || c.merges() != 1 {
+		t.Fatalf("pr_state %q merges %d", v.PRState, c.merges())
+	}
+}
+
+// TestAutoFlowNeverWaits: an auto flow in a manual project is merged without the user.
+func TestAutoFlowNeverWaits(t *testing.T) {
+	c := newFlowCase(t, "manual", "auto")
+	c.openPR(t)
+	c.waits(t, false)
+	eventually(t, "merged", func() bool { return c.view(t).PRState == "merged" })
+	c.waits(t, false)
+	if c.merges() != 1 {
+		t.Fatalf("merges %d", c.merges())
+	}
+}
+
+// TestReportFlowNeverWaits: a report flow in a manual project ends without a PR, its changes on the
+// thread branch; nothing waits on the user.
+func TestReportFlowNeverWaits(t *testing.T) {
+	c := newFlowCase(t, "manual", "report")
+	turnStarted(c.lead)
+	c.lead.mustCall("finish", map[string]string{"summary": "结论"})
+	c.waits(t, false)
+	finalReply(c.lead, "好了")
+	eventually(t, "done", func() bool { return c.status(t) == "done" })
+	c.waits(t, false)
+	if v := c.view(t); v.PRNumber != nil || c.merges() != 0 {
+		t.Fatalf("PR %v merges %d", v.PRNumber, c.merges())
+	}
+	if _, ok := c.gh.refIn("o/r", c.thread.Branch); !ok {
+		t.Fatal("thread branch deleted")
+	}
+}
+
+// TestProjectPolicyChange: a new merge_policy reaches a thread in review that follows the project at
+// once, without the periodic pass; one delivered by its flow or by the user's choice is left alone.
+func TestProjectPolicyChange(t *testing.T) {
+	for name, s := range map[string]struct {
+		flow, choice string
+		follows      bool
+	}{"follows": {"", "", true}, "follow flow": {"follow", "", true}, "flow": {"manual", "", false}, "choice": {"", "manual", false}} {
+		t.Run(name, func(t *testing.T) {
+			c := newFlowCase(t, "pr", s.flow)
+			c.b.must(200, "PATCH", "/api/threads/"+c.thread.ID, map[string]any{"delivery": s.choice}, nil)
+			c.openPR(t)
+			pid := c.view(t).ProjectID
+			c.waits(t, !s.follows)
+			policy := func(p string) {
+				c.b.must(200, "PATCH", "/api/projects/"+pid, map[string]any{"merge_policy": p}, nil)
+			}
+			reviews := func() (n int64) {
+				if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_feed").Where("thread_id = ? AND kind = ?", c.thread.ID, core.FeedThreadReview).Count(&n).Error; err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			policy("manual")
+			c.waits(t, true)
+			if n := reviews(); n != 1 {
+				t.Fatalf("thread_review entries %d", n)
+			}
+			policy("auto")
+			if !s.follows {
+				time.Sleep(700 * time.Millisecond)
+				c.waits(t, true)
+				if c.merges() != 0 {
+					t.Fatalf("merges %d", c.merges())
+				}
+				return
+			}
+			eventually(t, "merged", func() bool { return c.view(t).PRState == "merged" })
+			c.waits(t, false)
+		})
 	}
 }
