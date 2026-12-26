@@ -66,7 +66,7 @@ func WaitingItems(ctx context.Context, q DB, userID, projectID string) ([]Waitin
 	return out, nil
 }
 
-// waitingScope narrows to the user's projects (alias p): $1 the user, $2 one project or ”.
+// waitingScope narrows to the user's projects (alias p): $1 the user, $2 one project or the empty string.
 const waitingScope = `p.user_id = $1 AND (p.id = $2 OR $2 = '' AND NOT p.archived)`
 
 type waitingRow struct {
