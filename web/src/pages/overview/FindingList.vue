@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The observer's open findings: each is handed to the coordinator (posted as the user's message) or ignored for good.
+// The observer's open findings: each is handed to the coordinator (posted as the user's message) or ignored.
 // ?finding=<id> (a feed entry or push) scrolls to one and marks it.
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
@@ -20,9 +20,11 @@ function hand(f: Finding) {
   const { pid } = props;
   move.mutate({ pid, fid: f.id, status: "handed" }, { onSuccess: () => toast($t("已交给统筹处理"), { label: $t("看对话"), onClick: () => void router.push(`/projects/${pid}`) }) });
 }
+/** A rule's finding is ignored until its problem goes away; one about the goal for good. */
+const IGNORED: Record<Finding["source"], string> = { rule: $t("已忽略，问题解决前不再提醒"), goal: $t("已忽略，以后不再提醒") };
 function ignore(f: Finding) {
   const { pid } = props;
-  move.mutate({ pid, fid: f.id, status: "ignored" }, { onSuccess: () => toast($t("已忽略，同一件事不再提醒"), { label: $t("撤销"), onClick: () => move.mutate({ pid, fid: f.id, status: "open" }) }) });
+  move.mutate({ pid, fid: f.id, status: "ignored" }, { onSuccess: () => toast(IGNORED[f.source], { label: $t("撤销"), onClick: () => move.mutate({ pid, fid: f.id, status: "open" }) }) });
 }
 </script>
 
