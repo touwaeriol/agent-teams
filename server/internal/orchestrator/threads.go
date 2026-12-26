@@ -80,6 +80,9 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	if err != nil {
 		return core.Thread{}, err
 	}
+	if err := disabledRole(p.RolesDisabled, onlyRoles(req)...); err != nil {
+		return core.Thread{}, err
+	}
 	roles, err := o.threadRoles(ctx, tx, req)
 	if err != nil {
 		return core.Thread{}, err
@@ -867,26 +870,43 @@ func (o *Orchestrator) repickCoordinator(ctx context.Context, tx *core.Tx, e cor
 	return setCoordinatorPick(ctx, tx, e, pick, p.UserID)
 }
 
-// MemberRoles lists the project owner's member role templates that thread t may spawn (OnlyRoles).
+// MemberRoles lists the project owner's member role templates that thread t may spawn: those of
+// OnlyRoles the project does not switch off (roles_disabled).
 func (o *Orchestrator) MemberRoles(ctx context.Context, q core.DB, t core.Thread) ([]store.Role, error) {
-	userID := t.UserID
-	if userID == "" {
-		var err error
-		if userID, err = core.ProjectOwner(ctx, q, t.ProjectID); err != nil {
-			return nil, err
-		}
+	p, err := o.project(ctx, q, t.ProjectID)
+	if err != nil {
+		return nil, err
 	}
-	all, err := o.userRoles(ctx, q, userID)
+	all, err := o.userRoles(ctx, q, p.UserID)
 	if err != nil {
 		return nil, err
 	}
 	var out []store.Role
 	for _, r := range all {
-		if r.Tier == "member" && (len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, r.Role)) {
+		allowed := len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, r.Role)
+		if r.Tier == "member" && allowed && !slices.Contains(p.RolesDisabled, r.Role) {
 			out = append(out, r)
 		}
 	}
 	return out, nil
+}
+
+// CheckRoleOn refuses (ErrRoleDisabled) a role the project switched off, named by any of names.
+func (o *Orchestrator) CheckRoleOn(ctx context.Context, q core.DB, projectID string, names ...string) error {
+	p, err := o.project(ctx, q, projectID)
+	if err != nil {
+		return err
+	}
+	return disabledRole(p.RolesDisabled, names...)
+}
+
+// disabledRole is ErrRoleDisabled naming the first of names that is switched off, nil for none.
+func disabledRole(off []string, names ...string) error {
+	i := slices.IndexFunc(names, func(n string) bool { return slices.Contains(off, n) })
+	if i < 0 {
+		return nil
+	}
+	return fmt.Errorf("%w：%s", ErrRoleDisabled, names[i])
 }
 
 // userRoles are the user's templates, or the platform defaults when there are none yet.
