@@ -255,12 +255,12 @@ func Slug(title string) string {
 // and start / review / done / failed transitions record a project feed entry in the same transaction.
 func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string) (string, error) {
 	var row struct {
-		Prev, ProjectID, UserID, Title, Goal, Summary, Delivery, MergePolicy, ProjectKind string
-		Flows                                                                             []byte
-		WasStarted                                                                        bool
-		No                                                                                int
-		PRNumber                                                                          *int
-		MergeError                                                                        *string
+		Prev, ProjectID, UserID, Title, Goal, Summary, MergePolicy, ProjectKind string
+		Flows                                                                   []byte
+		WasStarted                                                              bool
+		No                                                                      int
+		PRNumber                                                                *int
+		MergeError                                                              *string
 	}
 	err := store.QueryRow(ctx, tx, `UPDATE at_threads t SET status = $2, pause_reason = $3, updated_at = now(),
 		status_since = CASE WHEN old.status <> $2 THEN now() ELSE t.status_since END,
@@ -270,9 +270,9 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		FROM at_threads old JOIN at_projects p ON p.id = old.project_id
 		WHERE t.id = $1 AND old.id = t.id
 		RETURNING old.status, old.started_at IS NOT NULL, t.project_id, t.user_id, t.no, t.title, t.goal,
-			t.summary, t.pr_number, t.merge_error, t.delivery, t.flows, p.merge_policy, p.kind`, id, status, pauseReason).
+			t.summary, t.pr_number, t.merge_error, t.flows, p.merge_policy, p.kind`, id, status, pauseReason).
 		Scan(&row.Prev, &row.WasStarted, &row.ProjectID, &row.UserID, &row.No, &row.Title, &row.Goal,
-			&row.Summary, &row.PRNumber, &row.MergeError, &row.Delivery, &row.Flows, &row.MergePolicy, &row.ProjectKind)
+			&row.Summary, &row.PRNumber, &row.MergeError, &row.Flows, &row.MergePolicy, &row.ProjectKind)
 	if err != nil {
 		return "", MapErr(err)
 	}
@@ -284,7 +284,7 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 	}
 	var flows []ThreadFlow
 	_ = json.Unmarshal(row.Flows, &flows)
-	cur := Thread{Status: status, Delivery: row.Delivery, Flows: flows, PRNumber: row.PRNumber, MergeError: row.MergeError}
+	cur := Thread{Status: status, Flows: flows, PRNumber: row.PRNumber, MergeError: row.MergeError}
 	var feed *NewFeed
 	url := ProjectPath(row.ProjectID, false, &row.No)
 	switch {
@@ -334,7 +334,7 @@ func feedExcerpt(s string) string {
 	return ""
 }
 
-// UpdateThread applies column changes. Setting merge_error, delivery, flows or stalled_at notifies
+// UpdateThread applies column changes. Setting merge_error, flows or stalled_at notifies
 // the project's owner (NotifyProjectWaiting).
 func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) error {
 	if len(set) == 0 {
@@ -344,10 +344,9 @@ func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) er
 		return err
 	}
 	_, mergeErr := set["merge_error"]
-	_, hasDelivery := set["delivery"]
 	_, hasFlows := set["flows"]
 	_, stalled := set["stalled_at"]
-	if mergeErr || stalled || hasDelivery || hasFlows {
+	if mergeErr || stalled || hasFlows {
 		return tx.notifyThreadWaiting(ctx, id)
 	}
 	return nil

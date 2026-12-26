@@ -101,7 +101,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   const projectOf = (pid) => state.projects.find((p) => p.id === pid);
   for (const p of state.projects) Object.assign(p, { goal: GOALS[p.id] ?? "", observer: ["p1", "p2"].includes(p.id), digest: true, roles_disabled: [] });
   for (const p of state.projects) for (const m of planOf(p.id).items) for (const no of m.threads) claim(p.id, no, m.id);
-  for (const t of state.threads) Object.assign(t, { goal: THREAD_GOALS[t.no] ?? t.title, flows: t.no === 6 ? [FLOWS.bugfix] : t.no > 8 ? [FLOWS.feature] : [], set_delivery: "" });
+  for (const t of state.threads) Object.assign(t, { goal: THREAD_GOALS[t.no] ?? t.title, flows: t.no === 6 ? [FLOWS.bugfix] : t.no > 8 ? [FLOWS.feature] : [] });
 
   function claim(pid, no, id) {
     const t = threadsOf(pid).find((x) => x.no === no);
@@ -155,7 +155,6 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
     return [...active, ...ended];
   }
   function effectiveDelivery(t, policy) {
-    if (t.set_delivery) return { value: t.set_delivery, source: "thread" };
     const rank = { report: 1, pr: 2, auto: 3, manual: 4 };
     const flowModes = (t.flows ?? []).map((f) => f.delivery).filter((d) => d && d !== "follow");
     if (flowModes.length) {
@@ -166,11 +165,10 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   }
   const projectOut = (p) => ({ ...p, waiting: waitingItems(p.id).length, milestones: brief(p.id) });
   function threadOut(t) {
-    const { set_delivery: _sd, ...view } = t;
     const policy = projectOf(t.project_id)?.merge_policy ?? "pr";
     const delivery = effectiveDelivery(t, policy);
     const acceptance = t.status === "review" && (delivery.value === "manual" || Boolean(t.merge_error));
-    return { ...view, merge_policy: delivery.value === "report" ? policy : delivery.value, phase: phaseOf(t, acceptance), status_since: t.finished_at ?? t.updated_at, goal: t.goal ?? t.title, milestone_id: t.milestone_id ?? null, flows: t.flows ?? [], delivery };
+    return { ...t, merge_policy: delivery.value === "report" ? policy : delivery.value, phase: phaseOf(t, acceptance), status_since: t.finished_at ?? t.updated_at, goal: t.goal || t.title, milestone_id: t.milestone_id ?? null, flows: t.flows ?? [], delivery };
   }
   /** The coordinator of a project: busy while it splits the goal. */
   const coordinatorOf = (pid) => (splitting.has(pid) ? { ...state.coordinator, status: { ...state.coordinator.status, state: "thinking", bubble: "拆里程碑" } } : state.coordinator);

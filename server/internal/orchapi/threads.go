@@ -67,9 +67,8 @@ type patchThreadInput struct {
 		Status      *string `json:"status,omitempty" enum:"paused,running,archived"`
 		AutoApprove *bool   `json:"auto_approve,omitempty" doc:"Allow everything in this thread (needs sandbox isolation)"`
 		Pinned      *bool   `json:"pinned,omitempty" doc:"Pin the thread to the top of its group, or unpin it"`
-		Goal        *string `json:"goal,omitempty" maxLength:"300" doc:"What it is for, in one sentence; '' = the title says it"`
+		Goal        *string `json:"goal,omitempty" maxLength:"300" doc:"What it is for, in one sentence; '' = the title says it. A change is told to the lead; refused (409 bad_state) once the thread ended"`
 		MilestoneID *string `json:"milestone_id,omitempty" maxLength:"64" doc:"The milestone it belongs to; '' = none"`
-		Delivery    *string `json:"delivery,omitempty" enum:",pr,auto,manual,report" doc:"How this thread is delivered, ahead of its workflows and the project; '' = by them again"`
 	}
 }
 
@@ -323,6 +322,9 @@ func (a *API) updateThread(ctx context.Context, in *patchThreadInput) (*threadOu
 	if err != nil {
 		return nil, err
 	}
+	if in.Body.Goal != nil {
+		a.e.Orch.WarmProject(ctx, t.ProjectID) // telling the lead may open its session
+	}
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error { return a.patchThread(ctx, tx, u.ID, t, in) })
 	if err != nil {
 		return nil, fail(err, "没有这个任务")
@@ -349,8 +351,15 @@ func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t cor
 			return err
 		}
 	}
-	if err := a.placeThread(ctx, tx, userID, t, in); err != nil {
-		return err
+	if in.Body.Goal != nil {
+		if err := a.setGoal(ctx, tx, userID, t.ID, *in.Body.Goal); err != nil {
+			return err
+		}
+	}
+	if in.Body.MilestoneID != nil {
+		if err := placeThread(ctx, tx, t, *in.Body.MilestoneID); err != nil {
+			return err
+		}
 	}
 	if in.Body.Pinned != nil && *in.Body.Pinned != (t.PinnedAt != nil) {
 		if err := core.SetThreadPinned(ctx, tx, t.ID, *in.Body.Pinned); err != nil {
@@ -376,43 +385,48 @@ func (a *API) patchThread(ctx context.Context, tx *core.Tx, userID string, t cor
 	return a.changeStatus(ctx, tx, cur, *in.Body.Status)
 }
 
-// placeThread changes what the thread is for, its milestone and how it is delivered.
-func (a *API) placeThread(ctx context.Context, tx *core.Tx, userID string, t core.Thread, in *patchThreadInput) error {
-	set := map[string]any{}
-	if in.Body.Goal != nil {
-		set["goal"] = strings.TrimSpace(*in.Body.Goal)
+// setGoal changes what the thread is for and tells its lead when that says something else now.
+func (a *API) setGoal(ctx context.Context, tx *core.Tx, userID, threadID, goal string) error {
+	was, err := core.LockThread(ctx, tx, threadID)
+	if err != nil {
+		return err
 	}
-	if id := in.Body.MilestoneID; id != nil {
-		// Locked before the milestone is looked up and referenced: its delete holds the project.
-		if err := core.LockThreads(ctx, tx, "id = ?", t.ID); err != nil {
-			return err
-		}
-		if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
-			return err
-		}
-		set["milestone_id"] = nil
-		if *id != "" {
-			m, err := core.MilestoneByRef(ctx, tx, t.ProjectID, *id)
-			if err != nil {
-				return err
-			}
-			set["milestone_id"] = m.ID
-		}
+	if core.ThreadEnded(was.Status) {
+		return httpapi.Failf(http.StatusConflict, "bad_state", "任务现在是 {status}，不能改目标", "status", was.Status)
 	}
-	if len(set) == 0 && in.Body.Delivery == nil {
+	now := was
+	if now.Goal = strings.Join(strings.Fields(goal), " "); now.Goal == was.Goal {
 		return nil
 	}
-	if len(set) > 0 {
-		if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
-			return err
-		}
+	if err := core.UpdateThread(ctx, tx, was.ID, map[string]any{"goal": now.Goal}); err != nil {
+		return err
 	}
-	if in.Body.Delivery != nil {
-		if err := core.SetThreadDelivery(ctx, tx, t.ID, *in.Body.Delivery); err != nil {
+	auditTx(ctx, tx, userID, "thread_goal", was.ID, map[string]any{"from": was.Goal, "to": now.Goal})
+	if err := a.e.Orch.UserChangedGoal(ctx, tx, now, was.GoalOrTitle()); err != nil {
+		return err
+	}
+	return tx.EmitThread(ctx, was.ID)
+}
+
+// placeThread moves the thread to a milestone ("" = none).
+func placeThread(ctx context.Context, tx *core.Tx, t core.Thread, milestone string) error {
+	// Locked before the milestone is looked up and referenced: its delete holds the project.
+	if err := core.LockThreads(ctx, tx, "id = ?", t.ID); err != nil {
+		return err
+	}
+	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
+		return err
+	}
+	set := map[string]any{"milestone_id": nil}
+	if milestone != "" {
+		m, err := core.MilestoneByRef(ctx, tx, t.ProjectID, milestone)
+		if err != nil {
 			return err
 		}
-		auditTx(ctx, tx, userID, "thread_delivery", t.ID, map[string]any{"from": t.Delivery, "to": *in.Body.Delivery})
-		tx.AfterCommit(a.e.Delivery.Kick) // PRs whose checks passed already
+		set["milestone_id"] = m.ID
+	}
+	if err := core.UpdateThread(ctx, tx, t.ID, set); err != nil {
+		return err
 	}
 	return tx.EmitThread(ctx, t.ID)
 }

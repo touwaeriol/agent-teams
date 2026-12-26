@@ -833,11 +833,11 @@ const routes = [
   ["PATCH", /^\/api\/threads\/([^/]+)$/, async (req, res, [tid]) => {
     const t = threadById(tid);
     const b = await body(req);
+    if (b.goal !== undefined && ["done", "failed", "archived"].includes(t.status)) return fail(res, 409, "任务已结束，不能改目标");
     Object.assign(t, b.status ? { status: b.status } : {}, b.auto_approve !== undefined ? { auto_approve: b.auto_approve } : {}, b.title ? { title: b.title } : {});
     if (b.pinned !== undefined) t.pinned_at = b.pinned ? now() : null;
     if (b.goal !== undefined) t.goal = b.goal;
     if (b.milestone_id !== undefined) t.milestone_id = b.milestone_id || null;
-    if (b.delivery !== undefined) t.set_delivery = b.delivery;
     emit("thread", { thread: threadOut(t) }, t.project_id);
     json(res, 200, threadOut(t));
   }],

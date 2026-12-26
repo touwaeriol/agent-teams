@@ -280,6 +280,27 @@ func TestCoordinatorMilestonesPrompt(t *testing.T) {
 	}
 }
 
+// TestThreadGoalSection: a thread's lead sees the goal written for the thread; none, no section.
+// Sub-agents and sessions have none.
+func TestThreadGoalSection(t *testing.T) {
+	lead, th := core.Employee{Tier: "lead"}, &core.Thread{Title: "登录", Goal: "能登录"}
+	if got := threadGoalSection(lead, th); !strings.HasPrefix(got, "## Thread goal") || !strings.HasSuffix(got, "\n能登录") {
+		t.Fatalf("lead: %q", got)
+	}
+	solo := lead
+	solo.Spec.Solo = true
+	for name, got := range map[string]string{
+		"no goal":     threadGoalSection(lead, &core.Thread{Title: "登录"}),
+		"coordinator": threadGoalSection(core.Employee{Tier: "coordinator"}, nil),
+		"sub-agent":   threadGoalSection(core.Employee{Tier: "member", Run: &core.AgentRun{}}, th),
+		"session":     threadGoalSection(solo, th),
+	} {
+		if got != "" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 // TestLeadGuideDelivery: the wrap-up goes by how the thread is delivered, not by the project alone,
 // and a report thread ends without a PR.
 func TestLeadGuideDelivery(t *testing.T) {
@@ -289,7 +310,9 @@ func TestLeadGuideDelivery(t *testing.T) {
 			t.Errorf("lead guide lacks %q", want)
 		}
 	}
-	if strings.Contains(g, "merge_policy") {
-		t.Error("lead guide still goes by merge_policy")
+	for _, gone := range []string{"merge_policy", "the user's choice for it"} {
+		if strings.Contains(g, gone) {
+			t.Errorf("lead guide still says %q", gone)
+		}
 	}
 }

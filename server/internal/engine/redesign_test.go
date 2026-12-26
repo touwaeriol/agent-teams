@@ -99,8 +99,8 @@ func TestMilestoneContracts(t *testing.T) {
 	other.must(404, "PUT", path, map[string]any{"rev": saved.Rev, "items": []any{}}, nil)
 }
 
-// TestThreadDelivery: update_plan records the flows with their delivery as it is then; the user's
-// choice for the thread goes ahead of them until it is taken back.
+// TestThreadDelivery: update_plan records the flows with their delivery as it is then; a client that
+// still sets the thread's own delivery (2.2.1) is refused and nothing of its request is saved.
 func TestThreadDelivery(t *testing.T) {
 	tm := startTeam(t)
 	dropTemplates(t, tm)
@@ -128,14 +128,12 @@ func TestThreadDelivery(t *testing.T) {
 	if v.Delivery != (core.ThreadDelivery{Value: "report", Source: "flow"}) || len(v.Flows) != 1 || v.Phase.Group != "active" || v.StatusSince.IsZero() || v.Goal != v.Title {
 		t.Fatalf("by the flow %+v %+v", v.Delivery, v)
 	}
-	tm.b.must(200, "PATCH", path, map[string]any{"delivery": "auto", "goal": "弄清原因"}, &v)
-	if v.Delivery != (core.ThreadDelivery{Value: "auto", Source: "thread"}) || v.Goal != "弄清原因" {
-		t.Fatalf("by the user %+v", v.Delivery)
+	for _, d := range []string{"auto", ""} {
+		tm.b.must(422, "PATCH", path, map[string]any{"delivery": d, "goal": "弄清原因"}, nil)
 	}
-	tm.b.must(422, "PATCH", path, map[string]any{"delivery": "follow"}, nil)
-	tm.b.must(200, "PATCH", path, map[string]any{"delivery": ""}, &v)
-	if v.Delivery.Source != "flow" {
-		t.Fatalf("taken back %+v", v.Delivery)
+	tm.b.must(200, "GET", path, nil, &v)
+	if v.Delivery.Source != "flow" || v.Goal != v.Title {
+		t.Fatalf("a refused request changed %+v, goal %q", v.Delivery, v.Goal)
 	}
 }
 
