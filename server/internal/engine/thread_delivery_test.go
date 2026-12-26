@@ -197,6 +197,7 @@ func TestDeliveryToManualBetweenRepos(t *testing.T) {
 	repos := []map[string]any{{"repo": "o/r", "git_connection_id": project.Repos[0]["git_connection_id"]},
 		{"repo": "o/web", "git_connection_id": project.Repos[0]["git_connection_id"]}}
 	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"repos": repos}, nil)
+	c.w.e.Orch.WarmProject(c.w.ctx, c.thread.ProjectID) // as opening a thread does
 	c.gh.setRefIn("o/web", c.thread.Branch, "sha-web")
 	n := c.gh.openPRByHand("o/web", c.thread.Branch, "main")
 	if err := c.w.e.Core.InTx(c.w.ctx, func(tx *core.Tx) error {
