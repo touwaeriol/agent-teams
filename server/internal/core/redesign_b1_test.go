@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -464,19 +465,33 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 		return UpdateThread(w.ctx, tx, th.ID, map[string]any{"pr_state": "open", "merge_error": nil})
 	})
 	// Project merge_policy is pr: entering review without merge_error does not record thread_review;
-	// hitting a merge_error while in review records thread_review once.
+	// hitting a merge_error that stays in review records thread_review once; merging records pr_merged once.
 	w.tx(func(tx *Tx) error {
 		_, err := SetThreadStatus(w.ctx, tx, th.ID, "review", "")
 		return err
 	})
 	for range 2 {
 		w.tx(func(tx *Tx) error {
-			return UpdateThread(w.ctx, tx, th.ID, map[string]any{"merge_error": "CI 失败"})
+			cur, err := ThreadByID(w.ctx, tx, th.ID)
+			if err != nil {
+				return err
+			}
+			if err := UpdateThread(w.ctx, tx, th.ID, map[string]any{"merge_error": "合并冲突"}); err != nil {
+				return err
+			}
+			return RecordThreadMergeError(w.ctx, tx, cur, "合并冲突")
 		})
 	}
 	for range 2 {
 		w.tx(func(tx *Tx) error {
-			return UpdateThread(w.ctx, tx, th.ID, map[string]any{"pr_state": "merged", "merge_error": nil})
+			cur, err := ThreadByID(w.ctx, tx, th.ID)
+			if err != nil {
+				return err
+			}
+			if err := UpdateThread(w.ctx, tx, th.ID, map[string]any{"pr_state": "merged", "merge_error": nil}); err != nil {
+				return err
+			}
+			return RecordPRMerged(w.ctx, tx, cur)
 		})
 	}
 	w.tx(func(tx *Tx) error {
@@ -536,7 +551,8 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 		t.Fatalf("vFlow = %+v (err=%v)", vFlow, err)
 	}
 
-	// 2. Thread in review under pr switched to manual delivery records thread_review in that tx.
+	// 2. Thread in review under pr switched to manual delivery waits in ReviewsAwaitingUser,
+	// while generic UpdateThread carries no PR feed side effects.
 	tSwitch := w.thread("switch-manual")
 	w.tx(func(tx *Tx) error {
 		_, err := SetThreadStatus(w.ctx, tx, tSwitch.ID, "review", "")
@@ -572,7 +588,65 @@ func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
 	}
 
 	changes, err := ProjectChanges(w.ctx, w.s.Pool, "u1", "p1", time.Now().Add(-time.Hour), 20)
-	if err != nil || len(changes) != 2 || changes[0].Kind != FeedThreadReview || changes[1].Kind != FeedThreadReview {
-		t.Fatalf("expected exactly 2 thread_review entries (tFlow and tSwitch), got %+v %v", changes, err)
+	if err != nil || len(changes) != 1 || changes[0].Kind != FeedThreadReview {
+		t.Fatalf("expected 1 thread_review entry (tFlow entering review), got %+v %v", changes, err)
+	}
+}
+
+// TestAddFeedDoesNotLockUserAcrossProjects: while project A holds an uncommitted transaction that
+// wrote a feed entry, project B of the same user can change thread status (and write its own feed
+// entry) without waiting on at_users, and both emit their user feed events once committed.
+func TestAddFeedDoesNotLockUserAcrossProjects(t *testing.T) {
+	w := newStaffWorld(t)
+	w.exec(`INSERT INTO at_projects (id, user_id, name, merge_policy) VALUES ('p2', 'u1', 'B', 'pr')`)
+	tA := w.thread("proj-a-thread")
+	var tB Thread
+	w.tx(func(tx *Tx) error {
+		var err error
+		tB, err = CreateThread(w.ctx, tx, NewThread{ProjectID: "p2", UserID: "u1", Title: "proj-b-thread", Brief: "b"})
+		return err
+	})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	errA := make(chan error, 1)
+	go func() {
+		errA <- w.s.InTx(w.ctx, func(tx *Tx) error {
+			if _, err := SetThreadStatus(w.ctx, tx, tA.ID, "running", ""); err != nil {
+				return err
+			}
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+
+	<-entered
+	ctxB, cancel := context.WithTimeout(w.ctx, time.Second)
+	defer cancel()
+	errB := w.s.InTx(ctxB, func(tx *Tx) error {
+		_, err := SetThreadStatus(ctxB, tx, tB.ID, "running", "")
+		return err
+	})
+	close(release)
+	if err := <-errA; err != nil {
+		t.Fatalf("project A tx: %v", err)
+	}
+	if errB != nil {
+		t.Fatalf("project B blocked on uncommitted project A tx: %v", errB)
+	}
+
+	evs, err := UserEventsAfter(w.ctx, w.s.Pool, "u1", 0, time.Now().Add(-time.Hour), 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedEvents := 0
+	for _, ev := range evs {
+		if ev.Type == EvFeed {
+			feedEvents++
+		}
+	}
+	if feedEvents != 2 {
+		t.Fatalf("want 2 user feed events after both commits, got %d (%+v)", feedEvents, evs)
 	}
 }

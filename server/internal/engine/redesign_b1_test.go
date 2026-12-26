@@ -362,7 +362,11 @@ func TestHomeFixedQueriesAnd200Threads(t *testing.T) {
 
 	var stmtCount atomic.Int64
 	cb := w.e.Core.Pool.Gorm(w.ctx).Callback()
-	inc := func(*gorm.DB) { stmtCount.Add(1) }
+	inc := func(db *gorm.DB) {
+		if db.Statement != nil && db.Statement.Context != nil && httpapi.CurrentSessionHash(db.Statement.Context) != "" {
+			stmtCount.Add(1)
+		}
+	}
 	for _, err := range []error{
 		cb.Query().Before("gorm:query").Register("test:home_q", inc),
 		cb.Row().Before("gorm:row").Register("test:home_r", inc),
@@ -513,12 +517,50 @@ func TestHomeFixedQueriesAnd200Threads(t *testing.T) {
 		t.Fatalf("home threads cap broken: 30->ended=%d, 200->open=%d ended=%d total=%d", ended30, open200, ended200, len(h200.Threads))
 	}
 
-	// Legacy /overview also trims to open + 20 latest ended threads and keeps all fields intact.
+	// Legacy /overview keeps the full thread list (including archived and >20 ended threads) for older clients.
 	var ov orchapi.Overview
 	b.must(200, "GET", "/api/projects/"+p.ID+"/overview", nil, &ov)
-	if len(ov.Threads) != len(h200.Threads) || ov.Nodes == nil || ov.Memory == nil {
-		t.Fatalf("legacy /overview threads=%d (want %d)", len(ov.Threads), len(h200.Threads))
+	if len(ov.Threads) != 200 || ov.Nodes == nil || ov.Memory == nil {
+		t.Fatalf("legacy /overview threads=%d (want 200)", len(ov.Threads))
 	}
+}
+
+// TestCIFailureDoesNotRecordReviewFeed verifies that failing PR checks under both auto and pr move
+// the thread back to running for the lead to fix without recording a bogus thread_review ("合并未完成，等你处理"),
+// whereas a genuine merge failure that keeps the thread in review awaiting the user does record thread_review.
+func TestCIFailureDoesNotRecordReviewFeed(t *testing.T) {
+	for _, policy := range []string{"auto", "pr"} {
+		t.Run(policy, func(t *testing.T) {
+			c, lead := newDeliveryCase(t, policy, "")
+			c.checks("failure")
+			c.update(t, map[string]any{"status": "review"})
+			c.w.e.Delivery.Kick(c.w.ctx)
+			lead.expectSend("CI 失败")
+			c.waitFor(t, "back to running", func(v core.ThreadView) bool { return v.Status == "running" })
+
+			var ch orchapi.ProjectChanges
+			c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID+"/changes", nil, &ch)
+			for _, it := range ch.Items {
+				if it.Kind == core.FeedThreadReview {
+					t.Fatalf("policy %s: CI failure erroneously recorded thread_review: %+v", policy, it)
+				}
+			}
+		})
+	}
+
+	t.Run("accepted_merge_conflict_records_review", func(t *testing.T) {
+		c := newAcceptCase(t, "pr", "review")
+		c.checks("success")
+		c.set(func(gh *fakeGitHub) { gh.mergeFail["o/r#"+itoa(c.pr)] = 409 })
+		c.accept(t)
+		c.waitFor(t, "merge failure reported", func(v core.ThreadView) bool { return v.PRState == "open" && v.MergeError != nil })
+
+		var ch orchapi.ProjectChanges
+		c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID+"/changes", nil, &ch)
+		if !slices.ContainsFunc(ch.Items, func(it core.FeedEntry) bool { return it.Kind == core.FeedThreadReview }) {
+			t.Fatalf("expected thread_review when accepted merge failed in review, got %+v", ch.Items)
+		}
+	})
 }
 
 // TestEndToEndChangesAndFeed exercises real MCP tools (update_plan, publish_deliverable, finish)

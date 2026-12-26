@@ -119,9 +119,6 @@ func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable, prevVer i
 	if err := store.Raw(ctx, tx, `SELECT user_id, kind FROM at_projects WHERE id = $1`, d.ProjectID).Scan(&p).Error; err != nil || p.UserID == "" || p.Kind == store.KindSession {
 		return err
 	}
-	if err := LockProject(ctx, tx, d.ProjectID); err != nil {
-		return err
-	}
 	no, err := threadNoOf(ctx, tx, d.ThreadID)
 	if err != nil {
 		return err

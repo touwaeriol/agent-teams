@@ -451,9 +451,15 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 		if open, err := anyOpenPR(ctx, tx, t.ID); err != nil || open {
 			return err
 		}
+		wasMerged := t.PRState == "merged"
 		accepted := t.PRState == "accepting"
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "merged", "merge_error": nil}); err != nil {
 			return err
+		}
+		if !wasMerged {
+			if err := core.RecordPRMerged(ctx, tx, t); err != nil {
+				return err
+			}
 		}
 		if err := watchMergedPRs(ctx, tx, t); err != nil {
 			return err
@@ -632,6 +638,9 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 		}
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": reason, "done_pending_at": nil,
 			"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
+			return err
+		}
+		if err := core.RecordThreadMergeError(ctx, tx, t, reason); err != nil {
 			return err
 		}
 		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {

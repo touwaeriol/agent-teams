@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -109,8 +110,10 @@ type NewFeed struct {
 }
 
 // AddFeed records something that happened, in the transaction it happened in, and tells the
-// user's pages (user event feed). Callers set PushAt when a system notification is wanted
-// (coordinator-completed milestones and serious observer findings; user-marked milestones leave it nil).
+// user's pages once the transaction commits (user event feed, in a transaction of its own so
+// at_users is not held across project work). Callers set PushAt when a system notification is
+// wanted (coordinator-completed milestones and serious observer findings; user-marked milestones
+// leave it nil).
 func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	if _, ok := FeedKinds[n.Kind]; !ok {
 		return ErrConflict
@@ -125,12 +128,20 @@ func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	if err := tx.Gorm(ctx).Table("at_feed").Create(row).Error; err != nil {
 		return err
 	}
-	if _, err := tx.EmitUser(ctx, n.UserID, EvFeed, map[string]any{"project_id": n.ProjectID, "kind": n.Kind}); err != nil {
-		return err
-	}
 	if n.PushAt != nil && n.PushedAt == nil {
 		tx.hint(FeedPushChannel, n.UserID)
 	}
+	s, userID, payload := tx.store, n.UserID, map[string]any{"project_id": n.ProjectID, "kind": n.Kind}
+	tx.AfterCommit(func(ctx context.Context) {
+		ctx = context.WithoutCancel(ctx)
+		err := s.InTx(ctx, func(tx *Tx) error {
+			_, err := tx.EmitUser(ctx, userID, EvFeed, payload)
+			return err
+		})
+		if err != nil {
+			slog.WarnContext(ctx, "emit feed event", "user_id", userID, "kind", n.Kind, "err", err)
+		}
+	})
 	return nil
 }
 
