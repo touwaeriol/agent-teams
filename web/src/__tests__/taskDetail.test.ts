@@ -94,7 +94,9 @@ describe("task.ts pure helpers", () => {
     const list = {
       state: "ready" as const,
       rev: "r1",
-      items: [{ id: "ms1", pos: 1, title: "第一阶段", done_when: "跑通", status: "doing" as const, done_at: null, tasks_total: 2, tasks_done: 1, created_at: "2026-12-25T00:00:00Z", updated_at: "2026-12-25T00:00:00Z" }],
+      archived: 0,
+      done: 1,
+      items: [{ id: "ms1", pos: 1, title: "第一阶段", done_when: "跑通", status: "doing" as const, done_at: null, tasks_total: 2, tasks_done: 1, tasks_archived: 0, created_at: "2026-12-25T00:00:00Z", updated_at: "2026-12-25T00:00:00Z" }],
     };
     expect(milestoneOf(thread(12, { milestone_id: "ms1" }), list)?.title).toBe("第一阶段");
     expect(milestoneOf(thread(12, { milestone_id: null }), list)).toBeUndefined();

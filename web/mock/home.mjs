@@ -111,12 +111,13 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   const revOf = (plan) => `${plan.items.length}-${Math.max(0, ...plan.items.map((m) => Date.parse(m.updated_at)))}`;
   function milestones(pid) {
     const plan = planOf(pid);
-    const threads = threadsOf(pid).filter((t) => t.status !== "archived");
+    const threads = threadsOf(pid);
     const items = plan.items.map(({ threads: _t, ...m }, pos) => {
-      const mine = threads.filter((t) => t.milestone_id === m.id);
-      return { ...m, pos, tasks_total: mine.length, tasks_done: mine.filter((t) => t.status === "done").length };
+      const mine = threads.filter((t) => t.milestone_id === m.id && (t.status !== "archived" || t.archived_from === "done"));
+      const put = mine.filter((t) => t.status === "archived").length; // archived once done: they still count
+      return { ...m, pos, tasks_total: mine.length, tasks_done: mine.filter((t) => t.status === "done").length + put, tasks_archived: put };
     });
-    return { state: stateOf(plan), rev: revOf(plan), items };
+    return { state: stateOf(plan), rev: revOf(plan), items, archived: threads.filter((t) => t.status === "archived").length, done: threads.filter((t) => t.status === "done" || t.status === "failed").length };
   }
   function brief(pid) {
     const { state: s, items } = milestones(pid);

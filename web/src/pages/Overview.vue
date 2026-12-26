@@ -4,7 +4,7 @@
 // to the coordinator at the bottom. One column up to lg, in that order. ?edit=1 opens the milestones for editing.
 import { $t } from "@/i18n";
 import { MoreHorizontal, Pin } from "lucide-vue-next";
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { projects as projectActions } from "@/api/actions";
 import { errorText, useAction } from "@/api/mutations";
@@ -12,12 +12,14 @@ import { keys, useHome, useMilestones, useRoles } from "@/api/queries";
 import EnablePush from "@/components/app/EnablePush.vue";
 import WaitingCards from "@/components/app/cards/WaitingCards.vue";
 import MilestoneList from "@/components/app/milestones/MilestoneList.vue";
+import { SELECTION_BOTTOM, SELECTION_TOP } from "@/components/app/milestones/milestones";
 import { useSplitting } from "@/components/app/milestones/useSplitting";
 import EmptyState from "@/components/common/EmptyState.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import Loading from "@/components/common/Loading.vue";
 import ProjectTabs from "@/components/shell/ProjectTabs.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
+import { useSingleColumn } from "@/components/shell/nav";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import { addressMissing, tellNoHome } from "@/lib/oldServer";
 import ChangesBox from "./overview/ChangesBox.vue";
@@ -63,6 +65,10 @@ const editing = computed({
   set: (on) => void router.replace({ query: { ...route.query, edit: on ? "1" : undefined } }),
 });
 
+/** Tasks are picked in the list: on phones their actions take the message box's place. */
+const picking = ref(false);
+const single = useSingleColumn();
+
 const pin = useAction((pinned: boolean) => projectActions.update(pid.value, { pinned }), {
   invalidate: () => [keys.projects, keys.project(pid.value), keys.home(pid.value)],
 });
@@ -71,7 +77,8 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-project-overview>
+  <div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-project-overview>
+    <div :id="SELECTION_TOP" />
     <HomeHeader :pid="pid" :project="home?.project" @pin="togglePin" />
     <ScrollPage class="min-h-0">
       <template #bar><ProjectTabs :pid="pid" current="home" /></template>
@@ -118,8 +125,8 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
           <div :class="['grid grid-cols-1 items-start gap-5', !splitting && 'lg:grid-cols-[minmax(0,1fr)_320px]']">
             <div class="flex min-w-0 flex-col gap-4">
               <WaitingCards :items="waiting" :threads="threads" collapsed />
-              <MilestoneList v-model:editing="editing" :pid="pid" :threads="threads" :waiting="waiting" @open="openTask" />
-              <p v-if="endedCut(threads)" class="text-xs text-muted-foreground">{{ $t("这里只带最近结束的 {n} 个任务，更早的在统筹页的任务列表里。", { n: HOME_ENDED }) }}</p>
+              <MilestoneList v-model:editing="editing" v-model:picking="picking" selectable :pid="pid" :threads="threads" :waiting="waiting" @open="openTask" />
+              <p v-if="milestones.data.value?.done === undefined && endedCut(threads)" class="text-xs text-muted-foreground">{{ $t("这里只带最近结束的 {n} 个任务，更早的在统筹页的任务列表里。", { n: HOME_ENDED }) }}</p>
             </div>
             <aside v-if="!splitting" class="flex min-w-0 flex-col gap-3.5">
               <SideBox :title="$t('值得关注')" :count="home.findings.length" :to="`/projects/${pid}/observer`" :link="$t('观察员')" data-findings-box><FindingList :pid="pid" :findings="home.findings" /></SideBox>
@@ -131,6 +138,9 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
         </div>
       </main>
     </ScrollPage>
-    <HomeComposer v-if="home" :key="pid" :pid="pid" />
+    <div class="relative shrink-0">
+      <HomeComposer v-if="home" :key="pid" :pid="pid" :inert="picking && single" />
+      <div :id="SELECTION_BOTTOM" />
+    </div>
   </div>
 </template>

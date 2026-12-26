@@ -60,7 +60,7 @@ export function project(id: string, patch: Partial<ProjectView> = {}): ProjectVi
 }
 
 export function milestone(id: string, patch: Partial<Milestone> = {}): Milestone {
-  return { id, pos: 0, title: `里程碑 ${id}`, done_when: "", status: "todo", tasks_total: 0, tasks_done: 0, done_at: null, created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", ...patch };
+  return { id, pos: 0, title: `里程碑 ${id}`, done_when: "", status: "todo", tasks_total: 0, tasks_done: 0, tasks_archived: 0, done_at: null, created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", ...patch };
 }
 
 export function milestones(items: Milestone[] = [], state: MilestoneList["state"] = items.length ? "ready" : "none", rev = "r1"): MilestoneList {

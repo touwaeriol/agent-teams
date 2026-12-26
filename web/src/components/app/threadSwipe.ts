@@ -10,7 +10,7 @@
 import type { QuestionView, ThreadStatus } from "@/api/views";
 import type { SwipeAction } from "@/components/common/SwipeRow.vue";
 import { $t } from "@/i18n";
-import { threadPhase, type PhaseInput } from "@/lib/phase";
+import { prWaits, threadPhase, type PhaseInput } from "@/lib/phase";
 
 export type ThreadSwipeKey = "resolve" | "accept" | "archive" | "reopen" | "unarchive" | "pin";
 export type ThreadSwipeKind = "active" | "review" | "waiting" | "done" | "archived";
@@ -34,9 +34,7 @@ const hasPhaseInput = (t: ThreadSwipeInput): t is ThreadSwipeInput & PhaseInput 
 
 export function threadSwipeKind(t: ThreadSwipeInput, waiting?: Map<number, QuestionView>): ThreadSwipeKind {
   if (t.status === "archived") return "archived";
-  if (t.status === "review" && t.pr_state !== "merged" && t.pr_state !== "closed") {
-    return t.pr_state === "accepting" ? "waiting" : "review";
-  }
+  if (prWaits(t)) return t.pr_state === "accepting" ? "waiting" : "review";
   if (t.status === "failed" || t.status === "waiting") return "waiting";
   if (hasPhaseInput(t) && threadPhase(t, waiting).group === "waiting") return "waiting";
   if (t.status === "done") return "done";

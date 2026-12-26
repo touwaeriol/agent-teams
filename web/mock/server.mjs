@@ -494,8 +494,10 @@ const routes = [
   // MOCK_THREADS_MS delays the list (default 0), to see a thread opened at its address before the list arrives.
   ["GET", /^\/api\/projects\/([^/]+)\/threads$/, async (req, res, [pid], url) => {
     const mid = url.searchParams.get("milestone_id");
+    const statuses = url.searchParams.get("status")?.split(",");
+    const mine = (t) => !mid || (mid === "none" ? !t.milestone_id : t.milestone_id === mid);
     await sleep(Number(process.env.MOCK_THREADS_MS ?? 0));
-    json(res, 200, threadsOf(pid).filter((t) => !mid || t.milestone_id === mid).map(threadOut));
+    json(res, 200, threadsOf(pid).filter((t) => mine(t) && (!statuses || statuses.includes(t.status))).map(threadOut));
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/threads\/(\d+)$/, (req, res, [pid, no]) => {
     const t = threadsOf(pid).find((x) => x.no === Number(no));
@@ -710,10 +712,22 @@ const routes = [
   }],
   ["POST", /^\/api\/threads\/([^/]+)\/(archive|unarchive)$/, (req, res, [tid, op]) => {
     const t = threadById(tid);
-    if (op === "archive") Object.assign(t, { archived_from: t.status, status: "archived" });
-    else Object.assign(t, { status: ["done", "failed"].includes(t.archived_from) ? t.archived_from : "paused" });
-    emit("thread", { thread: threadOut(t) });
-    json(res, 200, t);
+    CHANGES[op](t).forEach((x) => emit("thread", { thread: threadOut(x) }, x.project_id));
+    json(res, 200, threadOut(t));
+  }],
+  // Each thread on its own; `done` has the subthreads archived along too.
+  ["POST", /^\/api\/projects\/([^/]+)\/threads\/batch$/, async (req, res, [pid]) => {
+    const { action, ids } = await body(req);
+    const done = new Map();
+    const skipped = [];
+    for (const id of [...ids].sort()) {
+      const t = threadsOf(pid).find((x) => x.id === id);
+      const refusal = t ? refuses(action, t) : ["not_found", "没有这个任务"];
+      if (refusal) skipped.push({ id, no: t?.no ?? 0, code: refusal[0], reason: refusal[1] });
+      else for (const x of CHANGES[action](t)) done.set(x.id, x);
+    }
+    done.forEach((x) => emit("thread", { thread: threadOut(x) }, pid));
+    json(res, 200, { done: [...done.values()].map(({ id, no }) => ({ id, no })), skipped: skipped.filter((x) => !done.has(x.id)) });
   }],
   ["DELETE", /^\/api\/threads\/([^/]+)$/, (req, res, [tid]) => {
     const t = threadById(tid);
@@ -1210,6 +1224,30 @@ function waiting(pid) {
     questions: Object.entries(state.questions).filter(([cid]) => pidOf(cid) === pid).flatMap(([, list]) => list).filter((q) => q.status === "open" && q.audience === "user"),
     reviews: threadsOf(pid).map(threadOut).filter((t) => t.phase?.id === "acceptance"),
   };
+}
+
+/** One change of a thread (POST /threads/batch, archive, unarchive); returns every thread it changed. */
+const CHANGES = {
+  complete: (t) => [Object.assign(t, { status: "done", finished_at: now(), updated_at: now() })],
+  reopen: (t) => [Object.assign(t, { status: "running", finished_at: null, updated_at: now() })],
+  archive: (t) => {
+    if (t.status === "archived") return [];
+    Object.assign(t, { archived_from: t.status, status: "archived" });
+    return [t, ...threadsOf(t.project_id).filter((x) => x.parent_no === t.no).flatMap((x) => CHANGES.archive(x))];
+  },
+  unarchive: (t) => [Object.assign(t, { status: ["done", "failed"].includes(t.archived_from) ? t.archived_from : "paused", archived_from: "" })],
+  pin: (t) => [Object.assign(t, { pinned_at: now() })],
+  unpin: (t) => [Object.assign(t, { pinned_at: null })],
+};
+/** Why a thread stays as it is, as the server says it ([code, reason]); null = the action applies. */
+function refuses(action, t) {
+  const ended = ["done", "failed"].includes(t.status);
+  const same = { complete: t.status === "done", archive: t.status === "archived", unarchive: t.status !== "archived", reopen: !ended && t.status !== "archived", pin: Boolean(t.pinned_at), unpin: !t.pinned_at };
+  if (same[action]) return ["unchanged", "任务已经是这个状态，没有改动"];
+  if (action === "complete" && t.status === "review") return ["pr_awaiting", "任务还有等待合并的 PR"];
+  if (action === "complete" && (ended || t.status === "archived")) return ["not_active", "任务已经结束"];
+  if (action === "reopen" && t.status === "archived") return ["archived", "任务已归档"];
+  return null;
 }
 
 const PUBLIC = new Set(["/auth/login", "/auth/register"]);

@@ -16,26 +16,27 @@ const DURATION = 4000;
 /** Undo window for action toasts (5 s). */
 export const ACTION_DURATION = 5000;
 
-function content(message: string, action: ToastAction, close: () => void) {
-  const click = () => {
+function content(message: string, actions: ToastAction[], close: () => void) {
+  const click = (action: ToastAction) => () => {
     close();
     action.onClick();
   };
   return h("span", { class: "inline-flex items-center gap-3" }, [
     h("span", message),
-    h("button", { type: "button", class: "font-medium text-primary underline-offset-2 hover:underline", "data-toast-action": "", onClick: click }, action.label),
+    ...actions.map((a) => h("button", { type: "button", class: "font-medium text-primary underline-offset-2 hover:underline", "data-toast-action": "", onClick: click(a) }, a.label)),
   ]);
 }
 
-function show(type: Kind | undefined, message: string, action?: ToastAction): void {
+function show(type: Kind | undefined, message: string, action?: ToastAction | ToastAction[]): void {
   const options: MessageOptions = { message, type: type ?? "info", showClose: true, duration: DURATION, grouping: true, plain: true };
-  if (!action) return void ElMessage(options);
-  const handle: MessageHandler = ElMessage({ ...options, message: content(message, action, () => handle.close()), duration: ACTION_DURATION, grouping: false });
+  const actions = action ? [action].flat() : [];
+  if (!actions.length) return void ElMessage(options);
+  const handle: MessageHandler = ElMessage({ ...options, message: content(message, actions, () => handle.close()), duration: ACTION_DURATION, grouping: false });
 }
 
 export const toast = Object.assign((message: string, action?: ToastAction) => show(undefined, message, action), {
-  success: (message: string, action?: ToastAction) => show("success", message, action),
+  success: (message: string, action?: ToastAction | ToastAction[]) => show("success", message, action),
   error: (message: string) => show("error", message),
-  info: (message: string, action?: ToastAction) => show("info", message, action),
+  info: (message: string, action?: ToastAction | ToastAction[]) => show("info", message, action),
   warning: (message: string) => show("warning", message),
 });
