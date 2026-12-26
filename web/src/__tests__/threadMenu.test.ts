@@ -204,8 +204,24 @@ describe("list order, pins and reminders", () => {
     expect(groupThreads(list)[0].items.map((t) => t.no)).toEqual([4, 2, 3, 1]);
   });
   it("a fired reminder puts a thread under 等你处理, unless archived", () => {
-    expect(listGroupOf(thread(1, { status: "done", reminded_at: at(0) }))).toBe("waiting");
-    expect(listGroupOf(thread(1, { status: "archived", reminded_at: at(0) }))).toBe("archived");
+    expect(
+      listGroupOf(
+        thread(1, {
+          status: "done",
+          reminded_at: at(0),
+          phase: { id: "reminded", group: "waiting", label: "提醒到点", note: "你设的提醒到点了" },
+        }),
+      ),
+    ).toBe("waiting");
+    expect(
+      listGroupOf(
+        thread(1, {
+          status: "archived",
+          reminded_at: at(0),
+          phase: { id: "archived", group: "archived", label: "已归档", note: "" },
+        }),
+      ),
+    ).toBe("archived");
   });
   it("prev / next follow the shown list: groups, filters, folds; no wrapping", () => {
     const list = [

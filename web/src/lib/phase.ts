@@ -201,7 +201,9 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   if (!t.phase) return statusFallback(t, hasCard);
   const d = PHASE_DISPLAY[t.phase.id] ?? PHASE_DISPLAY.working;
   const group = SERVER_GROUP[t.phase.group] ?? d.group;
-  if (hasCard && group === "active") return toDisplay(PHASE_DISPLAY.asking, t.phase.note || $t("等你处理"));
+  if ((hasCard || (t.counts?.waiting ?? 0) > 0) && group === "active") {
+    return toDisplay(PHASE_DISPLAY.asking, t.phase.note || $t("等你处理"));
+  }
   return {
     id: d.id,
     group,
@@ -224,7 +226,10 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
     case "paused":
       return { text: t.solo ? $t("会话已暂停") : $t("任务已暂停"), spin: false };
     case "queued":
-      return { text: p.note || $t("排队中，等节点空出来"), spin: true };
+      return {
+        text: t.queue_position ? $t("排队中，前面还有 {queue_position} 个", { queue_position: t.queue_position }) : $t("排队中，等节点空出来"),
+        spin: true,
+      };
     case "working":
       return leadLine() ?? { text: $t("成员正在干活…"), spin: true };
     case "tasks":

@@ -34,12 +34,12 @@ describe("thread panel", () => {
   });
   it("shows one quiet line while the thread is going", () => {
     const t = (status: ThreadView["status"], lead: string | null, patch: Partial<ThreadView> = {}) => thread(1, { status, members: [member("lead-1", lead)], ...patch });
-    const open = { counts: { ...thread(1).counts, tasks_open: 2 } };
+    const open = { counts: { ...thread(1).counts, tasks_open: 2 }, phase: { id: "tasks", group: "active" as const, label: "进行中", note: "等成员处理旧任务" } };
     expect(typingLine(t("running", "typing"))).toEqual({ text: "组长正在回复…", spin: true });
     // The lead stopped and nothing else is going: awaits wrap-up, no spinner.
-    expect(typingLine(t("running", "idle", { lead_last: { text: "好了", at: "" } }))).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
+    expect(typingLine(t("running", "idle", { lead_last: { text: "好了", at: "" }, phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" } }))).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
     // Before the lead's first word it is reading the brief.
-    expect(typingLine(t("running", "idle"))).toEqual({ text: "组长正在阅读任务…", spin: true });
+    expect(typingLine(t("running", "idle", { phase: { id: "reading", group: "active", label: "进行中", note: "组长正在阅读任务…" } }))).toEqual({ text: "组长正在阅读任务…", spin: true });
     // Small tasks still open (queued for members, or a member busy in another thread).
     expect(typingLine(t("running", "idle", open))).toEqual({ text: "等成员处理旧任务", spin: true });
     expect(typingLine(thread(1, { members: [member("lead-1", "idle"), member("dev-1", "typing")] }))).toEqual({ text: "成员正在干活…", spin: true });
