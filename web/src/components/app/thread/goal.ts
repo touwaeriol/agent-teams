@@ -1,16 +1,16 @@
 // Editing a task's goal in place (TaskGoal): who may, what the box holds, and what a save sends.
 import { reactive } from "vue";
 import type { ThreadView } from "@/api/views";
-import { $t } from "@/i18n";
 import { goalOf } from "./task";
 
 /** The server's limit, in characters. */
 export const GOAL_MAX = 300;
 
-/** An edit in progress: the goal it started from and what is in the box. */
+/** An edit in progress: the goal it started from what is in the box, and whether it is being saved (the box is locked meanwhile). */
 export interface GoalDraft {
   from: string;
   text: string;
+  saving?: boolean;
 }
 
 /** Edits in progress by thread id, so opening the chat or another task neither loses one nor saves it to the wrong task. */
@@ -32,7 +32,3 @@ export function goalChange(t: Pick<ThreadView, "goal" | "title">, { from, text }
   if (!next && now === oneLine(t.title).trim()) return null; // it shows the title already
   return next;
 }
-
-/** Said after a save: a paused or queued task's lead reads it only once it works again. */
-export const goalSavedText = (status: ThreadView["status"]): string =>
-  status === "paused" || status === "queued" ? $t("目标已更新，组长开工后会看到") : $t("目标已更新，已通知组长");
