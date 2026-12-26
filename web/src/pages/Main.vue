@@ -8,8 +8,9 @@ import { computed, nextTick, ref, watch, watchEffect } from "vue";
 import { MessagesSquare } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { useIdlePrefetch } from "@/api/prefetch";
-import { flattenMessages, useCoordinator, useMe, useMessages, useProject, useThreads } from "@/api/queries";
+import { flattenMessages, useCoordinator, useMe, useMessages, useMilestones, useProject, useQuestions, useThreads } from "@/api/queries";
 import type { ForwardView } from "@/api/views";
+import { fabCards, provideAnswered, useProjectWaitingItems } from "@/components/app/cards/waiting";
 import ForwardBar from "@/components/app/forward/ForwardBar.vue";
 import ForwardDialog from "@/components/app/forward/ForwardDialog.vue";
 import { isSelecting, selection, stopSelecting } from "@/lib/forward";
@@ -29,12 +30,14 @@ import LibraryBrowser from "@/components/app/deliverables/LibraryBrowser.vue";
 import type { ThreadViewId } from "@/components/app/threadMenu";
 import PanelDetail from "./main/PanelDetail.vue";
 import PanelList from "./main/PanelList.vue";
+import MilestoneFab from "./main/MilestoneFab.vue";
 import MobileOverview from "./main/MobileOverview.vue";
 import ThreadChips from "./main/ThreadChips.vue";
 import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat } from "@/lib/panelWidth";
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
 import { overviewPlace, overviewTabOf, useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
+import { milestoneSummary, panelView, setPanelView } from "./main/panelView";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
 import { useIsWide } from "@/lib/media";
@@ -76,7 +79,10 @@ watch(
   { immediate: true, flush: "post" },
 );
 
+provideAnswered();
 const project = useProject(pid);
+const milestones = useMilestones(pid);
+const mSummary = computed(() => milestoneSummary(project.data.value, milestones.data.value));
 // A session has no coordinator board: its address is its own page.
 watch(
   () => project.data.value?.kind,
@@ -104,7 +110,18 @@ watch(
   (legacy) => legacy && void router.replace({ query: { sheet: "library" } }),
   { immediate: true },
 );
-const setPanel = (p: Panel) => void router.replace({ query: p === "threads" ? {} : { panel: p } });
+const setPanel = (p: Panel) => void router.replace({ query: p === "none" ? {} : { panel: p } });
+// The tasks panel is closed until asked for (the floating 里程碑 capsule, the header button, ?panel=milestones|threads)
+// and always shown while a task is open on desktop.
+const threadsPanel = computed(() => panel.value === "milestones" || panel.value === "threads" || (props.openNo !== null && panel.value !== "library"));
+watch(panel, (p) => (p === "milestones" || p === "threads") && setPanelView(pid.value, p), { immediate: true });
+const preferredPanel = () => panelView(pid.value, mSummary.value.state);
+const showThreads = () => (overviewSheet.value ? setSheet("threads") : setPanel(preferredPanel()));
+const toggleThreads = () => {
+  if (props.openNo) return void router.push(`/projects/${pid.value}`);
+  if (threadsPanel.value) setPanel("none");
+  else showThreads();
+};
 // Panel width: one remembered width for the list and an open thread (opening or leaving a thread
 // keeps the panel's edge where it is), clamped to the board: the area right of the project
 // sidebar, measured live, less a strip of the coordinator chat.
@@ -113,7 +130,7 @@ const boardEl = ref<HTMLElement | null>(null);
 const board = useElementWidth(boardEl);
 const panelWidth = usePanelWidth(userId, board);
 /** The coordinator chat is squeezed to a strip: clip it at its own width and make it a way back. */
-const peek = computed(() => panelShown.value && panel.value === "threads" && board.value - panelWidth.width.value < COORDINATOR_COMPACT);
+const peek = computed(() => panelShown.value && threadsPanel.value && board.value - panelWidth.width.value < COORDINATOR_COMPACT);
 /** The strip goes back to the coordinator chat: the thread closes and the panel narrows to give the chat room. */
 const backToChat = () => {
   panelWidth.set(roomForChat(panelWidth.width.value, board.value));
@@ -133,8 +150,14 @@ useIdlePrefetch(() => threads.data.value);
 // Forwarding project-chat messages: the bar replaces the composer while selecting.
 const cid = computed(() => coordinator.data.value?.conversation_id);
 const chat = useMessages(cid);
+const coordinatorQuestions = useQuestions(cid);
 const selecting = computed(() => isSelecting(cid.value));
 const picking = ref(false);
+// Open task beside the chat on desktop: its cards are already on screen in the right panel, so CoordinatorChat skips
+// repeating them while ChatFab still counts and jumps to every item in 等你处理.
+const openInPanelNo = computed(() => (panelShown.value && threadsPanel.value ? props.openNo : null));
+const waitingItems = useProjectWaitingItems(pid);
+const taskCards = computed(() => fabCards(waitingItems.items.value, coordinatorQuestions.data.value, openInPanelNo.value));
 const forwarded = (v: ForwardView) => {
   stopSelecting();
   openThread(v.thread_no);
@@ -154,13 +177,27 @@ watchEffect(() => {
   <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
-        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :place="place" @panel="setPanel" @library="toggleLibraryTab" @schedules="schedules = true" @overview="setSheet('threads')" />
+        <MainHeader
+          :project="project.data.value"
+          :coordinator="coordinator.data.value"
+          :threads="list"
+          :panel="threadsPanel ? 'threads' : panel"
+          :place="place"
+          @panel="setPanel"
+          @threads="toggleThreads"
+          @library="toggleLibraryTab"
+          @schedules="schedules = true"
+          @overview="setSheet('threads')"
+        />
         <ThreadChips :pid="pid" :threads="list" />
-        <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="personName(coordinator.data.value?.employee.name)">
-          <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">
-            <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
-          </div>
-        </ChatViewport>
+        <div class="relative flex min-h-0 flex-1 flex-col">
+          <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="personName(coordinator.data.value?.employee.name)" :more="taskCards">
+            <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">
+              <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" :open-thread-no="openInPanelNo" @open-thread="openThread" />
+            </div>
+          </ChatViewport>
+          <MilestoneFab v-if="place === 'panel' && !(panelShown && threadsPanel)" :pid="pid" :threads="list" @open="showThreads" />
+        </div>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <template v-else>
           <div class="shrink-0 bg-background px-3 page-sm:px-6">
@@ -186,7 +223,7 @@ watchEffect(() => {
       </button>
     </main>
     <SidePanel
-      v-if="panelShown && panel === 'threads'"
+      v-if="panelShown && threadsPanel"
       :width="panelWidth.width.value"
       :min="PANEL_MIN"
       :max="panelWidth.max.value"
@@ -203,8 +240,8 @@ watchEffect(() => {
         :threads="list"
         :user-id="me.data.value?.id ?? 'anon'"
         @view="setView"
-        @back="router.push(`/projects/${pid}`)"
-        @close="router.push(`/projects/${pid}?panel=none`)"
+        @back="router.push(`/projects/${pid}?panel=${preferredPanel()}`)"
+        @close="router.push(`/projects/${pid}`)"
       />
       <PanelList
         v-else
@@ -228,7 +265,7 @@ watchEffect(() => {
         :class="['flex flex-col bg-panel', panelShown ? 'h-full w-[min(820px,56vw)] min-w-[420px] shrink-0 border-l' : 'fixed inset-0 z-30 p-safe']"
         data-library-panel
       >
-        <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
+        <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('none')" />
       </aside>
     </Teleport>
     <MobileOverview v-if="overviewSheet" :pid="pid" :tab="sheet" :title="project.data.value.name" :active="isActive" @tab="setSheet" @close="closeSheet" />

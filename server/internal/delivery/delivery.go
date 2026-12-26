@@ -100,11 +100,16 @@ func (e *Engine) now() time.Time {
 
 // reposOf resolves a project's repositories.
 func (e *Engine) reposOf(ctx context.Context, projectID string) (store.Project, []ghops.Repo, error) {
-	p, err := e.orch.Project(ctx, projectID)
+	return e.reposIn(ctx, e.core.Pool, projectID)
+}
+
+// reposIn is reposOf read on q (orchestrator.ProjectIn).
+func (e *Engine) reposIn(ctx context.Context, q core.DB, projectID string) (store.Project, []ghops.Repo, error) {
+	p, err := e.orch.ProjectIn(ctx, q, projectID)
 	if err != nil {
 		return p, nil, err
 	}
-	repos, err := e.gh.ReposOf(ctx, p)
+	repos, err := e.gh.In(q).ReposOf(ctx, p)
 	return p, repos, err
 }
 
@@ -124,7 +129,7 @@ func (e *Engine) repoIn(ctx context.Context, projectID, slug string) (ghops.Repo
 // thread/<no>/<name> (§8.1). The daemon skips a repository without commits beyond the thread
 // branch and the base (unchanged). meta says what to do with the results; it returns the push group.
 func (e *Engine) Push(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread, meta map[string]any) (string, error) {
-	p, repos, err := e.reposOf(ctx, emp.ProjectID)
+	p, repos, err := e.reposIn(ctx, tx, emp.ProjectID)
 	if err != nil {
 		return "", err
 	}

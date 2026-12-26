@@ -473,8 +473,8 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 
 // howDelivered is the thread's core.DeliveryOfThread; manual when the project cannot be read, so
 // nothing finishes or merges without the user.
-func (e *Engine) howDelivered(ctx context.Context, t core.Thread) string {
-	p, err := e.orch.Project(ctx, t.ProjectID)
+func (e *Engine) howDelivered(ctx context.Context, q core.DB, t core.Thread) string {
+	p, err := e.orch.ProjectIn(ctx, q, t.ProjectID)
 	if err != nil {
 		return core.DeliverManual
 	}
@@ -483,8 +483,8 @@ func (e *Engine) howDelivered(ctx context.Context, t core.Thread) string {
 
 // ReportOnly reports a thread whose report is its result: changes on its thread branch stay there,
 // without a pull request.
-func (e *Engine) ReportOnly(ctx context.Context, t core.Thread) bool {
-	return e.howDelivered(ctx, t) == core.DeliverReport
+func (e *Engine) ReportOnly(ctx context.Context, q core.DB, t core.Thread) bool {
+	return e.howDelivered(ctx, q, t) == core.DeliverReport
 }
 
 // checksPassed reminds the lead of a thread delivered as pr whose pull requests passed their
@@ -575,7 +575,7 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 // passed carries out a thread whose pull requests passed their checks: only one the user accepted
 // or one delivered as auto is merged.
 func (e *Engine) passed(ctx context.Context, t core.Thread) error {
-	how := e.howDelivered(ctx, t)
+	how := e.howDelivered(ctx, e.core.Pool, t)
 	switch {
 	case t.PRState == "accepting" || (t.PRState == "open" && how == core.DeliverAuto):
 		if err := e.mergePRs(ctx, t, t.PRState); !errors.Is(err, errStopped) {

@@ -323,7 +323,7 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	tm.b.must(200, "DELETE", "/api/threads/"+tRemind.ID+"/reminder", nil, nil)
 	var patchedFlow core.ThreadView
 	tm.b.must(200, "PATCH", "/api/threads/"+tFlowAccept.ID, map[string]any{"delivery": "auto"}, &patchedFlow)
-	if patchedFlow.MergePolicy != "pr" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "thread"}) ||
+	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "thread"}) ||
 		patchedFlow.Phase.ID != "checks" || patchedFlow.Phase.Group != "active" {
 		t.Fatalf("patchedFlow = %+v", patchedFlow)
 	}

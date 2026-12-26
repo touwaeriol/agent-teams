@@ -124,3 +124,34 @@ func TestSetThreadFlowsNeverLoosens(t *testing.T) {
 		}
 	}
 }
+
+// TestLegacyMergePolicy: merge_policy, which older clients judge an acceptance by, is how the
+// thread is delivered; report, which they do not know, reads as the project's.
+func TestLegacyMergePolicy(t *testing.T) {
+	w := newStaffWorld(t)
+	for _, c := range []struct{ project, flow, choice, want string }{
+		{"auto", "", "", "auto"},
+		{"auto", "manual", "", "manual"},
+		{"pr", "manual", "", "manual"},
+		{"manual", "auto", "", "auto"},
+		{"auto", "auto", "manual", "manual"},
+		{"manual", "report", "", "manual"},
+		{"pr", "", "report", "pr"},
+	} {
+		w.exec(`UPDATE at_projects SET merge_policy = $1 WHERE id = 'p1'`, c.project)
+		th := w.thread("legacy")
+		flows := []ThreadFlow{}
+		if c.flow != "" {
+			flows = flowsOf(c.flow)
+		}
+		w.exec(`UPDATE at_threads SET status = 'review', delivery = $2, flows = $3::jsonb WHERE id = $1`, th.ID, c.choice, string(jsonOf(flows)))
+		th, err := ThreadByID(w.ctx, w.s.Pool, th.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, th)
+		if err != nil || v.MergePolicy != c.want {
+			t.Errorf("%+v: merge_policy %q %v", c, v.MergePolicy, err)
+		}
+	}
+}

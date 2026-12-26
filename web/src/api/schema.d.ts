@@ -6751,7 +6751,7 @@ export interface components {
             /** @description Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge */
             merge_error: string | null;
             /**
-             * @description The project's: how the thread ends once its PRs are open (architecture.md §8.4)
+             * @description Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";
@@ -6936,7 +6936,7 @@ export interface components {
             /** @description Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge */
             merge_error: string | null;
             /**
-             * @description The project's: how the thread ends once its PRs are open (architecture.md §8.4)
+             * @description Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";

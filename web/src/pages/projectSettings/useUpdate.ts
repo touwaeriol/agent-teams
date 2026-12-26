@@ -15,6 +15,7 @@ export function useUpdate(pid: () => string, success?: string) {
     success,
     onSuccess: (_, body) => {
       if ("coordinator_pick" in body || "lead_pick" in body) void client.invalidateQueries(conversationModels);
+      if ("archived" in body || "merge_policy" in body) void client.invalidateQueries({ queryKey: keys.myWaiting });
     },
   });
 }

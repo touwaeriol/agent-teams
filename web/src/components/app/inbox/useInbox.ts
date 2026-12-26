@@ -1,17 +1,21 @@
-// What waits on the user across projects, as the inbox lists it: the items (lib/inbox.ts inboxItems) of every live
-// project with something waiting, and their count. The one number behind every inbox badge (sidebar, TabBar, NavRail)
-// and the inbox list itself, so they always agree. Until a project's details arrive its own count stands in for them.
+// Cross-project inbox waiting items and count directly from the server (`GET /api/me/waiting`, or
+// the server's `ProjectView.waiting` while `/api/me/waiting` has not resolved yet). Never computes counts client-side.
 import { computed } from "vue";
-import { useProjects, useWaitingFor } from "@/api/queries";
-import { inboxBadge, inboxItems, projectsWaiting } from "@/lib/inbox";
+import { useMyWaiting, useProjects } from "@/api/queries";
+import type { WaitingItem, WaitingList } from "@/api/views";
+
+const isWaitingList = (v: unknown): v is WaitingList => Boolean(v && typeof v === "object" && !Array.isArray(v) && "items" in v);
 
 export function useInbox() {
+  const myWaiting = useMyWaiting();
   const projects = useProjects();
-  const waitingProjects = computed(() => projectsWaiting(projects.data.value ?? []));
-  const waiting = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
-  const entries = computed(() => waitingProjects.value.map((project, i) => ({ project, waiting: waiting.value[i]?.data ?? undefined })));
-  const items = computed(() => inboxItems(entries.value));
-  const loading = computed(() => projects.isLoading.value || waiting.value.some((q) => q.isLoading));
-  const count = computed(() => inboxBadge(entries.value));
+  const hasServerList = computed(() => isWaitingList(myWaiting.data.value));
+  const items = computed<WaitingItem[]>(() => (isWaitingList(myWaiting.data.value) ? (myWaiting.data.value.items ?? []) : []));
+  const loading = computed(() => myWaiting.isLoading.value && !hasServerList.value);
+  const count = computed(() =>
+    hasServerList.value
+      ? items.value.length
+      : (projects.data.value ?? []).reduce((n, p) => n + (p.archived ? 0 : p.waiting), 0),
+  );
   return { items, loading, count };
 }

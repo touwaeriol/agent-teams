@@ -40,18 +40,6 @@ var reviewNotes = map[string]string{
 	DeliverReport: "等组长写最终汇报并收尾",
 }
 
-// viewDelivery is how v is delivered: v.Delivery.Value when filled (ThreadViewsOf), else worked
-// out from v.Flows and v.MergePolicy (for ThreadView literals in tests).
-func viewDelivery(v ThreadView) string {
-	if v.Delivery.Value != "" {
-		return v.Delivery.Value
-	}
-	if len(v.Flows) == 0 && v.MergePolicy == "" {
-		return ""
-	}
-	return DeliveryOfThread(Thread{Flows: v.Flows, PRNumber: v.PRNumber}, v.MergePolicy).Value
-}
-
 var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Claude 使用限额用完，已暂停"}
 
 // PhaseOf works out a thread's phase in threadPhase's order. A session's thread (Solo) is
@@ -78,13 +66,12 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("done", "已完成", "")
 	case "failed":
-		if !v.StatusSince.IsZero() && time.Since(v.StatusSince) >= WaitingGrace {
+		if time.Since(v.StatusSince) >= WaitingGrace {
 			return ThreadPhase{ID: "failed", Group: "waiting", Label: "失败", Note: "任务失败，统筹未在宽限期内处理"}
 		}
 		return ph("failed", "失败", "")
 	}
-	delivery := viewDelivery(v)
-	if v.Status == "review" && (delivery == DeliverManual || v.MergeError != nil) {
+	if v.Status == "review" && (v.Delivery.Value == DeliverManual || v.MergeError != nil) {
 		if v.MergeError != nil {
 			return ph("acceptance", "待验收", "合并没有完成，等用户处理："+*v.MergeError)
 		}
@@ -93,9 +80,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	lead := leadOf(v)
 	downNote, downPastGrace := leadDownOf(lead)
 	cards := v.Counts.QuestionsOpen + v.Counts.ApprovalsOpen
-	inMemCard := cards == 0 && v.Counts.AIRequests == 0 && v.Counts.Waiting > 0 && !downPastGrace &&
-		!(v.StalledAt != nil && v.Counts.PlanOpen())
-	hasAsk := v.Status == "waiting" || cards > 0 || v.Counts.AIRequests > 0 || inMemCard
+	hasAsk := v.Status == "waiting" || cards > 0 || v.Counts.AIRequests > 0
 	if !hasAsk && !v.Solo && v.FinishReadyAt != nil && v.Active() {
 		// Work done, the lead has to wrap up (only the lead, the user or the coordinator end a
 		// thread, #103) — unless the lead has been down past WaitingGrace, then the user has to look.
@@ -123,10 +108,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		}
 		return ph("paused", "已暂停", note)
 	case "review":
-		note, ok := reviewNotes[delivery]
-		if !ok {
-			note = reviewNotes[DeliverPR]
-		}
+		note := reviewNotes[v.Delivery.Value]
 		if v.PRState == "merged" {
 			note = "PR 已合并，等收尾"
 		}
@@ -252,8 +234,7 @@ func leadDownText(state, substate, bubble string) string {
 	return ""
 }
 
-// leadDownOf returns why the lead is down and whether it has been down for at least WaitingGrace
-// (an unset Since in unit tests counts as past the grace period).
+// leadDownOf returns why the lead is down and whether it has been down for at least WaitingGrace.
 func leadDownOf(lead *EmployeeBrief) (string, bool) {
 	if lead == nil || lead.Status == nil {
 		return "", false
@@ -262,5 +243,5 @@ func leadDownOf(lead *EmployeeBrief) (string, bool) {
 	if note == "" {
 		return "", false
 	}
-	return note, lead.Status.Since.IsZero() || time.Since(lead.Status.Since) >= WaitingGrace
+	return note, time.Since(lead.Status.Since) >= WaitingGrace
 }

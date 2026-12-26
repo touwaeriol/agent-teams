@@ -12,25 +12,30 @@ import Dot from "@/components/app/Dot.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
+import { useProjectWaitingItems, waitingItemUrl } from "@/components/app/cards/waiting";
 import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
+import ProjectTabs from "@/components/shell/ProjectTabs.vue";
 import { useSingleColumn } from "@/components/shell/nav";
 import { useColumnTab, type OverviewPlace } from "@/lib/overviewTab";
-import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
+import { coordinatorState, type SidePanel } from "./logic";
+import MilestonePill from "./MilestonePill.vue";
 
 /** `place`: where the project overview is (Main): the 任务 panel toggle only exists beside the desktop panel, and with the
  * overview in the list column 资料库 is that column's tab (`library`) instead of a panel over the chat. */
 const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel; place: OverviewPlace }>();
-const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: []; library: [] }>();
+const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: []; library: []; threads: [] }>();
 const router = useRouter();
 const columnTab = useColumnTab().tab;
 const phone = useSingleColumn();
 const column = computed(() => props.place === "column");
 const libraryOpen = computed(() => (column.value ? columnTab.value === "library" : props.panel === "library"));
-const toggleLibrary = () => (column.value ? emit("library") : emit("panel", props.panel === "library" ? "threads" : "library"));
+const toggleLibrary = () => (column.value ? emit("library") : emit("panel", props.panel === "library" ? "none" : "library"));
 const state = computed(() => coordinatorState(props.coordinator));
-const waiting = computed(() => waitingSummary(props.threads));
+/** Everything in the project that waits on the user, from the single server waiting list. */
+const { items: waiting } = useProjectWaitingItems(() => props.project.id);
+const waitingLink = computed(() => (waiting.value[0] ? waitingItemUrl(waiting.value[0]) : `/projects/${props.project.id}`));
 const repos = computed(() => props.project.repos?.map((r) => r.repo).join(" · "));
 
 const COMMANDS: Record<string, () => void> = {
@@ -42,13 +47,18 @@ const COMMANDS: Record<string, () => void> = {
 
 <template>
   <NavBar v-if="phone">
-    <ProjectSwitcher :project="project" />
-    <template #right><OverviewButton :pid="project.id" @click="emit('overview')" /></template>
+    <!-- One row on phones: the project shrinks to its icon (still opens 切换项目) beside 首页 / 统筹. -->
+    <div class="flex min-w-0 items-center gap-2 [&_[data-project-capsule]>.truncate]:hidden [&_[data-project-capsule]]:pr-2">
+      <ProjectSwitcher :project="project" />
+      <ProjectTabs :pid="project.id" current="chat" />
+    </div>
+    <template #right><OverviewButton :pid="project.id" @click="emit('overview')"><MilestonePill :pid="project.id" /></OverviewButton></template>
   </NavBar>
   <header v-else class="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-2 page-sm:px-4" data-desktop-header>
     <div class="flex min-w-0 items-center gap-1">
       <ProjectSwitcher :project="project" />
-      <span :class="['ml-1 hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground', panel === 'library' ? '' : 'xl:flex']" :title="repos">
+      <ProjectTabs :pid="project.id" current="chat" class="ml-1.5" />
+      <span :class="['ml-2.5 hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground', panel === 'library' ? '' : 'xl:flex']" :title="repos">
         <Dot :color="state.tone" />
         {{ state.text }}
       </span>
@@ -56,20 +66,20 @@ const COMMANDS: Record<string, () => void> = {
     <span class="flex shrink-0 items-center gap-0.5">
       <OutlineButton :cid="coordinator?.conversation_id" />
       <RouterLink
-        v-if="place !== 'panel' && waiting.count > 0 && waiting.first"
-        :to="`/projects/${project.id}/threads/${waiting.first.no}`"
-        class="mr-1.5 flex h-8 items-center rounded-full bg-[#FFF4EC] px-2.5 text-xs text-[#B4530B]"
+        v-if="place !== 'panel' && waiting.length > 0"
+        :to="waitingLink"
+        class="mr-1.5 flex h-8 items-center rounded-full bg-warn/10 px-2.5 text-xs text-warn"
       >
-        {{ $t("等你 {count}", { count: waiting.count }) }}
+        {{ $t("等你 {count}", { count: waiting.length }) }}
       </RouterLink>
       <IconButton :label="$t('资料库')" :active="libraryOpen" @click="toggleLibrary">
         <Library :stroke-width="1.8" />
       </IconButton>
       <IconButton
         v-if="place === 'panel'"
-        :label="panel === 'threads' ? $t('收起任务') : $t('显示任务')"
+        :label="panel === 'threads' ? $t('收起任务面板') : $t('显示任务面板')"
         :active="panel === 'threads'"
-        @click="emit('panel', panel === 'threads' ? 'none' : 'threads')"
+        @click="emit('threads')"
       >
         <PanelRight :stroke-width="1.8" />
       </IconButton>

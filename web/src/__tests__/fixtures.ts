@@ -4,13 +4,44 @@ import { trackPane } from "@/lib/layout";
 
 type ContextDetailView = components["schemas"]["ContextDetailView"];
 
+function defaultPhase(t: ThreadView): NonNullable<ThreadView["phase"]> {
+  if (t.status === "archived") return { id: "archived", group: "archived", label: "已归档", note: "" };
+  if (t.reminded_at) return { id: "reminded", group: "waiting", label: "等你处理", note: "提醒时间到了，等用户处理" };
+  if (t.status === "done") {
+    return t.solo ? { id: "resolved", group: "done", label: "已解决", note: "用户确认问题已解决" } : { id: "done", group: "done", label: "已完成", note: "" };
+  }
+  if (t.status === "failed") return { id: "failed", group: "done", label: "失败", note: "" };
+  if (t.status === "paused") {
+    return { id: "paused", group: "paused", label: "已暂停", note: t.pause_reason === "rate_limit" ? "Claude 使用限额用完，已暂停" : "已暂停" };
+  }
+  if (t.status === "queued") {
+    return { id: "queued", group: "active", label: "排队中", note: t.queue_position ? `排队中，前面还有 ${t.queue_position} 个` : "排队等节点" };
+  }
+  if (t.status === "review") {
+    if (t.delivery?.value === "manual" || t.merge_error) {
+      return { id: "acceptance", group: "waiting", label: "待验收", note: t.merge_error ? `合并没有完成，等用户处理：${t.merge_error}` : "等用户验收" };
+    }
+    const note = t.pr_state === "merged" ? "已合并，等组长收尾" : t.delivery?.value === "auto" ? "检查通过后自动合并" : "等检查通过";
+    return { id: "checks", group: "active", label: "进行中", note };
+  }
+  if (t.status === "waiting" || t.counts.waiting > 0 || t.counts.questions_open > 0 || t.counts.approvals_open > 0) {
+    return { id: "asking", group: "waiting", label: "等你处理", note: "等用户回答" };
+  }
+  if ((t.counts.tasks_open ?? 0) > 0) return { id: "tasks", group: "active", label: "进行中", note: `等成员处理旧任务（${t.counts.tasks_open} 个未完成）` };
+  if ((t.counts.runs_open ?? 0) > 0) return { id: "runs", group: "active", label: "进行中", note: `等子代理完成（${t.counts.runs_open} 个在跑）` };
+  return { id: "working", group: "active", label: "进行中", note: "有人在干活" };
+}
+
 export function thread(no: number, patch: Partial<ThreadView> = {}): ThreadView {
-  return {
+  const delivery = patch.delivery ?? { value: patch.merge_policy ?? "manual", source: "project" };
+  const base: ThreadView = {
     id: `t${no}`, project_id: "p1", no, title: `T${no}`, brief: "brief", status: "running", queue_position: null, pause_reason: "", branch: `thread/${no}`,
-    base_branch: "main", pr_number: null, pr_url: null, pr_state: null, merge_error: null, merge_policy: "manual", summary: "", auto_approve: false, opened_by: "coordinator", members: [], main_tasks: [],
+    base_branch: "main", pr_number: null, pr_url: null, pr_state: null, merge_error: null, merge_policy: "manual", delivery, summary: "", auto_approve: false, opened_by: "coordinator", members: [], main_tasks: [],
     counts: { waiting: 0, questions_open: 0, approvals_open: 0, tasks_total: 0, tasks_done: 0, tasks_open: 0, main_total: 0, main_done: 0 }, lead_last: null, cost_usd_est: null,
     created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", ...patch,
   };
+  if (!("phase" in patch)) base.phase = defaultPhase(base);
+  return base;
 }
 
 export function question(id: string, patch: Partial<QuestionView> = {}): QuestionView {

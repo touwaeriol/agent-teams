@@ -11,24 +11,41 @@ import { $t } from "@/i18n";
  * Their distance from the bottom (bottom-3 / bottom-4) counts on the page's content area keeping its pb-6 under the chat.
  */
 import { ArrowDown, Hand } from "lucide-vue-next";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { routerKey } from "vue-router";
 import { flattenMessages, useMessages } from "@/api/queries";
 import type { QuestionView } from "@/api/views";
 import { useSingleColumn } from "@/components/shell/nav";
+import { questionAnchor } from "@/lib/jump";
 import { cardLabel } from "@/lib/pending";
 import { usePendingSteps } from "@/lib/pendingSteps";
 import { cn } from "@/lib/utils";
 import Spin from "../Spin.vue";
 import { isFollowing } from "./state";
 
-const props = defineProps<{ cid: string; box: HTMLElement | null; cards: QuestionView[]; lead?: string; speaker?: string }>();
+const props = defineProps<{
+  cid: string;
+  box: HTMLElement | null;
+  cards: QuestionView[];
+  lead?: string;
+  speaker?: string;
+  names?: Record<string, string>;
+  links?: Record<string, string>;
+}>();
+const router = inject(routerKey, null);
 const phone = useSingleColumn();
 const steps = usePendingSteps(() => props.cid, () => props.cards);
-const label = (q: QuestionView) => cardLabel(q, props.lead, props.speaker);
+const label = (q: QuestionView) => props.names?.[q.id] ?? cardLabel(q, props.lead, props.speaker);
 
 const tip = ref("");
 let tipTimer: ReturnType<typeof setTimeout> | undefined;
 async function step() {
+  const next = steps.target.value;
+  const link = next ? props.links?.[next.id] : undefined;
+  if (!steps.busy.value && next && link && router && !document.getElementById(questionAnchor(next.id))) {
+    void router.push(link);
+    return;
+  }
   const here = steps.onScreen.value;
   const q = await steps.step();
   if (!q || steps.current.value !== q.id) return;
@@ -74,7 +91,7 @@ const size = computed(() => (phone.value ? "size-[--fab]" : "size-10"));
         cn(
           ROUND,
           size,
-          'pointer-events-auto border-[#F0C9A8] bg-[#FFF9F4] text-[#B4530B] hover:bg-[#FBE9DA] dark:border-[#5A3F2C] dark:bg-[#2A211B] dark:text-[#E8A06F] dark:hover:bg-[#3a2a1f]',
+          'pointer-events-auto border-brand/35 bg-panel [background-image:linear-gradient(hsl(var(--brand)/0.08),hsl(var(--brand)/0.08))] text-warn hover:[background-image:linear-gradient(hsl(var(--brand)/0.14),hsl(var(--brand)/0.14))]',
           steps.onScreen.value && 'border-dashed',
         )
       "
@@ -82,10 +99,10 @@ const size = computed(() => (phone.value ? "size-[--fab]" : "size-10"));
       data-fab-pending
       @click="step"
     >
-      <Spin v-if="steps.busy.value" color="#8A877F" :size="12" />
+      <Spin v-if="steps.busy.value" color="hsl(var(--muted-foreground))" :size="12" />
       <Hand v-else class="size-[18px]" :stroke-width="1.9" />
       <span
-        class="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C2570C] px-1 text-[11px] font-semibold tabular-nums text-white ring-2 ring-background"
+        class="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warn px-1 text-[11px] font-semibold tabular-nums text-white ring-2 ring-background"
         data-fab-count
         >{{ cards.length > 99 ? "99+" : cards.length }}</span
       >
@@ -106,7 +123,7 @@ const size = computed(() => (phone.value ? "size-[--fab]" : "size-10"));
       @click="toBottom"
     >
       <ArrowDown class="size-[18px]" :stroke-width="2" />
-      <span v-if="fresh && !following" class="absolute right-0 top-0 size-2 rounded-full bg-[#2F6FDB] ring-2 ring-background" data-fab-dot />
+      <span v-if="fresh && !following" class="absolute right-0 top-0 size-2 rounded-full bg-info ring-2 ring-background" data-fab-dot />
     </button>
   </div>
 </template>
