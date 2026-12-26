@@ -26,7 +26,7 @@ const line = computed(() => (state.value.key === $t("正在做") && props.thread
       <div class="flex min-w-0 items-center gap-2">
         <div v-if="!phone" class="flex min-w-0 flex-1"><TaskTitle v-model:renaming="renaming" :thread="thread" small /></div>
         <TaskPill :state="state" />
-        <span v-if="phone" class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ deliveryOf(thread).label }}</span>
+        <span v-if="phone" class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ deliveryOf(thread)?.label }}</span>
         <button
           type="button"
           class="tap-area -mr-1.5 flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[13px] text-muted-foreground hover:bg-raised hover:text-foreground"

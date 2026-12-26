@@ -5,7 +5,7 @@
 import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import type { WaitingItem } from "@/api/views";
-import { provideAnswered, waitingItemUrl, waitingKindOf } from "@/components/app/cards/waiting";
+import { provideAnswered, waitingItemUrl, waitingKindOf, waitingTitle } from "@/components/app/cards/waiting";
 import WaitingItemBody from "@/components/app/cards/WaitingItemBody.vue";
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import GroupedList from "@/components/common/GroupedList.vue";
@@ -38,7 +38,7 @@ function open(i: WaitingItem) {
       <ListRow
         v-for="i in items"
         :key="i.id"
-        :title="i.title"
+        :title="waitingTitle(i)"
         :subtitle="inboxRowSubtitle(i)"
         :inset="68"
         chevron

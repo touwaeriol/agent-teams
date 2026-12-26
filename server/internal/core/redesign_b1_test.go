@@ -22,6 +22,7 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 
 	// checkInvariant verifies that store badges, WaitingItems, ThreadCounts.Waiting and PhaseOf.Group
 	// all agree on the exact same numbers and thread groups.
+	seen := map[string]WaitingItem{} // the first item of each kind, for the pages' tests
 	checkInvariant := func(what string) []WaitingItem {
 		t.Helper()
 		items, err := WaitingItems(w.ctx, w.s.Pool, "u1", "p1")
@@ -58,6 +59,16 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 				projectLevel++
 			} else {
 				byThread[*it.ThreadID]++
+			}
+			name := it.Kind
+			if it.DetailText.Params["error"] != "" {
+				name += " failed"
+			}
+			if it.ThreadID == nil {
+				name += " coordinator"
+			}
+			if _, ok := seen[name]; !ok {
+				seen[name] = it
 			}
 		}
 		sumThreads := 0
@@ -108,8 +119,12 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 			Asker: "lead-1", Audience: "user", Kind: "question", Text: "选哪个方案？"}); err != nil {
 			return err
 		}
-		_, err = InsertQuestion(w.ctx, tx, NewQuestion{ConversationID: tCard.ID, ProjectID: "p1", ThreadID: &tCard.ID,
-			Asker: "dev-1", Audience: "user", Kind: "approval", Text: "rm -rf build"})
+		if _, err = InsertQuestion(w.ctx, tx, NewQuestion{ConversationID: tCard.ID, ProjectID: "p1", ThreadID: &tCard.ID,
+			Asker: "dev-1", Audience: "user", Kind: "approval", Text: "rm -rf build"}); err != nil {
+			return err
+		}
+		_, err = InsertQuestion(w.ctx, tx, NewQuestion{ConversationID: "c1", ProjectID: "p1",
+			Asker: "coordinator", Audience: "user", Kind: "question", Text: "先做哪个？"})
 		return err
 	})
 	if items := checkInvariant("cards open"); !hasKind(items, WaitQuestion) || !hasKind(items, WaitApproval) {
@@ -165,10 +180,10 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 	var coordMsgID, leadMsgID int64
 	w.exec(`INSERT INTO at_messages (id, conversation_id, role, author, kind, content) VALUES (101, 'c1', 'leader', '统筹', 'chat', '请确认预算'), (102, $1, 'leader', 'lead-3', 'chat', '请确认接口')`, tAsk.ID)
 	coordMsgID, leadMsgID = 101, 102
-	w.exec(`INSERT INTO at_notification_items (id, user_id, project_id, conversation_id, collapse_key, kind, source_id, summary, url, status) VALUES
-		('ntf_c', 'u1', 'p1', 'c1', 'conv:c1', 'ai_request', $1, '确认预算', $4, 'sent'),
-		('ntf_t', 'u1', 'p1', $2, 'conv:' || $2, 'ai_request', $3, '确认接口', $5, 'pending')`,
-		fmt.Sprintf("msg:%d", coordMsgID), tAsk.ID, fmt.Sprintf("msg:%d", leadMsgID), "/projects/p1?msg=101", "/projects/p1/threads/3?msg=102")
+	w.exec(`INSERT INTO at_notification_items (id, user_id, project_id, thread_id, conversation_id, collapse_key, kind, source_id, summary, url, status) VALUES
+		('ntf_c', 'u1', 'p1', NULL, 'c1', 'conv:c1', 'ai_request', $1, '确认预算', $4, 'sent'),
+		('ntf_t', 'u1', 'p1', $2, $2, 'conv:' || $2, 'ai_request', $3, '确认接口', $5, 'pending')`,
+		fmt.Sprintf("msg:%d", coordMsgID), tAsk.ID, fmt.Sprintf("msg:%d", leadMsgID), "/projects/p1?msg=101", fmt.Sprintf("/projects/p1/threads/%d?msg=102", tAsk.No))
 	items := checkInvariant("ai_requests open")
 	aiCount := 0
 	for _, it := range items {
@@ -294,6 +309,51 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 	if idx < 0 || !strings.Contains(items[idx].Detail, "没有登录 Claude 的在线节点") {
 		t.Fatalf("no_runtime detail %+v", items)
 	}
+	checkWaitingWords(t, seen)
+}
+
+// checkWaitingWords: each item opens the page that has its action and says why in words the page can
+// translate; the web tests use the same items (webGolden).
+func checkWaitingWords(t *testing.T, seen map[string]WaitingItem) {
+	t.Helper()
+	urls := map[string]string{
+		"question": "/projects/p1/threads/%d?card=%s", "approval": "/projects/p1/threads/%d?card=%s", "question coordinator": "/projects/p1?card=%[2]s",
+		"acceptance": "/projects/p1/threads/%d?card=review", "acceptance failed": "/projects/p1/threads/%d?card=review",
+		"ai_request": "/projects/p1/threads/%d?msg=102", "ai_request coordinator": "/projects/p1?msg=101", "milestones coordinator": "/projects/p1/overview",
+		"reminder": "/projects/p1/threads/%d", "stalled": "/projects/p1/threads/%d", "failed": "/projects/p1/threads/%d", "lead_down": "/projects/p1/threads/%d",
+	}
+	for name, it := range seen {
+		no, card := 0, deref(it.QuestionID)
+		if it.ThreadNo != nil {
+			no = *it.ThreadNo
+		}
+		want, ok := urls[name]
+		if strings.Contains(want, "%") {
+			want, _, _ = strings.Cut(fmt.Sprintf(want, no, card), "%!(EXTRA") // a url without a card
+		}
+		if !ok || it.URL != want {
+			t.Errorf("%s opens %q, want %q", name, it.URL, want)
+		}
+		if it.DetailText.String() != it.Detail || it.Detail == "" || (it.TitleText != nil) != (it.Kind == WaitMilestones) {
+			t.Errorf("%s: %q %+v, title %+v", name, it.Detail, it.DetailText, it.TitleText)
+		}
+		delete(urls, name)
+		// What differs between two runs.
+		conv, q := "c1", "q-"+strings.ReplaceAll(name, " ", "-")
+		if it.ThreadID != nil {
+			conv = fmt.Sprintf("t%d", no)
+		}
+		it.ID = strings.Replace(it.ID, it.ConversationID, conv, 1)
+		if card != "" {
+			it.ID, it.URL, it.QuestionID = strings.Replace(it.ID, card, q, 1), strings.Replace(it.URL, card, q, 1), &q
+		}
+		it.ConversationID, it.At = conv, time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+		seen[name] = it
+	}
+	if len(urls) != 0 {
+		t.Errorf("not seen: %v", urls)
+	}
+	webGolden(t, "waiting.json", seen)
 }
 
 // TestFeedSameTxDedupeAndBatchPlan: thread lifecycle, PR open & merge, deliverable publish & version

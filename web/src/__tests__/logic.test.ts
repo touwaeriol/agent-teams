@@ -14,6 +14,7 @@ import { chatBlocks, interleave, threadChat, threadTalk } from "@/lib/chat";
 import { listGroupOf } from "@/lib/threadList";
 import { recentProject } from "@/pages/projects";
 import { message, question, task, thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 describe("client", () => {
   it("reads cookies and classifies writes", () => {
@@ -157,7 +158,7 @@ describe("events → cache", () => {
     // The lead's turn ends with no card open: server thread frame carries phase=idle → stays in 进行中 (等组长收尾), not 等你处理.
     applyProjectEvent(qc, "p1", "status", { seq: 1, at: "", employee: { id: "lead", thread_no: 20 }, status: { state: "idle" } } satisfies StatusFrame);
     applyProjectEvent(qc, "p1", "thread", {
-      thread: { ...listed(), phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" } },
+      thread: { ...listed(), phase: serverPhase("idle after lead spoke") },
     });
     expect(groups()).toEqual(["active", "active"]);
     expect(typingLine(opened())).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
@@ -173,7 +174,7 @@ describe("events → cache", () => {
     expect(listed().counts.tasks_open).toBe(0);
     // A thread frame (status change) replaces the list item: paused → 已暂停.
     applyProjectEvent(qc, "p1", "thread", {
-      thread: { ...listed(), status: "paused", phase: { id: "paused", group: "paused", label: "已暂停", note: "已暂停" } },
+      thread: { ...listed(), status: "paused", phase: serverPhase("paused by the user") },
     });
     expect(groups()).toEqual(["idle", "idle"]);
   });

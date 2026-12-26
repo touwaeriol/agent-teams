@@ -1,6 +1,7 @@
 // 待处理: server-driven WaitingItem list and landing target (GET /api/projects/{pid}/waiting, GET /api/me/waiting).
 import type { RouteLocationRaw } from "vue-router";
 import type { ProjectView, QuestionView, ThreadView, WaitingItem } from "@/api/views";
+import { serverText } from "@/i18n";
 import { homeOf } from "@/components/app/session/session";
 import { approvalCommand, showReviewCard } from "./present";
 import { cardLink, landingCard } from "./pending";
@@ -11,7 +12,27 @@ export interface Waiting {
   items?: WaitingItem[] | null;
 }
 
-/** Synthesizes server-shaped WaitingItem[] only when a legacy test fixture sent bare questions + reviews without `items`. */
+/** The acceptance item of a thread, as the server words it (core/waiting_items.go): for older servers, and while a merge that was accepted still runs. */
+export function reviewItem(t: ThreadView, projectName = ""): WaitingItem {
+  const text = t.merge_error ? { key: "合并未完成，等你处理：{error}", params: { error: t.merge_error } } : { key: "PR 已就绪，等你验收合并" };
+  return {
+    id: `review:${t.id}`,
+    kind: "acceptance",
+    project_id: t.project_id,
+    project_name: projectName,
+    thread_no: t.no,
+    thread_title: t.title,
+    conversation_id: t.id,
+    question_id: null,
+    title: t.title,
+    detail: serverText(text),
+    detail_text: text,
+    url: `/projects/${t.project_id}/threads/${t.no}?card=review`,
+    at: t.status_since ?? t.last_activity_at ?? t.updated_at,
+  };
+}
+
+/** Synthesizes server-shaped WaitingItem[] for an older server, which sends bare questions + reviews without `items`. */
 function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, "id" | "name" | "kind">, threads: ThreadView[] = []): WaitingItem[] {
   if (!w) return [];
   const pid = project?.id ?? "";
@@ -37,7 +58,8 @@ function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, 
       conversation_id: cid,
       question_id: q.id,
       title,
-      detail: `${q.asker} ${kind === "approval" ? "请求确认" : "提问"}`,
+      detail: "",
+      asker: q.asker,
       url: `${base}?card=${q.id}`,
       at: q.created_at,
     });
@@ -47,26 +69,12 @@ function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, 
   for (const t of threads) if (showReviewCard(t)) reviews.set(t.id, t);
   for (const t of reviews.values()) {
     if (!showReviewCard(t)) continue;
-    const tp = pid || t.project_id;
-    items.push({
-      id: `review:${t.id}`,
-      kind: "acceptance",
-      project_id: tp,
-      project_name: pname,
-      thread_no: t.no,
-      thread_title: t.title,
-      conversation_id: t.id,
-      question_id: null,
-      title: t.title,
-      detail: t.merge_error ? `合并未完成，等你处理：${t.merge_error}` : "PR 已就绪，等你验收合并",
-      url: `/projects/${tp}/threads/${t.no}?card=review`,
-      at: t.status_since ?? t.last_activity_at ?? t.updated_at,
-    });
+    items.push(reviewItem(pid ? { ...t, project_id: pid } : t, pname));
   }
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Normalized WaitingItem[] of one project's waiting payload: server `items` when present, else synthesized for legacy fixtures. */
+/** Normalized WaitingItem[] of one project's waiting payload: server `items` when present, else synthesized for an older server. */
 export function waitingItemsOf(w: Waiting | undefined, project?: Pick<ProjectView, "id" | "name" | "kind">, threads: ThreadView[] = []): WaitingItem[] {
   if (Array.isArray(w?.items)) return w.items;
   return legacyWaitingItems(w, project, threads);

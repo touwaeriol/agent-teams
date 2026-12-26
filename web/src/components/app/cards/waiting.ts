@@ -13,11 +13,11 @@ import {
 import { computed, inject, provide, toValue, type Component, type InjectionKey, type MaybeRefOrGetter } from "vue";
 import { useProject, useThreads, useWaiting } from "@/api/queries";
 import type { QuestionView, ThreadView, WaitingItem } from "@/api/views";
-import { $t } from "@/i18n";
-import { waitingItemsOf } from "@/lib/inbox";
+import { $t, serverText } from "@/i18n";
+import { reviewItem, waitingItemsOf } from "@/lib/inbox";
 import { REVIEW_CARD } from "@/lib/jump";
 import { pendingCards } from "@/lib/pending";
-import { ownName, personAction, speakerLabel } from "@/lib/people";
+import { personAction, speakerLabel } from "@/lib/people";
 import { showReviewCard } from "@/lib/present";
 import { toast } from "@/lib/toast";
 
@@ -47,46 +47,19 @@ export const WAITING_KINDS: Record<WaitingKind, WaitingKindSpec> = {
 
 export const waitingKindOf = (kind: WaitingKind): WaitingKindSpec => WAITING_KINDS[kind] ?? WAITING_KINDS.question;
 
-/**
- * Concise role/reason label for a WaitingItem row ("统筹提问", "组长提问", "a2 请求权限", "等你验收"),
- * normalizing raw server/mock `detail` strings ("coordinator 提问", "统筹 提问", "lead-13 提问", "a2 请求确认",
- * "PR 已就绪，等你验收合并") through `lib/people.ts`.
- */
+/** What waits and why, in the interface's language (somebody's own words as they are). */
+export const waitingTitle = (item: WaitingItem): string => serverText(item.title_text, item.title);
+export const waitingDetail = (item: WaitingItem): string => serverText(item.detail_text, item.detail);
+
+/** What the asker of these kinds does. */
+const ASKS: Partial<Record<WaitingKind, string>> = { question: $t("提问"), approval: $t("请求权限"), ai_request: $t("请你回复") };
+
+/** Concise role/reason label for a WaitingItem row ("统筹提问", "组长提问", "a2 请求权限", "等你验收"). */
 export function waitingWhatOf(item: WaitingItem): string {
-  const raw = (item.detail ?? "").trim();
-  if (item.kind === "question") {
-    const m = raw.match(/^(.*?)\s*提问$/);
-    if (m) {
-      const asker = m[1].trim();
-      const who = item.thread_no === null && !ownName(asker) ? $t("统筹") : speakerLabel(asker || (item.thread_no === null ? "" : "lead"));
-      return personAction(who, $t("提问"));
-    }
-    return raw || personAction(item.thread_no === null ? $t("统筹") : $t("组长"), $t("提问"));
-  }
-  if (item.kind === "approval") {
-    const m = raw.match(/^(.*?)\s*请求(?:确认|权限)$/);
-    if (m) {
-      const asker = m[1].trim();
-      const who = item.thread_no === null && !ownName(asker) ? $t("统筹") : speakerLabel(asker || (item.thread_no === null ? "" : "lead"));
-      return personAction(who, $t("请求权限"));
-    }
-    return raw || $t("请求权限");
-  }
-  if (item.kind === "acceptance") {
-    if (!raw || raw === "PR 已就绪，等你验收合并" || raw === $t("PR 已就绪，等你验收合并") || raw === $t("等你验收")) {
-      return $t("等你验收");
-    }
-    return raw;
-  }
-  if (item.kind === "ai_request") {
-    const m = raw.match(/^(.*?)\s*请你回复$/);
-    if (m) {
-      const asker = m[1].trim();
-      const who = item.thread_no === null && !ownName(asker) ? $t("统筹") : speakerLabel(asker || (item.thread_no === null ? "" : "lead"));
-      return personAction(who, $t("请你回复"));
-    }
-  }
-  return raw || waitingKindOf(item.kind).label;
+  const ask = ASKS[item.kind];
+  if (ask) return personAction(speakerLabel(item.asker || (item.thread_no === null ? "" : "lead")), ask);
+  if (item.kind === "acceptance" && !item.detail_text?.params?.error) return $t("等你验收");
+  return waitingDetail(item) || waitingKindOf(item.kind).label;
 }
 
 export function waitingItemUrl(item: WaitingItem): string {
@@ -151,23 +124,7 @@ const TASK_OVERVIEW_CARD_KINDS = new Set<WaitingKind>(["question", "approval", "
 export function threadWaitingItems(items: WaitingItem[], thread: ThreadView): WaitingItem[] {
   const mine = items.filter((i) => i.thread_no === thread.no && TASK_OVERVIEW_CARD_KINDS.has(i.kind));
   if (showReviewCard(thread) && !mine.some((i) => i.kind === "acceptance")) {
-    return [
-      {
-        id: `review:${thread.id}`,
-        kind: "acceptance",
-        project_id: thread.project_id,
-        project_name: "",
-        thread_no: thread.no,
-        thread_title: thread.title,
-        conversation_id: thread.id,
-        question_id: null,
-        title: thread.title,
-        detail: thread.merge_error ? $t("合并未完成，等你处理：{err}", { err: thread.merge_error }) : $t("PR 已就绪，等你验收合并"),
-        url: `/projects/${thread.project_id}/threads/${thread.no}?card=review`,
-        at: thread.status_since ?? thread.last_activity_at ?? thread.updated_at,
-      },
-      ...mine,
-    ];
+    return [reviewItem(thread), ...mine];
   }
   return mine;
 }
@@ -220,7 +177,7 @@ export function fabCards(items: WaitingItem[], ownQuestions: QuestionView[] | un
           task_id: null,
           audience: "user",
           kind: i.kind === "approval" ? "approval" : "question",
-          text: i.title,
+          text: waitingTitle(i),
           options: [],
           detail: {},
           blocking: true,
@@ -234,7 +191,7 @@ export function fabCards(items: WaitingItem[], ownQuestions: QuestionView[] | un
     });
 }
 
-/** All WaitingItem[] of one project (server `waiting.items`, with fallback for legacy fixtures), newest first. */
+/** All WaitingItem[] of one project (server `waiting.items`, with a fallback for older servers), newest first. */
 export function useProjectWaitingItems(pid: MaybeRefOrGetter<string>) {
   const id = () => toValue(pid);
   const project = useProject(id);

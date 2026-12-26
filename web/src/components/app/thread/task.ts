@@ -4,7 +4,8 @@ import type { Milestone, MilestoneList, ThreadDelivery, ThreadView } from "@/api
 import { $t } from "@/i18n";
 import { deliveryLabel, flowDeliveries } from "@/lib/delivery";
 import { awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
-import { currentStep, mainProgress, threadNodes } from "@/lib/threadList";
+import { leadOf } from "@/lib/present";
+import { stepAt, threadNodes } from "@/lib/threadList";
 
 export type TaskTone = "wait" | "doing" | "review" | "done" | "bad" | "quiet";
 export const TONE_TEXT: Record<TaskTone, string> = {
@@ -32,7 +33,7 @@ export const DELIVERY_OPTIONS = Object.fromEntries(
     .map((c) => [c.value, { label: c.label, hint: c.hint }]),
 ) as Record<DeliveryMode, { label: string; hint: string }>;
 
-export type TaskAction = { id: "reopen" | "unarchive" | "resume" | "chat"; label: string };
+export type TaskAction = { id: "reopen" | "unarchive" | "resume" | "chat" | "nodes"; label: string };
 export interface TaskState {
   phase: PhaseId;
   tone: TaskTone;
@@ -51,10 +52,8 @@ const resultOf = (t: ThreadView, empty: string) =>
   t.summary || (t.pr_state === "merged" && t.pr_number ? $t("PR #{no} 已合并", { no: t.pr_number }) : empty);
 
 function stepText(t: ThreadView): string {
-  const p = mainProgress(t);
-  const cur = currentStep(t.main_tasks);
-  if (!cur) return "";
-  return p ? $t("第 {i}/{total} 步：{title}", { i: t.main_tasks.indexOf(cur) + 1, total: t.main_tasks.length, title: cur.title }) : cur.title;
+  const at = stepAt(t);
+  return at?.title ? $t("第 {i}/{total} 步：{title}", { i: at.n, total: at.total, title: at.title }) : "";
 }
 
 const stepsLeft = (t: ThreadView): number => Math.max(0, t.counts.main_total - t.counts.main_done);
@@ -113,7 +112,10 @@ export function taskState(t: ThreadView): TaskState {
         action: { id: "chat", label: $t("跟组长说") },
       });
     case "lead_down":
-      return make("wait", $t("做不下去"), $t("卡点"), p.note);
+      if (p.group !== "waiting") return make("doing", $t("进行中"), $t("进展"), p.note);
+      return make("wait", $t("做不下去"), $t("卡点"), p.note, {
+        action: leadOf(t)?.status?.state === "broken" ? { id: "chat", label: $t("跟组长说") } : { id: "nodes", label: $t("去看节点") },
+      });
     case "queued":
     case "lead_queued":
       return make("quiet", $t("排队中"), $t("进展"), p.note, { note: $t("轮到它会自动开始，不用管。") });
@@ -144,10 +146,10 @@ export interface TaskDeliveryInfo {
   hasFlowRule: boolean;
 }
 
-/** Effective delivery mode and where it comes from: server `ThreadView.delivery` (thread override > flow > project default). */
-export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows">): TaskDeliveryInfo {
-  const mode: DeliveryMode = t.delivery?.value ?? "pr";
-  const source = t.delivery?.source ?? "project";
+/** Effective delivery mode and where it comes from: server `ThreadView.delivery` (thread override > flow > project default); null from an older server. */
+export function deliveryOf(t: Pick<ThreadView, "delivery" | "flows">): TaskDeliveryInfo | null {
+  if (!t.delivery) return null;
+  const { value: mode, source } = t.delivery;
   const label = deliveryLabel(mode);
   const activeFlows = (t.flows ?? []).filter((f) => f.delivery && f.delivery !== "follow");
   const flowNames = (activeFlows.length ? activeFlows : (t.flows ?? [])).map((f) => f.name).filter(Boolean);
