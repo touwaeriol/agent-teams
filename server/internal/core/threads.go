@@ -31,8 +31,16 @@ func ThreadByNo(ctx context.Context, q DB, projectID string, no int) (Thread, er
 	return take[Thread](threads(ctx, q).Where("project_id = ? AND no = ?", projectID, no))
 }
 
-// LockThread loads a thread FOR UPDATE.
+// LockThread locks and loads a thread, before the project (the lock order is at LockProject). New
+// rows of the thread do not wait for it: what must not appear while the holder decides whether the
+// thread may end (runs, merges, question cards) takes this lock before its insert.
 func LockThread(ctx context.Context, tx *Tx, id string) (Thread, error) {
+	return take[Thread](threads(ctx, tx).Clauses(ForNoKeyUpdate).Where("id = ?", id))
+}
+
+// LockThreadForDelete is LockThread that also waits for uncommitted new rows of the thread, as the
+// delete itself will: waiting only then, with the project locked, would deadlock with their writer.
+func LockThreadForDelete(ctx context.Context, tx *Tx, id string) (Thread, error) {
 	return take[Thread](threads(ctx, tx).Clauses(ForUpdate).Where("id = ?", id))
 }
 

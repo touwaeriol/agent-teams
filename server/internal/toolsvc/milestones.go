@@ -18,7 +18,13 @@ func (s *Service) updateMilestones(ctx context.Context, tx *core.Tx, c *call) (R
 		return Result{}, err
 	}
 	pid := c.emp().ProjectID
-	if err := core.LockProject(ctx, tx, pid); err != nil {
+	var nos []int
+	for _, m := range in.Milestones {
+		for _, no := range m.Threads {
+			nos = append(nos, int(no))
+		}
+	}
+	if err := core.LockMilestones(ctx, tx, pid, nos); err != nil {
 		return Result{}, err
 	}
 	if text, err := s.unseenMilestones(ctx, tx, c); text != "" || err != nil {

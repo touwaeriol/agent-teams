@@ -62,6 +62,7 @@
 - 没登记 = 项目默认。项目没启用、或不存在的流程名被拒绝，返回里列出可用的。
 - 登记过的名字保留当时的快照：之后流程被改、停用、删除，或又建了同名流程，再次登记这个名字仍用原快照。重复的名字只记一次。
 - 第一次登记不受限制。登记过之后，或 PR 已经开出，只能让交付方式不变或更严，也不能清空；比较时不看用户单独改的值，并且「现在」和「开了 PR 之后」都不能变松。被拒时整次 `update_plan` 不生效，提示请用户在任务页改。用户改不受限制。
+- 升级前就开着的组长会话拿不到 `flows` 这个参数，会话重开之前登记不了流程，任务按项目默认或用户单独设的方式交付。
 - 流程渲染给组长的文字以「Delivery（交付）」结尾，写明由平台执行、不能改也不能跳过。
 
 ### 等你处理的 kind
@@ -260,7 +261,7 @@
 | 函数 | 用途 |
 |---|---|
 | `core.AddFeed(ctx, tx, NewFeed)` | 在事情发生的事务里记一条变化；统筹标的 `milestone_done` 与严重的 `observer_finding` 由调用方传 `PushAt`（直达 `/projects/{pid}` 或 `/projects/{pid}/overview`、`/projects/{pid}/overview?finding={id}`），用户自标的里程碑不传 `PushAt`；每日摘要直达 `/inbox?tab=activity`；免打扰暂存与补发、项目静音、分类开关与每日 3 条上限均在 `notify` 发送侧处理 |
-| `core.ProjectMilestones`、`ReplaceMilestones`、`UpdateMilestone`、`ConfirmMilestones`、`MilestoneByRef`、`SetMilestoneThreads` | 里程碑；整表写之前先 `core.LockProject`，写完 `tx.EmitMilestones` |
+| `core.ProjectMilestones`、`ReplaceMilestones`、`UpdateMilestone`、`ConfirmMilestones`、`MilestoneByRef`、`SetMilestoneThreads` | 里程碑；写之前先 `core.LockMilestones`（先锁会被移动的任务，再锁项目），写完 `tx.EmitMilestones` |
 | `core.RaiseFinding`、`Findings`、`MoveFinding`、`LatestCheck`、`tx.EmitObserver` | 观察员 |
 | `core.InsertAgentRun`（`ThreadID` 空） | 建观察员的 run |
 | `core.DeliveryOfThread`、`SetThreadFlows` | 交付方式 |
@@ -294,6 +295,8 @@
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
 `store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+
+加锁顺序：任务（`core.LockThread`，多个按 id 顺序）→ 项目（`core.LockProject`）→ 成员和其他行。每条事件都会更新项目行，所以要改任务的事务，在发第一条事件之前就先锁任务；网络和文件操作期间两把锁都不持有。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 

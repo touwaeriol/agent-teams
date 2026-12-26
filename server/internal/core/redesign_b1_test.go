@@ -396,7 +396,11 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 		if err := ReplacePlan(w.ctx, tx, th.ID, []PlanStep{{Title: "设计", Status: "done"}}); err != nil {
 			return err
 		}
-		if _, err := InsertDeliverable(w.ctx, tx, NewDeliverable{ProjectID: "p1", ThreadID: &th.ID, Kind: "doc", Title: "草稿"}); err != nil {
+		draft, err := InsertDeliverable(w.ctx, tx, NewDeliverable{ProjectID: "p1", ThreadID: &th.ID, Kind: "doc", Title: "草稿"})
+		if err != nil {
+			return err
+		}
+		if err := DeliverablePublished(w.ctx, tx, draft); err != nil {
 			return err
 		}
 		return errBoom
@@ -483,7 +487,7 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 		t.Fatalf("after SetMainTaskStatus twice: %s", got)
 	}
 
-	// 3. Deliverable: publish v1 = 1 entry; rename or same version = 0; v2 = 1 entry; lone image = 0.
+	// 3. Deliverable: publish v1 = 1 entry; rename = 0; v2 = 1 entry; lone image = 0.
 	var dl Deliverable
 	w.tx(func(tx *Tx) error {
 		var err error
@@ -492,24 +496,27 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = InsertDeliverable(w.ctx, tx, NewDeliverable{ProjectID: "p1", ThreadID: &th.ID, Kind: "design",
+		shot, err := InsertDeliverable(w.ctx, tx, NewDeliverable{ProjectID: "p1", ThreadID: &th.ID, Kind: "design",
 			Title: "shot.png", Detail: map[string]any{"hosted": true, "render": "image"}})
-		return err
+		if err != nil {
+			return err
+		}
+		return errors.Join(DeliverablePublished(w.ctx, tx, dl), DeliverablePublished(w.ctx, tx, shot))
 	})
 	renamed := "支付设计说明"
 	w.tx(func(tx *Tx) error {
-		if _, err := UpdateDeliverable(w.ctx, tx, dl.ID, &renamed, nil); err != nil {
-			return err
-		}
-		_, err := UpdateDeliverable(w.ctx, tx, dl.ID, &renamed, map[string]any{"hosted": true, "version": 1})
+		_, err := UpdateDeliverable(w.ctx, tx, dl.ID, &renamed, nil)
 		return err
 	})
 	if got := kinds(); got != "thread_opened,step_done,step_done,step_done,deliverable" {
 		t.Fatalf("after deliverable v1 + rename: %s", got)
 	}
 	w.tx(func(tx *Tx) error {
-		_, err := UpdateDeliverable(w.ctx, tx, dl.ID, &renamed, map[string]any{"hosted": true, "version": 2})
-		return err
+		v2, err := UpdateDeliverable(w.ctx, tx, dl.ID, &renamed, map[string]any{"hosted": true, "version": 2})
+		if err != nil {
+			return err
+		}
+		return DeliverablePublished(w.ctx, tx, v2)
 	})
 	if got := kinds(); got != "thread_opened,step_done,step_done,step_done,deliverable,deliverable" || !strings.Contains(entries()[0].Title, "第 2 版") {
 		t.Fatalf("after deliverable v2: %s (%+v)", got, entries()[0])

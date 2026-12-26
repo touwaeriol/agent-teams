@@ -8,11 +8,12 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// LockProject takes the project row lock. Every event emit updates that row (the event seq), so
-// a transaction that changes members or tasks takes it first: rows are then always locked
-// project → member → task, and a spawn and deliveries cannot deadlock.
+// LockProject takes the project row lock. Every event emit updates that row (the event seq), so all
+// transactions lock in one order: thread (LockThread; several by id) → project → member and the
+// rest. Whoever changes a thread's row locks it before this, and before its first event. Neither
+// lock is held during network or file work.
 func LockProject(ctx context.Context, tx *Tx, projectID string) error {
-	return tx.Gorm(ctx).Exec(`SELECT 1 FROM at_projects WHERE id = ? FOR UPDATE`, projectID).Error
+	return tx.Gorm(ctx).Exec(`SELECT 1 FROM at_projects WHERE id = ? FOR NO KEY UPDATE`, projectID).Error
 }
 
 // NodeCandidates are the nodes an employee may run on: its agent's configured nodes (any node

@@ -485,8 +485,9 @@ func (e *Engine) Cancel(ctx context.Context, m *protocol.ApprovalCancel) error {
 }
 
 func (e *Engine) cancelCard(ctx context.Context, tx *core.Tx, q core.Question, by string) error {
-	if q.Status != "open" {
-		return nil
+	q, err := core.LockQuestion(ctx, tx, q.ConversationID, q.ID)
+	if err != nil || q.Status != "open" {
+		return ignoreMissing(err)
 	}
 	closed, err := core.CloseQuestion(ctx, tx, q, "cancelled", nil, by)
 	if err != nil {

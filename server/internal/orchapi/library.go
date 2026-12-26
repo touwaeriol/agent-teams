@@ -179,7 +179,7 @@ func (a *API) uploadLibraryFile(ctx context.Context, in *uploadInput) (*delivera
 		if err := a.e.Core.Artifacts().Save(ctx, tx, d.ID, 1, artifacts.Publisher{Name: "user"}, files); err != nil {
 			return err
 		}
-		return tx.EmitDeliverable(ctx, d)
+		return core.DeliverablePublished(ctx, tx, d)
 	})
 	if errors.Is(err, artifacts.ErrFolderNotReady) {
 		return nil, httpapi.FailErr(http.StatusConflict, "folder_not_ready", err)

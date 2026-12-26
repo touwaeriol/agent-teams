@@ -359,7 +359,7 @@ func (e *Engine) Publish(ctx context.Context, tx *core.Tx, projectID string, thr
 	if err != nil {
 		return d, err
 	}
-	return d, tx.EmitDeliverable(ctx, d)
+	return d, core.DeliverablePublished(ctx, tx, d)
 }
 
 // IsPRKind reports whether a deliverable kind names a pull request: pull requests are tracked on
