@@ -92,7 +92,7 @@ type Engine struct {
 	Now       func() time.Time
 	apnsJWT   tokenCache
 	vapidKey  vapidKey
-	baselined atomic.Bool
+	cutoff    atomic.Pointer[time.Time]
 }
 
 // New builds the engine; its River workers join reg (before reg.Build).

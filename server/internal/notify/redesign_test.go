@@ -882,66 +882,73 @@ func TestAPNsDualBundleIDAndLegacyDevice(t *testing.T) {
 	_ = credvault.PushDeviceAAD
 }
 
-// TestUpgradeDayDigestWindowAndDormantAccount: on upgrade day (digest_at NULL / no prefs row),
-// running Sweep outside the 1-hour window [Time, Time+1h) never fires a digest, and even inside the
-// 1-hour window a dormant account whose only waiting items pre-date the 24-hour window (e.g. 60-day
-// old failed threads) receives no spurious first digest when nothing changed in the last 24 hours.
+// TestUpgradeDayDigestWindowAndDormantAccount:daily digest never fires on upgrade day (even when
+// deployed at 09:15 inside the user's 09:00–10:00 window, sharing BaselineKey's cutoff), starts on
+// the next local day, and still skips dormant accounts that only have 60-day-old failed threads.
 func TestUpgradeDayDigestWindowAndDormantAccount(t *testing.T) {
 	f := newPushFixture(t, "k1")
 	shanghai := mustLoc(t, "Asia/Shanghai")
 
-	// Dormant user: 2 failed threads from 60 days ago (status_since NULL), zero recent activity.
+	// Dormant user: failed thread from 60 days ago (status_since NULL), zero recent activity.
 	dormant, err := f.db.CreateUser(f.ctx, "dormant@example.com", "h")
 	if err != nil {
 		t.Fatal(err)
 	}
-	pDormant, _, tDormant := f.seedProject(t, dormant.ID, "老项目")
+	_, _, tDormant := f.seedProject(t, dormant.ID, "老项目")
 	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_threads SET status = 'failed', status_since = NULL,
 		finished_at = now() - interval '60 days', updated_at = now() - interval '60 days' WHERE id = $1`, tDormant); err != nil {
 		t.Fatal(err)
 	}
-	_ = pDormant
 
-	// Active user: had a task finish 2 hours before 09:00 today, never had a digest yet (digest_at NULL).
+	// Active user: has a project and finishes a task on upgrade day right inside 09:00–10:00.
 	pActive, _, tActive := f.seedProject(t, f.user, "活跃项目")
-	clock := time.Date(2027, 7, 1, 7, 30, 0, 0, shanghai)
-	f.e.Now = func() time.Time { return clock }
-	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+
+	// Simulate the upgraded binary booting at 2027-07-01 09:15 +08:00 (right inside 09:00–10:00!).
+	bootAt := time.Date(2027, 7, 1, 9, 15, 0, 0, shanghai)
+	bootJSON, _ := json.Marshal(baselineState{Cutoff: bootAt.UTC(), Done: false})
+	if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_settings (key, value) VALUES ($1, $2::jsonb)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, BaselineKey, string(bootJSON)); err != nil {
+		t.Fatal(err)
+	}
+	clock := bootAt
+	upgraded := engineOn(t, f.db, "k1")
+	upgraded.Now = func() time.Time { return clock }
+
+	// 1. Deploy at 09:15 +08:00, task finishes at 09:16 +08:00, Sweep runs at 09:20 +08:00 (inside 09:00–10:00)
+	// and again at 14:30 +08:00: ZERO digests on upgrade day!
+	clock = time.Date(2027, 7, 1, 9, 16, 0, 0, shanghai)
+	if err := upgraded.cs.InTx(f.ctx, func(tx *core.Tx) error {
 		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pActive, ThreadID: &tActive,
 			Kind: core.FeedThreadDone, Title: "#1 登录开发 已完成"})
 	}); err != nil {
 		t.Fatal(err)
 	}
+	for _, ts := range []time.Time{
+		time.Date(2027, 7, 1, 9, 20, 0, 0, shanghai),
+		time.Date(2027, 7, 1, 14, 30, 0, 0, shanghai),
+	} {
+		clock = ts
+		if _, err := upgraded.Sweep(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(f.userSends(t, f.user)) + len(f.userSends(t, dormant.ID)); got != 0 {
+			t.Fatalf("upgrade-day sweep at %s sent %d digests, want 0", ts.Format(time.RFC3339), got)
+		}
+	}
 
-	// 1. Deploy happens at 14:30 +08:00 (outside the [09:00, 10:00) window): NEITHER user gets a digest!
-	clock = time.Date(2027, 7, 1, 14, 30, 0, 0, shanghai)
-	if _, err := f.e.Sweep(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := len(f.userSends(t, f.user)) + len(f.userSends(t, dormant.ID)); got != 0 {
-		t.Fatalf("upgrade outside 1h digest window sent %d digests, want 0", got)
-	}
-
-	// 2. Next morning (or deploy at 09:15 +08:00 inside [09:00, 10:00)):
-	// - Dormant user with ONLY 60-day-old failed threads and zero activity in (since, now] gets 0 digests!
-	// - Active user with a task finished in (since, now] gets 1 digest (without doubled "#1 #1")!
-	clock = time.Date(2027, 7, 2, 7, 45, 0, 0, shanghai)
-	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
-		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pActive, ThreadID: &tActive,
-			Kind: core.FeedThreadDone, Title: "#1 登录开发 已完成"})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	// 2. Next day (2027-07-02 09:15 +08:00):
+	// - Dormant user with ONLY 60-day-old failed threads gets 0 digests!
+	// - Active user gets their first digest (covering yesterday's post-upgrade completion, without doubled "#1 #1")!
 	clock = time.Date(2027, 7, 2, 9, 15, 0, 0, shanghai)
-	if _, err := f.e.Sweep(f.ctx); err != nil {
+	if _, err := upgraded.Sweep(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.userSends(t, dormant.ID); len(got) != 0 {
-		t.Fatalf("dormant account with only 60-day-old failed thread got a first-day digest: %+v", got)
+		t.Fatalf("dormant account with only 60-day-old failed thread got a digest: %+v", got)
 	}
 	activeSends := f.userSends(t, f.user)
 	if len(activeSends) != 1 || activeSends[0].Kind != KindDigest || strings.Contains(activeSends[0].Body, "#1 #1") {
-		t.Fatalf("active account digest = %+v", activeSends)
+		t.Fatalf("next-day active account digest = %+v", activeSends)
 	}
 }
 
@@ -1013,5 +1020,143 @@ func TestStalledDoesNotReNotifyAfterLeadDownFlap(t *testing.T) {
 	syncAndCoalesce()
 	if got := f.userSends(t, f.user); len(got) != 3 || got[2].Kind != core.WaitStalled {
 		t.Fatalf("new stall should notify again: %+v", got)
+	}
+}
+
+// TestFindingOpenOnlyChecksURLQuery: findingOpen and findingIDOf only recognize ?finding=<id> in
+// URL; they do not reverse-match by title or data.finding_id (which could confuse same-titled rows).
+func TestFindingOpenOnlyChecksURLQuery(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	pid, _, _ := f.seedProject(t, f.user, "网关")
+
+	var ignoredID string
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) (err error) {
+		ignoredID, _, err = core.RaiseFinding(f.ctx, tx, core.NewFinding{
+			ProjectID: pid, Source: core.FindingFromGoal, Severity: core.FindingSerious,
+			DedupeKey: "dup-title", Title: "同名偏离", Detail: "旧的已忽略记录",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = core.MoveFinding(f.ctx, tx, pid, ignoredID, []string{core.FindingOpen}, core.FindingIgnored)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Row 1 has the same title and data.finding_id pointing at ignoredID, but NO ?finding= in URL -> not matched to ignoredID, so it pushes.
+	// Row 2 explicitly carries ?finding=<ignoredID> in URL -> matched to ignoredID (ignored), so it does not push.
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := f.e.Now()
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{
+			UserID: f.user, ProjectID: &pid, Kind: core.FeedObserver,
+			Title: "同名偏离", URL: "/projects/" + pid + "/overview",
+			Data: map[string]any{"finding_id": ignoredID}, PushAt: &now,
+		}); err != nil {
+			return err
+		}
+		return core.AddFeed(f.ctx, tx, core.NewFeed{
+			UserID: f.user, ProjectID: &pid, Kind: core.FeedObserver,
+			Title: "显式关联已忽略项", URL: "/projects/" + pid + "/overview?finding=" + ignoredID, PushAt: &now,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	sends := f.userSends(t, f.user)
+	if len(sends) != 1 || !strings.Contains(sends[0].Body, "同名偏离") {
+		t.Fatalf("expected only URL without ?finding= to push (no title/data fallback), got %+v", sends)
+	}
+}
+
+// TestSweepContinuesPastPerUserErrorsAndCountsFailures: a per-user/per-item failure in digest, feed
+// push, or quiet-hours release is logged and counted in Sweep's summary without aborting later
+// users or later sweep stages.
+func TestSweepContinuesPastPerUserErrorsAndCountsFailures(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	shanghai := mustLoc(t, "Asia/Shanghai")
+
+	badRec, err := f.db.CreateUser(f.ctx, "bad@example.com", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goodRec, err := f.db.CreateUser(f.ctx, "good@example.com", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	badUser := badRec.ID
+	// Seed projects for all three users (f.user, badUser, goodRec.ID) so regardless of DISTINCT user_id order,
+	// at least one healthy user runs AFTER badUser in sweepDigests and sweepHeld, and badUser's feed row has lower id.
+	p1, _, t1 := f.seedProject(t, f.user, "项目甲")
+	pBad, _, tBad := f.seedProject(t, badUser, "坏配置项目")
+	p2, _, t2 := f.seedProject(t, goodRec.ID, "项目乙")
+
+	// Set upgrade baseline in the past so daily digest is active on 2027-08-02 09:10 +08:00.
+	baseJSON, _ := json.Marshal(baselineState{Cutoff: time.Date(2027, 8, 1, 0, 0, 0, 0, time.UTC), Done: true})
+	if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_settings (key, value) VALUES ($1, $2::jsonb)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, BaselineKey, string(baseJSON)); err != nil {
+		t.Fatal(err)
+	}
+	eng := engineOn(t, f.db, "k1")
+	clock := time.Date(2027, 8, 2, 7, 30, 0, 0, shanghai)
+	eng.Now = func() time.Time { return clock }
+
+	// Seed digest activity + due feed push (badUser first so its feed id is smallest) + due DND held row for all 3 users.
+	if err := eng.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		now := clock
+		// Bad user's feed row first (lowest id in ORDER BY id).
+		if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: badUser, ProjectID: &pBad, Kind: core.FeedMilestoneDone, Title: "坏用户里程碑", PushAt: &now}); err != nil {
+			return err
+		}
+		for _, u := range []struct{ uid, pid, tid string }{
+			{f.user, p1, t1},
+			{goodRec.ID, p2, t2},
+		} {
+			if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: u.uid, ProjectID: &u.pid, ThreadID: &u.tid, Kind: core.FeedThreadDone, Title: "完成任务"}); err != nil {
+				return err
+			}
+			if err := core.AddFeed(f.ctx, tx, core.NewFeed{UserID: u.uid, ProjectID: &u.pid, Kind: core.FeedMilestoneDone, Title: "好用户里程碑", PushAt: &now}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []struct{ uid, pid string }{
+		{badUser, pBad},
+		{f.user, p1},
+		{goodRec.ID, p2},
+	} {
+		if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_feed (user_id, project_id, kind, title, detail, url, data, push_at, created_at)
+			VALUES ($1, $2, 'milestone_done', '跨夜补发里程碑', '', $3, '{"held":true}'::jsonb, $4, $4)`,
+			u.uid, u.pid, "/projects/"+u.pid+"/overview", clock); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = tBad
+
+	// Corrupt badUser's types column in at_user_notification_prefs so e.Prefs fails in digest, feed, and held sweeps.
+	if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_user_notification_prefs (user_id, enabled, types, dnd, muted_projects)
+		VALUES ($1, true, '"corrupt-json-shape"'::jsonb, '{}'::jsonb, '[]'::jsonb)`, badUser); err != nil {
+		t.Fatal(err)
+	}
+
+	clock = time.Date(2027, 8, 2, 9, 10, 0, 0, shanghai)
+	summary, err := eng.Sweep(f.ctx)
+	if err != nil {
+		t.Fatalf("Sweep aborted on per-user error: err=%v summary=%q", err, summary)
+	}
+	if !strings.Contains(summary, "failed=3") {
+		t.Fatalf("Sweep summary = %q, want failed=3", summary)
+	}
+	for _, uid := range []string{f.user, goodRec.ID} {
+		// Each healthy user gets 3 sends: 1 daily digest + 1 fresh milestone_done + 1 DND catch-up milestone_done.
+		if got := f.userSends(t, uid); len(got) != 3 {
+			t.Fatalf("healthy user %s sends = %d (%+v), want 3", uid, len(got), got)
+		}
 	}
 }

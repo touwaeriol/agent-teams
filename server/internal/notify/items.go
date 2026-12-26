@@ -38,25 +38,28 @@ type item struct {
 // stampBaselineCutoff records the first boot timestamp on an existing database (done immediately on
 // a fresh database with no unarchived projects). Subsequent boots and replicas keep the first row.
 func (e *Engine) stampBaselineCutoff(ctx context.Context) {
-	_, _ = store.Exec(ctx, e.st.Pool, `INSERT INTO at_settings (key, value)
+	if _, err := store.Exec(ctx, e.st.Pool, `INSERT INTO at_settings (key, value)
 		VALUES ($1, jsonb_build_object('cutoff', now(), 'done', NOT EXISTS (SELECT 1 FROM at_projects WHERE NOT archived)))
-		ON CONFLICT (key) DO NOTHING`, BaselineKey)
+		ON CONFLICT (key) DO NOTHING`, BaselineKey); err != nil {
+		e.log.WarnContext(ctx, "stamp notification baseline cutoff", "err", err)
+	}
 }
 
 // ensureBaseline seeds pre-upgrade waiting items as suppressed once so upgrading never blasts old
 // failed/stalled/offline/reminded threads or re-pushes cards already sent, while preserving any
 // item that entered waiting after the upgraded binary booted.
 func (e *Engine) ensureBaseline(ctx context.Context) error {
-	if e.baselined.Load() {
+	if e.cutoff.Load() != nil {
 		return nil
 	}
+	var cutoff time.Time
 	err := e.cs.InTx(ctx, func(tx *core.Tx) error {
 		if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('notify:baseline'))`); err != nil {
 			return err
 		}
 		if _, err := store.Exec(ctx, tx, `INSERT INTO at_settings (key, value)
-			VALUES ($1, jsonb_build_object('cutoff', now(), 'done', false))
-			ON CONFLICT (key) DO NOTHING`, BaselineKey); err != nil {
+			VALUES ($1, jsonb_build_object('cutoff', $2::timestamptz, 'done', false))
+			ON CONFLICT (key) DO NOTHING`, BaselineKey, e.Now().UTC()); err != nil {
 			return err
 		}
 		var raw []byte
@@ -67,6 +70,7 @@ func (e *Engine) ensureBaseline(ctx context.Context) error {
 		if err := json.Unmarshal(raw, &st); err != nil {
 			return err
 		}
+		cutoff = st.Cutoff
 		if st.Done {
 			return nil
 		}
@@ -80,7 +84,7 @@ func (e *Engine) ensureBaseline(ctx context.Context) error {
 				return err
 			}
 			for _, it := range open {
-				if enteredWaitingAt(it).After(st.Cutoff) {
+				if waitingSince(it.Kind, it.At).After(st.Cutoff) {
 					continue
 				}
 				if err := baselineItem(ctx, tx, p.UserID, p.ID, it, st.Cutoff); err != nil {
@@ -88,21 +92,47 @@ func (e *Engine) ensureBaseline(ctx context.Context) error {
 				}
 			}
 		}
-		doneRaw, _ := json.Marshal(baselineState{Cutoff: st.Cutoff, Done: true})
-		_, err := store.Exec(ctx, tx, `UPDATE at_settings SET value = $2::jsonb WHERE key = $1`, BaselineKey, string(doneRaw))
+		doneRaw, err := json.Marshal(baselineState{Cutoff: st.Cutoff, Done: true})
+		if err != nil {
+			return err
+		}
+		_, err = store.Exec(ctx, tx, `UPDATE at_settings SET value = $2::jsonb WHERE key = $1`, BaselineKey, string(doneRaw))
 		return err
 	})
 	if err == nil {
-		e.baselined.Store(true)
+		e.cutoff.Store(&cutoff)
 	}
 	return err
 }
 
-func enteredWaitingAt(it item) time.Time {
-	if it.Kind == core.WaitFailed || it.Kind == core.WaitLeadDown {
-		return it.At.Add(core.WaitingGrace)
+func (e *Engine) baselineCutoff(ctx context.Context, q core.DB) (time.Time, error) {
+	if p := e.cutoff.Load(); p != nil {
+		return *p, nil
 	}
-	return it.At
+	var raw []byte
+	err := store.QueryRow(ctx, q, `SELECT value FROM at_settings WHERE key = $1`, BaselineKey).Scan(&raw)
+	if store.IsNoRows(err) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	var st baselineState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return time.Time{}, err
+	}
+	if st.Done {
+		c := st.Cutoff
+		e.cutoff.Store(&c)
+	}
+	return st.Cutoff, nil
+}
+
+func waitingSince(kind string, at time.Time) time.Time {
+	if kind == core.WaitFailed || kind == core.WaitLeadDown {
+		return at.Add(core.WaitingGrace)
+	}
+	return at
 }
 
 func baselineItem(ctx context.Context, tx *core.Tx, userID, projectID string, it item, cutoff time.Time) error {
@@ -184,22 +214,24 @@ func (e *Engine) sync(ctx context.Context, tx *core.Tx, projectID string, emitWa
 // sweepWaiting finds projects whose live waiting items differ from their open at_notification_items
 // rows (e.g. 10-minute grace elapsed on failed / offline lead, or status changed via EmitStatus),
 // syncs each one, and emits a project waiting signal so web badges refresh.
-func (e *Engine) sweepWaiting(ctx context.Context) (int, error) {
+func (e *Engine) sweepWaiting(ctx context.Context) (int, int, error) {
 	ids, err := mismatchedWaitingProjects(ctx, e.cs.Pool)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	synced := 0
+	synced, failed := 0, 0
 	for _, id := range ids {
 		changed, err := e.syncProject(ctx, id, true)
 		if err != nil {
-			return synced, err
+			e.log.WarnContext(ctx, "sweep waiting notifications", "project_id", id, "err", err)
+			failed++
+			continue
 		}
 		if changed {
 			synced++
 		}
 	}
-	return synced, nil
+	return synced, failed, nil
 }
 
 var mismatchedWaitingSQL = `WITH th AS (
