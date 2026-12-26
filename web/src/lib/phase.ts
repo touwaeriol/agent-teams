@@ -2,7 +2,7 @@
 // computed by the server (server/internal/core/phase.go PhaseOf) and maps them to list group, row/header mark
 // and bottom chat line. Never derives phase or acceptance from `ThreadView.merge_policy`. Pure and unit-tested.
 import { $t } from "@/i18n";
-import type { QuestionView, ThreadPhase as ServerPhase, ThreadView } from "@/api/views";
+import type { QuestionView, ThreadDelivery, ThreadPhase as ServerPhase, ThreadView } from "@/api/views";
 import { isWaking, isWorking } from "./live";
 
 export type ListGroupId = "waiting" | "active" | "idle" | "done" | "archived";
@@ -120,7 +120,7 @@ const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
 export const awaitsAcceptance = (t: Pick<ThreadView, "status"> & { phase?: ThreadView["phase"]; delivery?: ThreadView["delivery"]; merge_error?: string | null }): boolean =>
   t.phase ? t.phase.id === "acceptance" : t.status === "review" && (t.delivery?.value === "manual" || Boolean(t.merge_error));
 
-export const REVIEW_LINE: Record<string, string> = {
+export const REVIEW_LINE: Record<ThreadDelivery["value"], string> = {
   pr: $t("等检查通过"),
   auto: $t("检查通过后自动合并"),
   manual: $t("等你验收"),
