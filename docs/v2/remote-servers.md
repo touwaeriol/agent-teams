@@ -6,7 +6,7 @@
 
 | 方面 | 最初设计 | #38 实现 |
 | --- | --- | --- |
-| 服务器放在哪 | 项目上配置（`/api/projects/{pid}/servers` 增删改） | **用户设置 → 服务器**里全局配置，属于用户；项目在“项目设置 → 环境”里勾选用哪些（§9.1、§11.4） |
+| 服务器放在哪 | 项目上配置（`/api/projects/{pid}/servers` 增删改） | **用户设置 → 服务器**里全局配置，属于用户；项目在“项目设置 → 代码和环境”里勾选用哪些（§9.1、§11.4） |
 | 谁能用 | 按项目授权（组长和成员都能用），再加 `allowed_roles`、`allow_read_only`、`require_approval` 三个开关 | **按岗位授权**：每台选用的服务器勾选哪些岗位能用，没勾的岗位用不了；任何岗位都能勾（#125 起，统筹、组长、只读岗位也能，§9.1） |
 | 首次连接批准 | 讨论串首次连接要用户批准（卡片、等待、预先批准） | **以后**（第一期不做，§9.2） |
 | 表 | `at_remote_servers` + `at_remote_credentials` + `at_remote_host_keys` + `at_remote_grants`，迁移 00310 | `at_remote_servers`（凭证直接存在服务器行上，只存一条已确认的 host key）+ `at_project_servers` + `at_project_server_grants` + `at_ssh_certs` + `at_ssh_audit`，迁移 **`00330_remote_servers.sql`**（`data-model.md` §2.14，§11.2） |
@@ -519,7 +519,7 @@ sequenceDiagram
 **按岗位授权**（#38 实现）：
 
 - 服务器属于用户，在“设置 → 服务器”里增删改（§11.4）。
-- 项目在“项目设置 → 环境 → 服务器”里勾选用哪些服务器，再对每台勾选**哪些岗位**的员工能用（`at_project_servers`、`at_project_server_grants`，`PUT /api/projects/{pid}/servers` 在一个事务里整体替换）。没勾的岗位用不了；选用了但一个岗位都没勾的服务器谁都用不了。
+- 项目在“项目设置 → 代码和环境 → 服务器”里勾选用哪些服务器，再对每台勾选**哪些岗位**的员工能用（`at_project_servers`、`at_project_server_grants`，`PUT /api/projects/{pid}/servers` 在一个事务里整体替换）。没勾的岗位用不了；选用了但一个岗位都没勾的服务器谁都用不了。
 - **岗位模板带服务器**（迁移 00590，`at_roles.servers`，按服务器名）：“员工”页每个岗位卡片、或“服务器”页每台服务器的“能访问的岗位”（`PUT /api/servers/{id}/roles`）勾选模板里哪些岗位能用。新建服务器默认谁都不授权；新建项目按模板自动授权（`store.ApplyRoleServers`，在建项目的事务里）；两个页面上的“更新所有项目的服务器权限”（`POST /api/servers/apply-roles`）把用户的**每个项目**的服务器和岗位授权**覆盖**成模板的样子（项目里单独改过的会被替换，撤销的证书立即作废，并给在线会话推 `ssh.servers_update`）。之后仍可在项目设置里单独调整。服务器改名、删除时模板里的名字随之改名、移除。迁移时每个模板从它在各项目已有的授权合并而来。
 - **任何岗位都能授权**（#125 起；之前统筹、组长、只读岗位不能勾）：接口只对不存在的岗位回 422 `role_not_grantable`；岗位按项目里的岗位副本优先、否则用模板（`store.ProjectServerRoles`，网页显示和保存校验用同一个函数）。`roles[].grantable` 恒为 `true`、`reason` 不再设置，只为兼容老客户端保留。会话能做什么由会话自己的工具规则决定，不在授权层拦：只读会话的 Bash 走 argv 白名单（`server/internal/approvals/readonly.go`），`ssh` 不在里面；只用平台工具的会话（`platform_only`，统筹的默认）没有 Bash。
 - 会话能用哪些服务器：`session.open.ssh_servers` 和证书 principals 都按“会话的项目 × 岗位”现查（`store.SessionServers`）；网关每个 channel 再查一次（`store.SessionServerGrant`），授权撤销后已有连接最多 30 秒内（通常立即，靠吊销广播）断开。
@@ -559,7 +559,7 @@ sequenceDiagram
 
 **表与保留期**：`at_ssh_audit` 是普通表（按项目、服务器、用户、时间建了索引；没有按月分区），保留 **365 天**（`store.SSHAuditRetention`，比 `at_events` 的 180 天长：部署审计常被要求留一年），`atctl serve` 每日调 `store.PruneSSH` 清掉过期的审计行和过期 30 天的 `at_ssh_certs` 行。连接结束时另写一行 `at_events`（`type = 'server'`），讨论串动态里能看到“dev-2 在 prod 上执行了 docker compose up -d（退出码 0，12 秒）”。
 
-**网页入口**（#38 实现）：“设置 → 服务器”每台服务器的“访问记录”（`GET /api/servers/{id}/audit`，含测试连接）；“项目设置 → 环境”下方的本项目访问记录（`GET /api/projects/{pid}/server-audit`，列：时间、谁、讨论串 / 会话、服务器、类型、命令、结果；可按服务器、类型、员工筛选，游标翻页）。长命令目前只能悬停看全文。管理员页的全平台视图是以后的事。
+**网页入口**（#38 实现）：“设置 → 服务器”每台服务器的“访问记录”（`GET /api/servers/{id}/audit`，含测试连接）；“项目设置 → 用量和记录”里的本项目访问记录（`GET /api/projects/{pid}/server-audit`，列：时间、谁、讨论串 / 会话、服务器、类型、命令、结果；可按服务器、类型、员工筛选，游标翻页）。长命令目前只能悬停看全文。管理员页的全平台视图是以后的事。
 
 ## 10. GitHub 凭证代理（R5）
 
@@ -708,7 +708,7 @@ sequenceDiagram
 - **设置 → 服务器**（`web/src/pages/settings/Servers.vue`）：每台一张卡片，显示名称、`用户@主机:端口`、认证方式（有没有口令）、私钥指纹、主机指纹（还没固定时标黄提示先测试连接）、凭证更新时间、用到它的项目；按钮有测试连接、编辑、访问记录、删除（要确认）。
 - 新增 / 编辑对话框：名称、主机、端口（默认 22）、用户、认证方式（密码 / SSH 私钥，私钥可填口令）。凭证**只写不回显**：编辑时凭证框写“已保存，留空不修改”；改了主机、端口、用户或认证方式就提示旧凭证作废、必须重填；只改口令不贴私钥会提示“要改口令需同时重新粘贴私钥”。
 - 测试连接结果：醒目显示主机密钥类型和 SHA256 指纹，附可复制的 `ssh-keygen -lf …` 核对命令；第一次固定时注明“已固定”；指纹不符时同时显示已固定的和这次看到的指纹，提供“重置主机密钥”（二次确认）。
-- **项目设置 → 环境 → 服务器**（`web/src/pages/projectSettings/ServersSection.vue`）：勾选项目用哪些服务器，再按岗位勾选（任何岗位都能勾）。下面是本项目的访问记录（§9.4）。
+- **项目设置 → 代码和环境 → 服务器**（`web/src/pages/projectSettings/ServersSection.vue`）：勾选项目用哪些服务器，再按岗位勾选（任何岗位都能勾）。本项目的访问记录（§9.4）在 用量和记录。
 - 截图：交付物“#38 服务器页与环境页截图”。
 
 ### 11.5 到期提醒（以后）

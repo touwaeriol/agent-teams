@@ -26,6 +26,7 @@ import MemorySection from "@/pages/projectSettings/MemorySection.vue";
 import UserMemoryPage from "@/pages/settings/Memory.vue";
 import ConnectionCard from "@/pages/settings/github/ConnectionCard.vue";
 import Team from "@/pages/settings/Team.vue";
+import ModelsSection from "@/pages/projectSettings/ModelsSection.vue";
 import ModelFields from "@/pages/projectSettings/ModelFields.vue";
 import NewProject from "@/pages/NewProject.vue";
 
@@ -531,22 +532,24 @@ describe("Team · role model field", () => {
   }, 15000);
 });
 
-describe("Project settings · 通用", () => {
-  it("saves switches at once and the intro on blur", async () => {
+describe("Project settings · 目标和名称、模型和并发", () => {
+  it("saves switches at once and the goal with its button", async () => {
     const project = {
-      id: "p1", name: "Agent", icon: "", description: "旧简介", context: "", auto_resume: false, archived: false, coordinator_pick: { agent: "c1", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" },
+      id: "p1", name: "Agent", icon: "", description: "", goal: "旧目标", context: "", auto_resume: false, archived: false, coordinator_pick: { agent: "c1", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" },
       delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
     };
     const spy = api([["PATCH", /\/api\/projects\/p1$/, project]]);
-    const w = mountWith(GeneralSection, { project });
-    await w.get("[aria-label='使用限额重置后自动继续任务']").trigger("click");
+    await mountWith(ModelsSection, { project }).get("[aria-label='使用限额重置后自动继续任务']").trigger("click");
     await flushPromises();
-    const intro = w.get("input[aria-label='一句话简介']");
-    await intro.setValue("新简介");
-    await intro.trigger("blur");
+    const w = mountWith(GeneralSection, { project });
+    await flushPromises();
+    expect(w.text()).not.toContain("一句话简介");
+    await w.get("#project-goal").setValue("新目标");
+    expect(calls(spy, "PATCH", /projects/)).toHaveLength(1);
+    await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
     const bodies = await Promise.all(calls(spy, "PATCH", /\/api\/projects\/p1$/).map((r) => r.json()));
-    expect(bodies).toEqual([{ auto_resume: true }, { description: "新简介" }]);
+    expect(bodies).toEqual([{ auto_resume: true }, { goal: "新目标" }]);
   });
 });
 
@@ -558,18 +561,22 @@ const settingsProject = {
 const brief = (name: string, description = "", by = "user") => ({ name, description, size: 3, updated_by: by, updated_at: new Date(Date.now() - 2 * 3600_000).toISOString() });
 
 describe("Project settings · 记忆", () => {
-  it("saves 项目指令 with its button and lists MEMORY.md and the memory files", async () => {
-    const spy = api([
-      ["GET", /\/memory$/, [brief("MEMORY.md"), brief("testing.md", "怎么跑测试", "lead-1 · #2")]],
-      ["PATCH", /\/api\/projects\/p1$/, settingsProject],
-    ]);
-    const w = mountWith(MemorySection, { project: settingsProject });
+  it("saves 项目指令 (目标和名称) with its button", async () => {
+    const spy = api([["PATCH", /\/api\/projects\/p1$/, settingsProject]]);
+    const w = mountWith(GeneralSection, { project: settingsProject });
     await flushPromises();
     expect(w.text()).toContain("3 / 16,000");
     await w.get("#project-instructions").setValue("回答都以【测】开头");
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
     expect(await calls(spy, "PATCH", /\/api\/projects\/p1$/)[0].json()).toEqual({ context: "回答都以【测】开头" });
+  });
+
+  it("lists MEMORY.md and the memory files, and says where 项目指令 is", async () => {
+    api([["GET", /\/memory$/, [brief("MEMORY.md"), brief("testing.md", "怎么跑测试", "lead-1 · #2")]]]);
+    const w = mountWith(MemorySection, { project: settingsProject });
+    await flushPromises();
+    expect(w.get("a[href='/projects/p1/settings/general']").text()).toBe("目标和名称 → 项目指令");
     const index = w.get("[aria-label='打开 MEMORY.md']");
     expect(index.text()).toContain("Agent 项目");
     expect(index.text()).toContain("更新于 2 小时前");
@@ -637,7 +644,7 @@ describe("Project settings · 记忆", () => {
   });
 });
 
-describe("Project settings · 环境", () => {
+describe("Project settings · 代码和环境", () => {
   it("lists the repositories every thread includes and maps the worktree choice to work_mode", async () => {
     const spy = api([["GET", /\/api\/git\/connections$/, [connection]], ["GET", /\/repos$/, { items: [], next_cursor: null }], ["PATCH", /\/api\/projects\/p1$/, settingsProject]]);
     const w = mountWith(EnvironmentSection, { project: settingsProject });
@@ -695,7 +702,8 @@ describe("Project models", () => {
     ]);
     const w = mountWith(NewProject);
     await flushPromises();
-    await w.get("input[placeholder='例如：agent team']").setValue("新项目");
+    await w.get("input[data-new-name]").setValue("新项目");
+    await w.get("[data-new-more]").trigger("click");
     return { w, spy };
   }
   const submitted = async (w: ReturnType<typeof mountWith>, spy: ReturnType<typeof api>, n = 0) => {

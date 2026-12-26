@@ -1,16 +1,15 @@
 <script setup lang="ts">
-// 通用: name and icon, intro, models, auto-resume, sub-agents per thread, archive, delete (项目指令 lives in 记忆).
-import { $t } from "@/i18n";
+// 目标和名称: goal, name and icon, 项目指令, archive, delete.
 import { Archive, ArchiveRestore } from "lucide-vue-next";
 import type { ProjectView } from "@/api/views";
+import { $t } from "@/i18n";
 import DeleteRow from "./DeleteRow.vue";
 import Divider from "./Divider.vue";
+import GoalField from "./GoalField.vue";
 import Heading from "./Heading.vue";
-import InlineText from "./InlineText.vue";
-import ModelFields from "./ModelFields.vue";
+import InstructionsField from "./InstructionsField.vue";
 import NameAndIcon from "./NameAndIcon.vue";
 import Row from "./Row.vue";
-import SwitchRow from "./SwitchRow.vue";
 import { useUpdate } from "./useUpdate";
 
 const props = defineProps<{ project: ProjectView }>();
@@ -20,29 +19,13 @@ const update = useUpdate(() => props.project.id);
 
 <template>
   <div class="flex flex-col">
-    <Heading>{{ $t("通用") }}</Heading>
+    <Heading>{{ $t("目标和名称") }}</Heading>
+    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("目标会交给统筹拆里程碑，也会交给观察员对照检查有没有跑偏。") }}</p>
+    <GoalField :project="project" />
     <Row :title="$t('名称和图标')"><NameAndIcon :project="project" /></Row>
-    <Row :title="$t('一句话简介')">
-      <InlineText :value="project.description" :placeholder="$t('在项目列表里显示')" :label="$t('一句话简介')" @save="(description: string) => update.mutate({ description })" />
-    </Row>
-    <ModelFields :project="project" />
     <Divider />
-    <SwitchRow
-      :title="$t('使用限额重置后自动继续任务')"
-      :desc="$t('Claude 使用限额用完时，受影响的任务会自动暂停；打开后到重置时间自动继续。')"
-      :checked="project.auto_resume"
-      @change="(v: boolean) => update.mutate({ auto_resume: v })"
-    />
-    <Row :title="$t('单任务子代理上限')" :desc="$t('每个任务同时运行的子代理上限，多出来的排队；总量由节点负载把关。')">
-      <el-input-number
-        :model-value="project.agent_runs_per_thread"
-        :min="1"
-        :max="50"
-        size="small"
-        :aria-label="$t('单任务子代理上限')"
-        @change="(v: number | undefined) => v && v !== project.agent_runs_per_thread && update.mutate({ agent_runs_per_thread: v })"
-      />
-    </Row>
+    <InstructionsField :project="project" />
+    <Divider />
     <Row :title="$t('归档项目')" :desc="project.archived ? $t('已归档：侧栏收在“已归档”里。') : $t('从侧栏收起，随时可以恢复。')">
       <el-button size="small" @click="update.mutate({ archived: !project.archived })">
         <ArchiveRestore v-if="project.archived" /><Archive v-else />

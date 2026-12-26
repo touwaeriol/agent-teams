@@ -1,7 +1,8 @@
 // System notifications API: the user's settings and push devices (设置 → 通知), the admin's APNs config.
 import { useQuery } from "@tanstack/vue-query";
 import { client, unwrap } from "./client";
-import type { NotificationSettings, PushAdminInput, PushDeviceInput } from "./views";
+import { useOptimisticAction } from "./mutations";
+import type { MyNotificationsView, NotificationSettings, PushAdminInput, PushDeviceInput } from "./views";
 
 export const notificationKeys = {
   mine: ["me", "notifications"] as const,
@@ -25,3 +26,11 @@ export const notifications = {
   removeDevice: (id: string) => unwrap(client.DELETE("/api/me/push-devices/{id}", { params: { path: { id } } })),
   saveAdmin: (body: PushAdminInput) => unwrap(client.PUT("/api/admin/push", { body })),
 };
+
+/** Saves the whole settings: shown at once, back to what they were when the server refuses. */
+export const useSaveNotifications = () =>
+  useOptimisticAction((body: NotificationSettings) => notifications.save(body), {
+    key: () => notificationKeys.mine,
+    apply: (view: MyNotificationsView, settings) => ({ ...view, settings }),
+    answer: (view) => view,
+  });
