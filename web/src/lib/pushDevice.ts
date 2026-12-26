@@ -42,8 +42,14 @@ export async function refreshPermission(kind: DeviceKind): Promise<DevicePermiss
   return (permission.value = await readPermission(kind));
 }
 
-export const registerIos = (token: string, apnsEnv?: ApnsEnv) =>
-  notifications.register({ platform: "ios", apns_token: token, apns_env: apnsEnv, device_name: "iOS App" });
+export const registerIos = (token: string, apnsEnv?: ApnsEnv, bundleId?: string) =>
+  notifications.register({
+    platform: "ios",
+    apns_token: token,
+    apns_env: apnsEnv,
+    ...(bundleId ? { bundle_id: bundleId } : {}),
+    device_name: "iOS App",
+  });
 
 async function registerSubscription(sub: PushSubscription) {
   const input = webPushInput(sub, browserName(navigator.userAgent));
@@ -79,7 +85,7 @@ async function enableIos(): Promise<DevicePermission> {
   const r = await nativeHost()?.requestPushPermission?.();
   if (!r) return "unsupported";
   if (r.error) throw new Error(r.error);
-  if (r.token) await registerIos(r.token, r.apnsEnv);
+  if (r.token) await registerIos(r.token, r.apnsEnv, r.bundleId);
   return r.permission;
 }
 

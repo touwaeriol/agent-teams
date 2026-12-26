@@ -40,7 +40,7 @@
 | 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目 | 首页、`/waiting`、`/api/me/waiting`、通知；角标待 B1 接上 |
 | 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note` | `ThreadView.phase`、thread_status |
 | 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾流程待 B3 接上 |
-| 哪些事进动态、哪些推送 | `core.FeedKinds` | `InboxFeed`；推送待 B4 |
+| 哪些事进动态、哪些推送 | `core.FeedKinds`、`core.AddFeed`、`notify.Engine.Sweep` | `InboxFeed`、内置后台任务 `notifications`（里程碑完成、观察员严重偏离每项目每天最多 3 条、免打扰结束后合并补发、按用户时区的每日摘要） |
 
 ### 等你处理的 kind
 
@@ -122,7 +122,7 @@
 
 | 函数 | 用途 |
 |---|---|
-| `core.AddFeed(ctx, tx, NewFeed)` | 在事情发生的事务里记一条变化；要推送的给 `PushAt`（免打扰时给结束时间） |
+| `core.AddFeed(ctx, tx, NewFeed)` | 在事情发生的事务里记一条变化；`milestone_done` 自动填 `PushAt`（直达 `/projects/{pid}/overview`），`observer_finding` 仅在严重时由调用方传 `PushAt`（直达 `/projects/{pid}/overview?finding={id}`），每日摘要直达 `/inbox?tab=activity`；免打扰暂存与补发、项目静音、分类开关与每日 3 条上限均在 `notify` 发送侧处理 |
 | `core.ProjectMilestones`、`ReplaceMilestones`、`UpdateMilestone`、`ConfirmMilestones`、`MilestoneByRef`、`SetMilestoneThreads` | 里程碑；整表写之前先 `core.LockProject`，写完 `tx.EmitMilestones` |
 | `core.RaiseFinding`、`Findings`、`MoveFinding`、`LatestCheck`、`tx.EmitObserver` | 观察员 |
 | `core.InsertAgentRun`（`ThreadID` 空） | 建观察员的 run |
@@ -138,7 +138,7 @@
 | B1 等你处理、状态、变化 | 补齐 kind 并让角标同源；`AddFeed` 接到任务、PR、交付物、步骤事件；首页接口瘦身 | `core/waiting_items.go`、`core/waiting.go`、`core/phase.go`、`core/threadviews.go`、`core/views.go`、`core/threads.go`、`core/tasks.go`（计划步骤）、`core/delivery.go`（交付物）、`store/projects.go`、`orchapi/redesign.go` 的首页部分、`orchapi/project.go`、`notify/items.go` |
 | B2 里程碑和目标 | 统筹提示词（目标、拆分、维护）、完成时记动态、改名查重 | `core/milestones.go`、`orchapi/milestones.go`、`toolsvc/milestones.go`、`toolsvc/coordinator.go`、`orchestrator/prompt.go` |
 | B3 交付 | 收尾、验收、自动合并按 `DeliveryOfThread`；组长提示词里的收尾说明；流程渲染 | `core/thread_delivery.go`、`delivery/*`、`workflows/*`、`toolsvc/lead.go`、`orchapi/threads.go` |
-| B4 通知 | 推送新种类、每日摘要、免打扰补发、按设备的 Bundle ID | `notify/*`（除 `items.go`）、`core/feed.go`、`orchapi/notifications.go`、`mobile/` 里注册设备的地方 |
+| B4 通知 | 推送新种类、每日摘要、免打扰补发、按设备的 Bundle ID | `notify/*`（除 `items.go`）、`core/feed.go`、`orchapi/notifications.go`、`mobile/` 里注册设备的地方、`web/src/lib/{pushDevice,host}.ts`、`NotificationRuntime.vue`（设备注册） |
 | B5 观察员和停用岗位 | 规则检查、对照检查、`roles_disabled` 生效 | `core/observer.go`、新包 `internal/observer`、`core/agent_run*.go`、`agentrun/*`、`orchestrator/runs.go`、`orchestrator/threads.go` 的 `MemberRoles`、`internal/roles`、`orchapi/redesign.go` 的观察员部分 |
 | W1 首页和导航 | 首页、项目列表、观察员页、导航 | `web/src/pages/Overview.vue`、`pages/overview/`、`pages/ProjectsIndex.vue`、`components/app/projects/`、`components/shell/`、`lib/navigation.ts`、`router.ts` |
 | W2 统筹、任务、收件箱 | 统筹页、任务详情、卡片、收件箱 | `web/src/pages/Main.vue`、`pages/main/`、`pages/ThreadPage.vue`、`pages/Inbox.vue`、`pages/inbox.ts`、`components/app/{thread,threadviews,cards,chatcards,inbox,outline}/`、`lib/phase.ts` |
@@ -167,3 +167,4 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 - 里程碑 `PATCH` 改名不查重名（`PUT` 查），待 B2。
 - `rev` 由条数和最近修改时间算出，任务归属的变化不改变它。
 - 回滚到旧镜像前，先关掉观察员任务并等它的 run 结束：旧代码不认识没有任务的 run。
+- iOS 国际版（`ai.prophey.agentteams`）与中国版（`ai.prophey.agentteams.cn`）要发布新版 App 后才在设备登记时带上 `bundle_id`；旧版 App 未带 `bundle_id` 时回退到后台配置的默认 Bundle ID，遇 `DeviceTokenNotForTopic` 不再停用设备，升级 App 启动刷新令牌或切换后台默认配置后即可直接恢复推送。
