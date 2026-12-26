@@ -126,7 +126,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
 
   const cardItem = (q, p) => {
     const t = threadsOf(p.id).find((x) => x.no === q.thread_no);
-    const base = t ? `/projects/${p.id}/threads/${t.no}` : `/projects/${p.id}`;
+    const base = p.kind === "session" ? `/sessions/${p.id}` : t ? `/projects/${p.id}/threads/${t.no}` : `/projects/${p.id}`;
     return { id: `q:${q.conversation_id}:${q.id}`, kind: q.kind, question_id: q.id, conversation_id: q.conversation_id, thread_no: q.thread_no, thread_title: t?.title ?? "", project_id: p.id, project_name: p.name,
       title: q.text || q.detail.questions?.[0]?.question || "", detail: `${q.asker} ${q.kind === "approval" ? "请求确认" : "提问"}`, url: `${base}?card=${q.id}`, at: q.created_at };
   };
@@ -141,13 +141,31 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
     return [...questions.map((q) => cardItem(q, p)), ...reviews.map((t) => threadItem(t, p)), ...(stateOf(planOf(pid)) === "draft" ? [draftItem(p)] : [])].sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  const projectOut = (p) => ({ ...p, waiting: p.kind === "session" ? p.waiting : waitingItems(p.id).length, milestones: brief(p.id) });
+  const HOME_ENDED = 20;
+  const isEnded = (t) => t.status === "done" || t.status === "failed";
+  function homeThreads(pid) {
+    const live = threadsOf(pid).filter((t) => t.status !== "archived");
+    const active = live.filter((t) => !isEnded(t));
+    const ended = live.filter(isEnded).sort((a, b) => (b.finished_at ?? b.updated_at).localeCompare(a.finished_at ?? a.updated_at)).slice(0, HOME_ENDED);
+    return [...active, ...ended];
+  }
+  function effectiveDelivery(t, policy) {
+    if (t.set_delivery) return { value: t.set_delivery, source: "thread" };
+    const rank = { report: 1, pr: 2, auto: 3, manual: 4 };
+    const flowModes = (t.flows ?? []).map((f) => f.delivery).filter((d) => d && d !== "follow");
+    if (flowModes.length) {
+      const strictest = flowModes.slice().sort((a, b) => (rank[b] ?? 0) - (rank[a] ?? 0))[0];
+      return { value: strictest, source: "flow" };
+    }
+    return { value: policy, source: "project" };
+  }
+  const projectOut = (p) => ({ ...p, waiting: waitingItems(p.id).length, milestones: brief(p.id) });
   function threadOut(t) {
-    const { set_delivery = "", ...view } = t;
+    const { set_delivery: _sd, ...view } = t;
     const policy = projectOf(t.project_id)?.merge_policy ?? "pr";
-    const acceptance = t.status === "review" && (policy === "manual" || Boolean(t.merge_error));
-    const delivery = set_delivery ? { value: set_delivery, source: "thread" } : { value: policy, source: "project" };
-    return { ...view, merge_policy: policy, phase: phaseOf(t, acceptance), status_since: t.finished_at ?? t.updated_at, goal: t.goal ?? t.title, milestone_id: t.milestone_id ?? null, flows: t.flows ?? [], delivery };
+    const delivery = effectiveDelivery(t, policy);
+    const acceptance = t.status === "review" && (delivery.value === "manual" || Boolean(t.merge_error));
+    return { ...view, merge_policy: delivery.value === "report" ? policy : delivery.value, phase: phaseOf(t, acceptance), status_since: t.finished_at ?? t.updated_at, goal: t.goal ?? t.title, milestone_id: t.milestone_id ?? null, flows: t.flows ?? [], delivery };
   }
   /** The coordinator of a project: busy while it splits the goal. */
   const coordinatorOf = (pid) => (splitting.has(pid) ? { ...state.coordinator, status: { ...state.coordinator.status, state: "thinking", bubble: "拆里程碑" } } : state.coordinator);
@@ -185,7 +203,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
       const p = projectOf(pid);
       if (!p) return fail(res, 404, "没有这个项目", "not_found");
       json(res, 200, {
-        project: projectOut(p), waiting: waitingItems(pid), milestones: milestones(pid), threads: threadsOf(pid).filter((t) => t.status !== "archived").map(listThread), changes: changesOf(pid),
+        project: projectOut(p), waiting: waitingItems(pid), milestones: milestones(pid), threads: homeThreads(pid).map(listThread), changes: changesOf(pid),
         findings: observerOf(pid).findings.filter((f) => f.status === "open"),
         recent_deliverables: state.deliverables.filter((d) => d.project_id === pid && d.detail?.render !== "image").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 6),
       });

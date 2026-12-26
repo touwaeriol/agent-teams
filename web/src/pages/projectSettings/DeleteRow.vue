@@ -13,7 +13,7 @@ const props = defineProps<{ project: ProjectView }>();
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
 const remove = useAction(() => projects.remove(props.project.id), {
-  invalidate: [keys.projects],
+  invalidate: [keys.projects, keys.myWaiting],
   success: $t("项目已删除"),
   onSuccess: () => {
     emit("close");

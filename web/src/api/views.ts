@@ -187,7 +187,7 @@ export interface ThreadView {
   pr_state: string | null;
   /** Why the last accept failed to merge (Chinese, for the user); null once accepted again, rejected or merged. */
   merge_error: S["ThreadView"]["merge_error"];
-  /** The project's: how the thread ends once its PRs are open. */
+  /** Deprecated, for older clients that do not read `delivery`: `delivery.value` (or the project's `merge_policy` when `delivery.value` is `report`). Read `delivery.value` instead. */
   merge_policy: S["ThreadView"]["merge_policy"];
   /** Repositories the thread set a base for, branched or opened a PR in. */
   repos?: ThreadRepoView[];

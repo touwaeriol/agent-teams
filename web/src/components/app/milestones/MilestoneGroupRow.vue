@@ -19,7 +19,7 @@ const expanded = defineModel<boolean>("expanded", { required: true });
 
 const milestone = computed(() => props.group.milestone);
 const older = computed(() => (milestone.value?.tasks_total ?? 0) > props.group.threads.length);
-const all = useMilestoneThreads(() => props.pid, () => milestone.value?.id ?? "", () => expanded.value && older.value);
+const all = useMilestoneThreads(() => props.pid, () => milestone.value?.id ?? "", () => (expanded.value || props.filter !== "all") && older.value);
 const threads = computed(() => (older.value && all.data.value ? liveThreads(all.data.value) : props.group.threads));
 const shown = computed(() => filterTasks(threads.value, props.filter));
 const open = computed(() => (props.filter === "all" ? expanded.value : shown.value.length > 0));

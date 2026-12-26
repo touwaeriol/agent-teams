@@ -20,13 +20,13 @@ const submit = () => !blocked.value && emit("submit", text.value.trim());
       rows="2"
       :readonly="busy"
       :placeholder="placeholder"
-      class="w-full resize-none rounded-lg border border-input bg-white px-2.5 py-2 text-[13px] outline-none focus:ring-2 focus:ring-ring/40 read-only:opacity-60"
+      class="w-full resize-none rounded-lg border border-input bg-panel px-2.5 py-2 text-[13px] outline-none focus:ring-2 focus:ring-ring/40 read-only:opacity-60"
     />
     <span class="flex gap-2">
       <button type="submit" :disabled="blocked" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] text-primary-foreground disabled:opacity-60">
         <Spinner v-if="busy" class="size-3.5" decorative />{{ confirm }}
       </button>
-      <button type="button" :disabled="busy" class="h-8 rounded-lg border border-input bg-white px-3 text-[13px] disabled:opacity-60" @click="emit('cancel')">{{ $t("取消") }}</button>
+      <button type="button" :disabled="busy" class="h-8 rounded-lg border border-input bg-panel px-3 text-[13px] disabled:opacity-60" @click="emit('cancel')">{{ $t("取消") }}</button>
     </span>
   </form>
 </template>

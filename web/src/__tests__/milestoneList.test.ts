@@ -38,10 +38,12 @@ describe("confirmed milestones", () => {
     expect(w.get("[data-milestone-id=none]").text()).toContain("没归到里程碑的任务");
   });
 
-  it("asks for all tasks of an open milestone when the home left older ones out", async () => {
+  it("asks for all tasks of an open or filtered milestone when the home left older ones out", async () => {
     serve({ "GET /api/projects/p1/threads": [thread(3, { milestone_id: "a" }), thread(1, { milestone_id: "a", status: "done" })] });
+    const spy = vi.mocked(globalThis.fetch);
     const { w } = await open(milestones([{ ...a, tasks_total: 2 }]), [thread(3, { milestone_id: "a" })]);
     await vi.waitFor(() => expect(w.findAll("[data-task-row]")).toHaveLength(2));
+    expect(spy.mock.calls.some(([req]) => String(req instanceof Request ? req.url : req).includes("/api/projects/p1/threads?milestone_id=a"))).toBe(true);
   });
 
   it("marks a milestone done", async () => {

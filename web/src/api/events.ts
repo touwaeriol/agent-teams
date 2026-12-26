@@ -53,7 +53,7 @@ export const PROJECT_EVENTS = [
 ] as const;
 export type ProjectEventType = (typeof PROJECT_EVENTS)[number];
 
-export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "reset"] as const;
+export const USER_EVENTS = ["project", "feed", "node", "memory", "notice", "notification", "reset"] as const;
 
 export interface StatusFrame {
   seq: number;
@@ -131,6 +131,7 @@ export function onThreadDeleted(qc: QueryClient, pid: string, d: { id: string; n
   liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, threads: s.threads.filter((t) => t.id !== d.id) } : s));
   qc.removeQueries({ queryKey: keys.thread(d.id) });
   qc.invalidateQueries({ queryKey: keys.waiting(pid) });
+  qc.invalidateQueries({ queryKey: keys.myWaiting });
   qc.invalidateQueries({ queryKey: keys.overview(pid) });
   qc.invalidateQueries({ queryKey: keys.home(pid) });
   qc.invalidateQueries({ queryKey: keys.milestones(pid) });
@@ -192,6 +193,7 @@ const refreshHome = (qc: QueryClient, pid: string) => invalidateSoon(qc, keys.ho
 /** Refetches what thread and question events make stale but do not carry: the waiting list, the overview and the home. */
 function refreshWaiting(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
   refreshHome(qc, pid);
   invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }
@@ -232,13 +234,14 @@ function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null
   const t = threadOf(qc, pid, d.thread_no ?? d.question.thread_no);
   if (t) liveWrite<ThreadDetail>(qc, keys.thread(t.id), (x) => (x?.questions ? { ...x, questions: upsert(x.questions, d.question) } : x));
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
   refreshHome(qc, pid);
 }
 
 /** Milestones were split, edited, confirmed or done: their lists, and the progress on the projects' cards. */
 function onMilestones(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.milestones(pid), WAITING_REFRESH_MS);
-  refreshHome(qc, pid);
+  refreshWaiting(qc, pid);
   invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
 }
 
@@ -483,9 +486,15 @@ export function applyUserEvent(qc: QueryClient, type: string, data: unknown): No
   if (pid) refreshHome(qc, pid);
   if (isWaitingSignal(type, data)) {
     invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
+    invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
+    if (pid) invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
     return undefined;
   }
-  if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
+  if (type === "feed" || type === "reset") invalidateSoon(qc, keys.myFeed, WAITING_REFRESH_MS);
+  if (type === "project" || type === "reset") {
+    qc.invalidateQueries({ queryKey: keys.projects });
+    invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
+  }
   if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });
   if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });

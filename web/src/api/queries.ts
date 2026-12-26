@@ -10,6 +10,7 @@ import { client, list, unwrap } from "./client";
 import type {
   AdminSettings,
   DeliverableView,
+  FeedPage,
   GitCredentialView,
   GitRepoView,
   MessageView,
@@ -150,6 +151,8 @@ export const keys = {
   jobs: ["admin", "jobs"] as const,
   jobRuns: (name: string) => ["admin", "jobs", name, "runs"] as const,
   sessions: ["me", "sessions"] as const,
+  myWaiting: ["me", "waiting"] as const,
+  myFeed: ["me", "feed"] as const,
 };
 
 const path = <P extends Record<string, string>>(p: P) => ({ params: { path: p } });
@@ -206,8 +209,8 @@ export const isThreadNo = (no: number) => Number.isInteger(no) && no > 0;
 /** What an action on a thread makes stale: its row in the project's list and its full view. */
 export const threadKeys = (pid: string, tid: string) => [keys.threads(pid), keys.thread(tid)];
 
-/** What waits on the user in a project: its waiting list and the project list's count (the sidebar badge, #92). */
-export const waitingKeys = (pid: string) => [keys.waiting(pid), keys.projects];
+/** What waits on the user in a project: its waiting list, project home, my inbox waiting list, and the project list's count (the sidebar badge, #92). */
+export const waitingKeys = (pid: string) => [keys.waiting(pid), keys.home(pid), keys.myWaiting, keys.projects];
 
 /**
  * The full view of thread `no` of a project. The list's item (trimmed fields) only fills the first paint: the full view
@@ -734,3 +737,23 @@ export const useJobRuns = (name: Arg<string | undefined | null>) =>
 export const useFeedback = () => useQuery({ queryKey: keys.feedback, queryFn: () => list(client.GET("/api/admin/feedback")) });
 
 export const useSessions = () => useQuery({ queryKey: keys.sessions, queryFn: () => list(client.GET("/api/me/sessions")) });
+
+export const fetchMyWaiting = () => unwrap(client.GET("/api/me/waiting"));
+
+/** Everything waiting on me across unarchived projects (GET /api/me/waiting). */
+export const useMyWaiting = () =>
+  useQuery({ queryKey: keys.myWaiting, queryFn: fetchMyWaiting, staleTime: liveStaleTime, refetchInterval: 30_000 });
+
+export const FEED_PAGE = 50;
+
+/** 动态 across my projects, newest first, paged by cursor (GET /api/me/feed). */
+export const useMyFeed = (enabled: Arg<boolean> = true) =>
+  useInfiniteQuery({
+    queryKey: keys.myFeed,
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
+      unwrap(client.GET("/api/me/feed", { params: { query: { before: pageParam, limit: FEED_PAGE } } })),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: FeedPage) => page.next_cursor ?? undefined,
+    enabled: computed(() => toValue(enabled)),
+    staleTime: liveStaleTime,
+  });
