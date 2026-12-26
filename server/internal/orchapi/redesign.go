@@ -125,6 +125,7 @@ func (a *API) home(ctx context.Context, in *pidInput) (*homeOutput, error) {
 			return nil, err
 		}
 	}
+	h.Project.Waiting = len(h.Waiting)
 	return &homeOutput{Body: h}, nil
 }
 

@@ -37,7 +37,7 @@
 
 | 规则 | 定义 | 谁读 |
 |---|---|---|
-| 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目 | 首页、`/waiting`、`/api/me/waiting`、通知；角标待 B1 接上 |
+| 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目；宽限期 `core.WaitingGrace`（10 分钟） | 首页、项目角标、`ThreadCounts.waiting`、`/waiting`、`/api/me/waiting`、通知 |
 | 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note` | `ThreadView.phase`、thread_status |
 | 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾、验收、自动合并（`delivery` 的 `howDelivered`）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
 | 哪些事进动态、哪些推送 | `core.FeedKinds`、`core.AddFeed`、`notify.Engine.Sweep` | `InboxFeed`、内置后台任务 `notifications`（里程碑完成、观察员严重偏离每项目每天最多 3 条、免打扰结束后合并补发、按用户时区的每日摘要） |
@@ -68,9 +68,9 @@
 |---|---|---|
 | `question`、`approval` | 给用户的卡片；`question_id` 有值，在 `conversation_id` 里回答 | 可用 |
 | `acceptance` | 待验收，或合并失败 | 可用 |
-| `ai_request` | 统筹或组长用 notify_user 发的请求，回复前一直在 | 待 B1 |
-| `milestones` | 里程碑草稿等确认 | 待 B1 |
-| `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管；组长离线过久 | 待 B1 |
+| `ai_request` | 统筹或组长用 notify_user 发的请求，回复前一直在 | 可用 |
+| `milestones` | 里程碑草稿等确认 | 可用 |
+| `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管（过 `WaitingGrace`）；组长离线/出错/无可用节点过久（过 `WaitingGrace`） | 可用 |
 
 加一种 = 在 `WaitingItems` 的列表里加一个查询函数。`id` 同时是通知的去重源，换写法会重发通知。
 
@@ -228,7 +228,7 @@
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-还直接读 `merge_policy`、等 B1 合入后由 B3 接上的地方：`store.ReviewAwaitsUser`（换成 `store.ThreadDelivery`）、`core.AwaitsUser`、`ThreadCounts.MergePolicy`、`core.PhaseOf` 和它的 `reviewNotes`。接上之前，单独改成或由流程定为 manual 的任务不会被自动合并，但也不会出现在「等你处理」里。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 与 `ThreadView.merge_policy` 仍保留项目的默认设置供老客户端读取，新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
 

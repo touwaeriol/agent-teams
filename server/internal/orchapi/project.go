@@ -222,7 +222,7 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	if ov.Project, err = a.projectView(ctx, p); err != nil {
 		return nil, err
 	}
-	threads, err := core.Threads(ctx, a.e.Core.Pool, p.ID, nil)
+	threads, err := core.HomeThreads(ctx, a.e.Core.Pool, p.ID, homeEnded)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +232,7 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	if ov.Waiting, err = a.waitingOf(ctx, p); err != nil {
 		return nil, err
 	}
+	ov.Project.Waiting = len(ov.Waiting.Items)
 	if ov.RecentDeliverables, err = a.deliverables(ctx, p.ID, core.DeliverableFilter{Limit: 6, NoImages: true}); err != nil {
 		return nil, err
 	}

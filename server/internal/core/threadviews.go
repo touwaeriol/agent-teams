@@ -284,6 +284,9 @@ func (b viewBatch) leadBackground() error {
 	leads := map[string]int{} // lead employee id → view index
 	var empIDs []string
 	for i := range b.vs {
+		if ThreadEnded(b.vs[i].Status) {
+			continue
+		}
 		if l := leadOf(b.vs[i]); l != nil {
 			leads[l.ID] = i
 			empIDs = append(empIDs, l.ID)

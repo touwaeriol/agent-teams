@@ -63,8 +63,12 @@ func waitingItems(ctx context.Context, tx *core.Tx, userID, projectID string) ([
 	list, err := core.WaitingItems(ctx, tx, userID, projectID)
 	out := make([]item, 0, len(list))
 	for _, w := range slices.Backward(list) {
+		summary := summaryOf(w)
+		if w.Kind == core.WaitAIRequest {
+			summary = clip(w.Title, bodyRunes)
+		}
 		out = append(out, item{Kind: w.Kind, SourceID: w.ID, ConversationID: w.ConversationID, ThreadID: w.ThreadID,
-			ThreadNo: w.ThreadNo, Summary: summaryOf(w), URL: w.URL})
+			ThreadNo: w.ThreadNo, Summary: summary, URL: w.URL})
 	}
 	return out, err
 }
@@ -87,9 +91,7 @@ func (e *Engine) open(ctx context.Context, tx *core.Tx, userID, projectID string
 	return e.queueCoalesce(ctx, tx, userID, keys[0])
 }
 
-// resolve closes the project's items that no longer wait on the user: cards and acceptances not in
-// open, notify_user requests the user answered in the chat (or whose conversation went away or thread
-// stopped: orchestrator stopsAsking).
+// resolve closes the project's waiting items that no longer wait on the user (core.WaitingItems).
 func (e *Engine) resolve(ctx context.Context, tx *core.Tx, userID, projectID string, open []item) error {
 	sources := make([]string, len(open))
 	for i, it := range open {
@@ -101,13 +103,9 @@ func (e *Engine) resolve(ctx context.Context, tx *core.Tx, userID, projectID str
 	}
 	err := store.Raw(ctx, tx, `UPDATE at_notification_items i SET status = 'resolved', resolved_at = now()
 		FROM at_notification_items old
-		WHERE old.id = i.id AND i.project_id = $1 AND i.status <> 'resolved' AND CASE WHEN i.kind = 'ai_request' THEN
-			NOT EXISTS (SELECT 1 FROM at_conversations c WHERE c.id = i.conversation_id)
-			OR EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = i.conversation_id AND m.role = 'user'
-				AND m.id > substr(i.source_id, 5)::bigint)
-			OR EXISTS (SELECT 1 FROM at_threads t WHERE t.id = i.thread_id AND t.status IN ('done', 'failed', 'archived', 'paused'))
-		ELSE NOT (i.source_id = ANY($2)) END
-		RETURNING i.collapse_key, old.status AS old`, projectID, sources).Scan(&gone).Error
+		WHERE old.id = i.id AND i.project_id = $1 AND i.status <> 'resolved' AND i.kind = ANY($3)
+		AND NOT (i.source_id = ANY($2))
+		RETURNING i.collapse_key, old.status AS old`, projectID, sources, core.WaitingKinds).Scan(&gone).Error
 	if err != nil {
 		return err
 	}
@@ -190,7 +188,11 @@ func (e *Engine) Request(ctx context.Context, tx *core.Tx, emp core.Employee, m 
 	}
 	it := item{Kind: KindAIRequest, SourceID: fmt.Sprintf("msg:%d", m.ID), ConversationID: m.ConversationID, ThreadID: emp.WorkThreadID(),
 		ThreadNo: no, Summary: clip(summary, bodyRunes), URL: fmt.Sprintf("%s?msg=%d", core.ProjectPath(emp.ProjectID, p.Kind == "session", no), m.ID)}
-	return e.open(ctx, tx, p.UserID, emp.ProjectID, it)
+	if err := e.open(ctx, tx, p.UserID, emp.ProjectID, it); err != nil {
+		return err
+	}
+	tx.NotifyProjectWaiting(emp.ProjectID)
+	return nil
 }
 
 func collapseKey(conversationID string) string { return "conv:" + conversationID }

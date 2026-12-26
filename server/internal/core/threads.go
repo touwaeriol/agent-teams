@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -44,13 +45,15 @@ func Threads(ctx context.Context, q DB, projectID string, statuses []string) ([]
 	return find[Thread](g.Order("pinned_at DESC NULLS LAST, no DESC"))
 }
 
-// HomeThreads lists a project's open threads and its latest ended ones (at most ended, archived
-// left out), in Threads order.
+// HomeThreads lists a project's open threads, ended ones still waiting on the user, and its
+// latest ended ones (at most ended, archived left out), in Threads order.
 func HomeThreads(ctx context.Context, q DB, projectID string, ended int) ([]Thread, error) {
 	recent := threads(ctx, q).Select("id").Where("project_id = ? AND status IN ('done','failed')", projectID).
 		Order("finished_at DESC NULLS LAST, no DESC").Limit(ended)
-	return find[Thread](threads(ctx, q).Where("project_id = ? AND (status IN ? OR id IN (?))", projectID, openStatuses, recent).
-		Order("pinned_at DESC NULLS LAST, no DESC"))
+	return find[Thread](q.Gorm(ctx).Table("at_threads t").
+		Where("t.project_id = ? AND (t.status IN ? OR "+store.ReminderAwaitsUser+" OR "+store.FailedAwaitsUser+" OR t.id IN (?))",
+			projectID, openStatuses, recent).
+		Order("t.pinned_at DESC NULLS LAST, t.no DESC"))
 }
 
 // QueuedThreads lists a user's queued threads in creation order.
@@ -186,35 +189,212 @@ func Slug(title string) string {
 }
 
 // SetThreadStatus changes the status and stamps started/finished; returns the previous status.
-// Entering or leaving review notifies the project's owner (NotifyProjectWaiting).
+// Entering or leaving a user-waiting status notifies the project's owner (NotifyProjectWaiting),
+// and start / review / done / failed transitions record a project feed entry in the same transaction.
 func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string) (string, error) {
-	var prev, projectID string
+	var row struct {
+		Prev, ProjectID, UserID, Title, Goal, Summary, Delivery, MergePolicy, ProjectKind string
+		Flows                                                                             []byte
+		WasStarted                                                                        bool
+		No                                                                                int
+		PRNumber                                                                          *int
+		MergeError                                                                        *string
+	}
 	err := store.QueryRow(ctx, tx, `UPDATE at_threads t SET status = $2, pause_reason = $3, updated_at = now(),
 		status_since = CASE WHEN old.status <> $2 THEN now() ELSE t.status_since END,
 		started_at = CASE WHEN $2 = 'running' AND t.started_at IS NULL THEN now() ELSE t.started_at END,
 		finished_at = CASE WHEN $2 IN ('done','failed','archived') THEN COALESCE(t.finished_at, now()) ELSE t.finished_at END,
 		done_pending_at = CASE WHEN $2 IN ('done','failed','archived') THEN NULL ELSE t.done_pending_at END
-		FROM at_threads old WHERE t.id = $1 AND old.id = t.id RETURNING old.status, t.project_id`, id, status, pauseReason).
-		Scan(&prev, &projectID)
-	if err == nil && (prev == "review") != (status == "review") {
-		tx.NotifyProjectWaiting(projectID)
+		FROM at_threads old JOIN at_projects p ON p.id = old.project_id
+		WHERE t.id = $1 AND old.id = t.id
+		RETURNING old.status, old.started_at IS NOT NULL, t.project_id, t.user_id, t.no, t.title, t.goal,
+			t.summary, t.pr_number, t.merge_error, t.delivery, t.flows, p.merge_policy, p.kind`, id, status, pauseReason).
+		Scan(&row.Prev, &row.WasStarted, &row.ProjectID, &row.UserID, &row.No, &row.Title, &row.Goal,
+			&row.Summary, &row.PRNumber, &row.MergeError, &row.Delivery, &row.Flows, &row.MergePolicy, &row.ProjectKind)
+	if err != nil {
+		return "", MapErr(err)
 	}
-	return prev, MapErr(err)
+	if (row.Prev == "review") != (status == "review") || (row.Prev == "failed") != (status == "failed") || (row.Prev == "archived") != (status == "archived") {
+		tx.NotifyProjectWaiting(row.ProjectID)
+	}
+	if row.ProjectKind == store.KindSession {
+		return row.Prev, nil
+	}
+	var flows []ThreadFlow
+	_ = json.Unmarshal(row.Flows, &flows)
+	cur := Thread{Status: status, Delivery: row.Delivery, Flows: flows, PRNumber: row.PRNumber, MergeError: row.MergeError}
+	var feed *NewFeed
+	url := ProjectPath(row.ProjectID, false, &row.No)
+	switch {
+	case status == "running" && !row.WasStarted:
+		detail := ""
+		if row.Goal != "" && row.Goal != row.Title {
+			detail = row.Goal
+		}
+		feed = &NewFeed{Kind: FeedThreadOpened, Title: fmt.Sprintf("#%d %s 已开始", row.No, row.Title), Detail: detail, URL: url}
+	case status == "done" && row.Prev != "done" && row.Prev != "archived":
+		feed = &NewFeed{Kind: FeedThreadDone, Title: fmt.Sprintf("#%d %s 已完成", row.No, row.Title), Detail: feedExcerpt(row.Summary), URL: url}
+	case status == "failed" && row.Prev != "failed" && row.Prev != "archived":
+		feed = &NewFeed{Kind: FeedThreadFailed, Title: fmt.Sprintf("#%d %s 失败", row.No, row.Title), Detail: feedExcerpt(row.Summary), URL: url}
+	case status == "review" && row.Prev != "review" && row.Prev != "archived" && AwaitsUser(cur, row.MergePolicy):
+		f := reviewFeed(row.ProjectID, row.No, row.Title, row.PRNumber, row.MergeError)
+		feed = &f
+	}
+	if feed == nil {
+		return row.Prev, nil
+	}
+	feed.UserID, feed.ProjectID, feed.ThreadID = row.UserID, &row.ProjectID, &id
+	if err := LockProject(ctx, tx, row.ProjectID); err != nil {
+		return row.Prev, err
+	}
+	return row.Prev, AddFeed(ctx, tx, *feed)
 }
 
-// UpdateThread applies column changes. Setting merge_error notifies the project's owner
-// (NotifyProjectWaiting): a thread in review with one waits on the user.
+func reviewFeed(projectID string, no int, title string, prNumber *int, mergeError *string) NewFeed {
+	url := ProjectPath(projectID, false, &no) + "?card=review"
+	if deref(mergeError) != "" {
+		return NewFeed{Kind: FeedThreadReview, Title: fmt.Sprintf("#%d %s 合并未完成，等你处理", no, title), Detail: *mergeError, URL: url}
+	}
+	detail := ""
+	if prNumber != nil {
+		detail = fmt.Sprintf("PR #%d", *prNumber)
+	}
+	return NewFeed{Kind: FeedThreadReview, Title: fmt.Sprintf("#%d %s 等你验收", no, title), Detail: detail, URL: url}
+}
+
+func feedExcerpt(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			if utf8.RuneCountInString(line) <= 140 {
+				return line
+			}
+			r := []rune(line)
+			return strings.TrimSpace(string(r[:139])) + "…"
+		}
+	}
+	return ""
+}
+
+// UpdateThread applies column changes. Setting merge_error, delivery, flows or stalled_at notifies
+// the project's owner (NotifyProjectWaiting), and PR open / merge / review transitions record feed entries.
 func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) error {
 	if len(set) == 0 {
 		return nil
 	}
+	_, hasPRNo := set["pr_number"]
+	_, hasPRState := set["pr_state"]
+	_, mergeErr := set["merge_error"]
+	_, hasDelivery := set["delivery"]
+	_, hasFlows := set["flows"]
+	_, stalled := set["stalled_at"]
+	trackFeed := hasPRNo || hasPRState || mergeErr || hasDelivery || hasFlows
+	var old Thread
+	if trackFeed {
+		old, _ = ThreadByID(ctx, tx, id)
+	}
 	if err := Changed(tx.Gorm(ctx).Table("at_threads").Where("id = ?", id).Updates(stamped(set))); err != nil {
 		return err
 	}
-	if _, ok := set["merge_error"]; ok {
+	if trackFeed && old.ID != "" {
+		if err := recordThreadPRFeed(ctx, tx, old); err != nil {
+			return err
+		}
+	}
+	if mergeErr || stalled || hasDelivery || hasFlows {
+		if old.ProjectID != "" {
+			tx.NotifyProjectWaiting(old.ProjectID)
+			return nil
+		}
 		return tx.notifyThreadWaiting(ctx, id)
 	}
 	return nil
+}
+
+func recordThreadPRFeed(ctx context.Context, tx *Tx, old Thread) error {
+	cur, err := ThreadByID(ctx, tx, old.ID)
+	if err != nil {
+		return err
+	}
+	var p struct{ MergePolicy, Kind string }
+	if err := store.Raw(ctx, tx, `SELECT merge_policy, kind FROM at_projects WHERE id = $1`, cur.ProjectID).Scan(&p).Error; err != nil || p.Kind == store.KindSession {
+		return err
+	}
+	var feeds []NewFeed
+	url := ProjectPath(cur.ProjectID, false, &cur.No)
+	if cur.PRState == "open" {
+		prs, err := newlyOpenedPRs(ctx, tx, old, cur)
+		if err != nil {
+			return err
+		}
+		for _, pr := range prs {
+			feeds = append(feeds, NewFeed{Kind: FeedPROpened, Title: fmt.Sprintf("#%d %s 开出 PR #%d", cur.No, cur.Title, pr.Number),
+				Detail: pr.Repo, URL: url, Data: map[string]any{"repo": pr.Repo, "pr_number": pr.Number, "pr_url": pr.URL}})
+		}
+	}
+	if old.PRState != "merged" && cur.PRState == "merged" {
+		prNo := 0
+		if cur.PRNumber != nil {
+			prNo = *cur.PRNumber
+		}
+		var seen bool
+		if err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_feed WHERE thread_id = $1 AND kind = $2
+			AND COALESCE((data->>'pr_number')::int, 0) = $3)`, cur.ID, FeedPRMerged, prNo).Scan(&seen); err != nil {
+			return err
+		}
+		if !seen {
+			title := fmt.Sprintf("#%d %s 的 PR 已合并", cur.No, cur.Title)
+			if prNo > 0 {
+				title = fmt.Sprintf("#%d %s 的 PR #%d 已合并", cur.No, cur.Title, prNo)
+			}
+			feeds = append(feeds, NewFeed{Kind: FeedPRMerged, Title: title, URL: url, Data: map[string]any{"pr_number": prNo}})
+		}
+	}
+	if cur.Status == "review" && !AwaitsUser(old, p.MergePolicy) && AwaitsUser(cur, p.MergePolicy) {
+		feeds = append(feeds, reviewFeed(cur.ProjectID, cur.No, cur.Title, cur.PRNumber, cur.MergeError))
+	}
+	if len(feeds) == 0 {
+		return nil
+	}
+	if err := LockProject(ctx, tx, cur.ProjectID); err != nil {
+		return err
+	}
+	for _, f := range feeds {
+		f.UserID, f.ProjectID, f.ThreadID = cur.UserID, &cur.ProjectID, &cur.ID
+		if err := AddFeed(ctx, tx, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type openedPR struct {
+	Repo   string
+	Number int
+	URL    string
+}
+
+func newlyOpenedPRs(ctx context.Context, tx *Tx, old, cur Thread) ([]openedPR, error) {
+	rows, err := rawAll[openedPR](ctx, tx, `SELECT repo, pr_number AS number, COALESCE(pr_url, '') AS url
+		FROM at_thread_repos WHERE thread_id = $1 AND pr_number IS NOT NULL AND pr_opened_at = now() ORDER BY repo`, cur.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 && old.PRNumber == nil && cur.PRNumber != nil {
+		rows = []openedPR{{Number: *cur.PRNumber, URL: deref(cur.PRURL)}}
+	}
+	var fresh []openedPR
+	for _, r := range rows {
+		var seen bool
+		if err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_feed WHERE thread_id = $1 AND kind = $2
+			AND COALESCE(data->>'repo', '') = $3 AND COALESCE((data->>'pr_number')::int, 0) = $4)`,
+			cur.ID, FeedPROpened, r.Repo, r.Number).Scan(&seen); err != nil {
+			return nil, err
+		}
+		if !seen {
+			fresh = append(fresh, r)
+		}
+	}
+	return fresh, nil
 }
 
 // notifyThreadWaiting is NotifyProjectWaiting for the project of a thread.
@@ -248,9 +428,8 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		ids[i], pids[i] = t.ID, t.ProjectID
 	}
 	rows, err := store.Query(ctx, q, `SELECT th.id,
-		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'question'
-			AND `+liveTaskCard+`),
-		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'approval'),
+		(SELECT count(*) FROM at_questions q WHERE q.thread_id = th.id AND `+store.UserCardOpen+` AND q.kind = 'question'),
+		(SELECT count(*) FROM at_questions q WHERE q.thread_id = th.id AND `+store.UserCardOpen+` AND q.kind = 'approval'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status <> 'cancelled'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status = 'done'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status NOT IN ('done', 'failed', 'cancelled')),
@@ -260,37 +439,34 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id AND status = 'done'),
 		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = th.id AND `+notImageDeliverable+`),
-		(SELECT merge_policy FROM at_projects WHERE id = th.project_id)
+		(SELECT merge_policy FROM at_projects WHERE id = th.project_id),
+		(SELECT count(*) FROM at_notification_items i WHERE i.thread_id = th.id AND `+store.AIRequestOpen+`),
+		COALESCE((SELECT `+store.ThreadWaitingCount+` FROM at_threads t JOIN at_projects p ON p.id = t.project_id WHERE t.id = th.id), 0)
 		FROM unnest($1::text[], $2::text[]) AS th(id, project_id)`, ids, pids)
 	type row struct {
-		id string
-		c  ThreadCounts
+		id          string
+		c           ThreadCounts
+		threadWaits int
 	}
 	got, err := collect(rows, err, func(r Scanner) (row, error) {
 		var x row
 		c := &x.c
 		return x, r.Scan(&x.id, &c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.RunsOpen,
-			&c.SchedulesOpen, &c.MergesOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy)
+			&c.SchedulesOpen, &c.MergesOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy, &c.AIRequests, &x.threadWaits)
 	})
 	out := make(map[string]ThreadCounts, len(got))
 	for _, x := range got {
+		x.c.Waiting = x.c.QuestionsOpen + x.c.ApprovalsOpen + x.c.AIRequests + x.threadWaits
 		out[x.id] = x.c
-	}
-	for _, t := range ts {
-		c := out[t.ID]
-		c.Waiting = c.QuestionsOpen + c.ApprovalsOpen
-		if AwaitsUser(t, c.MergePolicy) {
-			c.Waiting++
-		}
-		out[t.ID] = c
 	}
 	return out, err
 }
 
-// AwaitsUser reports whether a thread in review waits on the user: an acceptance under
-// merge_policy manual, or a merge that failed. Under pr and auto it waits on its PRs' checks only.
+// AwaitsUser reports whether a thread in review waits on the user: an acceptance under manual
+// delivery (DeliveryOfThread), or a merge that failed. Under pr and auto it waits on its PRs'
+// checks only.
 func AwaitsUser(t Thread, policy string) bool {
-	return t.Status == "review" && (policy == "manual" || t.MergeError != nil)
+	return t.Status == "review" && (DeliveryOfThread(t, policy).Value == DeliverManual || t.MergeError != nil)
 }
 
 // MainTaskViews lists the plan with per-step task counts.
@@ -428,28 +604,41 @@ func SetThreadPinned(ctx context.Context, tx *Tx, threadID string, pinned bool) 
 }
 
 // SetThreadReminder sets when the thread's reminder fires (nil cancels it); either way a fired
-// reminder is cleared.
+// reminder is cleared and the project's waiting state updated.
 func SetThreadReminder(ctx context.Context, tx *Tx, threadID string, at *time.Time) error {
-	return tx.Gorm(ctx).Table("at_threads").Where("id = ?", threadID).
-		Updates(map[string]any{"remind_at": at, "reminded_at": nil}).Error
+	var row struct {
+		ProjectID   string
+		WasReminded bool
+	}
+	err := tx.Gorm(ctx).Raw(`UPDATE at_threads t SET remind_at = ?, reminded_at = NULL
+		FROM at_threads old WHERE t.id = ? AND old.id = t.id
+		RETURNING t.project_id, old.reminded_at IS NOT NULL AS was_reminded`, at, threadID).Scan(&row).Error
+	if err == nil && row.WasReminded {
+		tx.NotifyProjectWaiting(row.ProjectID)
+	}
+	return err
 }
 
 // FireDueReminders moves every reminder due at now to reminded_at in one statement, so each
-// fires exactly once however many runners race, and returns the threads it fired.
+// fires exactly once however many runners race, signals NotifyProjectWaiting, and returns the
+// threads it fired.
 func FireDueReminders(ctx context.Context, tx *Tx, now time.Time) ([]string, error) {
 	var ids []string
 	rows, err := tx.Gorm(ctx).Raw(`UPDATE at_threads SET reminded_at = remind_at, remind_at = NULL
-		WHERE remind_at IS NOT NULL AND remind_at <= ? RETURNING id`, now).Rows()
+		WHERE remind_at IS NOT NULL AND remind_at <= ? RETURNING id, project_id, status`, now).Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, pid, st string
+		if err := rows.Scan(&id, &pid, &st); err != nil {
 			return nil, err
 		}
 		ids = append(ids, id)
+		if st != "archived" {
+			tx.NotifyProjectWaiting(pid)
+		}
 	}
 	return ids, rows.Err()
 }

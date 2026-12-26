@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -153,24 +154,96 @@ type ProjectRepo struct {
 // Standalone reports whether the repository is a standalone Git repository (no GitHub API).
 func (r ProjectRepo) Standalone() bool { return r.GitRepoID != nil && *r.GitRepoID != "" }
 
-// What waits on the user in a project: the sidebar badge (ProjectView.waiting) and GET
-// /api/projects/{pid}/waiting count the same things, with these conditions.
+// WaitingGrace is how long a failed thread or a down lead waits for the coordinator or node
+// recovery before it counts as waiting on the user (等你处理).
+const WaitingGrace = 10 * time.Minute
+
+var waitingGraceSQL = fmt.Sprintf("interval '%d seconds'", int(WaitingGrace/time.Second))
+
+// What waits on the user in a project: the sidebar badge (ProjectView.waiting), ThreadCounts,
+// core.WaitingItems, GET /api/projects/{pid}/waiting, GET /api/me/waiting and system notifications
+// all read these conditions.
 const (
-	// UserCardOpen is an open card addressed to the user (alias q = at_questions).
-	UserCardOpen = `q.status = 'open' AND q.audience = 'user'`
+	// UserCardOpen is an open card addressed to the user whose bound task (if any) has not ended
+	// (alias q = at_questions).
+	UserCardOpen = `q.status = 'open' AND q.audience = 'user' AND q.kind IN ('question', 'approval')
+		AND NOT EXISTS (SELECT 1 FROM at_tasks x WHERE x.conversation_id = q.conversation_id
+		  AND x.id = q.task_id AND x.status IN ('done', 'failed', 'cancelled'))`
 	// ReviewAwaitsUser is a thread in review that waits on the user (alias t = at_threads, p =
-	// its at_projects row): an acceptance under merge_policy manual, or a merge that failed
-	// (core.AwaitsUser).
-	ReviewAwaitsUser = `t.status = 'review' AND (p.merge_policy = 'manual' OR t.merge_error IS NOT NULL)`
-	// UserWaiting counts what waits on user $1 across their unarchived projects, muted ones
-	// included: the inbox count (web inboxBadge, the sum of ProjectView.waiting) and the app badge.
-	UserWaiting = `SELECT (SELECT count(*) FROM at_questions q JOIN at_projects p ON p.id = q.project_id
-		WHERE p.user_id = $1 AND NOT p.archived AND ` + UserCardOpen + `)
-	  + (SELECT count(*) FROM at_threads t JOIN at_projects p ON p.id = t.project_id
-		WHERE p.user_id = $1 AND NOT p.archived AND ` + ReviewAwaitsUser + `)`
+	// its at_projects row): an acceptance under manual delivery (ThreadDelivery), or a merge that
+	// failed (core.AwaitsUser).
+	ReviewAwaitsUser = `t.status = 'review' AND ((` + ThreadDelivery + `) = 'manual' OR t.merge_error IS NOT NULL)`
+	// AIRequestOpen is an unanswered notify_user request in a live conversation whose thread (if any)
+	// has not stopped asking (alias i = at_notification_items).
+	AIRequestOpen = `i.kind = 'ai_request' AND i.status <> 'resolved'
+		AND EXISTS (SELECT 1 FROM at_conversations c WHERE c.id = i.conversation_id)
+		AND (i.thread_id IS NULL OR EXISTS (SELECT 1 FROM at_threads th WHERE th.id = i.thread_id
+		  AND th.status NOT IN ('done', 'failed', 'archived', 'paused')))
+		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = i.conversation_id AND m.role = 'user'
+		  AND NOT jsonb_exists(m.meta, 'system_post') AND NOT jsonb_exists(m.meta, 'schedule_id')
+		  AND m.id > CASE WHEN i.source_id ~ '^msg:[0-9]+$' THEN substr(i.source_id, 5)::bigint ELSE 0 END)`
+	// MilestonesDraftOpen is a project whose coordinator split milestones that wait for confirmation
+	// (alias p = at_projects).
+	MilestonesDraftOpen = `p.milestones_confirmed_at IS NULL
+		AND EXISTS (SELECT 1 FROM at_milestones m WHERE m.project_id = p.id)`
+	// ReminderAwaitsUser is an unarchived thread whose user reminder has fired (alias t = at_threads).
+	ReminderAwaitsUser = `t.status <> 'archived' AND t.reminded_at IS NOT NULL`
+	// LeadDownStateSQL holds for an employee status row (alias st) whose lead cannot run until the user looks.
+	LeadDownStateSQL = `(st.state IN ('offline', 'broken') OR (st.state = 'queued' AND st.substate = 'no_runtime'))`
+	// threadBusySQL holds for a running thread (alias t) making progress or waiting on work / CI / a schedule.
+	threadBusySQL = `(t.pr_state = 'merged'
+		OR EXISTS (SELECT 1 FROM at_employees e JOIN at_employee_status st ON st.employee_id = e.id
+		  WHERE e.thread_id = t.id AND e.active
+		  AND st.state IN ('typing', 'reading', 'running', 'thinking', 'claiming', 'walking_to_board', 'returning'))
+		OR EXISTS (SELECT 1 FROM at_tasks k WHERE k.thread_id = t.id AND k.status NOT IN ('done', 'failed', 'cancelled'))
+		OR EXISTS (SELECT 1 FROM at_agent_runs r WHERE r.project_id = t.project_id AND r.thread_id = t.id
+		  AND r.status IN ('queued', 'starting', 'running', 'interrupted'))
+		OR EXISTS (SELECT 1 FROM at_merge_queue mq WHERE mq.thread_id = t.id AND mq.status IN ('queued', 'merging', 'ci_running'))
+		OR EXISTS (SELECT 1 FROM at_schedules sc WHERE sc.thread_id = t.id AND sc.target = 'lead' AND sc.status = 'active' AND sc.enabled))`
 )
 
-const projectCols = `p.id, p.user_id, p.name, p.description, p.context,
+var (
+	// FailedAwaitsUser is a failed thread the coordinator has not reopened or archived within
+	// WaitingGrace (alias t = at_threads).
+	FailedAwaitsUser = `t.status = 'failed'
+		AND COALESCE(t.status_since, t.finished_at, t.updated_at) <= now() - ` + waitingGraceSQL
+	// LeadDownAwaitsUser is a thread whose lead has been offline, broken or without a capable node
+	// for at least WaitingGrace while the thread needs it to move (alias t = at_threads, p = at_projects).
+	LeadDownAwaitsUser = `EXISTS (SELECT 1 FROM at_employees e JOIN at_employee_status st ON st.employee_id = e.id
+		  WHERE e.thread_id = t.id AND e.tier = 'lead' AND e.active AND ` + LeadDownStateSQL + `
+		  AND st.since <= now() - ` + waitingGraceSQL + `)
+		AND ((p.kind <> 'session' AND t.finish_nudged_at IS NOT NULL AND t.status IN ('running', 'waiting', 'review')
+		  AND NOT (` + ReviewAwaitsUser + `)
+		  AND NOT EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND ` + UserCardOpen + `)
+		  AND NOT EXISTS (SELECT 1 FROM at_notification_items i WHERE i.thread_id = t.id AND ` + AIRequestOpen + `))
+		OR (t.status = 'running' AND NOT ` + threadBusySQL + `))`
+	// StalledAwaitsUser is a thread whose lead stayed stopped with the plan open after the platform
+	// reminded both the lead and the coordinator (alias t = at_threads, p = at_projects).
+	StalledAwaitsUser = `p.kind <> 'session' AND t.status = 'running' AND t.stalled_at IS NOT NULL AND t.finish_nudged_at IS NULL
+		AND NOT ` + threadBusySQL + `
+		AND EXISTS (SELECT 1 FROM at_main_tasks m WHERE m.thread_id = t.id AND m.status <> 'done')
+		AND NOT EXISTS (SELECT 1 FROM at_agent_sessions s JOIN at_employees e ON e.id = s.employee_id
+		  WHERE e.thread_id = t.id AND e.tier = 'lead' AND s.state IN ('active', 'turn_running') AND s.background_tasks > 0)
+		AND EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.role = 'leader')
+		AND NOT EXISTS (SELECT 1 FROM at_employees e JOIN at_employee_status st ON st.employee_id = e.id
+		  WHERE e.thread_id = t.id AND e.tier = 'lead' AND e.active
+		  AND ((st.state = 'queued' AND st.substate <> 'no_runtime') OR st.state IN ('waiting', 'raising_hand')
+		    OR (` + LeadDownStateSQL + ` AND st.since <= now() - ` + waitingGraceSQL + `)))`
+	// ThreadWaitingCount counts the thread-state items (excluding cards and ai_requests) waiting on
+	// the user in thread t of project p.
+	ThreadWaitingCount = `((` + ReviewAwaitsUser + `)::int + (` + ReminderAwaitsUser + `)::int
+		+ (` + FailedAwaitsUser + `)::int + (` + LeadDownAwaitsUser + `)::int + (` + StalledAwaitsUser + `)::int)`
+	// projectWaitingExpr counts everything waiting on the user in project p.
+	projectWaitingExpr = `((SELECT count(*) FROM at_questions q WHERE q.project_id = p.id AND ` + UserCardOpen + `)
+		+ (SELECT count(*) FROM at_notification_items i WHERE i.project_id = p.id AND ` + AIRequestOpen + `)
+		+ (` + MilestonesDraftOpen + `)::int
+		+ COALESCE((SELECT sum(` + ThreadWaitingCount + `) FROM at_threads t WHERE t.project_id = p.id), 0))`
+	// UserWaiting counts what waits on user $1 across their unarchived projects, muted ones
+	// included: the inbox count (the sum of ProjectView.waiting) and the app badge.
+	UserWaiting = `SELECT COALESCE(sum(` + projectWaitingExpr + `), 0)::int FROM at_projects p WHERE p.user_id = $1 AND NOT p.archived`
+)
+
+var projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	COALESCE((SELECT json_agg(json_build_object('repo', r.repo, 'git_connection_id', r.git_connection_id, 'git_repo_id', r.git_repo_id, 'base_branch', r.base_branch)
 	  ORDER BY r.position, r.created_at) FROM at_project_repos r WHERE r.project_id = p.id), '[]'::json) AS repos,
 	p.created_at, p.updated_at, p.pinned, p.archived, p.sort_order, p.work_mode, p.auto_approve, p.merge_policy,
@@ -181,8 +254,7 @@ const projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	(SELECT count(*) FROM at_milestones m WHERE m.project_id = p.id AND m.status = 'done') AS milestones_done,
 	COALESCE((SELECT m.title FROM at_milestones m WHERE m.project_id = p.id AND m.status <> 'done'
 	  ORDER BY m.status = 'doing' DESC, m.pos LIMIT 1), '') AS milestone_current,
-	(SELECT count(*) FROM at_questions q WHERE q.project_id = p.id AND ` + UserCardOpen + `)
-	  + (SELECT count(*) FROM at_threads t WHERE t.project_id = p.id AND ` + ReviewAwaitsUser + `) AS waiting,
+	` + projectWaitingExpr + ` AS waiting,
 	(SELECT count(*) FROM at_threads t WHERE t.project_id = p.id
 	  AND t.status IN ('queued','running','waiting','review')) AS threads_active,
 	` + sessionStatusCol
