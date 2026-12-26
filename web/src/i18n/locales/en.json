@@ -632,6 +632,7 @@
   "任务标题": "Task title",
   "任务没有归档": "The task isn't archived",
   "任务现在是 {status}，不能改成 {next}": "The task is {status} now and can't be changed to {next}",
+  "任务现在是 {status}，不能改目标": "The task is {status} now and its goal can't be changed",
   "任务简报": "Task brief",
   "任务级": "Task level",
   "任务组长": "Task lead",

@@ -58,9 +58,11 @@ export function applyProjectOrder<T extends Ordered>(list: readonly T[], ids: re
   return inProjectOrder(list.map((p) => (next.has(p.id) ? { ...p, sort_order: next.get(p.id) } : p)));
 }
 
-/** The sidebar's three groups (已置顶 / 项目 / 普通会话, empty ones omitted) plus archived (folded), in the stable project order. */
-export function sidebarGroups(list: ProjectView[], q: string) {
-  const shown = inProjectOrder(list.filter((p) => matchesProject(p, q)));
+/** The sidebar's three groups (已置顶 / 项目 / 普通会话, empty ones omitted) plus archived (folded), in the stable project order.
+ * `sessionsOnly` (the 普通会话 filter) drops the projects that are not pinned; 已置顶 always stays complete. */
+export function sidebarGroups(list: ProjectView[], q: string, sessionsOnly = false) {
+  const kept = (p: ProjectView) => !sessionsOnly || isSession(p) || (p.pinned && !p.archived);
+  const shown = inProjectOrder(list.filter((p) => kept(p) && matchesProject(p, q)));
   const live = shown.filter((p) => !p.archived);
   const groups: SidebarGroup[] = [
     { id: "pinned" as const, title: $t("已置顶"), items: live.filter((p) => p.pinned) },
