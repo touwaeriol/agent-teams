@@ -55,7 +55,9 @@ func engineOn(t *testing.T, db *store.Store, keys ...string) *Engine {
 		t.Fatal(err)
 	}
 	reg := jobs.New(db.Pool, slog.Default())
-	e := New(core.New(db.Pool, nil), db, reg, v, slog.Default())
+	cs := core.New(db.Pool, nil)
+	e := New(cs, db, reg, v, slog.Default())
+	cs.Now = func() time.Time { return e.Now() }
 	if err := reg.Build(); err != nil {
 		t.Fatal(err)
 	}

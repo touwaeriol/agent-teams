@@ -222,7 +222,7 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	if ov.Project, err = a.projectView(ctx, p); err != nil {
 		return nil, err
 	}
-	threads, err := core.HomeThreads(ctx, a.e.Core.Pool, p.ID, homeEnded)
+	threads, err := core.Threads(ctx, a.e.Core.Pool, p.ID, nil)
 	if err != nil {
 		return nil, err
 	}

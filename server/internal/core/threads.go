@@ -244,9 +244,6 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		return row.Prev, nil
 	}
 	feed.UserID, feed.ProjectID, feed.ThreadID = row.UserID, &row.ProjectID, &id
-	if err := LockProject(ctx, tx, row.ProjectID); err != nil {
-		return row.Prev, err
-	}
 	return row.Prev, AddFeed(ctx, tx, *feed)
 }
 
@@ -276,125 +273,84 @@ func feedExcerpt(s string) string {
 }
 
 // UpdateThread applies column changes. Setting merge_error, delivery, flows or stalled_at notifies
-// the project's owner (NotifyProjectWaiting), and PR open / merge / review transitions record feed entries.
+// the project's owner (NotifyProjectWaiting).
 func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) error {
 	if len(set) == 0 {
 		return nil
 	}
-	_, hasPRNo := set["pr_number"]
-	_, hasPRState := set["pr_state"]
+	if err := Changed(tx.Gorm(ctx).Table("at_threads").Where("id = ?", id).Updates(stamped(set))); err != nil {
+		return err
+	}
 	_, mergeErr := set["merge_error"]
 	_, hasDelivery := set["delivery"]
 	_, hasFlows := set["flows"]
 	_, stalled := set["stalled_at"]
-	trackFeed := hasPRNo || hasPRState || mergeErr || hasDelivery || hasFlows
-	var old Thread
-	if trackFeed {
-		old, _ = ThreadByID(ctx, tx, id)
-	}
-	if err := Changed(tx.Gorm(ctx).Table("at_threads").Where("id = ?", id).Updates(stamped(set))); err != nil {
-		return err
-	}
-	if trackFeed && old.ID != "" {
-		if err := recordThreadPRFeed(ctx, tx, old); err != nil {
-			return err
-		}
-	}
 	if mergeErr || stalled || hasDelivery || hasFlows {
-		if old.ProjectID != "" {
-			tx.NotifyProjectWaiting(old.ProjectID)
-			return nil
-		}
 		return tx.notifyThreadWaiting(ctx, id)
 	}
 	return nil
 }
 
-func recordThreadPRFeed(ctx context.Context, tx *Tx, old Thread) error {
-	cur, err := ThreadByID(ctx, tx, old.ID)
-	if err != nil {
+// RecordPROpened records a pr_opened feed entry for a newly opened repository pull request in tx
+// (deduplicated by repository and PR number; ignored for sessions).
+func RecordPROpened(ctx context.Context, tx *Tx, threadID, repo string, number int, prURL string) error {
+	var th struct {
+		ProjectID, UserID, Title, Kind string
+		No                             int
+	}
+	err := store.Raw(ctx, tx, `SELECT t.project_id, t.user_id, t.no, t.title, p.kind
+		FROM at_threads t JOIN at_projects p ON p.id = t.project_id WHERE t.id = $1`, threadID).Scan(&th).Error
+	if err != nil || th.ProjectID == "" || th.Kind == store.KindSession {
 		return err
 	}
-	var p struct{ MergePolicy, Kind string }
-	if err := store.Raw(ctx, tx, `SELECT merge_policy, kind FROM at_projects WHERE id = $1`, cur.ProjectID).Scan(&p).Error; err != nil || p.Kind == store.KindSession {
+	var seen bool
+	if err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_feed WHERE thread_id = $1 AND kind = $2
+		AND COALESCE(data->>'repo', '') = $3 AND COALESCE((data->>'pr_number')::int, 0) = $4)`,
+		threadID, FeedPROpened, repo, number).Scan(&seen); err != nil || seen {
 		return err
 	}
-	var feeds []NewFeed
-	url := ProjectPath(cur.ProjectID, false, &cur.No)
-	if cur.PRState == "open" {
-		prs, err := newlyOpenedPRs(ctx, tx, old, cur)
-		if err != nil {
-			return err
-		}
-		for _, pr := range prs {
-			feeds = append(feeds, NewFeed{Kind: FeedPROpened, Title: fmt.Sprintf("#%d %s 开出 PR #%d", cur.No, cur.Title, pr.Number),
-				Detail: pr.Repo, URL: url, Data: map[string]any{"repo": pr.Repo, "pr_number": pr.Number, "pr_url": pr.URL}})
-		}
+	return AddFeed(ctx, tx, NewFeed{UserID: th.UserID, ProjectID: &th.ProjectID, ThreadID: &threadID, Kind: FeedPROpened,
+		Title: fmt.Sprintf("#%d %s 开出 PR #%d", th.No, th.Title, number), Detail: repo,
+		URL: ProjectPath(th.ProjectID, false, &th.No), Data: map[string]any{"repo": repo, "pr_number": number, "pr_url": prURL}})
+}
+
+// RecordPRMerged records a pr_merged feed entry once a thread's pull requests are all merged
+// (deduplicated by PR number; ignored for sessions).
+func RecordPRMerged(ctx context.Context, tx *Tx, t Thread) error {
+	var kind string
+	if err := store.QueryRow(ctx, tx, `SELECT kind FROM at_projects WHERE id = $1`, t.ProjectID).Scan(&kind); err != nil || kind == store.KindSession {
+		return MapErr(err)
 	}
-	if old.PRState != "merged" && cur.PRState == "merged" {
-		prNo := 0
-		if cur.PRNumber != nil {
-			prNo = *cur.PRNumber
-		}
-		var seen bool
-		if err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_feed WHERE thread_id = $1 AND kind = $2
-			AND COALESCE((data->>'pr_number')::int, 0) = $3)`, cur.ID, FeedPRMerged, prNo).Scan(&seen); err != nil {
-			return err
-		}
-		if !seen {
-			title := fmt.Sprintf("#%d %s 的 PR 已合并", cur.No, cur.Title)
-			if prNo > 0 {
-				title = fmt.Sprintf("#%d %s 的 PR #%d 已合并", cur.No, cur.Title, prNo)
-			}
-			feeds = append(feeds, NewFeed{Kind: FeedPRMerged, Title: title, URL: url, Data: map[string]any{"pr_number": prNo}})
-		}
+	prNo := 0
+	if t.PRNumber != nil {
+		prNo = *t.PRNumber
 	}
-	if cur.Status == "review" && !AwaitsUser(old, p.MergePolicy) && AwaitsUser(cur, p.MergePolicy) {
-		feeds = append(feeds, reviewFeed(cur.ProjectID, cur.No, cur.Title, cur.PRNumber, cur.MergeError))
+	var seen bool
+	if err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_feed WHERE thread_id = $1 AND kind = $2
+		AND COALESCE((data->>'pr_number')::int, 0) = $3)`, t.ID, FeedPRMerged, prNo).Scan(&seen); err != nil || seen {
+		return err
 	}
-	if len(feeds) == 0 {
+	title := fmt.Sprintf("#%d %s 的 PR 已合并", t.No, t.Title)
+	if prNo > 0 {
+		title = fmt.Sprintf("#%d %s 的 PR #%d 已合并", t.No, t.Title, prNo)
+	}
+	return AddFeed(ctx, tx, NewFeed{UserID: t.UserID, ProjectID: &t.ProjectID, ThreadID: &t.ID, Kind: FeedPRMerged,
+		Title: title, URL: ProjectPath(t.ProjectID, false, &t.No), Data: map[string]any{"pr_number": prNo}})
+}
+
+// RecordThreadMergeError records a thread_review feed entry when a thread stays in review with a
+// new merge_error that waits on the user (missing required CI checks or a failed merge).
+func RecordThreadMergeError(ctx context.Context, tx *Tx, t Thread, reason string) error {
+	if t.Status != "review" || reason == "" || deref(t.MergeError) == reason {
 		return nil
 	}
-	if err := LockProject(ctx, tx, cur.ProjectID); err != nil {
-		return err
+	var kind string
+	if err := store.QueryRow(ctx, tx, `SELECT kind FROM at_projects WHERE id = $1`, t.ProjectID).Scan(&kind); err != nil || kind == store.KindSession {
+		return MapErr(err)
 	}
-	for _, f := range feeds {
-		f.UserID, f.ProjectID, f.ThreadID = cur.UserID, &cur.ProjectID, &cur.ID
-		if err := AddFeed(ctx, tx, f); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-type openedPR struct {
-	Repo   string
-	Number int
-	URL    string
-}
-
-func newlyOpenedPRs(ctx context.Context, tx *Tx, old, cur Thread) ([]openedPR, error) {
-	rows, err := rawAll[openedPR](ctx, tx, `SELECT repo, pr_number AS number, COALESCE(pr_url, '') AS url
-		FROM at_thread_repos WHERE thread_id = $1 AND pr_number IS NOT NULL AND pr_opened_at = now() ORDER BY repo`, cur.ID)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) == 0 && old.PRNumber == nil && cur.PRNumber != nil {
-		rows = []openedPR{{Number: *cur.PRNumber, URL: deref(cur.PRURL)}}
-	}
-	var fresh []openedPR
-	for _, r := range rows {
-		var seen bool
-		if err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_feed WHERE thread_id = $1 AND kind = $2
-			AND COALESCE(data->>'repo', '') = $3 AND COALESCE((data->>'pr_number')::int, 0) = $4)`,
-			cur.ID, FeedPROpened, r.Repo, r.Number).Scan(&seen); err != nil {
-			return nil, err
-		}
-		if !seen {
-			fresh = append(fresh, r)
-		}
-	}
-	return fresh, nil
+	f := reviewFeed(t.ProjectID, t.No, t.Title, t.PRNumber, &reason)
+	f.UserID, f.ProjectID, f.ThreadID = t.UserID, &t.ProjectID, &t.ID
+	return AddFeed(ctx, tx, f)
 }
 
 // notifyThreadWaiting is NotifyProjectWaiting for the project of a thread.
