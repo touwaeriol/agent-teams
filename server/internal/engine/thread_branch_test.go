@@ -157,6 +157,99 @@ func TestCommitsAfterTheMergeAreKept(t *testing.T) {
 	}
 }
 
+// TestWorkMergedElsewhereIsKept: the pull request took all of the thread branch, but into another branch than
+// the thread's base now: the work is not in the base, so new work goes on from it instead of from the base.
+func TestWorkMergedElsewhereIsKept(t *testing.T) {
+	for name, c := range map[string]struct{ into, base string }{
+		"merged into another branch": {"release", "main"},
+		"base changed afterwards":    {"main", "develop"},
+	} {
+		for _, from := range []string{"job", "delivery"} {
+			t.Run(name+"/"+from, func(t *testing.T) {
+				m := newMergedCase(t)
+				m.set(func(gh *fakeGitHub) {
+					gh.pulls[fmt.Sprintf("o/r#%d", m.pr)].base = c.into
+					gh.refs["o/r:"+c.base] = "sha-base"
+				})
+				m.tm.exec(t, `UPDATE at_thread_repos SET base_branch = $2 WHERE thread_id = $1`, m.thread.ID, c.base)
+				if from == "delivery" {
+					m.jobLater(t)
+				}
+				m.tm.batch(t, "reopen", m.thread.ID)
+				if from == "delivery" {
+					if err := m.ensure(t); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					eventually(t, "the job ran", func() bool { return m.jobDone(t) })
+				}
+				if sha, _ := m.gh.ref(m.thread.Branch); sha != "sha-thread" {
+					t.Fatalf("the thread branch is at %q: its tree lost the work", sha)
+				}
+				if v := m.view(t); !v.Repos[0].BranchCreated || v.Repos[0].PRNumber != nil || v.Repos[0].BaseBranch != c.base {
+					t.Fatalf("repos %+v", v.Repos)
+				}
+				if told := m.tm.told(t, m.thread.ID, "合并进了 "+c.into+"。"); len(told) != 1 || !strings.Contains(told[0], "基准分支 "+c.base) {
+					t.Fatalf("lead told %q", told)
+				}
+			})
+		}
+	}
+}
+
+// TestWorkMergedElsewhereAndInTheBase: the other branch has reached the base since: new work starts from it.
+func TestWorkMergedElsewhereAndInTheBase(t *testing.T) {
+	m := newMergedCase(t)
+	m.gh.commit("sha-main-2", "sha-main", "sha-thread")
+	m.set(func(gh *fakeGitHub) {
+		gh.pulls[fmt.Sprintf("o/r#%d", m.pr)].base = "release"
+		gh.refs["o/r:main"] = "sha-main-2"
+	})
+	m.jobLater(t)
+	m.tm.batch(t, "reopen", m.thread.ID)
+	if err := m.ensure(t); err != nil {
+		t.Fatal(err)
+	}
+	if sha, _ := m.gh.ref(m.thread.Branch); sha != "sha-main-2" {
+		t.Fatalf("the thread branch is at %q", sha)
+	}
+}
+
+// TestAbsorbedBranchIsStartedAgain: finish forgets a branch whose work reached the base without a pull request
+// of its own and sends GitHub nothing about it, which could come late; new work starts from the base.
+func TestAbsorbedBranchIsStartedAgain(t *testing.T) {
+	m := newMergedCase(t)
+	m.tm.exec(t, `UPDATE at_threads SET status = 'running', pr_state = '', pr_number = NULL WHERE id = $1`, m.thread.ID)
+	m.tm.exec(t, `UPDATE at_thread_repos SET pr_state = '', pr_number = NULL, pr_url = NULL WHERE thread_id = $1`, m.thread.ID)
+	var writes atomic.Int32
+	m.set(func(gh *fakeGitHub) {
+		clear(gh.pulls)
+		same := []map[string]string{{"filename": "a.go", "status": "modified", "sha": "blob-a"}}
+		gh.changed["o/r:"+m.thread.Branch], gh.changed["o/r:sha-thread"] = same, same
+		gh.blobs["o/r:main:a.go"] = "blob-a"
+		gh.intercept = func(_ http.ResponseWriter, r *http.Request) bool {
+			if m.writes(r) {
+				writes.Add(1)
+			}
+			return false
+		}
+	})
+	if left, err := m.w.e.Delivery.ForgetAbsorbed(m.w.ctx, m.thread.ID); err != nil || len(left) != 0 {
+		t.Fatalf("left %v %v", left, err)
+	}
+	if m.view(t).Repos[0].BranchCreated || writes.Load() != 0 {
+		t.Fatalf("%d requests changed the branch, repos %+v", writes.Load(), m.view(t).Repos)
+	}
+	if err := m.ensure(t); err != nil {
+		t.Fatal(err)
+	}
+	sha, _ := m.gh.ref(m.thread.Branch)
+	if m.gh.treeOf(sha) != "tree-sha-main" || !m.gh.isAncestor("sha-thread", sha) {
+		t.Fatalf("the thread branch at %q does not start again from main", sha)
+	}
+	m.work(t)
+}
+
 // TestMergedBranchIsNotBuiltOn: while GitHub fails to read or change the merged thread branch, a delivery
 // fails instead of building on it; the next one starts from the base.
 func TestMergedBranchIsNotBuiltOn(t *testing.T) {
@@ -351,5 +444,32 @@ func TestDeleteLocksBeforeTheProject(t *testing.T) {
 				t.Fatal("the thread is still there")
 			}
 		})
+	}
+}
+
+// TestDeleteLetsASubthreadGoOn: a transaction that holds the project (a session being opened) adds a row of a
+// subthread while its parent's delete waits for the project: no deadlock.
+func TestDeleteLetsASubthreadGoOn(t *testing.T) {
+	tm, _ := lockTeam(t)
+	ctx, id, sub := tm.w.ctx, tm.thread.ID, tm.subthread(t, "甲")
+	got := make(chan error, 1)
+	tm.inTx(t, func(tx *core.Tx) error {
+		if err := core.LockProject(ctx, tx, tm.projectID); err != nil {
+			return err
+		}
+		go func() {
+			code, raw := tm.b.do("DELETE", "/api/threads/"+id, nil)
+			got <- answered(code, raw, 204)
+		}()
+		tm.lockWaiting(t)
+		_, err := core.InsertAgentRun(ctx, tx, core.NewAgentRun{ThreadID: sub.ID, ProjectID: tm.projectID, UserID: tm.ownerID(t),
+			ParentID: "x", DefKind: core.RunDefRole, DefName: "dev", BranchPrefix: sub.Branch + "/agent/"})
+		return err
+	})
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_threads WHERE id = $1 AND parent_id IS NULL`, sub.ID); n != 1 {
+		t.Fatal("the subthread is not freed")
 	}
 }

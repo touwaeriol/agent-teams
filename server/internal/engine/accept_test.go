@@ -207,6 +207,18 @@ func TestAcceptMergeFails(t *testing.T) {
 	}
 }
 
+// TestAcceptRebaseFails: a refused merge of a project that rebases names the other merge methods.
+func TestAcceptRebaseFails(t *testing.T) {
+	c := newAcceptCase(t, "manual", "review")
+	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": map[string]any{"merge_method": "rebase"}}, nil)
+	c.set(func(gh *fakeGitHub) { gh.mergeFail["o/r#"+itoa(c.pr)] = 405 })
+	c.accept(t)
+	v := c.waitFor(t, "merge failed", func(v core.ThreadView) bool { return v.PRState == "open" })
+	if !strings.Contains(mergeError(v), "可以把合并方式改成 squash 或 merge 再试") {
+		t.Fatalf("merge_error %q", mergeError(v))
+	}
+}
+
 // TestAcceptChecksPending: checks still running are reported (no 409); the PR merges by itself later.
 func TestAcceptChecksPending(t *testing.T) {
 	c := newAcceptCase(t, "auto", "review")
