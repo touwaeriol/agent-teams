@@ -92,6 +92,31 @@ describe("sidebarGroups", () => {
     expect(sidebarGroups(list, "auth").groups.map((g) => g.id)).toEqual(["sessions"]);
     expect(sidebarGroups(list, "nope").groups).toEqual([]);
   });
+
+  it("sessionsOnly keeps every pinned item in order, drops unpinned projects, and lists only sessions in archived", () => {
+    const list = [
+      proj("pinB", { pinned: true, sort_order: 3 }),
+      proj("pinS", { pinned: true, kind: "session", sort_order: 2 }),
+      proj("pinA", { pinned: true, sort_order: 1 }),
+      proj("p", { sort_order: 0 }),
+      proj("sB", { kind: "session", sort_order: 5 }),
+      proj("sA", { kind: "session", sort_order: 4 }),
+      proj("archP", { archived: true }),
+      proj("archPin", { archived: true, pinned: true }),
+      proj("archS", { archived: true, kind: "session" }),
+    ];
+    const res = sidebarGroups(list, "", true);
+    expect(res.groups.map((g) => [g.id, g.items.map((x) => x.id)])).toEqual([
+      ["pinned", ["pinA", "pinS", "pinB"]],
+      ["sessions", ["sA", "sB"]],
+    ]);
+    expect(res.archived.map((x) => x.id)).toEqual(["archS"]);
+  });
+
+  it("sessionsOnly leaves just the sessions group when nothing is pinned", () => {
+    const res = sidebarGroups([proj("p"), proj("s", { kind: "session" })], "", true);
+    expect(res.groups.map((g) => [g.id, g.items.map((x) => x.id)])).toEqual([["sessions", ["s"]]]);
+  });
 });
 
 describe("sidebarThreads & targetProjectId", () => {
@@ -196,14 +221,16 @@ describe("ProjectSidebar component", () => {
     expect(sessionToggle.attributes("aria-pressed")).toBe("true");
     expect(sessionToggle.classes()).toContain("font-medium");
     expect(w.emitted("navigate")).toBeUndefined();
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(false);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(true);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p2/overview")).toBe(false);
     expect(w.findAll("a").some((a) => a.attributes("href") === "/sessions/s1")).toBe(true);
     expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(false);
 
     // Clicking 普通会话 again restores all groups and recent threads
     await sessionToggle.trigger("click");
     expect(sessionToggle.attributes("aria-pressed")).toBe("false");
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1/overview")).toBe(true);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p2/overview")).toBe(true);
+    expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(true);
 
     // 3. Three groups, a project linking its home + archived folded
     const p2Link = w.findAll("a").find((a) => a.text().includes("sup2api"))!;
@@ -233,6 +260,37 @@ describe("ProjectSidebar component", () => {
 
     await newSession.trigger("click");
     expect(w.emitted("navigate")?.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps 已置顶 visible and foldable while filtering sessions, across routes, and the 项目 entry clears the filter", async () => {
+    const { w, router } = await mountSidebar({ cachedThreads: { p1: [thread(12, { title: "移动端抽屉改造" })] } });
+    const shows = (href: string) => w.findAll("a").some((a) => a.attributes("href") === href);
+    const button = (text: string) => w.findAll("button").find((b) => b.text() === text)!;
+    const expectFiltered = () => {
+      expect(shows("/projects/p1/overview")).toBe(true);
+      expect(shows("/sessions/s1")).toBe(true);
+      expect(shows("/projects/p2/overview")).toBe(false);
+      expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(false);
+    };
+
+    await button("普通会话").trigger("click");
+    expectFiltered();
+    await router.push("/sessions/s1");
+    await flushPromises();
+    expectFiltered();
+
+    await button("已置顶").trigger("click");
+    expect(shows("/projects/p1/overview")).toBe(false);
+    await button("已置顶").trigger("click");
+    expectFiltered();
+
+    await w.get("a[href='/projects']").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects");
+    expect(w.emitted("navigate")).toHaveLength(1);
+    expect(button("普通会话").attributes("aria-pressed")).toBe("false");
+    for (const href of ["/projects/p1/overview", "/projects/p2/overview", "/sessions/s1"]) expect(shows(href)).toBe(true);
+    expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(true);
   });
 
   it("does not prune recent threads against stale or invalidated caches, and prunes once fresh data arrives", async () => {
@@ -337,7 +395,7 @@ describe("ProjectSidebar component", () => {
     expect(projectsEntry.classes()).toContain("bg-accent");
     expect(projectsEntry.classes()).not.toContain("font-medium");
 
-    // Enable sessionsOnly: projects and recent threads are hidden
+    // Enable sessionsOnly: unpinned projects and recent threads are hidden
     const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
     await sessionToggle.trigger("click");
     expect(w.text()).not.toContain("sup2api");
