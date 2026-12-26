@@ -650,3 +650,30 @@ func TestAddFeedDoesNotLockUserAcrossProjects(t *testing.T) {
 		t.Fatalf("want 2 user feed events after both commits, got %d (%+v)", feedEvents, evs)
 	}
 }
+
+// TestFeedStoreClockAndObserverURL: Store.Now drives AddFeed timestamps without a global map, and
+// observerFeedURL uses ?finding= directly without looking up findings by title or data.
+func TestFeedStoreClockAndObserverURL(t *testing.T) {
+	w := newStaffWorld(t)
+	fixed := time.Date(2027, 2, 3, 4, 5, 6, 0, time.UTC)
+	w.s.Now = func() time.Time { return fixed }
+	p1 := "p1"
+	w.tx(func(tx *Tx) error {
+		if _, _, err := RaiseFinding(w.ctx, tx, NewFinding{ProjectID: p1, Source: FindingFromRule, DedupeKey: "k1", Title: "同名问题"}); err != nil {
+			return err
+		}
+		if err := AddFeed(w.ctx, tx, NewFeed{UserID: "u1", ProjectID: &p1, Kind: FeedObserver, Title: "同名问题",
+			URL: "/projects/p1/observer?finding=of_explicit"}); err != nil {
+			return err
+		}
+		return AddFeed(w.ctx, tx, NewFeed{UserID: "u1", ProjectID: &p1, Kind: FeedObserver, Title: "同名问题",
+			Data: map[string]any{"finding_id": "of_ignored"}})
+	})
+	items, err := ProjectChanges(w.ctx, w.s.Pool, "u1", p1, fixed.Add(-time.Minute), 10)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("items %+v %v", items, err)
+	}
+	if !items[0].CreatedAt.Equal(fixed) || items[0].URL != "/projects/p1/overview" || items[1].URL != "/projects/p1/overview?finding=of_explicit" {
+		t.Fatalf("clock or URL normalization broken: %+v", items)
+	}
+}

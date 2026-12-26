@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -16,24 +15,6 @@ import (
 // FeedPushChannel is the fanout channel (under the relayed "user:*" prefix) hinted when a feed row
 // with push_at commits, so the notifications job runs at once.
 const FeedPushChannel = "user:notify:feed"
-
-var feedClocks sync.Map // *Store → func() time.Time
-
-// SetFeedClock ties AddFeed's timestamps on s to clock (tests with a fake clock).
-func SetFeedClock(s *Store, clock func() time.Time) {
-	if s != nil && clock != nil {
-		feedClocks.Store(s, clock)
-	}
-}
-
-func feedNow(s *Store) time.Time {
-	if s != nil {
-		if fn, ok := feedClocks.Load(s); ok {
-			return fn.(func() time.Time)()
-		}
-	}
-	return time.Now()
-}
 
 // Feed kinds (at_feed.kind).
 const (
@@ -118,8 +99,8 @@ func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	if _, ok := FeedKinds[n.Kind]; !ok {
 		return ErrConflict
 	}
-	now := feedNow(tx.store).UTC()
-	n.URL = feedURL(ctx, tx, n)
+	now := tx.store.now().UTC()
+	n.URL = feedURL(n)
 	row := map[string]any{"user_id": n.UserID, "project_id": n.ProjectID, "thread_id": n.ThreadID, "kind": n.Kind,
 		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt, "pushed_at": n.PushedAt, "created_at": now}
 	if n.Data != nil {
@@ -147,7 +128,7 @@ func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 
 // feedURL fills or normalizes the target page of a feed entry so older bundled clients that lack
 // newer routes (/projects/:pid/observer) still land on the project overview or inbox.
-func feedURL(ctx context.Context, tx *Tx, n NewFeed) string {
+func feedURL(n NewFeed) string {
 	switch n.Kind {
 	case FeedDigest:
 		return orDefault(n.URL, "/inbox?tab=activity")
@@ -157,37 +138,21 @@ func feedURL(ctx context.Context, tx *Tx, n NewFeed) string {
 		}
 	case FeedObserver:
 		if n.ProjectID != nil {
-			return observerFeedURL(ctx, tx, *n.ProjectID, n)
+			return observerFeedURL(*n.ProjectID, n.URL)
 		}
 	}
 	return n.URL
 }
 
-func observerFeedURL(ctx context.Context, tx *Tx, projectID string, n NewFeed) string {
+func observerFeedURL(projectID, raw string) string {
 	overview := "/projects/" + projectID + "/overview"
-	obsPrefix := "/projects/" + projectID + "/observer"
-	if n.URL != "" && !strings.HasPrefix(n.URL, obsPrefix) {
-		return n.URL
+	if raw != "" && !strings.HasPrefix(raw, "/projects/"+projectID+"/observer") {
+		return raw
 	}
-	var fid string
-	if u, err := url.Parse(n.URL); err == nil {
-		fid = u.Query().Get("finding")
-	}
-	if fid == "" {
-		if m, ok := n.Data.(map[string]any); ok {
-			if s, _ := m["finding_id"].(string); s != "" {
-				fid = s
-			} else if s, _ := m["id"].(string); s != "" {
-				fid = s
-			}
+	if u, err := url.Parse(raw); err == nil {
+		if fid := u.Query().Get("finding"); fid != "" {
+			return overview + "?finding=" + url.QueryEscape(fid)
 		}
-	}
-	if fid == "" && n.Title != "" {
-		_ = store.QueryRow(ctx, tx, `SELECT COALESCE((SELECT id FROM at_observer_findings
-			WHERE project_id = $1 AND title = $2 ORDER BY updated_at DESC, id DESC LIMIT 1), '')`, projectID, n.Title).Scan(&fid)
-	}
-	if fid != "" {
-		return overview + "?finding=" + url.QueryEscape(fid)
 	}
 	return overview
 }

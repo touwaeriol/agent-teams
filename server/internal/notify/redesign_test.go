@@ -224,6 +224,11 @@ func TestMilestoneAndObserverNotifications(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			if url == "" {
+				url = core.ProjectPath(pid, false, nil) + "/overview?finding=" + fid
+			} else if !strings.Contains(url, "finding=") {
+				url += "?finding=" + fid
+			}
 			return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pid, ThreadID: tid,
 				Kind: core.FeedObserver, Title: title, Detail: "缺少对应步骤", URL: url, PushAt: pushAt})
 		})
@@ -402,7 +407,7 @@ func TestQuietHoursOvernightCatchUp(t *testing.T) {
 			return err
 		}
 		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
-			Title: "半夜忽略的偏离", PushAt: &now})
+			Title: "半夜忽略的偏离", URL: core.ProjectPath(p1, false, nil) + "/overview?finding=" + fIgnored, PushAt: &now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -523,12 +528,13 @@ func TestQuietHoursOvernightCatchUp(t *testing.T) {
 	for _, k := range []string{"dnd-obs-1", "dnd-obs-2", "dnd-obs-3", "dnd-obs-4"} {
 		if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
 			now := clock
-			if _, _, err := core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: p1, Source: core.FindingFromGoal,
-				Severity: core.FindingSerious, DedupeKey: k, Title: "跨夜偏离 " + k}); err != nil {
+			fid, _, err := core.RaiseFinding(f.ctx, tx, core.NewFinding{ProjectID: p1, Source: core.FindingFromGoal,
+				Severity: core.FindingSerious, DedupeKey: k, Title: "跨夜偏离 " + k})
+			if err != nil {
 				return err
 			}
 			return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &p1, Kind: core.FeedObserver,
-				Title: "跨夜偏离 " + k, PushAt: &now})
+				Title: "跨夜偏离 " + k, URL: core.ProjectPath(p1, false, nil) + "/overview?finding=" + fid, PushAt: &now})
 		}); err != nil {
 			t.Fatal(err)
 		}
