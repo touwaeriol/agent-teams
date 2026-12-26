@@ -307,7 +307,7 @@
 
 加锁顺序：任务（`core.LockThread`，多个按 id 顺序）→ 项目（`core.LockProject`）→ 成员和其他行；任务的 PR 行（`at_thread_repos`）在任务之后、项目之前。`AddFeed` 会锁项目，所以有任务的动态要先锁任务再记。每条事件都会更新项目行，所以要改任务的事务，在发第一条事件之前就先锁任务；网络和文件操作期间两把锁都不持有。
 
-归档会连带子任务，所以先用 `core.LockThreadTree` 把任务和它的子任务一起按 id 顺序锁好，接着锁它们的 PR 行，再开始改和发事件，状态以锁内读到的为准。已经锁了任务或项目的事务不能再调 `Orch.Archive`，除非锁的就是这一整棵（`PATCH status=archived` 在改标题之前就锁）。`open_subthread` 先锁父任务，删除任务用 `core.LockThreadForDelete`，锁的是同样的行、同样的顺序，只是更强（`FOR UPDATE`）：删父任务会改子任务的行，也会等这些任务还没提交的新行。`open_subthread` 先锁父任务，所以归档、删除期间不会漏掉新开的子任务。掉新开的子任务。
+归档会连带子任务，所以先用 `core.LockThreadTree` 把任务和它的子任务一起按 id 顺序锁好，接着锁它们的 PR 行，再开始改和发事件，状态以锁内读到的为准。已经锁了任务或项目的事务不能再调 `Orch.Archive`，除非锁的就是这一整棵（`PATCH status=archived` 在改标题之前就锁）。删除任务用 `core.LockThreadForDelete`，锁的是同样的行、同样的顺序，只是更强（`FOR UPDATE`）：删父任务会改子任务的行，也会等这些任务还没提交的新行。`open_subthread` 先锁父任务，所以归档、删除期间不会漏掉新开的子任务。
 
 任务结束后的清理是 River 任务，在结束任务的那个事务里插入，请求断开、服务重启都不会丢（`delivery/cleanup_jobs.go`）：`thread_checkouts_clean` 给用过的节点发 `git.cleanup`，`thread_branches_delete` 删成员和子代理的分支。轮到它时任务已经重新进行就跳过，等下次结束再清：前者先锁任务，在锁内看状态并插入命令；后者每删一条分支前重看一次。取仓库、取令牌或删除失败都返回错误，由 River 重试（最多 `jobs.HostAttempts` 次，约一小时），分支不存在算成功。
 
