@@ -9,8 +9,8 @@ defineProps<{ message: MessageView }>();
 
 <template>
   <p class="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground" data-testid="model-switched">
-    <span class="h-px w-8 shrink-0 bg-[#E7E4DD]" />
+    <span class="h-px w-8 shrink-0 bg-border" />
     {{ switchedText(personName(message.meta.employee ?? message.author), message.meta.model_switch ?? {}) }}
-    <span class="h-px w-8 shrink-0 bg-[#E7E4DD]" />
+    <span class="h-px w-8 shrink-0 bg-border" />
   </p>
 </template>

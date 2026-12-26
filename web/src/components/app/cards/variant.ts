@@ -6,16 +6,19 @@ import { personName } from "@/lib/people";
 
 export type CardVariant = "soft" | "plain" | "mobile";
 
+/** A light warm tint over the panel colour (opaque, so it reads the same on every ground, light and dark). */
+const TINT = "bg-panel [background-image:linear-gradient(hsl(var(--brand)/0.06),hsl(var(--brand)/0.06))]";
+
 export const FRAME: Record<CardVariant, string> = {
-  soft: "border-[#F0C9A8] bg-[#FFF9F4] px-3.5 py-3",
-  plain: "border-[#F0C9A8] bg-panel px-4 py-3.5",
-  mobile: "border-[#F0C9A8] bg-[#FFF9F4] p-3",
+  soft: `border-brand/35 ${TINT} px-3.5 py-3`,
+  plain: "border-brand/35 bg-panel px-4 py-3.5",
+  mobile: `border-brand/35 ${TINT} p-3`,
 };
 
 export const CODE: Record<CardVariant, string> = {
-  soft: "bg-white border border-[#F3E2D3]",
-  plain: "bg-[#FFF9F4] border border-[#F3E2D3]",
-  mobile: "bg-white",
+  soft: "bg-panel border border-brand/20",
+  plain: "bg-warn/[0.06] border border-brand/20",
+  mobile: "bg-panel",
 };
 
 export function askerTitle(q: QuestionView, leadName?: string): string {

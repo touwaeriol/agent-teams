@@ -25,9 +25,9 @@ const pending = (a: string) => answer.isPending.value && answer.variables.value?
       <span>
         <span class="font-mono">{{ personName(question.asker) }}</span> {{ $t("请求权限") }}<span v-if="question.detail.tool_name" class="text-muted-foreground"> · {{ question.detail.tool_name }}</span>
       </span>
-      <span v-if="variant !== 'mobile'" class="shrink-0 text-xs text-[#B4530B]">{{ approvalCardStatus(question) }}</span>
+      <span v-if="variant !== 'mobile'" class="shrink-0 text-xs text-warn">{{ approvalCardStatus(question) }}</span>
     </template>
-    <p v-if="note" class="text-xs leading-5 text-[#B4530B]">{{ note }}</p>
+    <p v-if="note" class="text-xs leading-5 text-warn">{{ note }}</p>
     <p v-if="question.detail.description" class="text-xs leading-5 text-muted-foreground">{{ question.detail.description }}</p>
     <ReasonBox
       v-if="denying"

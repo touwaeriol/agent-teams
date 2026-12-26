@@ -101,8 +101,18 @@ export const conversations = {
 };
 
 export const threads = {
-  update: (tid: string, body: { title?: string; status?: "paused" | "running" | "archived"; auto_approve?: boolean; pinned?: boolean }) =>
-    unwrap(client.PATCH("/api/threads/{tid}", { params: { path: { tid } }, body })),
+  update: (
+    tid: string,
+    body: {
+      title?: string;
+      status?: "paused" | "running" | "archived";
+      auto_approve?: boolean;
+      pinned?: boolean;
+      goal?: string;
+      milestone_id?: string;
+      delivery?: "" | "pr" | "auto" | "manual" | "report";
+    },
+  ) => unwrap(client.PATCH("/api/threads/{tid}", { params: { path: { tid } }, body })),
   remind: (tid: string, at: Date) => unwrap(client.PUT("/api/threads/{tid}/reminder", { params: { path: { tid } }, body: { at: at.toISOString() } })),
   clearReminder: (tid: string) => unwrap(client.DELETE("/api/threads/{tid}/reminder", { params: { path: { tid } } })),
   feedback: (tid: string, text: string, includeContent: boolean) =>
@@ -244,4 +254,9 @@ export const jobs = {
 
 export const feedback = {
   setHandled: (id: string, handled: boolean) => unwrap(client.PATCH("/api/admin/feedback/{id}", { params: { path: { id } }, body: { handled } })),
+};
+
+export const inbox = {
+  /** Marks 动态 seen up to `at` (pass the entry's raw created_at string, keeping microseconds). */
+  markFeedSeen: (at: string) => unwrap(client.POST("/api/me/feed/seen", { body: { at } })),
 };

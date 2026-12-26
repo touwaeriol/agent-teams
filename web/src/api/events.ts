@@ -47,11 +47,12 @@ export const PROJECT_EVENTS = [
   "node",
   "context",
   "schedule",
+  "milestones",
   "reset",
 ] as const;
 export type ProjectEventType = (typeof PROJECT_EVENTS)[number];
 
-export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "reset"] as const;
+export const USER_EVENTS = ["project", "feed", "node", "memory", "notice", "notification", "reset"] as const;
 
 export interface StatusFrame {
   seq: number;
@@ -129,6 +130,7 @@ export function onThreadDeleted(qc: QueryClient, pid: string, d: { id: string; n
   liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, threads: s.threads.filter((t) => t.id !== d.id) } : s));
   qc.removeQueries({ queryKey: keys.thread(d.id) });
   qc.invalidateQueries({ queryKey: keys.waiting(pid) });
+  qc.invalidateQueries({ queryKey: keys.myWaiting });
   qc.invalidateQueries({ queryKey: keys.overview(pid) });
   qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
 }
@@ -186,6 +188,7 @@ export function refreshOffice(qc: QueryClient, pid: string) {
 /** Refetches what thread and question events make stale but do not carry: the waiting list and the overview. */
 function refreshWaiting(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
   invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }
 
@@ -225,6 +228,7 @@ function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null
   const t = threadOf(qc, pid, d.thread_no ?? d.question.thread_no);
   if (t) liveWrite<ThreadDetail>(qc, keys.thread(t.id), (x) => (x?.questions ? { ...x, questions: upsert(x.questions, d.question) } : x));
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
 }
 
 function onMail(qc: QueryClient, pid: string, d: { thread_no: number; mail: MailView }) {
@@ -374,6 +378,11 @@ function onSchedule(qc: QueryClient, pid: string) {
   qc.invalidateQueries({ queryKey: keys.schedules(pid) });
 }
 
+function onMilestones(qc: QueryClient, pid: string) {
+  qc.invalidateQueries({ queryKey: keys.milestones(pid) });
+  refreshWaiting(qc, pid);
+}
+
 function onNode(qc: QueryClient, pid: string) {
   qc.invalidateQueries({ queryKey: keys.nodes });
   refreshOffice(qc, pid);
@@ -443,6 +452,7 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   node: onNode,
   context: onContext,
   schedule: onSchedule,
+  milestones: onMilestones,
   reset: onReset,
 };
 
@@ -456,12 +466,18 @@ const isWaitingSignal = (type: string, data: unknown) => type === "project" && (
 
 /** Applies one user SSE frame (`/api/events`). Returns the notice to show, if any. */
 export function applyUserEvent(qc: QueryClient, type: string, data: unknown): Notice | undefined {
+  const pid = (data as { project_id?: string } | undefined)?.project_id;
   if (isWaitingSignal(type, data)) {
     invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
+    invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
+    if (pid) invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
     return undefined;
   }
-  if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
-  const pid = (data as { project_id?: string } | undefined)?.project_id;
+  if (type === "feed" || type === "reset") invalidateSoon(qc, keys.myFeed, WAITING_REFRESH_MS);
+  if (type === "project" || type === "reset") {
+    qc.invalidateQueries({ queryKey: keys.projects });
+    invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
+  }
   if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });
   if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });
