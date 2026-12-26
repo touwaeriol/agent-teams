@@ -308,7 +308,7 @@ func (tm *team) archiveWays(id string) map[string]func() (int, []byte) {
 	return map[string]func() (int, []byte){
 		"archive": func() (int, []byte) { return tm.b.do("POST", "/api/threads/"+id+"/archive", nil) },
 		"patch": func() (int, []byte) {
-			return tm.b.do("PATCH", "/api/threads/"+id, map[string]any{"title": "改名", "pinned": true, "status": "archived"})
+			return tm.b.do("PATCH", "/api/threads/"+id, map[string]any{"title": "改名", "goal": "改目标", "pinned": true, "status": "archived"})
 		},
 		"batch": func() (int, []byte) {
 			return tm.b.do("POST", "/api/projects/"+tm.projectID+"/threads/batch", map[string]any{"action": "archive", "ids": []string{id}})
