@@ -74,9 +74,11 @@ type FeedEntry struct {
 	Detail    string    `json:"detail"`
 	URL       string    `json:"url" doc:"Page to open (a path of this site; '' = none)"`
 	CreatedAt time.Time `json:"created_at"`
+	Words
 }
 
-// NewFeed is what AddFeed stores.
+// NewFeed is what AddFeed stores. Title and Detail are somebody's own words; what the platform
+// words goes in Words instead.
 type NewFeed struct {
 	UserID    string
 	ProjectID *string
@@ -84,8 +86,9 @@ type NewFeed struct {
 	Kind      string
 	Title     string
 	Detail    string
+	Words     Words
 	URL       string
-	Data      any
+	Data      any        // a JSON object; Words are kept in it too
 	PushAt    *time.Time // when it is due as a system notification (nil: never)
 	PushedAt  *time.Time // already pushed in this transaction (digest)
 }
@@ -101,11 +104,13 @@ func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
 	}
 	now := tx.store.now().UTC()
 	n.URL = feedURL(n)
-	row := map[string]any{"user_id": n.UserID, "project_id": n.ProjectID, "thread_id": n.ThreadID, "kind": n.Kind,
-		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt, "pushed_at": n.PushedAt, "created_at": now}
-	if n.Data != nil {
-		row["data"] = jsonb(n.Data)
+	n.Title, n.Detail = n.Words.or(n.Title, n.Detail)
+	if n.Data == nil {
+		n.Data = struct{}{}
 	}
+	row := map[string]any{"user_id": n.UserID, "project_id": n.ProjectID, "thread_id": n.ThreadID, "kind": n.Kind,
+		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt, "pushed_at": n.PushedAt, "created_at": now,
+		"data": gorm.Expr("?::jsonb || ?::jsonb", jsonb(n.Data), jsonb(n.Words))}
 	if err := tx.Gorm(ctx).Table("at_feed").Create(row).Error; err != nil {
 		return err
 	}
@@ -158,7 +163,7 @@ func observerFeedURL(projectID, raw string) string {
 }
 
 func feed(ctx context.Context, q DB, userID string) *gorm.DB {
-	return q.Gorm(ctx).Table("at_feed f").Select("f.*, COALESCE(p.name, '') AS project, t.no AS thread_no").
+	return q.Gorm(ctx).Table("at_feed f").Select("f.*, "+wordsOf+", COALESCE(p.name, '') AS project, t.no AS thread_no").
 		Joins("LEFT JOIN at_projects p ON p.id = f.project_id").Joins("LEFT JOIN at_threads t ON t.id = f.thread_id").
 		Where("f.user_id = ?", userID)
 }

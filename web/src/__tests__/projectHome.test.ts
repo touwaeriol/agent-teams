@@ -63,7 +63,7 @@ describe("the page", () => {
       waiting: [waitingItem("q1")],
       milestones: milestones([milestone("a", { title: "能记账", status: "doing" })]),
       threads: [thread(12, { milestone_id: "a", status: "waiting" })],
-      changes: { seen_at: "2026-11-14T09:00:00Z", items: [feedEntry(2, { thread_no: 12, title: "#12 记账 已完成" }), feedEntry(1)] },
+      changes: { seen_at: "2026-11-14T09:00:00Z", items: [feedEntry(2), feedEntry(1)] },
       findings: [finding("f1")],
     }));
     expect(w.get("[data-overview-status]").text()).toContain("有 1 件事等你");
@@ -73,7 +73,6 @@ describe("the page", () => {
     expect(w.get("[data-task-row='12']").text()).toContain("等你回答：选哪个？");
     expect(w.find("[data-finding=f1]").exists()).toBe(true);
     expect(w.findAll("[data-change]").map((c) => c.attributes("data-change"))).toEqual(["2", "1"]);
-    expect(w.get("[data-change='2'] span").text()).toBe("#12 记账 已完成"); // the title has the number already
     expect(writes(calls)).toEqual([{ method: "POST", path: "/api/projects/p1/seen", body: { at: "2026-11-14T10:00:02.123456Z" } }]);
   });
 

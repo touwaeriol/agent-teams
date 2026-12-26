@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -123,12 +124,12 @@ func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable, prevVer i
 	if err != nil {
 		return err
 	}
-	title := fmt.Sprintf("发布交付物「%s」", d.Title)
+	title := msg.T("发布交付物「{title}」", "title", d.Title)
 	if ver > 1 {
-		title = fmt.Sprintf("「%s」发布了第 %d 版", d.Title, ver)
+		title = msg.T("「{title}」发布了第 {n} 版", "title", d.Title, "n", ver)
 	}
 	if no != nil {
-		title = fmt.Sprintf("#%d %s", *no, title)
+		title = msg.T("#{no} {what}", "no", *no, "what", title)
 	}
 	url := fmt.Sprintf("/projects/%s/deliverables/%s", d.ProjectID, d.ID)
 	if !hosted && d.Kind != "design" {
@@ -138,7 +139,7 @@ func recordDeliverableFeed(ctx context.Context, tx *Tx, d Deliverable, prevVer i
 		}
 	}
 	return AddFeed(ctx, tx, NewFeed{UserID: p.UserID, ProjectID: &d.ProjectID, ThreadID: d.ThreadID, Kind: FeedDeliverable,
-		Title: title, Detail: d.Kind, URL: url, Data: map[string]any{"deliverable_id": d.ID, "version": ver}})
+		Words: titled(title), Detail: d.Kind, URL: url, Data: map[string]any{"deliverable_id": d.ID, "version": ver}})
 }
 
 func deliverableVersion(detail map[string]any) int {

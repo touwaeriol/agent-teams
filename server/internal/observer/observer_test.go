@@ -2,11 +2,13 @@ package observer
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -132,8 +134,36 @@ func TestResultOf(t *testing.T) {
 // TestGrouped: the threads one node stopped are one problem in each project.
 func TestGrouped(t *testing.T) {
 	hits := []hit{{ProjectID: "p1", No: 1, Title: "甲", GroupID: "n1"}, {ProjectID: "p1", No: 2, Title: "乙", GroupID: "n1"}, {ProjectID: "p2", No: 1, Title: "丙", GroupID: "n1"}}
-	got := grouped(hits, func(h hit, tasks string) problem { return problem{Key: h.GroupID, Detail: tasks} })
-	if len(got) != 2 || got[0] != (problem{ProjectID: "p1", Key: "n1", Detail: "#1「甲」、#2「乙」"}) || got[1].Detail != "#1「丙」" {
+	got := grouped(hits, func(h hit, tasks any) problem { return problem{Key: h.GroupID, Detail: tasks} })
+	if len(got) != 2 || got[0].ProjectID != "p1" || got[0].Key != "n1" || fmt.Sprint(got[0].Detail) != "#1「甲」、#2「乙」" || fmt.Sprint(got[1].Detail) != "#1「丙」" {
 		t.Fatalf("grouped %+v", got)
+	}
+}
+
+// TestWaitingProblems: what waits in one conversation is one problem, the oldest first, the first few
+// named; the user's own words stay plain, the platform's among them are translatable.
+func TestWaitingProblems(t *testing.T) {
+	item := func(id, conv, title string, no *int) core.WaitingItem {
+		return core.WaitingItem{ID: id, ConversationID: conv, ProjectID: "p1", Title: title, ThreadNo: no, ThreadTitle: "记账"}
+	}
+	plan := item("m", "c", "确认 3 个里程碑", nil)
+	plan.TitleText = &msg.Text{Key: "确认 {n} 个里程碑", Params: map[string]string{"n": "3"}}
+	items := []core.WaitingItem{plan, item("c1", "c", "用哪个库？", nil), item("t1", "t", "叫什么？", ptr(2))} // newest first
+	for i := range 7 {
+		items = append(items, item(fmt.Sprint("x", i), "x", fmt.Sprint("问", i), ptr(3)))
+	}
+	got := map[string]core.NewFinding{}
+	for _, p := range waitingProblems(items) {
+		got[p.Key] = p.finding()
+	}
+	one := got["waiting:t1"]
+	if len(got) != 3 || one.Words.TitleText.String() != "任务 #2「记账」一直等你处理" || one.Detail != "叫什么？" || one.Words.DetailText != nil {
+		t.Fatalf("one question %+v of %d", one, len(got))
+	}
+	if d := got["waiting:c1"].Words.DetailText; d == nil || d.String() != "用哪个库？；确认 3 个里程碑" || d.Nested["item"].Key != "确认 {n} 个里程碑" {
+		t.Fatalf("the coordinator's %+v", d)
+	}
+	if d := got["waiting:x6"].Words.DetailText; d == nil || d.String() != "问6；问5；问4；问3；问2；…" {
+		t.Fatalf("many %+v", d)
 	}
 }

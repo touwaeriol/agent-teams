@@ -104,18 +104,52 @@ func (o *Orchestrator) lacksTools(ctx context.Context, tx *core.Tx, e core.Emplo
 	if s.InTurn || s.BackgroundTasks > 0 || (s.State != "active" && s.State != "parked") {
 		return false, nil
 	}
-	var init struct {
-		Tools []string `json:"tools"`
-	}
-	if json.Unmarshal(s.Init, &init) != nil || !slices.ContainsFunc(init.Tools, isPlatformTool) {
-		return false, nil // the runtime did not report them
-	}
-	tools, err := platformTools(e)
-	if err != nil || !slices.ContainsFunc(tools, func(t protocol.PlatformToolSpec) bool { return !slices.Contains(init.Tools, platformTool+t.Name) }) {
+	missing, err := missingTools(e, openedTools(s))
+	if err != nil || len(missing) == 0 {
 		return false, err
 	}
 	queued, err := o.inFlight(ctx, tx, s, nil)
 	return len(queued) == 0, err // a message on its way starts a turn: the next idle delivery reopens
+}
+
+// openedTools are the platform tools s was opened with. What was sent counts, not what the runtime
+// reports: a reopen always sends every tool, so a runtime that leaves one out is not reopened again.
+// Only a session from before that was kept goes by its report (nil when it names none).
+func openedTools(s core.AgentSession) []string {
+	if s.Controls.Tools != nil {
+		return s.Controls.Tools
+	}
+	var init protocol.SessionInit
+	if json.Unmarshal(s.Init, &init) != nil {
+		return nil
+	}
+	return reportedTools(init.Tools)
+}
+
+// reportedTools are the platform tools among those a runtime reports, by their platform names.
+func reportedTools(tools []string) []string {
+	var out []string
+	for _, t := range tools {
+		if name, ok := strings.CutPrefix(t, platformTool); ok {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// missingTools are the employee's platform tools that have lacks (none when have is empty: unknown).
+func missingTools(e core.Employee, have []string) ([]string, error) {
+	if len(have) == 0 {
+		return nil, nil
+	}
+	tools, err := platformTools(e)
+	var out []string
+	for _, t := range tools {
+		if !slices.Contains(have, t.Name) {
+			out = append(out, t.Name)
+		}
+	}
+	return out, err
 }
 
 // target is where a delivery goes.

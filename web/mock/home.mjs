@@ -1,7 +1,7 @@
 // The project home, milestones, changes, the observer, 等你处理 and 动态 (docs/v2/redesign.md §3), with made-up data:
 // p1 has confirmed milestones, p2 a draft to confirm, p3 is an old project without any (让统筹整理里程碑 makes a draft),
 // and a project created in the mock is split into milestones MOCK_SPLIT_MS after it was created (default 6 s).
-import { serverPhase, serverWaiting } from "../src/__tests__/server/words.mjs";
+import { said, serverPhase, serverWaiting } from "../src/__tests__/server/words.mjs";
 import { ago } from "./fixtures.mjs";
 
 const SPLIT_MS = Number(process.env.MOCK_SPLIT_MS ?? 6000);
@@ -38,16 +38,18 @@ const PROPOSALS = {
     ["上线给大家用", "正式环境可访问，完整流程跑通一次", []],
   ],
 };
-const change = (id, kind, no, title, detail, min) => ({ id, project_id: "p1", project_name: "小队指挥台", thread_no: no, kind, title: no ? `#${no} ${title}` : title, detail, url: no ? `/projects/p1/threads/${no}` : "", created_at: ago(min) });
+const change = (id, kind, no, title, detail, min) => ({ id, project_id: "p1", project_name: "小队指挥台", thread_no: no, kind, title, detail, url: no ? `/projects/p1/threads/${no}` : "", created_at: ago(min) });
+/** A change in the server's own words. */
+const told = (id, kind, no, key, params, detail, min) => ({ ...change(id, kind, no, "", detail, min), ...said("title", key, { no, ...params }) });
 const FEED = [
-  change(108, "deliverable", 14, "落地页改版发布了第 2 版", "交付物", 2),
-  change(107, "thread_review", 11, "项目菜单（置顶 / 归档 / 删除）等你验收", "PR #41", 20),
-  change(106, "step_done", 12, "员工通信与审批完成一步", "后端通信与审批", 35),
-  change(105, "step_done", 15, "部署正式环境完成一步", "跑通一次完整流程", 51),
+  told(108, "deliverable", 14, "「{title}」发布了第 {n} 版", { title: "落地页改版", n: 2 }, "design", 2),
+  told(107, "thread_review", 11, "#{no} {title} 等你验收", { title: "项目菜单（置顶 / 归档 / 删除）" }, "PR #41", 20),
+  { ...told(106, "step_done", 12, "#{no} {title}：完成步骤「{step}」", { title: "员工通信与审批", step: "后端通信与审批" }, "", 35), ...said("detail", "进度 {done}/{total}", { done: 2, total: 4 }) },
+  { ...told(105, "step_done", 15, "#{no} {title}：完成步骤「{step}」", { title: "部署正式环境", step: "跑通一次完整流程" }, "", 51), ...said("detail", "进度 {done}/{total}", { done: 1, total: 3 }) },
   change(104, "observer_finding", null, "“手机上也能处理”没有任务负责", "目标里写了手机，现有任务的步骤里都没有手机验证。", 60 * 6),
-  { ...change(103, "digest", null, "每日摘要", "小队指挥台：4 件事等你处理。天气卡片：1 个任务在推进。", 60 * 7), project_id: null, project_name: "", url: "/inbox" },
-  change(102, "thread_done", 10, "新建项目的仓库和分支下拉框完成", "PR #39 已合并", DAY * 4 + 60),
-  change(101, "milestone_done", null, "里程碑“能建项目、能开工”完成", "", DAY * 4),
+  { ...told(103, "digest", null, "每日摘要 · {n} 个项目", { n: 2 }, "小队指挥台：4 件事等你处理。天气卡片：1 个任务在推进。", 60 * 7), project_id: null, project_name: "", url: "/inbox" },
+  told(102, "thread_done", 10, "#{no} {title} 已完成", { title: "新建项目的仓库和分支下拉框" }, "PR #39 已合并", DAY * 4 + 60),
+  change(101, "milestone_done", null, "能建项目、能开工", "从新建项目到第一次分派不用离开网页", DAY * 4),
 ];
 const finding = (id, severity, title, detail, no, min, status = "open") => ({ id, severity, source: no ? "rule" : "goal", title, detail, thread_no: no, status, created_at: ago(min), updated_at: ago(min) });
 const OBSERVERS = {
@@ -62,7 +64,7 @@ const OBSERVERS = {
     ] },
     findings: [
       finding("of_1", "serious", "“手机上也能处理”没有任务负责", "目标里写了手机，现有任务的步骤里都没有手机验证。", null, 60 * 6),
-      finding("of_2", "normal", "#13 在等你，后面的联调排不上", "节点登录方式已等 8 分钟没有回答，#12 的联调要用它。", 13, 3),
+      { ...finding("of_2", "normal", "", "节点用哪种登录方式？", 13, 60 * 25), ...said("title", "任务 {task}一直等你处理", { task: "#13「接入更多 AI 员工」" }) },
       finding("of_3", "normal", "#6 失败两天没有人接着处理", "两次重试都失败，没有新的安排。", 6, DAY, "handed"),
     ],
     digests: [

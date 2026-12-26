@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"gorm.io/gorm"
@@ -197,11 +196,12 @@ func recordStepsDone(ctx context.Context, tx *Tx, threadID string, steps []strin
 	if len(fresh) == 0 {
 		return nil
 	}
-	title := fmt.Sprintf("#%d %s：完成步骤「%s」", th.No, th.Title, fresh[0])
+	title := msg.T("#{no} {title}：完成步骤「{step}」", "no", th.No, "title", th.Title, "step", fresh[0])
 	if len(fresh) > 1 {
-		title = fmt.Sprintf("#%d %s：完成「%s」等 %d 个步骤", th.No, th.Title, fresh[0], len(fresh))
+		title = msg.T("#{no} {title}：完成「{step}」等 {n} 个步骤", "no", th.No, "title", th.Title, "step", fresh[0], "n", len(fresh))
 	}
+	progress := msg.T("进度 {done}/{total}", "done", done, "total", total)
 	return AddFeed(ctx, tx, NewFeed{UserID: th.UserID, ProjectID: &th.ProjectID, ThreadID: &threadID, Kind: FeedStepDone,
-		Title: title, Detail: fmt.Sprintf("进度 %d/%d", done, total), URL: ProjectPath(th.ProjectID, false, &th.No),
+		Words: Words{TitleText: &title, DetailText: &progress}, URL: ProjectPath(th.ProjectID, false, &th.No),
 		Data: map[string]any{"steps": fresh}})
 }

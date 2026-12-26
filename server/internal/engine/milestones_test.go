@@ -174,7 +174,7 @@ func TestUpgradeGivesTheCoordinatorNewTools(t *testing.T) {
 	old := func(inTurn bool) {
 		eventually(t, "the session as an older platform opened it", func() bool {
 			_, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_agent_sessions SET state = 'parked', in_turn = $2,
-				init = jsonb_set(init, '{tools}', (init->'tools') - 'mcp__platform__update_milestones') WHERE id = $1`, coord.session, inTurn)
+				controls = controls - 'tools', init = jsonb_set(init, '{tools}', (init->'tools') - 'mcp__platform__update_milestones') WHERE id = $1`, coord.session, inTurn)
 			return err == nil
 		})
 	}
@@ -191,6 +191,19 @@ func TestUpgradeGivesTheCoordinatorNewTools(t *testing.T) {
 	}
 	again.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: open.FirstMessage.MsgID})
 	again.mustCall("update_milestones", map[string]any{"milestones": []map[string]any{{"title": "登录"}}})
-	tm.userSays(t, conv, "第二句")
-	again.expectSend("第二句")
+
+	// A runtime that still does not report the tool: no message reopens the session again.
+	eventually(t, "a report without the tool", func() bool {
+		_, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_agent_sessions SET state = 'parked',
+			init = jsonb_set(init, '{tools}', (init->'tools') - 'mcp__platform__update_milestones') WHERE id = $1`, coord.session)
+		return err == nil
+	})
+	for _, line := range []string{"第一句", "第二句", "第三句"} {
+		tm.userSays(t, conv, line)
+		got := again.expectSend(line)
+		again.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: got.SessionID, MsgID: got.MsgID})
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_node_commands WHERE type = 'session.open' AND session_id = $1`, coord.session); n != 2 {
+		t.Fatalf("opened %d times, want the first and one reopen", n)
+	}
 }

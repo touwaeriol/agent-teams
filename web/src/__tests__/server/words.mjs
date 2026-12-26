@@ -4,6 +4,11 @@ import phases from "./phases.json" with { type: "json" };
 import waiting from "./waiting.json" with { type: "json" };
 
 const render = (text) => Object.entries(text.params ?? {}).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), text.key);
+/** A message of the server and its Chinese: said("title", key, params) → { title, title_text }. */
+export const said = (field, key, params = {}) => {
+  const text = filled({ key }, params);
+  return { [field]: render(text), [`${field}_text`]: text };
+};
 const filled = (text, params) => {
   const all = Object.fromEntries(Object.entries({ ...text.params, ...params }).map(([k, v]) => [k, String(v)]));
   return Object.keys(all).length ? { ...text, params: all } : text;

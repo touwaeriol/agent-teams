@@ -16,25 +16,23 @@ export const personName = (name: string | null | undefined): string => ownName(n
 export const speakerLabel = (name: string | null | undefined, leadName?: string | null): string =>
   (leadName && name === leadName) || isLeadHandle(name) ? $t("组长") : personName(name);
 
-const ASCII_END = /[A-Za-z0-9]$/;
-const ASCII_START = /^[A-Za-z0-9]/;
+/** A name before Chinese text: a Latin one takes a space after it ("统筹" → "统筹", "Alice" → "Alice "). */
+export const personPrefix = (who: string): string => (currentLocale() === "zh-CN" && /[A-Za-z0-9]$/.test(who) ? `${who} ` : who);
 
-/** Joins a display name with a following phrase ("统筹提问", "统筹在线", "a2 请求权限"): space only across an ASCII boundary. */
-export const personAction = (who: string, action: string): string =>
-  who && action && (ASCII_END.test(who) || ASCII_START.test(action)) ? `${who} ${action}` : `${who}${action}`;
-
-/** Prefix form of a display name before Chinese text ("统筹" → "统筹", "Alice" → "Alice "). */
-export const personPrefix = (who: string): string => (currentLocale() === "zh-CN" && ASCII_END.test(who) ? `${who} ` : who);
-
-export type Ask = "question" | "approval" | "ai_request";
-const ASK_LINE: Record<Ask, (who: string) => string> = {
-  question: (who) => $t("{who}提问", { who }),
-  approval: (who) => $t("{who}请求权限", { who }),
-  ai_request: (who) => $t("{who}请你回复", { who }),
+// Who does what is one sentence in each language: a name and a verb translated apart do not join.
+const LINES = {
+  question: (who: string) => $t("{who}提问", { who }),
+  approval: (who: string) => $t("{who}请求权限", { who }),
+  ai_request: (who: string) => $t("{who}请你回复", { who }),
+  credential: (who: string) => $t("{who}凭据确认", { who }),
+  plan: (who: string) => $t("{who}的计划", { who }),
+  standby: (who: string) => $t("{who}待命", { who }),
+  online: (who: string) => $t("{who}在线", { who }),
+  offline: (who: string) => $t("{who}离线", { who }),
 };
 
-/** Who asks for what, one sentence in each language ("统筹提问", "a2 请求权限"; Chinese puts a space after a Latin name). */
-export const askLine = (who: string, ask: Ask): string => ASK_LINE[ask](personPrefix(who));
+/** "统筹提问", "a2 请求权限", "统筹在线". */
+export const personLine = (who: string, what: keyof typeof LINES): string => LINES[what](personPrefix(who));
 
 /** The coordinator with its title: "项目统筹", "项目统筹 · 小统" when it has a name of its own. */
 export const coordinatorTitle = (name: string | null | undefined): string => [$t("项目统筹"), ownName(name)].filter(Boolean).join(" · ");

@@ -459,8 +459,6 @@ func mergeLists(lists ...[]string) []string {
 	return out
 }
 
-func isPlatformTool(name string) bool { return strings.HasPrefix(name, platformTool) }
-
 // ToolsAllowed checks the init tool list of a session against its role (§10.2 third line of
 // defence). memoryFiles: the session may have the memory file tools (claude.memory_files; the
 // daemon keeps them inside .memory/).
@@ -469,7 +467,7 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 		if memoryFiles && slices.Contains(memoryFileTools, t) {
 			continue
 		}
-		if platformOnly(e) && !isPlatformTool(t) && !slices.Contains(chatTools, t) && !roleTool(e, t) {
+		if platformOnly(e) && !strings.HasPrefix(t, platformTool) && !slices.Contains(chatTools, t) && !roleTool(e, t) {
 			return false, t
 		}
 		if readOnly(e) && slices.Contains(writeTools, t) {

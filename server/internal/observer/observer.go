@@ -82,5 +82,5 @@ func (e *Engine) raise(ctx context.Context, tx *core.Tx, userID string, n core.N
 		push = &now
 	}
 	return true, core.AddFeed(ctx, tx, core.NewFeed{UserID: userID, ProjectID: &n.ProjectID, ThreadID: n.ThreadID, Kind: core.FeedObserver,
-		Title: n.Title, Detail: n.Detail, URL: core.ProjectPath(n.ProjectID, false, nil) + "/overview?finding=" + id, PushAt: push})
+		Title: n.Title, Detail: n.Detail, Words: n.Words, URL: core.ProjectPath(n.ProjectID, false, nil) + "/overview?finding=" + id, PushAt: push})
 }

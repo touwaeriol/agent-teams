@@ -1,11 +1,10 @@
 // Cards waiting for the user in a chat and how to get to them: which ones (the open cards drawn in
 // the chat), who asks, the order the chat's 待处理 button steps through them (newest first, then up),
 // the card an entry lands on, and the ?card= link that scrolls to one.
-import { $t } from "@/i18n";
 import type { QuestionView } from "@/api/views";
 import { askerTitle } from "@/components/app/cards/variant";
 import { chatQuestions } from "./ask";
-import { personAction, personName } from "@/lib/people";
+import { personLine, personName } from "@/lib/people";
 
 /** The open cards drawn in one chat (each has its q-<id> anchor), oldest first. */
 export function pendingCards(list: QuestionView[] | undefined): QuestionView[] {
@@ -16,9 +15,9 @@ export function pendingCards(list: QuestionView[] | undefined): QuestionView[] {
 
 /** Who asks: 组长提问 / dev-3 请求权限 / dev-2 的计划 / dev-3 凭据确认; `speaker` names the chat's own asker (员工 in a session, the coordinator's name). */
 export function cardLabel(q: QuestionView, lead?: string, speaker?: string): string {
-  if (q.detail?.server_git) return personAction(personName(q.asker), $t("凭据确认"));
-  if (q.kind === "approval" && q.detail?.tool_name === "ExitPlanMode") return personAction(personName(q.asker), $t("的计划"));
-  if (speaker && q.kind === "question" && q.asker === lead) return personAction(speaker, $t("提问"));
+  if (q.detail?.server_git) return personLine(personName(q.asker), "credential");
+  if (q.kind === "approval" && q.detail?.tool_name === "ExitPlanMode") return personLine(personName(q.asker), "plan");
+  if (speaker && q.kind === "question" && q.asker === lead) return personLine(speaker, "question");
   return askerTitle(q, lead);
 }
 
