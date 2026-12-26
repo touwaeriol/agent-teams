@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Unified project sidebar & mobile push drawer (v5 §3.1 & §3.3):
 // 1. Brand header + Inbox badge button + Search toggle button (expandable search input)
-// 2. Four main entries: 项目 / 普通会话 (filter toggle) / 资料库 / 定时任务
+// 2. Four main entries: 项目 (also clears the filter) / 普通会话 (filter toggle: hides
+//    unpinned projects and 最近任务, never 已置顶) / 资料库 / 定时任务
 // 3. Three groups: 已置顶 (collapsible) / 项目 / 普通会话 in the stable project order, archived folded;
 //    rows are dragged within their group to reorder (not while searching), saved to the server
 // 4. Cross-project 最近任务 (up to 10, ThreadMark + #no title + project tag; cached-only search per D4)
@@ -90,11 +91,7 @@ const hasQuery = computed(() => q.value.trim().length > 0);
 const pinnedHidden = computed(() => pinnedFolded.value && !hasQuery.value);
 const filteringSessions = computed(() => sessionsOnly.value && !hasQuery.value);
 const visited = computed(() => visitedAt(props.me.id));
-const scopedList = computed(() => {
-  const all = projects.data.value ?? [];
-  return filteringSessions.value ? all.filter(isSession) : all;
-});
-const view = computed(() => sidebarGroups(scopedList.value, q.value));
+const view = computed(() => sidebarGroups(projects.data.value ?? [], q.value, filteringSessions.value));
 const sorter = useDragSort({ enabled: () => !hasQuery.value, onDrop: (_group, ids, before) => void saveProjectOrder(qc, before, ids) });
 const current = computed(() => (projects.data.value ?? []).find((p) => p.id === pid.value));
 const waitingCount = useInboxCount();
@@ -137,6 +134,11 @@ function onThreadEnter(e: PointerEvent, tid: string) {
 onScopeDispose(onThreadLeave);
 
 const nav = () => emit("navigate");
+
+function openProjects() {
+  sessionsOnly.value = false;
+  nav();
+}
 
 function closeSearch() {
   q.value = "";
@@ -226,7 +228,7 @@ function openSchedules() {
     <div class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pt-1 max-md:pb-20 md:pb-3">
       <div v-if="!hasQuery" class="flex flex-col gap-0.5">
         <div class="group relative">
-          <SideLink to="/projects" @navigate="nav">
+          <SideLink to="/projects" @navigate="openProjects">
             <template #icon><FolderKanban /></template>
             {{ $t("项目") }}
           </SideLink>
