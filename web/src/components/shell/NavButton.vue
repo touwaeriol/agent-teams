@@ -13,7 +13,10 @@ import { ROUND_BUTTON } from "./shell";
 defineProps<{ class?: string }>();
 const back = useBack();
 const { platform } = usePlatform();
-const IOS = "tap-area -ml-1 flex h-10 min-w-0 max-w-[40%] shrink-0 items-center text-[17px] text-primary active:opacity-50";
+/** In a bar with 首页 / 统筹 (NavBar) the label goes as a whole when it does not fit: it wraps out of sight, leaving the ‹.
+ * The shrink is that large so that no fraction of a pixel is taken from the tabs, which would cut a label that fits. */
+const LABEL = "flex h-10 min-w-0 items-center group-has-[[data-project-tabs]]/bar:flex-wrap group-has-[[data-project-tabs]]/bar:overflow-hidden";
+const IOS = "tap-area -ml-1 flex h-10 min-w-0 max-w-[40%] shrink-0 items-center text-[17px] text-primary active:opacity-50 group-has-[[data-project-tabs]]/bar:min-w-7 group-has-[[data-project-tabs]]/bar:shrink-[99999]";
 const ANDROID = "tap-area flex size-10 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted active:bg-muted";
 </script>
 
@@ -26,10 +29,10 @@ const ANDROID = "tap-area flex size-10 shrink-0 items-center justify-center roun
     data-back-button
     @click="back.go"
   >
-    <template v-if="platform === 'ios'">
-      <ChevronLeft class="size-7 shrink-0" :stroke-width="2" />
-      <span class="-ml-1 truncate">{{ back.label.value }}</span>
-    </template>
+    <span v-if="platform === 'ios'" :class="LABEL">
+      <ChevronLeft class="h-10 w-7 shrink-0" :stroke-width="2" />
+      <span class="-ml-1 truncate leading-10">{{ back.label.value }}</span>
+    </span>
     <ArrowLeft v-else-if="platform === 'android'" class="size-6" :stroke-width="2" />
     <ChevronLeft v-else class="size-5" :stroke-width="1.8" />
   </button>

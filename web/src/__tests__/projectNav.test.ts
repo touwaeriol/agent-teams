@@ -28,6 +28,13 @@ describe("ProjectTabs", () => {
     return replace.mock.calls.length;
   }
   it("replaces the page on phones, so 返回 leaves the project", async () => expect(await toChat(390)).toBe(1));
+  it("gives each tab the width of its label on phones, no less than the Chinese pair takes, and may shrink", async () => {
+    resizeWindow(390);
+    const { w } = await mountPage(Home, "/projects/p1/overview", "/projects/:pid/overview");
+    const classes = w.get("[data-project-tabs]").classes();
+    expect(classes).toEqual(expect.arrayContaining(["min-w-[132px]", "max-w-full", "shrink"]));
+    expect(classes.filter((c) => /^(w-\[|shrink-0)/.test(c))).toEqual([]);
+  });
   it("adds a page on wider windows", async () => expect(await toChat(1440)).toBe(0));
 });
 
