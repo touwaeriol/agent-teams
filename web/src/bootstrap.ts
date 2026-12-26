@@ -13,6 +13,7 @@ import { initClientRuntime } from "./lib/runtimeOrigin";
 import { installPageTransitions } from "./lib/transitions";
 import { installSelectionHaptics } from "./lib/haptics";
 import { usePlatform } from "./lib/platform";
+import { attachDemo, demoHistory } from "@/design/demo/bridge";
 import App from "./App.vue";
 import i18n from "./i18n";
 import { makeRouter } from "./router";
@@ -46,7 +47,8 @@ endSessionOn401(queryClient);
 void Promise.all([initClientRuntime(), startCache(queryClient, __BUILD_ID__)]).then(([ready]) => {
   if (!ready) return;
   nativeHost()?.setWebVersion?.(APP_VERSION);
-  const router = makeRouter(queryClient);
+  const router = makeRouter(queryClient, demoHistory());
+  attachDemo(router);
   const { platform, shell } = usePlatform();
   // Push / pop transitions in the phone and tablet one-column layout (ShellFrame marks it data-single).
   installPageTransitions(router, {
