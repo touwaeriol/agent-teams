@@ -168,6 +168,9 @@ func TestGoalCheck(t *testing.T) {
 	if n := g.count(t, `SELECT count(*) FROM at_feed WHERE kind = 'observer_finding' AND push_at IS NOT NULL`); n != 1 {
 		t.Fatalf("%d findings to push, want the serious one", n)
 	}
+	if n := g.count(t, `SELECT count(*) FROM at_feed d JOIN at_observer_findings f ON d.url = '/projects/' || f.project_id || '/overview?finding=' || f.id AND d.title = f.title`); n != 2 {
+		t.Fatalf("%d findings open from their news", n)
+	}
 	var u orchapi.ProjectUsage
 	g.b.must(200, "GET", "/api/projects/"+g.projectID+"/usage", nil, &u)
 	if u.Observer.Turns != 1 || u.Turns < 1 {

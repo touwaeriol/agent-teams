@@ -13,7 +13,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // Limits are every threshold of the observer.
@@ -31,14 +30,13 @@ type Limits struct {
 	ChecksPerUser int           // goal checks of one user at a time
 	ChecksRetry   time.Duration // before a failed goal check is tried again
 	ChecksTries   int           // sessions one goal check may use up
-	SeriousPerDay int           // serious findings of a project pushed in a day
 }
 
 // DefaultLimits are the limits in use.
 func DefaultLimits() Limits {
 	return Limits{Idle: 24 * time.Hour, NoSteps: 2 * time.Hour, Waiting: 24 * time.Hour, Quota: time.Hour, NodeOffline: 30 * time.Minute,
 		CIFails: 3, CIRecent: 72 * time.Hour,
-		CheckHour: 8, CheckTimeout: 15, ChecksPerUser: 2, ChecksRetry: time.Hour, ChecksTries: 2, SeriousPerDay: 3}
+		CheckHour: 8, CheckTimeout: 15, ChecksPerUser: 2, ChecksRetry: time.Hour, ChecksTries: 2}
 }
 
 // Engine runs both checks.
@@ -71,31 +69,18 @@ func (e *Engine) Jobs() []jobs.Job {
 	}
 }
 
-// raise stores a finding; a new one is also news (动态), pushed when serious and the project has
-// pushes left today.
+// raise stores a finding; a new one is also news (动态), for the sender to push when serious (it
+// applies the user's quiet hours, switches and daily limit).
 func (e *Engine) raise(ctx context.Context, tx *core.Tx, userID string, n core.NewFinding) (bool, error) {
-	_, raised, err := core.RaiseFinding(ctx, tx, n)
+	id, raised, err := core.RaiseFinding(ctx, tx, n)
 	if err != nil || !raised {
 		return false, err
 	}
 	var push *time.Time
 	if n.Severity == core.FindingSerious {
-		if push, err = e.pushAt(ctx, tx, n.ProjectID); err != nil {
-			return false, err
-		}
+		now := e.Now()
+		push = &now
 	}
 	return true, core.AddFeed(ctx, tx, core.NewFeed{UserID: userID, ProjectID: &n.ProjectID, ThreadID: n.ThreadID, Kind: core.FeedObserver,
-		Title: n.Title, Detail: n.Detail, URL: core.ProjectPath(n.ProjectID, false, nil) + "/observer", PushAt: push})
-}
-
-// pushAt is now while the project had fewer than SeriousPerDay pushes in the last 24 hours, else nil.
-func (e *Engine) pushAt(ctx context.Context, tx *core.Tx, projectID string) (*time.Time, error) {
-	now := e.Now()
-	var pushed int
-	err := store.QueryRow(ctx, tx, `SELECT count(*) FROM at_feed WHERE project_id = $1 AND kind = $2 AND push_at IS NOT NULL AND created_at > $3`,
-		projectID, core.FeedObserver, now.Add(-24*time.Hour)).Scan(&pushed)
-	if err != nil || pushed >= e.Limits.SeriousPerDay {
-		return nil, err
-	}
-	return &now, nil
+		Title: n.Title, Detail: n.Detail, URL: core.ProjectPath(n.ProjectID, false, nil) + "/overview?finding=" + id, PushAt: push})
 }

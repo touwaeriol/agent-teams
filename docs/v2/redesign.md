@@ -139,7 +139,7 @@
 - **什么时候**：每天 08:00（用户时区），以及里程碑完成时。目标为空、`observer` 关闭、项目归档、没有任务的跳过。输入的 `inputs_hash` 和最近一次完成的一样就记 `skipped`，不起会话。
 - **上限**：每个用户同时 2 个，每个项目同时 1 个（`at_agent_runs_observer_live`），一次 15 分钟。没有节点、额度用完、超时、崩溃都记 `failed`；1 小时后用同一行再试，最多起 2 次会话。
 - **读多少**：任务和里程碑的材料最多 24000 字符（60 个任务，每个 12 步），加上次的要点和以前的问题（最多 30 条）。
-- **结果**：`report_result` 的 `data`：目标逐项状态和负责的任务、问题（`serious` / `normal`）、一句结论。问题的 key 由种类加任务、目标要点或标题得出，模型也能用 `same_as` 指认旧问题，所以换个说法不算新问题。严重的推送，每个项目 24 小时最多 3 条；免打扰由发送端判断。
+- **结果**：`report_result` 的 `data`：目标逐项状态和负责的任务、问题（`serious` / `normal`）、一句结论。问题的 key 由种类加任务、目标要点或标题得出，模型也能用 `same_as` 指认旧问题，所以换个说法不算新问题。写动态时严重的 `PushAt` 是现在，一般的为空；免打扰、静音、分类开关和每天的条数上限由通知发送端（B4）判断。点开地址是 `/projects/:pid/overview?finding=<id>`。
 
 它的会话是一个**没有任务的只读 run**：`at_agent_runs.thread_id` 为空，`parent_kind = observer`，`parent_id` = 检查的 id，handle 固定 `observer`。约束 `at_agent_runs_parent` 保证只有它可以没有任务。代码里只用 `AgentRun.Observer()` / `Employee.Observer()` 判断，不看 `thread_id`。
 
