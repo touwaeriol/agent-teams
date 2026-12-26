@@ -115,7 +115,7 @@ describe("Settings · 工作流程", () => {
     expect(spy.mock.calls.filter((c) => (c[0] as Request).method !== "GET")).toEqual([]);
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
-    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false, delivery: "follow" })]);
+    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false })]); // follow is left out: the server's default
   });
 });
 

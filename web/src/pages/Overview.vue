@@ -4,7 +4,7 @@
 // to the coordinator at the bottom. One column up to lg, in that order. ?edit=1 opens the milestones for editing.
 import { $t } from "@/i18n";
 import { MoreHorizontal, Pin } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { projects as projectActions } from "@/api/actions";
 import { errorText, useAction } from "@/api/mutations";
@@ -19,6 +19,7 @@ import Loading from "@/components/common/Loading.vue";
 import ProjectTabs from "@/components/shell/ProjectTabs.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
+import { addressMissing, tellNoHome } from "@/lib/oldServer";
 import ChangesBox from "./overview/ChangesBox.vue";
 import DeliverablesBox from "./overview/DeliverablesBox.vue";
 import FindingList from "./overview/FindingList.vue";
@@ -35,6 +36,13 @@ const router = useRouter();
 const pid = computed(() => String(route.params.pid ?? ""));
 const query = useHome(pid);
 const home = computed(() => query.data.value);
+/** A server from before the home page: the project's first page is the coordinator's, as it was. */
+const noHome = computed(() => addressMissing(query.error.value));
+watch(noHome, (none) => {
+  if (!none) return;
+  tellNoHome();
+  void router.replace(`/projects/${pid.value}`);
+}, { immediate: true });
 const roles = useRoles();
 const milestones = useMilestones(pid);
 const threads = computed(() => home.value?.threads ?? []);
@@ -87,7 +95,7 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
         </IconMenu>
       </template>
 
-      <EmptyState v-if="!home && query.error.value" class="m-4" :title="$t('打不开项目首页')" :description="errorText(query.error.value)">
+      <EmptyState v-if="!home && query.error.value && !noHome" class="m-4" :title="$t('打不开项目首页')" :description="errorText(query.error.value)">
         <template #action><el-button size="small" @click="query.refetch()">{{ $t("重试") }}</el-button></template>
       </EmptyState>
       <Loading v-else-if="!home" class="flex-1" />
