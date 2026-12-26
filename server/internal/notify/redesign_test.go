@@ -875,3 +875,137 @@ func TestAPNsDualBundleIDAndLegacyDevice(t *testing.T) {
 	_ = jobs.New(f.db.Pool, slog.Default())
 	_ = credvault.PushDeviceAAD
 }
+
+// TestUpgradeDayDigestWindowAndDormantAccount: on upgrade day (digest_at NULL / no prefs row),
+// running Sweep outside the 1-hour window [Time, Time+1h) never fires a digest, and even inside the
+// 1-hour window a dormant account whose only waiting items pre-date the 24-hour window (e.g. 60-day
+// old failed threads) receives no spurious first digest when nothing changed in the last 24 hours.
+func TestUpgradeDayDigestWindowAndDormantAccount(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	shanghai := mustLoc(t, "Asia/Shanghai")
+
+	// Dormant user: 2 failed threads from 60 days ago (status_since NULL), zero recent activity.
+	dormant, err := f.db.CreateUser(f.ctx, "dormant@example.com", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pDormant, _, tDormant := f.seedProject(t, dormant.ID, "老项目")
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_threads SET status = 'failed', status_since = NULL,
+		finished_at = now() - interval '60 days', updated_at = now() - interval '60 days' WHERE id = $1`, tDormant); err != nil {
+		t.Fatal(err)
+	}
+	_ = pDormant
+
+	// Active user: had a task finish 2 hours before 09:00 today, never had a digest yet (digest_at NULL).
+	pActive, _, tActive := f.seedProject(t, f.user, "活跃项目")
+	clock := time.Date(2027, 7, 1, 7, 30, 0, 0, shanghai)
+	f.e.Now = func() time.Time { return clock }
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pActive, ThreadID: &tActive,
+			Kind: core.FeedThreadDone, Title: "#1 登录开发 已完成"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Deploy happens at 14:30 +08:00 (outside the [09:00, 10:00) window): NEITHER user gets a digest!
+	clock = time.Date(2027, 7, 1, 14, 30, 0, 0, shanghai)
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(f.userSends(t, f.user)) + len(f.userSends(t, dormant.ID)); got != 0 {
+		t.Fatalf("upgrade outside 1h digest window sent %d digests, want 0", got)
+	}
+
+	// 2. Next morning (or deploy at 09:15 +08:00 inside [09:00, 10:00)):
+	// - Dormant user with ONLY 60-day-old failed threads and zero activity in (since, now] gets 0 digests!
+	// - Active user with a task finished in (since, now] gets 1 digest (without doubled "#1 #1")!
+	clock = time.Date(2027, 7, 2, 7, 45, 0, 0, shanghai)
+	if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		return core.AddFeed(f.ctx, tx, core.NewFeed{UserID: f.user, ProjectID: &pActive, ThreadID: &tActive,
+			Kind: core.FeedThreadDone, Title: "#1 登录开发 已完成"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clock = time.Date(2027, 7, 2, 9, 15, 0, 0, shanghai)
+	if _, err := f.e.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.userSends(t, dormant.ID); len(got) != 0 {
+		t.Fatalf("dormant account with only 60-day-old failed thread got a first-day digest: %+v", got)
+	}
+	activeSends := f.userSends(t, f.user)
+	if len(activeSends) != 1 || activeSends[0].Kind != KindDigest || strings.Contains(activeSends[0].Body, "#1 #1") {
+		t.Fatalf("active account digest = %+v", activeSends)
+	}
+}
+
+// TestStalledDoesNotReNotifyAfterLeadDownFlap: when a stalled thread temporarily yields to
+// lead_down (node offline > 10m) and the node reconnects without any progress on the thread
+// (stalled_at unchanged), stalled returns to at_notification_items without re-pushing the same
+// stall; a genuine new stall later (new stalled_at) pushes again.
+func TestStalledDoesNotReNotifyAfterLeadDownFlap(t *testing.T) {
+	f := newPushFixture(t, "k1")
+	pid, _, tid := f.seedProject(t, f.user, "商城")
+	empID := "emp_lead_" + tid
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO at_employees (id, project_id, thread_id, name, role, tier, runtime, model, active) VALUES ($1, $2, $3, 'lead-1', 'lead', 'lead', 'claude', 'claude-opus-5-6', true)`,
+			[]any{empID, pid, tid}},
+		{`INSERT INTO at_main_tasks (id, thread_id, pos, title, status) VALUES ('mt_1', $1, 0, '做', 'doing')`, []any{tid}},
+		{`INSERT INTO at_messages (conversation_id, role, author, kind, content) VALUES ($1, 'leader', 'lead', 'chat', '汇报')`, []any{tid}},
+		{`UPDATE at_threads SET stall_nudged_at = now() - interval '30 minutes', stalled_at = now() - interval '15 minutes' WHERE id = $1`, []any{tid}},
+	} {
+		if _, err := store.Exec(f.ctx, f.db.Pool, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	syncAndCoalesce := func() {
+		t.Helper()
+		f.e.Sync(f.ctx, pid)
+		if err := f.e.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.e.coalesce(f.ctx, tx, f.user, collapseKey(tid)) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Initial stall notifies once.
+	syncAndCoalesce()
+	sends := f.userSends(t, f.user)
+	if len(sends) != 1 || sends[0].Kind != core.WaitStalled {
+		t.Fatalf("initial stall sends = %+v", sends)
+	}
+
+	// 2. Lead goes offline > 10m: stalled yields to lead_down (1 lead_down push).
+	if _, err := store.Exec(f.ctx, f.db.Pool, `INSERT INTO at_employee_status (employee_id, project_id, thread_id, state, substate, bubble, bubble_kind, since, seq)
+		VALUES ($1, $2, $3, 'offline', '', '离线', 'plain', now() - interval '20 minutes', 1)`, empID, pid, tid); err != nil {
+		t.Fatal(err)
+	}
+	syncAndCoalesce()
+	sends = f.userSends(t, f.user)
+	if len(sends) != 2 || sends[1].Kind != core.WaitLeadDown {
+		t.Fatalf("after lead_down sends = %+v", sends)
+	}
+
+	// 3. Node reconnects (lead idle), stalled_at unchanged: item count stays 1, NO duplicate stalled push!
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_employee_status SET state = 'idle', since = now() WHERE employee_id = $1`, empID); err != nil {
+		t.Fatal(err)
+	}
+	syncAndCoalesce()
+	if got := f.userSends(t, f.user); len(got) != 2 {
+		t.Fatalf("reconnecting node re-pushed the same stall: %+v", got)
+	}
+	if total, err := f.e.UnreadTotal(f.ctx, f.user); err != nil || total != 1 {
+		t.Fatalf("UnreadTotal after flap = %d (err=%v), want 1", total, err)
+	}
+
+	// 4. Thread genuinely stalls a second time later (new stalled_at > notified_at): notifies again.
+	if _, err := store.Exec(f.ctx, f.db.Pool, `UPDATE at_threads SET stalled_at = now() + interval '1 minute' WHERE id = $1`, tid); err != nil {
+		t.Fatal(err)
+	}
+	syncAndCoalesce()
+	if got := f.userSends(t, f.user); len(got) != 3 || got[2].Kind != core.WaitStalled {
+		t.Fatalf("new stall should notify again: %+v", got)
+	}
+}

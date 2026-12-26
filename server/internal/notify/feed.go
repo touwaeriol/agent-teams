@@ -33,8 +33,20 @@ type feedRow struct {
 	Data        []byte
 }
 
-// Sweep runs one round of immediate feed pushes, DND-ended bundled catch-ups and daily digests.
+// Sweep reconciles waiting items that changed without a direct NotifyProjectWaiting call, prepares
+// due daily digests, pushes fresh feed entries, and releases quiet-hours catch-up bundles.
 func (e *Engine) Sweep(ctx context.Context) (string, error) {
+	if err := e.ensureBaseline(ctx); err != nil {
+		return "", err
+	}
+	synced, err := e.sweepWaiting(ctx)
+	if err != nil {
+		return "", err
+	}
+	digestQueued, err := e.sweepDigests(ctx)
+	if err != nil {
+		return "", err
+	}
 	feedSent, err := e.sweepFeed(ctx)
 	if err != nil {
 		return "", err
@@ -43,14 +55,10 @@ func (e *Engine) Sweep(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	digestSent, err := e.sweepDigests(ctx)
-	if err != nil {
-		return "", err
-	}
-	if feedSent == 0 && heldSent == 0 && digestSent == 0 {
+	if synced == 0 && digestQueued == 0 && feedSent == 0 && heldSent == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("feed=%d held=%d digest=%d", feedSent, heldSent, digestSent), nil
+	return fmt.Sprintf("synced=%d feed=%d held=%d digest=%d", synced, feedSent, heldSent, digestQueued), nil
 }
 
 const selectFeedRow = `SELECT f.id, f.user_id, f.project_id, f.thread_id, t.no AS thread_no,
@@ -132,11 +140,8 @@ func (e *Engine) pushOneFeed(ctx context.Context, id int64, now time.Time) (bool
 		if err != nil {
 			return err
 		}
-		if err := emit(ctx, tx, r.UserID, note); err != nil {
-			return err
-		}
 		sent = true
-		return e.queueDevices(ctx, tx, r.UserID, deliverArgs{Action: OpSend, Note: note, Sources: []string{feedTag(r.ID)}})
+		return e.sendNote(ctx, tx, r.UserID, note, []string{feedTag(r.ID)})
 	})
 	return sent, err
 }
@@ -291,11 +296,8 @@ func (e *Engine) releaseUserHeld(ctx context.Context, userID string, now time.Ti
 		if err != nil {
 			return err
 		}
-		if err := emit(ctx, tx, userID, note); err != nil {
-			return err
-		}
 		sent = true
-		return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: note, Sources: sources})
+		return e.sendNote(ctx, tx, userID, note, sources)
 	})
 	return sent, err
 }
@@ -338,14 +340,7 @@ func (e *Engine) claimHeldItems(ctx context.Context, tx *core.Tx, userID string,
 	var resolved, muted, sentIDs []string
 	var valid []openRow
 	for _, r := range rows {
-		stillOpen := liveSet[r.SourceID]
-		if !stillOpen && r.Kind == KindAIRequest {
-			stillOpen, err = aiRequestOpen(ctx, tx, r.SourceID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if r.Archived || !stillOpen {
+		if r.Archived || !liveSet[r.SourceID] {
 			resolved = append(resolved, r.ID)
 			continue
 		}
@@ -373,18 +368,6 @@ func (e *Engine) claimHeldItems(ctx context.Context, tx *core.Tx, userID string,
 		return nil, err
 	}
 	return valid, setItemStatus(ctx, tx, sentIDs, "sent", now, nil)
-}
-
-func aiRequestOpen(ctx context.Context, tx *core.Tx, sourceID string) (bool, error) {
-	var open bool
-	err := store.QueryRow(ctx, tx, `SELECT EXISTS (
-		SELECT 1 FROM at_notification_items i JOIN at_conversations c ON c.id = i.conversation_id
-		WHERE i.source_id = $1 AND i.status <> 'resolved'
-		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = i.conversation_id AND m.role = 'user'
-			AND m.id > substr(i.source_id, 5)::bigint)
-		AND NOT EXISTS (SELECT 1 FROM at_threads t WHERE t.id = i.thread_id AND t.status IN ('done', 'failed', 'archived', 'paused'))
-	)`, sourceID).Scan(&open)
-	return open, err
 }
 
 func (e *Engine) claimHeldFeed(ctx context.Context, tx *core.Tx, userID string, prefs Prefs, now time.Time) ([]feedRow, error) {
