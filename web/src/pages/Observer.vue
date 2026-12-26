@@ -5,18 +5,21 @@ import { $t } from "@/i18n";
 import { ArrowLeft } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { errorText } from "@/api/mutations";
-import { useObserver, useProject, useThreads } from "@/api/queries";
+import { projects as projectActions } from "@/api/actions";
+import { errorText, useAction } from "@/api/mutations";
+import { keys, useObserver, useProject, useThreads } from "@/api/queries";
 import type { Finding } from "@/api/views";
 import BackLink from "@/components/common/BackLink.vue";
 import Callout from "@/components/common/Callout.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
+import Spinner from "@/components/common/Spinner.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
+import { useNow } from "@/lib/useNow";
 import { shortDate } from "@/lib/utils";
 import FindingList from "./overview/FindingList.vue";
 import GoalItems from "./overview/GoalItems.vue";
-import { checkLine, isMissing } from "./overview/observer";
+import { checkLine, isMissing, retryLine } from "./overview/observer";
 import SideBox from "./overview/SideBox.vue";
 import { useMoveFinding } from "./overview/useMoveFinding";
 
@@ -36,6 +39,15 @@ const handled = computed(() => o.value?.findings.filter((f) => f.status !== "ope
 const move = useMoveFinding();
 const restore = (f: Finding) => move.mutate({ pid: pid.value, fid: f.id, status: "open" });
 
+/** The latest check when it failed and is to be made again (switched off, nothing comes after it). */
+const failed = computed(() => (o.value?.enabled && !o.value.running && o.value.latest?.status === "failed" ? o.value.latest : null));
+const now = useNow(() => Boolean(failed.value));
+
+const enable = useAction((id: string) => projectActions.update(id, { observer: true }), {
+  invalidate: () => [keys.observer(pid.value), keys.project(pid.value), keys.projects],
+  success: $t("已开启，每天早上 8 点和里程碑完成时检查"),
+});
+
 const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13px] text-muted-foreground";
 </script>
 
@@ -54,16 +66,20 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
           <div class="flex min-w-0 flex-1 flex-col gap-1">
             <RouterLink :to="homePath" class="self-start text-xs text-muted-foreground hover:text-foreground hover:underline">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
             <h1 class="text-xl font-semibold tracking-tight page-sm:text-[22px]">{{ $t("对照目标检查") }}</h1>
-            <p class="text-[13px] text-muted-foreground">{{ checkLine(o) }} · {{ $t("独立对照项目目标检查，只提醒、不派活") }}</p>
+            <p class="text-[13px] text-muted-foreground" data-observer-state><Spinner v-if="o.running" decorative class="mr-1.5 size-3 align-[-1px] text-info" />{{ checkLine(o) }} · {{ $t("独立对照项目目标检查，只提醒、不派活") }}</p>
           </div>
         </header>
 
         <Callout v-if="!o.enabled" data-observer-off>
-          {{ $t("这个项目没有打开每天的对照检查，卡住的任务仍然会提醒。") }}
-          <RouterLink :to="`/projects/${pid}/settings`">{{ $t("去项目设置打开") }}</RouterLink>
+          <p>{{ $t("观察员关着，不会对照目标检查。开启后每天早上 8 点和里程碑完成时检查一次，会用你的模型额度；没有变化就跳过。") }}</p>
+          <p>{{ $t("没推进、CI 失败、节点离线这类问题仍会提示，它们不用模型。") }}</p>
+          <el-button type="primary" size="small" class="mt-2" :loading="enable.isPending.value" data-observer-enable @click="enable.mutate(pid)">{{ $t("开启观察员") }}</el-button>
         </Callout>
 
-        <Callout v-if="!o.running && o.latest?.status === 'failed'" tone="warn" data-observer-failed>{{ $t("最近一次检查没跑成：{error}", { error: o.latest.error }) }}</Callout>
+        <Callout v-if="failed" tone="warn" data-observer-failed>
+          <p class="at-wrap">{{ $t("最近一次检查没跑成：{error}", { error: failed.error || $t("没有给出原因") }) }}</p>
+          <p>{{ retryLine(failed, now) }}</p>
+        </Callout>
 
         <section v-if="project.data.value?.goal" class="flex flex-col gap-1 rounded-xl border bg-raised/45 px-4 py-3">
           <h2 class="text-xs font-medium text-muted-foreground">{{ $t("项目目标") }}</h2>

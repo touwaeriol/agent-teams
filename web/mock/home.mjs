@@ -70,6 +70,7 @@ const OBSERVERS = {
       { at: ago(DAY * 4 + 60 * 7), text: "里程碑“能建项目、能开工”完成。" },
     ],
   },
+  p2: { check: null, latest: { id: "oc_2", trigger: "daily", status: "failed", summary: "", error: "检查超时", items: [], created_at: ago(25), finished_at: ago(10) }, findings: [], digests: [] },
 };
 const FLOWS = { feature: { id: "wf_feature", name: "功能开发", delivery: "follow" }, bugfix: { id: "wf_bugfix", name: "缺陷修复", delivery: "follow" } };
 const THREAD_GOALS = {
@@ -94,7 +95,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   const planOf = (pid) => (plans[pid] ??= { confirmed: false, items: [] });
   const observerOf = (pid) => (observers[pid] ??= { check: null, findings: [], digests: [] });
   const projectOf = (pid) => state.projects.find((p) => p.id === pid);
-  for (const p of state.projects) Object.assign(p, { goal: GOALS[p.id] ?? "", observer: p.id === "p1", digest: true, roles_disabled: [] });
+  for (const p of state.projects) Object.assign(p, { goal: GOALS[p.id] ?? "", observer: ["p1", "p2"].includes(p.id), digest: true, roles_disabled: [] });
   for (const p of state.projects) for (const m of planOf(p.id).items) for (const no of m.threads) claim(p.id, no, m.id);
   for (const t of state.threads) Object.assign(t, { goal: THREAD_GOALS[t.no] ?? t.title, flows: t.no === 6 ? [FLOWS.bugfix] : t.no > 8 ? [FLOWS.feature] : [], set_delivery: "" });
 
@@ -210,7 +211,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
       changed(pid);
       json(res, 200, milestones(pid));
     }],
-    ["GET", /^\/api\/projects\/([^/]+)\/observer$/, (req, res, [pid]) => json(res, 200, { enabled: projectOf(pid)?.observer ?? false, running: false, ...observerOf(pid), latest: observerOf(pid).check })],
+    ["GET", /^\/api\/projects\/([^/]+)\/observer$/, (req, res, [pid]) => json(res, 200, { enabled: projectOf(pid)?.observer ?? false, running: false, latest: observerOf(pid).check, ...observerOf(pid) })],
     ["PATCH", /^\/api\/projects\/([^/]+)\/observer\/findings\/([^/]+)$/, async (req, res, [pid, fid]) => {
       const f = observerOf(pid).findings.find((x) => x.id === fid);
       if (!f) return fail(res, 404, "没有这条提醒", "not_found");

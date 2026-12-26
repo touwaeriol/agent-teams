@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/queries";
 import type { ObserverView } from "@/api/views";
 import Observer from "@/pages/Observer.vue";
-import { checkLine, goalLook, isMissing } from "@/pages/overview/observer";
+import { checkLine, goalLook, isMissing, RETRY_MS, retryLine } from "@/pages/overview/observer";
+import { clock } from "@/lib/utils";
 import { finding, project, thread } from "./fixtures";
 import { mountPage, serve, writes } from "./mountPage";
 
@@ -29,9 +30,19 @@ it("a point without a task is missing whatever the check called it", () => {
 
 it("checkLine: a check that found nothing changed counts as looked, a failed one does not", () => {
   const at = (status: string, minutes: number) => ({ status, finished_at: new Date(Date.now() - minutes * 60_000).toISOString() }) as never;
-  expect(checkLine({ running: false, check: at("completed", 120), latest: at("skipped", 5) })).toBe("上次检查：5 分钟前");
+  expect(checkLine({ running: false, check: at("completed", 120), latest: at("skipped", 5) })).toBe("上次检查：5 分钟前，和之前相比没有变化，已跳过");
   expect(checkLine({ running: false, check: at("completed", 120), latest: at("failed", 5) })).toBe("上次检查：2 小时前");
-  expect(checkLine({ running: true, check: null, latest: null })).toBe("正在检查");
+  expect(checkLine({ running: true, check: null, latest: null })).toBe("正在检查，最多 15 分钟");
+});
+
+it("retryLine: an hour after the first failure, later at the latest with the next morning's check", () => {
+  const created = Date.parse("2026-11-14T00:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const first = { created_at: iso(created), finished_at: iso(created + 15 * 60_000) };
+  const at = created + 15 * 60_000 + RETRY_MS;
+  expect(retryLine(first, at - 1)).toBe(`大约 ${clock(iso(at))} 自动再试一次。`);
+  expect(retryLine(first, at)).toBe("很快会自动再试一次。");
+  expect(retryLine({ created_at: iso(created), finished_at: iso(created + RETRY_MS) }, created + RETRY_MS)).toBe("最晚到下一个早上 8 点再检查。");
 });
 
 describe("the observer's page", () => {
@@ -56,15 +67,30 @@ describe("the observer's page", () => {
     expect(w.findAll("[data-findings-handled] button")).toHaveLength(1); // a handed one cannot be taken back
   });
 
-  it("says when it is off, running, or has never looked", async () => {
+  it("off: says it uses the model quota and switches it on here", async () => {
+    const calls = serve({ "PATCH /api/projects/p1": project("p1") });
+    const failed = { status: "failed", error: "检查已停止", created_at: "2026-11-14T00:00:00Z", finished_at: "2026-11-14T00:01:00Z" } as never;
+    const { w } = await open(view({ enabled: false, latest: failed }));
+    expect(w.get("[data-observer-off]").text()).toContain("会用你的模型额度");
+    expect(w.find("[data-observer-failed]").exists()).toBe(false); // nothing is tried again while it is off
+    await w.get("[data-observer-enable]").trigger("click");
+    await flushPromises();
+    expect(writes(calls)).toEqual([{ method: "PATCH", path: "/api/projects/p1", body: { observer: true } }]);
+  });
+
+  it("failed: says why and when it is tried again, the result before it still shown", async () => {
     serve({});
-    const off = await open(view({ enabled: false }));
-    expect(off.w.get("[data-observer-off] a").attributes("href")).toBe("/projects/p1/settings");
-    expect(off.w.text()).toContain("还没有检查过");
-    const failed = await open(view({ latest: { status: "failed", error: "没有可用节点" } as never }));
-    expect(failed.w.get("[data-observer-failed]").text()).toContain("没有可用节点");
-    const running = await open(view({ running: true }));
-    expect(running.w.text()).toContain("正在检查");
-    expect(running.w.find("[data-observer-off]").exists()).toBe(false);
+    const finished = new Date(Date.now() - 60_000).toISOString();
+    const check = { status: "completed", finished_at: "2026-11-13T00:01:00Z", summary: "", items: [{ title: "能记账", status: "active", threads: [3] }] } as never;
+    const { w } = await open(view({ check, latest: { status: "failed", error: "检查超时", created_at: finished, finished_at: finished } as never }));
+    expect(w.get("[data-observer-failed]").text()).toMatch(/检查超时.*大约 .* 自动再试一次/);
+    expect(w.find("[data-goal-items]").exists()).toBe(true);
+  });
+
+  it("running: says so, also over a failed try before it", async () => {
+    serve({});
+    const { w } = await open(view({ running: true, latest: { status: "running", error: "", created_at: "", finished_at: null } as never }));
+    expect(w.get("[data-observer-state]").text()).toContain("正在检查");
+    expect(w.find("[data-observer-off]").exists() || w.find("[data-observer-failed]").exists()).toBe(false);
   });
 });
