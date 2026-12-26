@@ -47,11 +47,13 @@ export const PROJECT_EVENTS = [
   "node",
   "context",
   "schedule",
+  "milestones",
+  "observer",
   "reset",
 ] as const;
 export type ProjectEventType = (typeof PROJECT_EVENTS)[number];
 
-export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "reset"] as const;
+export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "feed", "reset"] as const;
 
 export interface StatusFrame {
   seq: number;
@@ -130,6 +132,8 @@ export function onThreadDeleted(qc: QueryClient, pid: string, d: { id: string; n
   qc.removeQueries({ queryKey: keys.thread(d.id) });
   qc.invalidateQueries({ queryKey: keys.waiting(pid) });
   qc.invalidateQueries({ queryKey: keys.overview(pid) });
+  qc.invalidateQueries({ queryKey: keys.home(pid) });
+  qc.invalidateQueries({ queryKey: keys.milestones(pid) });
   qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
 }
 
@@ -173,7 +177,7 @@ export function invalidateSoon(qc: QueryClient, key: QueryKey, ms: number): void
 
 /** At most one office snapshot refetch per project in this window (trailing): a burst of task events is one fetch. */
 export const OFFICE_REFRESH_MS = 750;
-/** The same for the waiting list and the overview, which thread and question events make stale. */
+/** The same for the waiting list, the overview and the home, which thread and question events make stale. */
 export const WAITING_REFRESH_MS = 400;
 
 /** Refetches the project's office snapshot (and open history/stats tabs) at the end of the current window. */
@@ -183,9 +187,12 @@ export function refreshOffice(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.projectAllAgentStats(pid), OFFICE_REFRESH_MS);
 }
 
-/** Refetches what thread and question events make stale but do not carry: the waiting list and the overview. */
+const refreshHome = (qc: QueryClient, pid: string) => invalidateSoon(qc, keys.home(pid), WAITING_REFRESH_MS);
+
+/** Refetches what thread and question events make stale but do not carry: the waiting list, the overview and the home. */
 function refreshWaiting(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  refreshHome(qc, pid);
   invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }
 
@@ -225,6 +232,18 @@ function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null
   const t = threadOf(qc, pid, d.thread_no ?? d.question.thread_no);
   if (t) liveWrite<ThreadDetail>(qc, keys.thread(t.id), (x) => (x?.questions ? { ...x, questions: upsert(x.questions, d.question) } : x));
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  refreshHome(qc, pid);
+}
+
+/** Milestones were split, edited, confirmed or done: their lists, and the progress on the projects' cards. */
+function onMilestones(qc: QueryClient, pid: string) {
+  invalidateSoon(qc, keys.milestones(pid), WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
+}
+
+function onObserver(qc: QueryClient, pid: string) {
+  invalidateSoon(qc, keys.observer(pid), WAITING_REFRESH_MS);
+  refreshHome(qc, pid);
 }
 
 function onMail(qc: QueryClient, pid: string, d: { thread_no: number; mail: MailView }) {
@@ -367,6 +386,7 @@ function onDeliverable(qc: QueryClient, pid: string, d: { deliverable?: Delivera
     if (isMainList(key)) invalidateSoon(qc, key, STORAGE_REFRESH_MS);
   }
   invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
+  refreshHome(qc, pid);
 }
 
 /** A schedule was created, changed, ended or deleted (by an agent, a run or the page): refetch the list. */
@@ -443,6 +463,8 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   node: onNode,
   context: onContext,
   schedule: onSchedule,
+  milestones: onMilestones,
+  observer: onObserver,
   reset: onReset,
 };
 
@@ -456,12 +478,14 @@ const isWaitingSignal = (type: string, data: unknown) => type === "project" && (
 
 /** Applies one user SSE frame (`/api/events`). Returns the notice to show, if any. */
 export function applyUserEvent(qc: QueryClient, type: string, data: unknown): Notice | undefined {
+  const pid = (data as { project_id?: string | null } | undefined)?.project_id;
+  if (pid) refreshHome(qc, pid);
   if (isWaitingSignal(type, data)) {
     invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
     return undefined;
   }
   if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
-  const pid = (data as { project_id?: string } | undefined)?.project_id;
+  if (type === "feed" || type === "reset") invalidateSoon(qc, keys.feed, WAITING_REFRESH_MS);
   if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });
   if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });

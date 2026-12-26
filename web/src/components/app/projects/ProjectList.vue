@@ -4,14 +4,17 @@
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
-import { Archive, ArchiveRestore, CodeXml, FolderPlus, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
+import { CodeXml, FolderPlus, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { usePrefetchProjects } from "@/api/prefetch";
 import { currentUserId, keys } from "@/api/queries";
 import type { ProjectView, ThreadView } from "@/api/views";
 import ThreadMark from "@/components/app/ThreadMark.vue";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
-import { isSession } from "@/components/app/session/session";
+import MilestoneBar from "@/components/app/milestones/MilestoneBar.vue";
+import { projectProgress } from "@/components/app/milestones/milestones";
+import WaitingCount from "@/components/app/WaitingCount.vue";
+import { homeOf, isSession } from "@/components/app/session/session";
 import ActionSheet, { type SheetAction } from "@/components/common/ActionSheet.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -21,9 +24,8 @@ import GroupedList from "@/components/common/GroupedList.vue";
 import ListRow from "@/components/common/ListRow.vue";
 import PullToRefresh from "@/components/common/PullToRefresh.vue";
 import SwipeRow, { type SwipeAction } from "@/components/common/SwipeRow.vue";
-import { useBoardLink } from "@/components/shell/lastBoard";
 import NewMenu from "@/components/shell/NewMenu.vue";
-import { useProjectActions, type ProjectPatch } from "@/components/shell/projectActions";
+import { projectMenuItems, useProjectActions, type ProjectCommand, type ProjectPatch } from "@/components/shell/projectActions";
 import { saveProjectOrder } from "@/components/shell/projectOrder";
 import { sidebarThreads } from "@/components/shell/projects";
 import { recentThreads, visitedAt } from "@/lib/recentNav";
@@ -38,7 +40,6 @@ import { projectGroups, recentPreview } from "@/pages/projects";
 const props = defineProps<{ projects: ProjectView[] }>();
 const qc = useQueryClient();
 const android = usePlatform().platform === "android";
-const linkOf = useBoardLink();
 const prefetchOf = usePrefetchProjects();
 const q = ref("");
 const groups = computed(() => projectGroups(props.projects, q.value, true));
@@ -53,7 +54,7 @@ const recentShown = computed(() => recentPreview(recent.value, recentExpanded.va
 const refresh = () => qc.refetchQueries({ queryKey: keys.projects });
 
 // Pin / archive / rename / delete: the sidebar menu's actions. Swipes and the menu's pin / archive can be undone.
-const { update, remove } = useProjectActions();
+const { update, remove, openSettings } = useProjectActions();
 function patch(p: ProjectView, body: ProjectPatch, done?: string) {
   const undo: ProjectPatch = Object.fromEntries(Object.keys(body).map((k) => [k, p[k as keyof ProjectPatch]]));
   update.mutate({ id: p.id, body }, { onSuccess: () => done && toast(done, { label: $t("撤销"), onClick: () => update.mutate({ id: p.id, body: undo }) }) });
@@ -78,27 +79,19 @@ const sorter = useDragSort({
   onDrop: (_g, ids, before) => void saveProjectOrder(qc, before, ids),
   onHold: (_g, id) => (menuFor.value = byId.value.get(id) ?? null),
 });
-const menuActions = computed<SheetAction[]>(() => {
-  const p = menuFor.value;
-  if (!p) return [];
-  return [
-    { key: "pin", label: p.pinned ? $t("取消置顶") : $t("置顶"), icon: p.pinned ? PinOff : Pin },
-    { key: "rename", label: $t("重命名"), icon: Pencil },
-    { key: "archive", label: p.archived ? $t("恢复") : $t("归档"), icon: p.archived ? ArchiveRestore : Archive },
-    { key: "delete", label: $t("删除"), icon: Trash2, danger: true },
-  ];
-});
+const menuActions = computed<SheetAction[]>(() => (menuFor.value ? projectMenuItems(menuFor.value) : []));
 const target = ref<ProjectView | null>(null);
 const renaming = ref(false);
 const deleting = ref(false);
 const name = ref("");
-const MENU: Record<string, (p: ProjectView) => void> = {
+const MENU: Record<ProjectCommand, (p: ProjectView) => void> = {
+  settings: (p) => openSettings(p.id),
   pin,
   archive,
   rename: (p) => ((target.value = p), (name.value = p.name), (renaming.value = true)),
   delete: (p) => ((target.value = p), (deleting.value = true)),
 };
-const onMenu = (key: string) => menuFor.value && MENU[key]?.(menuFor.value);
+const onMenu = (key: string) => menuFor.value && MENU[key as ProjectCommand](menuFor.value);
 const rename = () => target.value && update.mutate({ id: target.value.id, body: { name: name.value.trim() } }, { onSuccess: () => (renaming.value = false) });
 
 const subtitle = (p: ProjectView) => [timeAgo(p.updated_at), p.archived ? $t("已归档") : null].filter(Boolean).join(" · ");
@@ -126,9 +119,8 @@ const dragging = computed(() => sorter.dragging.value !== null);
       <div :data-drag-group="g.id">
         <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" :trailing="swipes(p)" :disabled="dragging" @action="(k) => SWIPE[k]?.(p)">
           <ListRow
-            :to="linkOf(p)"
+            :to="homeOf(p)"
             :title="p.name"
-            :subtitle="subtitle(p)"
             :dim="p.archived"
             :inset="68"
             :data-drag-id="p.id"
@@ -141,8 +133,18 @@ const dragging = computed(() => sorter.dragging.value !== null);
               <span v-if="isSession(p)" class="flex size-10 shrink-0 items-center justify-center at-icon-tile bg-raised text-muted-foreground"><CodeXml class="size-5" /></span>
               <ProjectIcon v-else :project="p" :size="40" />
             </template>
+            <template #subtitle>
+              <template v-if="isSession(p) || p.archived">{{ subtitle(p) }}</template>
+              <template v-else>
+                <span class="block truncate">{{ projectProgress(p.milestones).line }}</span>
+                <span class="mt-0.5 flex items-center gap-2 text-xs">
+                  <MilestoneBar v-if="projectProgress(p.milestones).segments.length" :segments="projectProgress(p.milestones).segments" class="w-14 shrink-0 gap-0.5" />
+                  <span class="truncate">{{ subtitle(p) }}</span>
+                </span>
+              </template>
+            </template>
             <template v-if="p.waiting > 0" #trailing>
-              <span class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C2570C] px-1.5 text-xs font-semibold text-white" :aria-label="$t('{n} 件等你处理', { n: p.waiting })">{{ p.waiting }}</span>
+              <WaitingCount :count="p.waiting" />
             </template>
           </ListRow>
         </SwipeRow>

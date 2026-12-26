@@ -15,6 +15,11 @@ export function timeAgo(value: string | number): string {
   return $t("{n} 天前", { n: Math.floor(s / 86400) });
 }
 
+/** "12 月 24 日" in the interface language. */
+export function shortDate(value: string): string {
+  return new Date(value).toLocaleDateString(intlLocale(), { month: "long", day: "numeric" });
+}
+
 export function clock(value: string): string {
   return new Date(value).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" });
 }

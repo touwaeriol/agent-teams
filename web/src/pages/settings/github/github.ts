@@ -1,5 +1,5 @@
 // GitHub connections helpers (pure).
-import { $t, intlLocale } from "@/i18n";
+import { $t } from "@/i18n";
 import type { GitConnectionView, RepoItem } from "@/api/views";
 
 export const REPOS_SHOWN = 4;
@@ -10,9 +10,7 @@ export function connectionKind(c: Pick<GitConnectionView, "kind" | "installation
   return c.installation_settings_url?.includes("/organizations/") ? $t("组织") : $t("个人账号");
 }
 
-export function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(intlLocale(), { month: "long", day: "numeric" });
-}
+export { shortDate } from "@/lib/utils";
 
 export function usedText(r: Pick<RepoItem, "used_by_projects">): string {
   return r.used_by_projects?.length ? $t("项目 {used_by_projects}", { used_by_projects: r.used_by_projects.map((p) => p.name).join("、") }) : $t("未使用");

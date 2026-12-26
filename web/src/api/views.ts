@@ -626,15 +626,26 @@ export interface WaitingView {
 export type WaitingItem = S["WaitingItem"];
 export type WaitingList = S["WaitingList"];
 export type Milestone = S["Milestone"];
-export type MilestoneList = S["MilestoneList"];
-export type ProjectHome = Omit<S["ProjectHome"], "project" | "threads"> & { project: ProjectView; threads: ThreadView[] | null };
+/** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */
+export type MilestoneList = Omit<S["MilestoneList"], "items"> & { items: Milestone[] };
+export type MilestonesBrief = S["MilestonesBrief"];
+export type MilestoneInput = S["MilestoneItem"];
+export type ProjectHome = {
+  project: ProjectView;
+  waiting: WaitingItem[];
+  milestones: MilestoneList;
+  threads: ThreadView[];
+  changes: ProjectChanges;
+  findings: Finding[];
+  recent_deliverables: DeliverableView[];
+};
 export type FeedEntry = S["FeedEntry"];
 export type FeedPage = S["FeedPage"];
-export type ProjectChanges = S["ProjectChanges"];
-export type ObserverView = S["Observer"];
+export type ProjectChanges = Omit<S["ProjectChanges"], "items"> & { items: FeedEntry[] };
+export type ObserverView = Omit<S["Observer"], "findings" | "digests" | "check"> & { check: ObserverCheck | null; findings: Finding[]; digests: ProjectDigest[] };
 export type Finding = S["Finding"];
-export type ObserverCheck = S["ObserverCheck"];
-export type GoalItem = S["GoalItem"];
+export type ObserverCheck = Omit<S["ObserverCheck"], "items"> & { items: GoalItem[] };
+export type GoalItem = Omit<S["GoalItem"], "threads"> & { threads: number[] };
 export type ProjectDigest = S["ProjectDigest"];
 
 /** orchapi.NodeBrief (office snapshot, overview). */

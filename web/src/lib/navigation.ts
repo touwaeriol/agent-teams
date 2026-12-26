@@ -22,8 +22,9 @@ export const isTabRoot = (path: string) => Object.values(TAB_ROOT).includes(path
 const PARENTS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^\/projects\/new$/, () => "/projects"],
   [/^\/projects\/([^/]+)\/deliverables\/[^/]+$/, (m) => `/projects/${m[1]}/deliverables`],
-  [/^\/projects\/([^/]+)\/.+$/, (m) => `/projects/${m[1]}`],
-  [/^\/projects\/[^/]+$/, () => "/projects"],
+  // A project's two first pages, 首页 and 统筹 (ProjectTabs); everything else in it is under 首页.
+  [/^\/projects\/[^/]+(\/overview)?$/, () => "/projects"],
+  [/^\/projects\/([^/]+)\/.+$/, (m) => `/projects/${m[1]}/overview`],
   [/^\/sessions\/.+$/, () => "/projects"],
   [/^\/(settings|admin)(\/.*)?$/, () => "/me"],
 ];

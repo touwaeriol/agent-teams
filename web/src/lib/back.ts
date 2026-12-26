@@ -41,7 +41,7 @@ export function goBack(router: AppRouter, fallback: RouteLocationRaw): void {
 
 /**
  * Back one entry only when the previous app entry resolved by `router` satisfies `accept` (e.g. belongs to the expected
- * parent board rather than another project before a lastBoard restore or a sibling thread); else replaces with `fallback`.
+ * parent board rather than another project or a sibling thread); else replaces with `fallback`.
  */
 export function goBackIf(
   router: AppRouter,
