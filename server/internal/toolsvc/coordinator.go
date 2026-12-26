@@ -26,9 +26,13 @@ func (s *Service) openThread(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	milestone, err := milestoneFor(ctx, tx, c.emp().ProjectID, in.Milestone)
+	if err != nil {
+		return Result{}, err
+	}
 	t, err := s.orch.OpenThreadTx(ctx, tx, orchestrator.ThreadRequest{UserID: owner, ProjectID: c.emp().ProjectID,
 		Title: strings.TrimSpace(in.Title), Brief: in.Brief, OnlyRoles: in.Roles, Repos: focusOf(in.Repos), OpenedBy: "coordinator",
-		SourceMessageID: source, Lead: orchestrator.AgentChoice{Agent: deref(in.LeadAgent), Model: deref(in.LeadModel)}})
+		SourceMessageID: source, Goal: strings.TrimSpace(deref(in.Goal)), MilestoneID: milestone, Lead: orchestrator.AgentChoice{Agent: deref(in.LeadAgent), Model: deref(in.LeadModel)}})
 	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, orchestrator.ErrAgentNotInRole) || errors.Is(err, orchestrator.ErrModelRuntime) {
 		return Result{}, refuse("%s", err.Error())
 	}
@@ -108,15 +112,29 @@ func (s *Service) listThreads(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err != nil {
 		return Result{}, err
 	}
+	milestones, err := core.ProjectMilestones(ctx, tx, c.emp().ProjectID)
+	if err != nil {
+		return Result{}, err
+	}
+	titleOf := map[string]*string{}
+	for i, m := range milestones.Items {
+		titleOf[m.ID] = &milestones.Items[i].Title
+	}
 	out := protocol.ListThreadsResult{Threads: []protocol.ThreadSummary{}}
 	var lines []string
 	for _, t := range threads {
 		counts, parent := badges[t.ID], (*protocol.ThreadNo)(parentOf(t))
 		out.Threads = append(out.Threads, protocol.ThreadSummary{No: protocol.ThreadNo(t.No), Title: t.Title,
 			Status: protocol.ThreadStatus(t.Status), PlanDone: counts.MainDone, PlanTotal: counts.MainTotal, Waiting: counts.Waiting,
-			ParentNo: parent})
+			ParentNo: parent, Milestone: titleOf[deref(t.MilestoneID)]})
+		if t.Goal != "" {
+			out.Threads[len(out.Threads)-1].Goal = &t.Goal
+		}
 		line := fmt.Sprintf("#%d %s [%s] plan %d/%d, waiting for you %d", t.No, t.Title, t.Status, counts.MainDone,
 			counts.MainTotal, counts.Waiting)
+		if m := titleOf[deref(t.MilestoneID)]; m != nil {
+			line += ", milestone: " + *m
+		}
 		if parent != nil {
 			line += fmt.Sprintf(" (subthread of #%d)", *parent)
 		}

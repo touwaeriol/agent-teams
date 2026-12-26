@@ -100,7 +100,7 @@ func agentRunFactsWhere(ctx context.Context, q DB, where string, args ...any) (m
 // OfficeAgentRuns lists the project's open runs and runs finished since finishedSince, newest first.
 func OfficeAgentRuns(ctx context.Context, q DB, userID, projectID string, finishedSince time.Time, limit int) ([]AgentRun, error) {
 	return find[AgentRun](agentRuns(ctx, q).
-		Where("project_id = ? AND user_id = ? AND (status IN ? OR finished_at >= ?)", projectID, userID, RunOpen, finishedSince).
+		Where("project_id = ? AND user_id = ? AND thread_id IS NOT NULL AND (status IN ? OR finished_at >= ?)", projectID, userID, RunOpen, finishedSince).
 		Order("created_at DESC, id DESC").Limit(limit))
 }
 
@@ -119,7 +119,7 @@ func ListProjectAgentRuns(ctx context.Context, q DB, userID, projectID string, f
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	g := agentRuns(ctx, q).Where("project_id = ? AND user_id = ?", projectID, userID)
+	g := agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND thread_id IS NOT NULL", projectID, userID)
 	if f.DefName != "" {
 		g = g.Where("def_name = ?", f.DefName)
 	}
@@ -183,7 +183,7 @@ type ProjectRunStats struct {
 const windowRunsCTE = `WITH win_runs AS (
 	SELECT r.id, r.thread_id, r.def_kind, r.def_name, r.status, r.started_at, r.finished_at
 	FROM at_agent_runs r
-	WHERE r.user_id = $1 AND r.project_id = $2 AND r.created_at <= $4
+	WHERE r.user_id = $1 AND r.project_id = $2 AND r.thread_id IS NOT NULL AND r.created_at <= $4
 		AND (r.created_at >= $3 OR r.finished_at >= $3 OR r.status IN `
 
 // ProjectAgentRunStats computes status breakdown, completion rate, sweep-line peak concurrency,
@@ -227,7 +227,7 @@ func ProjectAgentRunStats(ctx context.Context, q DB, userID, projectID string, f
 			GREATEST(r.started_at, $3) AS s,
 			GREATEST(LEAST(COALESCE(r.finished_at, $4), $4), GREATEST(r.started_at, $3) + interval '1 microsecond') AS e
 		FROM at_agent_runs r
-		WHERE r.user_id = $1 AND r.project_id = $2
+		WHERE r.user_id = $1 AND r.project_id = $2 AND r.thread_id IS NOT NULL
 			AND r.started_at IS NOT NULL AND r.started_at <= $4
 			AND COALESCE(r.finished_at, $4) >= $3
 	), pts AS (

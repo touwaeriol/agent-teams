@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -199,7 +200,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 1000 {
+	if migrations.Latest() != 1010 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -4073,6 +4074,78 @@ func TestAgentRunTranscriptsMigration(t *testing.T) {
 		t.Fatalf("entries after down %d %v", n, err)
 	}
 	mustExec(t, db, `INSERT INTO at_agent_run_entries (run_id, kind, tool, tool_use_id) VALUES ('r1', 'tool', 'Bash', 'tu1')`)
+}
+
+// TestRedesignMigration: 01010 takes the goal from the description, leaves existing projects without
+// the observer, lets only an observer's run go without a thread (one live per project) and keeps what
+// the previous image writes valid; Down removes those runs and every addition.
+func TestRedesignMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`)
+	mustExec(t, db, `INSERT INTO at_projects (id, user_id, name, description, delivery) VALUES ('p1', 'u1', 'p', 'sell tickets', '{}'), ('p2', 'u1', 'q', '  ', '{}')`)
+	thread := func(id string, no int) {
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('%s', 'u1', 't', 'p1', 'thread')`, id))
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('%s', 'p1', 'u1', %d, 't')`, id, no))
+	}
+	run := func(id, thread, parent string) string {
+		return fmt.Sprintf(`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, parent_kind, def_kind, def_name, instruction)
+			VALUES ('%s', %s, 'p1', 'u1', '%s', '%s', 'role', 'dev', 'x')`, id, thread, id, parent)
+	}
+	thread("th1", 1)
+	mustExec(t, db, run("r1", "'th1'", "lead"))
+	if _, err := p.UpTo(ctx, 1010); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"p1": "sell tickets", "p2": ""} {
+		var goal string
+		var observer, digest bool
+		if err := db.QueryRow(`SELECT goal, observer, digest FROM at_projects WHERE id = $1`, id).Scan(&goal, &observer, &digest); err != nil ||
+			goal != want || observer || !digest {
+			t.Fatalf("%s: goal %q observer %v digest %v %v", id, goal, observer, digest, err)
+		}
+	}
+	thread("th2", 2) // as the previous image inserts them
+	mustExec(t, db, run("r2", "'th2'", "lead"))
+	refused := func(what, q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("%s accepted", what)
+		}
+	}
+	refused("a lead's run without a thread", run("r3", "NULL", "lead"))
+	refused("an observer in a thread", run("r3", "'th1'", "observer"))
+	mustExec(t, db, run("r3", "NULL", "observer"))
+	refused("a second live observer", run("r4", "NULL", "observer"))
+	mustExec(t, db, `UPDATE at_agent_runs SET status = 'completed' WHERE id = 'r3'`)
+	mustExec(t, db, run("r4", "NULL", "observer"))
+	mustExec(t, db, `INSERT INTO at_milestones (id, project_id, pos, title) VALUES ('m1', 'p1', 0, 'first')`)
+	mustExec(t, db, `UPDATE at_threads SET milestone_id = 'm1' WHERE id = 'th1'`)
+	mustExec(t, db, `DELETE FROM at_milestones WHERE id = 'm1'`)
+	var kept bool
+	if err := db.QueryRow(`SELECT milestone_id IS NULL FROM at_threads WHERE id = 'th1'`).Scan(&kept); err != nil || !kept {
+		t.Fatalf("thread of a deleted milestone: %v %v", kept, err)
+	}
+	if _, err := p.DownTo(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	var runs int
+	if err := db.QueryRow(`SELECT count(*) FROM at_agent_runs`).Scan(&runs); err != nil || runs != 2 {
+		t.Fatalf("runs after down %d %v", runs, err)
+	}
+	for _, name := range []string{"at_milestones", "at_feed", "at_observer_checks", "at_observer_findings"} {
+		assertNoTable(t, db, name)
+	}
+	if _, err := p.UpTo(ctx, 1010); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
 }
 
 func mustExec(t *testing.T, db *sql.DB, q string) {

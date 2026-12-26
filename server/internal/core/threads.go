@@ -44,6 +44,15 @@ func Threads(ctx context.Context, q DB, projectID string, statuses []string) ([]
 	return find[Thread](g.Order("pinned_at DESC NULLS LAST, no DESC"))
 }
 
+// HomeThreads lists a project's open threads and its latest ended ones (at most ended, archived
+// left out), in Threads order.
+func HomeThreads(ctx context.Context, q DB, projectID string, ended int) ([]Thread, error) {
+	recent := threads(ctx, q).Select("id").Where("project_id = ? AND status IN ('done','failed')", projectID).
+		Order("finished_at DESC NULLS LAST, no DESC").Limit(ended)
+	return find[Thread](threads(ctx, q).Where("project_id = ? AND (status IN ? OR id IN (?))", projectID, openStatuses, recent).
+		Order("pinned_at DESC NULLS LAST, no DESC"))
+}
+
 // QueuedThreads lists a user's queued threads in creation order.
 func QueuedThreads(ctx context.Context, q DB, userID string) ([]Thread, error) {
 	return find[Thread](threads(ctx, q).Where("user_id = ? AND status = 'queued'", userID).Order("created_at, no"))
@@ -100,6 +109,9 @@ type NewThread struct {
 	Branch string
 	// BriefAttachments go with a session's first message (Thread.BriefAttachments).
 	BriefAttachments []AttachmentRef
+	// Goal is one sentence ('' = none); MilestoneID the milestone it belongs to (nil: none).
+	Goal        string
+	MilestoneID *string
 }
 
 // CreateThread inserts the thread's conversation (kind thread) and the thread row (status queued).
@@ -125,7 +137,8 @@ func CreateThread(ctx context.Context, tx *Tx, n NewThread) (Thread, error) {
 		"branch": branch, "base_branch": n.BaseBranch,
 		"auto_approve": n.AutoApprove, "opened_by": n.OpenedBy, "roles_snapshot": roles,
 		"source_message_id": n.SourceMessageID, "forwarded_brief": n.ForwardedBrief, "parent_id": n.ParentID, "only_roles": onlyRolesValue(n.OnlyRoles),
-		"brief_attachments": briefAttachmentsValue(n.BriefAttachments)}).Error
+		"brief_attachments": briefAttachmentsValue(n.BriefAttachments), "goal": n.Goal, "milestone_id": n.MilestoneID,
+		"status_since": gorm.Expr("now()")}).Error
 	if err != nil {
 		return Thread{}, err
 	}
@@ -177,6 +190,7 @@ func Slug(title string) string {
 func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string) (string, error) {
 	var prev, projectID string
 	err := store.QueryRow(ctx, tx, `UPDATE at_threads t SET status = $2, pause_reason = $3, updated_at = now(),
+		status_since = CASE WHEN old.status <> $2 THEN now() ELSE t.status_since END,
 		started_at = CASE WHEN $2 = 'running' AND t.started_at IS NULL THEN now() ELSE t.started_at END,
 		finished_at = CASE WHEN $2 IN ('done','failed','archived') THEN COALESCE(t.finished_at, now()) ELSE t.finished_at END,
 		done_pending_at = CASE WHEN $2 IN ('done','failed','archived') THEN NULL ELSE t.done_pending_at END

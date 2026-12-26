@@ -6192,6 +6192,96 @@ func (j *MessageThreadInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A milestone; status omitted keeps it (todo for a new one).
+type MilestoneInput struct {
+	// What makes it done, in one sentence the user can check; omit to keep it.
+	DoneWhen *string `json:"done_when,omitempty,omitzero"`
+
+	// An existing milestone (ms_…), needed to rename it.
+	ID *string `json:"id,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *PlanStepStatus `json:"status,omitempty,omitzero"`
+
+	// Numbers of the threads that belong to it, all of them; omit to leave them as
+	// they are.
+	Threads []ThreadNo `json:"threads,omitempty,omitzero"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MilestoneInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in MilestoneInput: required")
+	}
+	type Plain MilestoneInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.DoneWhen != nil && utf8.RuneCountInString(string(*plain.DoneWhen)) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "done_when", 1000)
+	}
+	if plain.ID != nil && utf8.RuneCountInString(string(*plain.ID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "id", 1)
+	}
+	if plain.ID != nil && utf8.RuneCountInString(string(*plain.ID)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "id", 64)
+	}
+	if len(plain.Threads) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "threads", 200)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 200)
+	}
+	*j = MilestoneInput(plain)
+	return nil
+}
+
+type MilestoneState struct {
+	// ID corresponds to the JSON schema field "id".
+	ID string `json:"id"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status PlanStepStatus `json:"status"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MilestoneState) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in MilestoneState: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in MilestoneState: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in MilestoneState: required")
+	}
+	type Plain MilestoneState
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = MilestoneState(plain)
+	return nil
+}
+
 type ModelOption struct {
 	// The runtime's default model.
 	Default *bool `json:"default,omitempty,omitzero"`
@@ -7045,6 +7135,10 @@ type OpenThreadInput struct {
 	// Instructions for the thread lead.
 	Brief string `json:"brief"`
 
+	// What the thread is for, in one sentence the user reads on its card (the result,
+	// not the steps); default: the title.
+	Goal *string `json:"goal,omitempty,omitzero"`
+
 	// Which role agent the thread lead's first session starts with: a role agent id
 	// like codex-2, or a runtime (claude, codex, antigravity), as spawn_agent's
 	// runtime_agent. It must be an agent configured on the lead role (disabled ones
@@ -7059,6 +7153,10 @@ type OpenThreadInput struct {
 	// user's newest message delivered after your previous reply (none: no message is
 	// linked).
 	MessageID *int `json:"message_id,omitempty,omitzero"`
+
+	// The project milestone it belongs to: an id (ms_…) or exact title from
+	// update_milestones; omit for small work that belongs to none.
+	Milestone *string `json:"milestone,omitempty,omitzero"`
 
 	// Repositories of the project the thread should work in, with an optional
 	// explicit base branch each (when the project context states one).
@@ -7091,6 +7189,12 @@ func (j *OpenThreadInput) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.Brief)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "brief", 1)
 	}
+	if plain.Goal != nil && utf8.RuneCountInString(string(*plain.Goal)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "goal", 1)
+	}
+	if plain.Goal != nil && utf8.RuneCountInString(string(*plain.Goal)) > 300 {
+		return fmt.Errorf("field %s length: must be <= %d", "goal", 300)
+	}
 	if plain.LeadAgent != nil && utf8.RuneCountInString(string(*plain.LeadAgent)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "lead_agent", 1)
 	}
@@ -7105,6 +7209,12 @@ func (j *OpenThreadInput) UnmarshalJSON(value []byte) error {
 	}
 	if plain.MessageID != nil && 1 > *plain.MessageID {
 		return fmt.Errorf("field %s: must be >= %v", "message_id", 1)
+	}
+	if plain.Milestone != nil && utf8.RuneCountInString(string(*plain.Milestone)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "milestone", 1)
+	}
+	if plain.Milestone != nil && utf8.RuneCountInString(string(*plain.Milestone)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "milestone", 200)
 	}
 	if len(plain.Repos) > 20 {
 		return fmt.Errorf("field %s length: must be <= %d", "repos", 20)
@@ -12787,6 +12897,12 @@ func (j *ThreadStatus) UnmarshalJSON(value []byte) error {
 }
 
 type ThreadSummary struct {
+	// What the thread is for, in one sentence (absent: the title says it).
+	Goal *string `json:"goal,omitempty,omitzero"`
+
+	// Title of the milestone it belongs to (absent: none).
+	Milestone *string `json:"milestone,omitempty,omitzero"`
+
 	// No corresponds to the JSON schema field "no".
 	No ThreadNo `json:"no"`
 
@@ -13398,10 +13514,75 @@ func (j *TurnID) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Replace the project's milestones: the few results, in order, that make the
+// project goal real. Milestones are matched by id, else by title, and keep their
+// threads; the ones left out are deleted. The first split is a draft until the
+// user confirms it on the project page. Mark one done only when what done_when
+// says holds: threads ending does not do it by itself.
+type UpdateMilestonesInput struct {
+	// Milestones corresponds to the JSON schema field "milestones".
+	Milestones []MilestoneInput `json:"milestones"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UpdateMilestonesInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["milestones"]; raw != nil && !ok {
+		return fmt.Errorf("field milestones in UpdateMilestonesInput: required")
+	}
+	type Plain UpdateMilestonesInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Milestones) > 30 {
+		return fmt.Errorf("field %s length: must be <= %d", "milestones", 30)
+	}
+	*j = UpdateMilestonesInput(plain)
+	return nil
+}
+
+type UpdateMilestonesResult struct {
+	// They wait for the user's confirmation.
+	Draft bool `json:"draft"`
+
+	// Milestones corresponds to the JSON schema field "milestones".
+	Milestones []MilestoneState `json:"milestones"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UpdateMilestonesResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["draft"]; raw != nil && !ok {
+		return fmt.Errorf("field draft in UpdateMilestonesResult: required")
+	}
+	if _, ok := raw["milestones"]; raw != nil && !ok {
+		return fmt.Errorf("field milestones in UpdateMilestonesResult: required")
+	}
+	type Plain UpdateMilestonesResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = UpdateMilestonesResult(plain)
+	return nil
+}
+
 // Replace the thread plan (main tasks). Steps are matched by title so existing
 // main tasks keep their ids. Several main tasks may be doing at once: start every
 // one that does not wait for another.
 type UpdatePlanInput struct {
+	// The workflows (the names in "## Workflows") this thread works by, all of them:
+	// give it once you picked, and again when that changes; [] = none. They decide
+	// how the thread is delivered. Omit to leave them as they are.
+	Flows []string `json:"flows,omitempty,omitzero"`
+
 	// Steps corresponds to the JSON schema field "steps".
 	Steps []PlanStep `json:"steps"`
 }
@@ -13419,6 +13600,9 @@ func (j *UpdatePlanInput) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if len(plain.Flows) > 10 {
+		return fmt.Errorf("field %s length: must be <= %d", "flows", 10)
 	}
 	*j = UpdatePlanInput(plain)
 	return nil

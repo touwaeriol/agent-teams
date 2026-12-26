@@ -80,6 +80,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerUserFs(api)
 	a.registerJobs(api)
 	a.registerNotifications(api)
+	a.registerRedesign(api)
 }
 
 // registerNodeLinks mounts the daemon WebSocket (and its v2 alias). Without an engine
@@ -179,6 +180,10 @@ var errorMap = []struct {
 	{orchestrator.ErrModelRuntime, 422, "validation"},
 	{orchestrator.ErrNotSession, 409, "not_session"},
 	{orchestrator.ErrControlsBusy, 409, "switch_pending"},
+	{core.ErrMilestonesStale, 409, "stale"},
+	{core.ErrMilestoneUnknown, 422, "validation"},
+	{core.ErrMilestoneTitle, 422, "validation"},
+	{core.ErrMilestonesTooMany, 422, "validation"},
 }
 
 // Fail is fail for the REST layer (httpapi Deps.MapError).

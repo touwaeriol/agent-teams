@@ -43,12 +43,13 @@
 | `schedule` | `{id, thread_id}` | 定时任务新建、修改、触发后挪到下一次、结束（agent `schedule_cancel`、讨论串或任务结束自动取消）或删除；网页重新拉 `GET /api/projects/{pid}/schedules`（讨论串输入框上方的待触发唤醒随之消失） |
 | `node` | `{node: NodeBrief}` | 该项目用到的节点上下线、槽位变化 |
 | `context` | `{thread_no, conversation_id, session_id, reason: "turn"\|"refresh", refresh_id?, error?, updated_at?}` | 会话（多仓库会话）的上下文细分存好了（每轮结束或刷新），或刷新失败（`error`）；网页重新拉 `GET /api/conversations/{cid}/context/detail` |
+| `milestones`、`observer` | `{project_id}` | 里程碑变了；观察员的检查或发现变了（#175，[redesign.md](redesign.md) §3）：网页重新拉 |
 | `layout` | `{layout_id, version}` | 办公室布局更新（前端重新拉布局并重画） |
 | `reset` | `{}` | 补发窗口不够，前端需整体重新拉取 |
 
 ### 1.2 用户事件流 `GET /api/events`
 
-侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（平台提醒，如节点令牌被盗用 `kind: "node_takeover"`；提问 / 审批走 `notification`）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
+侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（平台提醒，如节点令牌被盗用 `kind: "node_takeover"`；提问 / 审批走 `notification`）。`feed`（动态多了一条，`{project_id, kind}`，[redesign.md](redesign.md)）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
 
 ### 1.3 只在需要时的实时输出
 
@@ -589,6 +590,10 @@ SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, 
 ### 3.13 旧对话（已删除）
 
 v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/tasks|mail|plan|events`、`POST /api/conversations`）已随迁移 `00120_drop_v1` 删除，v1 的对话数据也一并删除；`/api/conversations/{cid}/…` 下只剩统筹和讨论串对话用的消息、提问、插话接口（§3.2）。
+
+### 3.14 新版界面（#175）
+
+项目首页、里程碑、变化、动态、观察员的接口，以及已有视图加的字段：见 [redesign.md](redesign.md) §3。
 
 ## 4. 网页路由（v2）
 

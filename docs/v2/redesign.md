@@ -1,0 +1,169 @@
+# 新版界面的契约（#175）
+
+项目首页、里程碑、任务的交付方式、收件箱、观察员和通知要用的表、接口、工具，以及各块的文件归属。产品决定见 #175 的 `impl/brief.md`；这里只写数据和接口。界面上的「任务」在代码里仍叫 thread，「步骤」仍叫 main task。
+
+**现在的状态**：表、类型、读写函数、接口、工具都能用，没有假数据。标「待 Bx」的规则还没做：那部分接口现在返回真实的空结果。
+
+## 1. 表（迁移 01010）
+
+只加列、加表，放宽了一个 NOT NULL（`at_agent_runs.thread_id`），旧镜像在新库上照常运行。Down 可逆，但会删掉新数据和观察员的 run。唯一的数据迁移：`at_projects.description` 有内容的抄进 `goal`。
+
+| 表 / 列 | 含义 | 保留多久、谁清理 |
+|---|---|---|
+| `at_projects.goal` | 项目目标：进统筹提示词（待 B2），是观察员的对照物 | 随项目 |
+| `at_projects.milestones_confirmed_at` | 空 = 里程碑还是统筹拆的草稿，等用户确认 | 随项目 |
+| `at_projects.observer` | 每天对照目标的检查开着。已有项目 false，新项目 true，普通会话 false | 随项目 |
+| `at_projects.digest` | 参加每日摘要，默认 true | 随项目 |
+| `at_projects.roles_disabled` | 本项目不用的成员岗位（role key） | 随项目；岗位改名或删除时清理（待 B5） |
+| `at_projects.seen_at` | 用户看项目变化看到哪了。项目只属于一个用户，所以是列不是表 | 随项目 |
+| `at_milestones` | 里程碑：`pos` 顺序、`title`、`done_when` 完成标准、`status` todo / doing / done、`done_at` | 随项目；删一条时它的任务变成不归类 |
+| `at_threads.milestone_id`、`goal` | 所属里程碑；一句话目标（空 = 看标题） | 随任务 |
+| `at_threads.status_since` | 进入当前状态的时间，`core.SetThreadStatus` 写；老任务为空，视图回退到结束或更新时间 | 随任务 |
+| `at_threads.flows` | 组长登记的流程**快照** `[id, name, delivery]`：之后改流程不影响进行中的任务怎么结束 | 随任务 |
+| `at_threads.delivery` | 用户给这个任务单独定的交付方式，空 = 没改 | 随任务 |
+| `at_workflows.delivery` | 流程的最后一步「交付」：follow / pr / auto / manual / report，默认 follow | 随流程 |
+| `at_feed` | 发生过的事，一行一件；项目首页的「变化」和收件箱的「动态」读同一张表 | 90 天，每日维护 |
+| `at_users.feed_seen_at` | 用户看动态看到哪了 | 随用户 |
+| `at_observer_checks` | 观察员的一次检查：触发原因、状态、输入摘要 `inputs_hash`、对照结果 `items`、结论 | 90 天，每个项目最近一次完成的一直留；每日维护 |
+| `at_observer_findings` | 观察员提的问题，`(project_id, dedupe_key)` 唯一，所以同一问题只提一次 | resolved 的 90 天；交给统筹、忽略的随项目（删了会重提） |
+| `at_agent_runs`（`thread_id` 可空） | 观察员的会话，见 §5 | 观察员的结束 90 天后删；每日维护 |
+| `at_user_notification_prefs.digest`、`digest_at` | 每日摘要开关和时间（时区用 `dnd.timezone`）；上次做摘要或判定没变化的时间 | 随用户 |
+| `at_notification_items.held_until` | 免打扰挡下的条目补发的时间；状态仍是 suppressed，旧镜像不会误发 | 同通知条目 |
+| `at_push_devices.bundle_id` | iPhone 设备来自哪个 App（国际版、中国版），空 = 后台配置的那个 | 随设备 |
+
+每日维护 = `cmd/atctl` 的 `maintenance` 任务，调 `store.PruneActivity`；新的保留规则加在 `store/retention.go` 的表里。
+
+## 2. 规则只写一处
+
+| 规则 | 定义 | 谁读 |
+|---|---|---|
+| 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目 | 首页、`/waiting`、`/api/me/waiting`、通知；角标待 B1 接上 |
+| 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note` | `ThreadView.phase`、thread_status |
+| 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：任务单独改的 → 流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾流程待 B3 接上 |
+| 哪些事进动态、哪些推送 | `core.FeedKinds` | `InboxFeed`；推送待 B4 |
+
+### 等你处理的 kind
+
+| kind | 是什么 | 现状 |
+|---|---|---|
+| `question`、`approval` | 给用户的卡片；`question_id` 有值，在 `conversation_id` 里回答 | 可用 |
+| `acceptance` | 待验收，或合并失败 | 可用 |
+| `ai_request` | 统筹或组长用 notify_user 发的请求，回复前一直在 | 待 B1 |
+| `milestones` | 里程碑草稿等确认 | 待 B1 |
+| `reminder`、`stalled`、`failed`、`lead_down` | 提醒到点；提醒过仍停住；失败没人管；组长离线过久 | 待 B1 |
+
+加一种 = 在 `WaitingItems` 的列表里加一个查询函数。`id` 同时是通知的去重源，换写法会重发通知。
+
+## 3. 接口
+
+全部要求登录并按用户过滤，别人的项目是 404。
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/projects/{pid}/home` | 首页一次取齐：`project`、`waiting`、`milestones`、`threads`（未结束的全部加最近结束的 20 个，不含归档）、`changes`、`findings`（未处理的）、`recent_deliverables` |
+| `GET /api/projects/{pid}/changes` | 上次看过之后的变化，新的在前；没看过时给最近 7 天 |
+| `POST /api/projects/{pid}/seen` | body `at`：看到哪了。只前进不后退，未来时间按现在算。`at` 原样传回接口给的 `created_at`，不要经过 JS 的 Date（会丢微秒） |
+| `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`，不数归档的） |
+| `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿** |
+| `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表 |
+| `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
+| `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、`findings`（含已交给统筹和已忽略的）、`digests` |
+| `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提，`open` = 撤销忽略。已处理过的返回 409 |
+| `GET /api/me/waiting` | 所有未归档项目的等你处理 |
+| `GET /api/me/feed?before=&limit=` | 动态，`next_cursor` 翻页，`unseen` 是新条数 |
+| `POST /api/me/feed/seen` | body `at`，同上 |
+
+已有接口加的字段：
+
+| 接口 | 字段 |
+|---|---|
+| ProjectView | `goal`、`observer`、`digest`、`roles_disabled`、`milestones`（`state`、`done`、`total`、`current`） |
+| `POST /api/projects` | `goal` |
+| `PATCH /api/projects/{pid}` | `goal`、`observer`、`digest`、`roles_disabled`（整表替换，只收成员岗位） |
+| ThreadView | `phase`、`status_since`、`goal`、`milestone_id`、`flows`、`delivery`（`value` 和 `source`：thread / flow / project） |
+| `PATCH /api/threads/{tid}` | `goal`、`milestone_id`（空串 = 不归类）、`delivery`（空串 = 恢复默认） |
+| `GET /api/projects/{pid}/waiting` | `items`；`questions`、`reviews` 照旧给老客户端 |
+| 流程和模板 | `delivery`；保存时不带 = 不变，新建时不带 = follow |
+| 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
+| `POST /api/me/push-devices` | `bundle_id` |
+
+`ThreadView.merge_policy` 仍是项目的设置，老客户端读它；新页面读 `delivery`。
+
+交付步骤是流程的一个字段，不是 `steps` 里的一项：它必须唯一且在最后，做成字段就不用校验，老页面也不会遇到不认识的步骤。编辑器把它画成固定的最后一步，不存坐标。
+
+事件（项目事件流）：`milestones`、`observer`，data 只有 `project_id`，收到就重新拉。用户事件流：`feed`，data 有 `project_id` 和 `kind`。等你处理的变化仍用 `project` 事件的 `op: waiting`。
+
+## 4. 工具
+
+| 工具 | 变化 |
+|---|---|
+| `update_milestones`（统筹，新） | 整表替换，像 update_plan。每条 `title`，可选 `id`、`done_when`、`status`、`threads`（给了就是这个里程碑的全部任务编号）。不给的字段保持原样。返回每条的 id 和是否还是草稿 |
+| `open_thread` | 可选 `goal`、`milestone`（id 或准确标题） |
+| `list_threads` | 每个任务多 `goal`、`milestone`（标题） |
+| `update_plan`（组长） | 可选 `flows`：这个任务所用流程的名称，`[]` = 不按流程，不给 = 不变。组长只能登记用了哪个流程，不能改交付方式 |
+
+新参数都可选，协议版本不变；工具表由服务端下发，节点不用升级。
+
+## 5. 观察员的会话
+
+观察员的「对照目标」检查是一个**没有任务的只读 run**：`at_agent_runs.thread_id` 为空，`parent_kind = observer`，`parent_id` = 检查的 id，handle 固定 `observer`。约束 `at_agent_runs_parent` 保证只有它可以没有任务；唯一索引 `at_agent_runs_observer_live` 保证一个项目同时最多一个。
+
+- **不会混进任务**：它不是 `at_threads` 的行，所以任务列表、计数、编号、停滞检测天然看不到它。子代理列表、统计和办公室的查询另外排除没有任务的 run。
+- **怎么跑**：岗位用平台内置的一份（只给平台工具），说明里写目标、里程碑和任务进展；用 `report_result` 的 `data` 加 `output_schema` 交结构化结果，不需要新协议。节点的 `session.open` 本来就允许没有任务编号。
+- **待 B5 改的引擎点**（都是「没有任务就跳过」）：
+  - `orchestrator/runs.go`：`loadRunEnv` 不读任务、仓库为空；`OpenRunSession`、`recordDelivery`、`deliverRun`、`runHolds`、`FlushRun` 不落对话消息。
+  - `agentrun`：结束时不走 `queueDelivery`，改为写回检查；超时警告没有组长可发，直接取消；`leadUnreported` 和发任务事件跳过。
+  - `orchestrator/prompt.go` 和 run 的工具集：观察员自己的提示词，不给派活工具。
+- **没变化就跳过**：输入算 `inputs_hash`，和最近一次完成的一样就记 `skipped`，不起会话。
+
+规则检查不用模型，直接调 `core.RaiseFinding`（`source = rule`）；问题自己消失时改成 `resolved`，再出现会重新提。
+
+## 6. 给后续各块的函数
+
+| 函数 | 用途 |
+|---|---|
+| `core.AddFeed(ctx, tx, NewFeed)` | 在事情发生的事务里记一条变化；要推送的给 `PushAt`（免打扰时给结束时间） |
+| `core.ProjectMilestones`、`ReplaceMilestones`、`UpdateMilestone`、`ConfirmMilestones`、`MilestoneByRef`、`SetMilestoneThreads` | 里程碑；整表写之前先 `core.LockProject`，写完 `tx.EmitMilestones` |
+| `core.RaiseFinding`、`Findings`、`MoveFinding`、`LatestCheck`、`tx.EmitObserver` | 观察员 |
+| `core.InsertAgentRun`（`ThreadID` 空） | 建观察员的 run |
+| `core.DeliveryOfThread`、`SetThreadFlows` | 交付方式 |
+| `orchestrator.TellCoordinator` | 以用户身份给统筹发消息；不能在事务里调 |
+
+## 7. 文件归属
+
+一个文件同一时间只由一块改。表里没有的文件，谁要改先问组长。迁移和表结构不再加；`openapi.json`、`schema.d.ts`、协议生成代码、`zh-CN.json` 谁都可以重新生成，冲突时重新生成，不手工拼。
+
+| 块 | 做什么 | 文件 |
+|---|---|---|
+| B1 等你处理、状态、变化 | 补齐 kind 并让角标同源；`AddFeed` 接到任务、PR、交付物、步骤事件；首页接口瘦身 | `core/waiting_items.go`、`core/waiting.go`、`core/phase.go`、`core/threadviews.go`、`core/views.go`、`core/threads.go`、`core/tasks.go`（计划步骤）、`core/delivery.go`（交付物）、`store/projects.go`、`orchapi/redesign.go` 的首页部分、`orchapi/project.go`、`notify/items.go` |
+| B2 里程碑和目标 | 统筹提示词（目标、拆分、维护）、完成时记动态、改名查重 | `core/milestones.go`、`orchapi/milestones.go`、`toolsvc/milestones.go`、`toolsvc/coordinator.go`、`orchestrator/prompt.go` |
+| B3 交付 | 收尾、验收、自动合并按 `DeliveryOfThread`；组长提示词里的收尾说明；流程渲染 | `core/thread_delivery.go`、`delivery/*`、`workflows/*`、`toolsvc/lead.go`、`orchapi/threads.go` |
+| B4 通知 | 推送新种类、每日摘要、免打扰补发、按设备的 Bundle ID | `notify/*`（除 `items.go`）、`core/feed.go`、`orchapi/notifications.go`、`mobile/` 里注册设备的地方 |
+| B5 观察员和停用岗位 | 规则检查、对照检查、`roles_disabled` 生效 | `core/observer.go`、新包 `internal/observer`、`core/agent_run*.go`、`agentrun/*`、`orchestrator/runs.go`、`orchestrator/threads.go` 的 `MemberRoles`、`internal/roles`、`orchapi/redesign.go` 的观察员部分 |
+| W1 首页和导航 | 首页、项目列表、观察员页、导航 | `web/src/pages/Overview.vue`、`pages/overview/`、`pages/ProjectsIndex.vue`、`components/app/projects/`、`components/shell/`、`lib/navigation.ts`、`router.ts` |
+| W2 统筹、任务、收件箱 | 统筹页、任务详情、卡片、收件箱 | `web/src/pages/Main.vue`、`pages/main/`、`pages/ThreadPage.vue`、`pages/Inbox.vue`、`pages/inbox.ts`、`components/app/{thread,threadviews,cards,chatcards,inbox,outline}/`、`lib/phase.ts` |
+| W3 设置和新建 | 项目设置、流程编辑器、新建项目、通知设置 | `web/src/pages/projectSettings/`、`pages/settings/`、`pages/NewProject.vue`、`lib/projectSettings.ts`、`lib/notifications.ts`、`lib/pushDevice.ts` |
+
+共享热点：
+
+| 文件 | 归谁 | 别的块要用时 |
+|---|---|---|
+| `orchestrator/prompt.go` | B2 | B3 只改组长收尾那几行，B5 只加观察员一段；都在 B2 合入后 |
+| `engine/jobs.go` | B4 | B5 在末尾加自己的一行 |
+| `cmd/atctl/wire.go`、`engine/engine.go`、`toolsvc/service.go` | B5 | B4 只加接线行 |
+| `core/threadviews.go`、`core/threads.go`、`store/projects.go` | B1 | B3 改 `ReviewAwaitsUser`、`AwaitsUser` 和计数里的 merge_policy，在 B1 合入后；B5 不碰 |
+| `orchapi/redesign.go` | 按上表分段 | 改多了可以拆成 `home.go`、`observer.go` |
+| `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
+| `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
+
+B3 要改的读 `merge_policy` 的地方：`store.ReviewAwaitsUser`、`core.AwaitsUser`、`core.PhaseOf`、`delivery/pr.go` 的 `policy()` 和扫描待合并任务的 SQL、`delivery/accept.go`、`delivery/finish.go`、`delivery/resubmit.go`。SQL 里不能调 `DeliveryOfThread`，要么取出来在 Go 里判断，要么写成一段 SQL 并用同一组用例测两边一致。
+
+B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadStatus` 是任务状态的唯一入口。
+
+## 8. 已知的边界
+
+- 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
+- 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
+- 里程碑 `PATCH` 改名不查重名（`PUT` 查），待 B2。
+- `rev` 由条数和最近修改时间算出，任务归属的变化不改变它。
+- 回滚到旧镜像前，先关掉观察员任务并等它的 run 结束：旧代码不认识没有任务的 run。

@@ -18,6 +18,7 @@ import (
 type Waiting struct {
 	Questions []core.QuestionView `json:"questions"`
 	Reviews   []core.ThreadView   `json:"reviews"`
+	Items     []core.WaitingItem  `json:"items" doc:"Everything that waits on the user, newest first (the one list: badge, home, inbox and notifications follow it); questions and reviews are its cards and acceptances in full"`
 }
 
 type waitingOutput struct{ Body Waiting }
@@ -111,12 +112,12 @@ func (a *API) waiting(ctx context.Context, in *pidInput) (*waitingOutput, error)
 	if err != nil {
 		return nil, err
 	}
-	w, err := a.waitingOf(ctx, p.ID)
+	w, err := a.waitingOf(ctx, p)
 	return &waitingOutput{Body: w}, err
 }
 
-func (a *API) waitingOf(ctx context.Context, projectID string) (Waiting, error) {
-	qs, err := core.OpenUserQuestions(ctx, a.e.Core.Pool, projectID)
+func (a *API) waitingOf(ctx context.Context, p store.Project) (Waiting, error) {
+	qs, err := core.OpenUserQuestions(ctx, a.e.Core.Pool, p.ID)
 	if err != nil {
 		return Waiting{}, err
 	}
@@ -124,12 +125,16 @@ func (a *API) waitingOf(ctx context.Context, projectID string) (Waiting, error) 
 	if err != nil {
 		return Waiting{}, err
 	}
-	reviews, err := core.ReviewsAwaitingUser(ctx, a.e.Core.Pool, projectID)
+	reviews, err := core.ReviewsAwaitingUser(ctx, a.e.Core.Pool, p.ID)
 	if err != nil {
 		return Waiting{}, err
 	}
 	rv, err := a.threadViews(ctx, reviews)
-	return Waiting{Questions: views, Reviews: rv}, err
+	if err != nil {
+		return Waiting{}, err
+	}
+	items, err := core.WaitingItems(ctx, a.e.Core.Pool, p.UserID, p.ID)
+	return Waiting{Questions: views, Reviews: rv, Items: items}, err
 }
 
 func (a *API) search(ctx context.Context, in *searchInput) (*searchOutput, error) {
@@ -224,7 +229,7 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	if ov.Threads, err = a.listViews(ctx, threads); err != nil {
 		return nil, err
 	}
-	if ov.Waiting, err = a.waitingOf(ctx, p.ID); err != nil {
+	if ov.Waiting, err = a.waitingOf(ctx, p); err != nil {
 		return nil, err
 	}
 	if ov.RecentDeliverables, err = a.deliverables(ctx, p.ID, core.DeliverableFilter{Limit: 6, NoImages: true}); err != nil {

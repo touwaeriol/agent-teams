@@ -51,12 +51,14 @@ export type RoleAgent = S["RoleAgent"];
 export type RoleDefaults = S["RoleDefaults"];
 /** What a runtime supports (builtin_tools reach, its tool names, native skills), from GET/PUT /api/roles. */
 export type RuntimeInfo = S["RuntimeInfo"];
-export type FlowView = S["Flow"];
+/** How the threads that work by a workflow are delivered (older servers leave it out: follow). */
+export type FlowDelivery = S["Flow"]["delivery"];
+export type FlowView = Omit<S["Flow"], "delivery"> & { delivery?: FlowDelivery };
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
 export type StepMulti = S["StepMulti"];
-export type FlowTemplate = S["Template"];
+export type FlowTemplate = Omit<S["Template"], "delivery"> & { delivery?: FlowDelivery };
 export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null };
 export type Look = S["Look"];
 export type SkillView = S["Skill"];
@@ -232,7 +234,22 @@ export interface ThreadView {
   /** Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and
    * send an ended thread's members without status; true when a text was cut. GET /api/threads/{tid} is complete (older servers omit it). */
   truncated?: boolean;
+  /** The thread's state in words, worked out by the server (this and the fields below: older servers leave them out). */
+  phase?: ThreadPhase;
+  /** When it got its current status. */
+  status_since?: string;
+  /** What it is for, in one sentence (the title when none was given). */
+  goal?: string;
+  milestone_id?: string | null;
+  /** The workflows its lead works by. */
+  flows?: ThreadFlow[] | null;
+  /** How it is delivered, and which rule says so. */
+  delivery?: ThreadDelivery;
 }
+
+export type ThreadPhase = S["ThreadPhase"];
+export type ThreadFlow = S["ThreadFlow"];
+export type ThreadDelivery = S["ThreadDelivery"];
 
 /** ThreadView.session: the live side of a session's employee. */
 export type ThreadSession = S["ThreadSession"];
@@ -601,7 +618,24 @@ export interface CoordinatorView {
 export interface WaitingView {
   questions: QuestionView[];
   reviews: ThreadView[];
+  /** Everything that waits on the user, newest first (older servers leave it out). */
+  items?: WaitingItem[] | null;
 }
+
+// The redesign (thread #175, docs/v2/redesign.md): project home, milestones, observer, inbox.
+export type WaitingItem = S["WaitingItem"];
+export type WaitingList = S["WaitingList"];
+export type Milestone = S["Milestone"];
+export type MilestoneList = S["MilestoneList"];
+export type ProjectHome = Omit<S["ProjectHome"], "project" | "threads"> & { project: ProjectView; threads: ThreadView[] | null };
+export type FeedEntry = S["FeedEntry"];
+export type FeedPage = S["FeedPage"];
+export type ProjectChanges = S["ProjectChanges"];
+export type ObserverView = S["Observer"];
+export type Finding = S["Finding"];
+export type ObserverCheck = S["ObserverCheck"];
+export type GoalItem = S["GoalItem"];
+export type ProjectDigest = S["ProjectDigest"];
 
 /** orchapi.NodeBrief (office snapshot, overview). */
 export interface NodeBrief {

@@ -1188,6 +1188,8 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 
 `00670_project_sort_order.sql`（#88）：项目列表改成固定顺序，只有用户拖动才变：加 `at_projects.sort_order BIGINT NOT NULL DEFAULT 0`，回填为每个用户内按 `created_at DESC, id` 依次 0、1、2…（最新创建的在最前）。列表排序 `pinned DESC, sort_order, created_at DESC, id`，不再用 `updated_at`。Down 删列。
 
+`01010_redesign.sql`（#175）：项目目标和里程碑、任务的目标 / 流程 / 交付方式、`at_feed`、观察员的检查和发现、通知的摘要和补发。每张表和列的含义、保留期见 [redesign.md](redesign.md) §1。
+
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 
 `00680_task_agents_meetings.sql`（#93）：`at_tasks` 加 `agent`、`model`、`task_group`、`meeting_id`、`target_branch`、`verdict`（见上）；新表 `at_meetings`（会议：议题、主任务、`refs`/`dropped`/`wait_for`、参会者/执笔人/主持人/落地人、`state` waiting→gathering→open→closing→done/cancelled/timeout、时长/发言次数/开会前等待上限、`opened_at`/`deadline`/`last_said_at`、`result`、会审记录交付物 `record_id`，主键 `(conversation_id, id m<n>)`）和 `at_panels`（汇总分支：`branch`、`meeting_id`、吸收的 `groups`、`state` open/merged/dropped、远端分支建好的 `ready`、空吸收进度 `absorb` ''/pending/queued、`remote_err`、`attempts`，主键 `(conversation_id, branch)`）。设计见交付物 dl_01m8se9k7c6wp4q45kyr10yyjd（§2.1、§4.5、§5.2）。Down 删两张表和六列。

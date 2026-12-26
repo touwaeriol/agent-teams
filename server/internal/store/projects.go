@@ -51,8 +51,21 @@ type Project struct {
 	TitleSource string
 	// AgentRunsPerThread caps a thread's sub-agent runs holding a slot (#119, default 8); more queue.
 	AgentRunsPerThread int
-	Waiting            int `gorm:"->"`
-	ThreadsActive      int `gorm:"->"`
+	// Goal, Observer, Digest and RolesDisabled: 01010_redesign.sql. SeenAt is when the owner last
+	// looked at the project's changes (nil: never).
+	Goal          string
+	Observer      bool
+	Digest        bool
+	RolesDisabled []string `gorm:"serializer:pgtext"`
+	SeenAt        *time.Time
+	// Milestone* sum up its milestones: whether the user confirmed them, how many, how many are
+	// done, and the title of the first one under way (else to do).
+	MilestonesConfirmed bool   `gorm:"->"`
+	MilestonesTotal     int    `gorm:"->"`
+	MilestonesDone      int    `gorm:"->"`
+	MilestoneCurrent    string `gorm:"->"`
+	Waiting             int    `gorm:"->"`
+	ThreadsActive       int    `gorm:"->"`
 	// SessionStatus is a session's state for the sidebar ('' for a project): see sessionStatusCol.
 	SessionStatus string `gorm:"->"`
 }
@@ -63,6 +76,7 @@ func (Project) TableName() string { return "at_projects" }
 // NewProject is what POST /api/projects stores.
 type NewProject struct {
 	Name, Description, Context string
+	Goal                       string
 	Repos                      []ProjectRepo
 	WorkMode                   string
 	AutoApprove                bool
@@ -97,6 +111,24 @@ const (
 
 // Session reports whether the project is a 多仓库会话.
 func (p Project) Session() bool { return p.Kind == KindSession }
+
+// States of a project's milestones (core.MilestoneList.State).
+const (
+	MilestonesNone  = "none"
+	MilestonesDraft = "draft"
+	MilestonesReady = "ready"
+)
+
+// MilestonesState is the state of n milestones the user confirmed or not.
+func MilestonesState(n int, confirmed bool) string {
+	switch {
+	case n == 0:
+		return MilestonesNone
+	case !confirmed:
+		return MilestonesDraft
+	}
+	return MilestonesReady
+}
 
 func projectKind(k string) string {
 	if k == "" {
@@ -143,7 +175,12 @@ const projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	  ORDER BY r.position, r.created_at) FROM at_project_repos r WHERE r.project_id = p.id), '[]'::json) AS repos,
 	p.created_at, p.updated_at, p.pinned, p.archived, p.sort_order, p.work_mode, p.auto_approve, p.merge_policy,
 	p.delivery, p.office_layout, p.icon, p.coordinator_pick, p.lead_pick, p.auto_resume, p.workflows_enabled, p.workflows_disabled, p.kind,
-	p.title_source, p.agent_runs_per_thread,
+	p.title_source, p.agent_runs_per_thread, p.goal, p.observer, p.digest, p.roles_disabled, p.seen_at,
+	p.milestones_confirmed_at IS NOT NULL AS milestones_confirmed,
+	(SELECT count(*) FROM at_milestones m WHERE m.project_id = p.id) AS milestones_total,
+	(SELECT count(*) FROM at_milestones m WHERE m.project_id = p.id AND m.status = 'done') AS milestones_done,
+	COALESCE((SELECT m.title FROM at_milestones m WHERE m.project_id = p.id AND m.status <> 'done'
+	  ORDER BY m.status = 'doing' DESC, m.pos LIMIT 1), '') AS milestone_current,
 	(SELECT count(*) FROM at_questions q WHERE q.project_id = p.id AND ` + UserCardOpen + `)
 	  + (SELECT count(*) FROM at_threads t WHERE t.project_id = p.id AND ` + ReviewAwaitsUser + `) AS waiting,
 	(SELECT count(*) FROM at_threads t WHERE t.project_id = p.id
@@ -271,6 +308,7 @@ func (s *Store) CreateProject(ctx context.Context, userID string, n NewProject) 
 			"description": n.Description, "context": n.Context, "work_mode": n.WorkMode, "auto_approve": n.AutoApprove,
 			"merge_policy": mergePolicy(n.MergePolicy), "delivery": delivery,
 			"coordinator_pick": n.CoordinatorPick, "lead_pick": n.LeadPick,
+			"goal": n.Goal, "observer": projectKind(n.Kind) == KindProject, // on for new projects; existing ones kept it off (01010)
 			"kind": projectKind(n.Kind), "title_source": titleSource(n.TitleSource),
 			"sort_order": gorm.Expr("(SELECT COALESCE(MIN(sort_order), 1) - 1 FROM at_projects WHERE user_id = ?)", userID)}).Error
 		if err != nil {

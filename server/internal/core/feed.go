@@ -1,0 +1,170 @@
+package core
+
+import (
+	"context"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
+)
+
+// Feed kinds (at_feed.kind).
+const (
+	FeedThreadOpened  = "thread_opened"
+	FeedThreadReview  = "thread_review" // its pull requests wait on the user
+	FeedThreadDone    = "thread_done"
+	FeedThreadFailed  = "thread_failed"
+	FeedStepDone      = "step_done"
+	FeedPROpened      = "pr_opened"
+	FeedPRMerged      = "pr_merged"
+	FeedDeliverable   = "deliverable"
+	FeedMilestoneDone = "milestone_done"
+	FeedObserver      = "observer_finding"
+	FeedDigest        = "digest"
+)
+
+// FeedKind is where a kind of feed entry shows besides the project's changes.
+type FeedKind struct {
+	Inbox bool // listed in the inbox's 动态
+	Push  bool // a system notification of its own (the rest waits for the daily digest)
+}
+
+// FeedKinds is every kind; one not listed is refused.
+var FeedKinds = map[string]FeedKind{
+	FeedThreadOpened:  {},
+	FeedThreadReview:  {},
+	FeedThreadDone:    {Inbox: true},
+	FeedThreadFailed:  {Inbox: true},
+	FeedStepDone:      {},
+	FeedPROpened:      {},
+	FeedPRMerged:      {},
+	FeedDeliverable:   {},
+	FeedMilestoneDone: {Inbox: true, Push: true},
+	FeedObserver:      {Inbox: true, Push: true}, // pushed for a serious finding only (NewFeed.PushAt)
+	FeedDigest:        {Inbox: true, Push: true},
+}
+
+// inboxKinds are the FeedKinds of the inbox.
+var inboxKinds = func() []string {
+	var out []string
+	for k, v := range FeedKinds {
+		if v.Inbox {
+			out = append(out, k)
+		}
+	}
+	return out
+}()
+
+// FeedEntry is a row of at_feed as the pages read it.
+type FeedEntry struct {
+	ID        int64     `json:"id"`
+	ProjectID *string   `json:"project_id" doc:"null: the daily digest, which covers every project"`
+	Project   string    `json:"project_name"`
+	ThreadNo  *int      `json:"thread_no"`
+	Kind      string    `json:"kind" enum:"thread_opened,thread_review,thread_done,thread_failed,step_done,pr_opened,pr_merged,deliverable,milestone_done,observer_finding,digest"`
+	Title     string    `json:"title"`
+	Detail    string    `json:"detail"`
+	URL       string    `json:"url" doc:"Page to open (a path of this site; '' = none)"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// NewFeed is what AddFeed stores.
+type NewFeed struct {
+	UserID    string
+	ProjectID *string
+	ThreadID  *string
+	Kind      string
+	Title     string
+	Detail    string
+	URL       string
+	Data      any
+	PushAt    *time.Time // when it is due as a system notification (nil: never)
+}
+
+// AddFeed records something that happened, in the transaction it happened in, and tells the
+// user's pages (user event feed).
+func AddFeed(ctx context.Context, tx *Tx, n NewFeed) error {
+	if _, ok := FeedKinds[n.Kind]; !ok {
+		return ErrConflict
+	}
+	row := map[string]any{"user_id": n.UserID, "project_id": n.ProjectID, "thread_id": n.ThreadID, "kind": n.Kind,
+		"title": n.Title, "detail": n.Detail, "url": n.URL, "push_at": n.PushAt}
+	if n.Data != nil {
+		row["data"] = jsonb(n.Data)
+	}
+	if err := tx.Gorm(ctx).Table("at_feed").Create(row).Error; err != nil {
+		return err
+	}
+	_, err := tx.EmitUser(ctx, n.UserID, EvFeed, map[string]any{"project_id": n.ProjectID, "kind": n.Kind})
+	return err
+}
+
+func feed(ctx context.Context, q DB, userID string) *gorm.DB {
+	return q.Gorm(ctx).Table("at_feed f").Select("f.*, COALESCE(p.name, '') AS project, t.no AS thread_no").
+		Joins("LEFT JOIN at_projects p ON p.id = f.project_id").Joins("LEFT JOIN at_threads t ON t.id = f.thread_id").
+		Where("f.user_id = ?", userID)
+}
+
+// ProjectChanges lists what happened in the user's project after since, newest first.
+func ProjectChanges(ctx context.Context, q DB, userID, projectID string, since time.Time, limit int) ([]FeedEntry, error) {
+	return find[FeedEntry](feed(ctx, q, userID).Where("f.project_id = ? AND f.created_at > ?", projectID, since).Order("f.id DESC").Limit(limit))
+}
+
+// InboxFeed pages the user's 动态, newest first (before: the id of the last entry seen, 0 = the top).
+func InboxFeed(ctx context.Context, q DB, userID string, before int64, limit int) ([]FeedEntry, error) {
+	g := feed(ctx, q, userID).Where("f.kind IN ?", inboxKinds)
+	if before > 0 {
+		g = g.Where("f.id < ?", before)
+	}
+	return find[FeedEntry](g.Order("f.id DESC").Limit(limit))
+}
+
+// FeedSeen is when the user last looked at 动态 (nil: never) and how many entries came after.
+func FeedSeen(ctx context.Context, q DB, userID string) (*time.Time, int, error) {
+	var at *time.Time
+	if err := store.QueryRow(ctx, q, `SELECT feed_seen_at FROM at_users WHERE id = $1`, userID).Scan(&at); err != nil {
+		return nil, 0, MapErr(err)
+	}
+	g := q.Gorm(ctx).Table("at_feed").Where("user_id = ? AND kind IN ?", userID, inboxKinds)
+	if at != nil {
+		g = g.Where("created_at > ?", *at)
+	}
+	n, err := count(g)
+	return at, n, err
+}
+
+// MarkFeedSeen moves the user's 动态 position to at (never back).
+func MarkFeedSeen(ctx context.Context, q DB, userID string, at time.Time) error {
+	return Changed(q.Gorm(ctx).Table("at_users").Where("id = ?", userID).Update("feed_seen_at", gorm.Expr("GREATEST(feed_seen_at, ?)", at)))
+}
+
+// MarkProjectSeen moves the position up to which the owner saw the project's changes to at (never back).
+func MarkProjectSeen(ctx context.Context, q DB, userID, projectID string, at time.Time) error {
+	return Changed(q.Gorm(ctx).Table("at_projects").Where("id = ? AND user_id = ?", projectID, userID).
+		Update("seen_at", gorm.Expr("GREATEST(seen_at, ?)", at)))
+}
+
+// ProjectDigest is a project's part of one daily digest.
+type ProjectDigest struct {
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
+}
+
+// DigestData is at_feed.data of a digest entry.
+type DigestData struct {
+	Projects []DigestPart `json:"projects"`
+}
+
+// DigestPart is one project's lines in a digest.
+type DigestPart struct {
+	ProjectID string `json:"project_id"`
+	Text      string `json:"text"`
+}
+
+// ProjectDigests lists the project's parts of the latest digests, newest first.
+func ProjectDigests(ctx context.Context, q DB, userID, projectID string, limit int) ([]ProjectDigest, error) {
+	return rawAll[ProjectDigest](ctx, q, `SELECT f.created_at AS at, p->>'text' AS text
+		FROM at_feed f, jsonb_array_elements(f.data->'projects') p
+		WHERE f.user_id = $1 AND f.kind = '`+FeedDigest+`' AND p->>'project_id' = $2 ORDER BY f.id DESC LIMIT $3`, userID, projectID, limit)
+}

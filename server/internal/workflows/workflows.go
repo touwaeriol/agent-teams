@@ -36,6 +36,7 @@ const (
 	rejectEdge      = "reject"
 	branchEdge      = "branch"
 	defaultStepKind = "work"
+	defaultDelivery = "follow"
 )
 
 // FlowStep kinds and edge kinds.
@@ -87,6 +88,7 @@ type Flow struct {
 	Description      string     `json:"description"`
 	Steps            []FlowStep `json:"steps"`
 	Edges            []FlowEdge `json:"edges"`
+	Delivery         string     `json:"delivery" enum:"follow,pr,auto,manual,report" doc:"The flow's last step (交付), carried out by the platform: how a thread that works by it ends. follow = the project's merge_policy; report = no pull request, the report is the result"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -98,6 +100,7 @@ type FlowDraft struct {
 	Description      string     `json:"description,omitempty" maxLength:"2000"`
 	Steps            []FlowStep `json:"steps" maxItems:"30"`
 	Edges            []FlowEdge `json:"edges" required:"false" maxItems:"60"`
+	Delivery         string     `json:"delivery,omitempty" enum:"follow,pr,auto,manual,report" doc:"The last step (交付); not given = follow on create, unchanged on update"`
 	EnabledByDefault *bool      `json:"enabled_by_default,omitempty" doc:"Followed by projects that did not turn it off; not given = true on create, unchanged on update"`
 }
 

@@ -96,8 +96,14 @@ func (s *Store) legacyThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadV
 			return v, err
 		}
 	}
-	v.QueuePosition, err = legacyQueuePosition(ctx, q, t)
-	return v, err
+	if v.QueuePosition, err = legacyQueuePosition(ctx, q, t); err != nil {
+		return v, err
+	}
+	// The redesign's fields (#175) come from the row and from the view above.
+	base := baseView(t)
+	v.Goal, v.StatusSince, v.MilestoneID, v.Flows = base.Goal, base.StatusSince, base.MilestoneID, base.Flows
+	v.Delivery, v.Phase = DeliveryOfThread(t, v.MergePolicy), PhaseOf(v)
+	return v, nil
 }
 
 func legacyThreadSession(ctx context.Context, q DB, members []EmployeeBrief) (*ThreadSession, error) {

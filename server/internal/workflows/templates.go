@@ -11,6 +11,7 @@ type Template struct {
 	Key              string     `json:"key" doc:"feature / bugfix / research / security"`
 	Name             string     `json:"name"`
 	Description      string     `json:"description"`
+	Delivery         string     `json:"delivery" enum:"follow,pr,auto,manual,report"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"The suggested default; the user may change it when adding"`
 	Steps            []FlowStep `json:"steps"`
 	Edges            []FlowEdge `json:"edges"`
@@ -30,7 +31,7 @@ func Templates() []Template {
 // Draft is the template as a flow to create.
 func (t Template) Draft() FlowDraft {
 	on := t.EnabledByDefault
-	return FlowDraft{Name: t.Name, Description: t.Description, Steps: t.Steps, Edges: t.Edges, EnabledByDefault: &on}
+	return FlowDraft{Name: t.Name, Description: t.Description, Steps: t.Steps, Edges: t.Edges, Delivery: t.Delivery, EnabledByDefault: &on}
 }
 
 func step(id, kind string, col, row int, name, instructions string) FlowStep {
@@ -81,7 +82,7 @@ func joined(parts ...[]FlowEdge) []FlowEdge {
 func featureTemplate() Template {
 	devs := from("dev_a", "dev_b", "dev_n")
 	return Template{
-		Key: "feature", Name: msg.K("功能开发"), EnabledByDefault: true,
+		Key: "feature", Name: msg.K("功能开发"), Delivery: defaultDelivery, EnabledByDefault: true,
 		Description: msg.K("做一个新功能或较大的改动：方案和调研同时进行，定好契约后拆开并行开发，检查通过后合并。"),
 		Steps: []FlowStep{
 			step("design", "work", 0, 0, msg.K("需求和方案"), msg.K("问清目标、范围和验收标准，比较可行方案，定下推荐方案；改动大的写成设计文档并发布成交付物。\n做完的标准：目标、验收标准和方案都写清楚了。")),
@@ -106,7 +107,7 @@ func featureTemplate() Template {
 func bugfixTemplate() Template {
 	fixes := from("fix", "test")
 	return Template{
-		Key: "bugfix", Name: msg.K("Bug 修复"), EnabledByDefault: true,
+		Key: "bugfix", Name: msg.K("Bug 修复"), Delivery: defaultDelivery, EnabledByDefault: true,
 		Description: msg.K("修一个已知的缺陷：复现和定位根因同时进行，修复和回归测试同时进行，合并后验证。"),
 		Steps: []FlowStep{
 			step("reproduce", "work", 0, 0, msg.K("复现问题"), msg.K("按描述、日志、截图做出最小复现，最好写成一个失败的测试。\n做完的标准：能稳定复现，或说清复现不了的原因。")),
@@ -140,7 +141,7 @@ func bugfixTemplate() Template {
 func researchTemplate() Template {
 	probes := []string{"code", "logs", "external"}
 	return Template{
-		Key: "research", Name: msg.K("调研排查"), EnabledByDefault: true,
+		Key: "research", Name: msg.K("调研排查"), Delivery: "report", EnabledByDefault: true,
 		Description: msg.K("弄清一个问题或比较几个选项：只读调查、给出结论，不改代码、不开 PR。"),
 		Steps: []FlowStep{
 			lead(step("scope", "work", 0, 1, msg.K("明确问题、拆分方向"), msg.K("写清要回答什么问题、查到什么程度为止，按代码、日志数据、外部资料等方向拆开，每个方向一个子代理，同一回合起。\n做完的标准：问题和范围写清楚（不清楚先问用户），每个方向有明确要查的点。"))),
@@ -163,7 +164,7 @@ func researchTemplate() Template {
 func securityTemplate() Template {
 	checks := []string{"code_audit", "config_check", "net_test"}
 	return Template{
-		Key: "security", Name: msg.K("安全审计"),
+		Key: "security", Name: msg.K("安全审计"), Delivery: defaultDelivery,
 		Description: msg.K("对自己的代码和部署做安全检查：先确认范围和授权，只测自己拥有或已授权的目标。"),
 		Steps: []FlowStep{
 			step("targets", "work", 0, 1, msg.K("明确目标和归属"), msg.K("列出要审计的代码、服务、机器，确认都归用户所有。\n做完的标准：每个目标的归属都清楚。")),

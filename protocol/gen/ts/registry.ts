@@ -199,6 +199,7 @@ export interface ToolInputs {
   spawn_agent: T.SpawnAgentInput;
   tell_user: T.TellUserInput;
   thread_status: T.ThreadStatusInput;
+  update_milestones: T.UpdateMilestonesInput;
   update_plan: T.UpdatePlanInput;
   wait_agents: T.WaitAgentsInput;
 }
@@ -252,6 +253,7 @@ export interface ToolResults {
   spawn_agent: T.SpawnAgentResult;
   tell_user: unknown;
   thread_status: T.ThreadStatusResult;
+  update_milestones: T.UpdateMilestonesResult;
   update_plan: unknown;
   wait_agents: T.WaitAgentsResult;
 }
@@ -447,7 +449,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     blocking: [],
     requires: null,
     description: "Open a new thread (number, branch, member instances) for a piece of work; the brief becomes the lead's first message. Returns #no immediately.",
-    input_schema: {"description":"Open a new thread (number, branch, member instances) for a piece of work; the brief becomes the lead's first message. Returns #no immediately.","type":"object","required":["title","brief"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"brief":{"description":"Instructions for the thread lead.","type":"string","minLength":1},"roles":{"description":"Role names to staff the thread with; default = all member roles of the team.","type":"array","items":{"type":"string"}},"repos":{"description":"Repositories of the project the thread should work in, with an optional explicit base branch each (when the project context states one).","type":"array","maxItems":20,"items":{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"description":"Repository of the project (owner/name).","type":"string","minLength":1,"maxLength":300},"base":{"description":"Base branch for this repository; default its default branch.","type":"string","minLength":1,"maxLength":255}}}},"message_id":{"description":"The user's own message (its [message_id: N]) this thread is opened for; it is shown with the brief and its images and files go to the lead. Default: the user's newest message delivered after your previous reply (none: no message is linked).","type":"integer","minimum":1},"lead_agent":{"description":"Which role agent the thread lead's first session starts with: a role agent id like codex-2, or a runtime (claude, codex, antigravity), as spawn_agent's runtime_agent. It must be an agent configured on the lead role (disabled ones count). Default: normal scheduling.","type":"string","minLength":1,"maxLength":64},"lead_model":{"description":"Model of the thread lead's first session; default: the chosen agent's.","type":"string","minLength":1,"maxLength":100}}},
+    input_schema: {"description":"Open a new thread (number, branch, member instances) for a piece of work; the brief becomes the lead's first message. Returns #no immediately.","type":"object","required":["title","brief"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"brief":{"description":"Instructions for the thread lead.","type":"string","minLength":1},"roles":{"description":"Role names to staff the thread with; default = all member roles of the team.","type":"array","items":{"type":"string"}},"repos":{"description":"Repositories of the project the thread should work in, with an optional explicit base branch each (when the project context states one).","type":"array","maxItems":20,"items":{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"description":"Repository of the project (owner/name).","type":"string","minLength":1,"maxLength":300},"base":{"description":"Base branch for this repository; default its default branch.","type":"string","minLength":1,"maxLength":255}}}},"message_id":{"description":"The user's own message (its [message_id: N]) this thread is opened for; it is shown with the brief and its images and files go to the lead. Default: the user's newest message delivered after your previous reply (none: no message is linked).","type":"integer","minimum":1},"lead_agent":{"description":"Which role agent the thread lead's first session starts with: a role agent id like codex-2, or a runtime (claude, codex, antigravity), as spawn_agent's runtime_agent. It must be an agent configured on the lead role (disabled ones count). Default: normal scheduling.","type":"string","minLength":1,"maxLength":64},"lead_model":{"description":"Model of the thread lead's first session; default: the chosen agent's.","type":"string","minLength":1,"maxLength":100},"goal":{"description":"What the thread is for, in one sentence the user reads on its card (the result, not the steps); default: the title.","type":"string","minLength":1,"maxLength":300},"milestone":{"description":"The project milestone it belongs to: an id (ms_…) or exact title from update_milestones; omit for small work that belongs to none.","type":"string","minLength":1,"maxLength":200}}},
   },
   publish_deliverable: {
     tiers: ["lead","member"],
@@ -596,12 +598,19 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     description: "Show one thread: plan, recent activity, the lead's latest reply and the PR.",
     input_schema: {"description":"Show one thread: plan, recent activity, the lead's latest reply and the PR.","type":"object","required":["no"],"additionalProperties":false,"properties":{"no":{"description":"Thread number inside the project (#12).","type":"integer","minimum":1}}},
   },
+  update_milestones: {
+    tiers: ["coordinator"],
+    blocking: [],
+    requires: null,
+    description: "Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page. Mark one done only when what done_when says holds: threads ending does not do it by itself.",
+    input_schema: {"description":"Replace the project's milestones: the few results, in order, that make the project goal real. Milestones are matched by id, else by title, and keep their threads; the ones left out are deleted. The first split is a draft until the user confirms it on the project page. Mark one done only when what done_when says holds: threads ending does not do it by itself.","type":"object","required":["milestones"],"additionalProperties":false,"properties":{"milestones":{"type":"array","maxItems":30,"items":{"type":"object","required":["title"],"additionalProperties":false,"properties":{"id":{"description":"An existing milestone (ms_…), needed to rename it.","type":"string","minLength":1,"maxLength":64},"title":{"type":"string","minLength":1,"maxLength":200},"done_when":{"description":"What makes it done, in one sentence the user can check; omit to keep it.","type":"string","maxLength":1000},"status":{"type":"string","enum":["todo","doing","done"]},"threads":{"description":"Numbers of the threads that belong to it, all of them; omit to leave them as they are.","type":"array","maxItems":200,"items":{"description":"Thread number inside the project (#12).","type":"integer","minimum":1}}},"description":"A milestone; status omitted keeps it (todo for a new one)."}}}},
+  },
   update_plan: {
     tiers: ["lead"],
     blocking: [],
     requires: null,
     description: "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
-    input_schema: {"description":"Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.","type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string","minLength":1},"status":{"type":"string","enum":["todo","doing","done"]}}}}}},
+    input_schema: {"description":"Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.","type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string","minLength":1},"status":{"type":"string","enum":["todo","doing","done"]}}}},"flows":{"description":"The workflows (the names in \"## Workflows\") this thread works by, all of them: give it once you picked, and again when that changes; [] = none. They decide how the thread is delivered. Omit to leave them as they are.","type":"array","maxItems":10,"items":{"type":"string","minLength":1,"maxLength":40}}}},
   },
   wait_agents: {
     tiers: ["lead"],

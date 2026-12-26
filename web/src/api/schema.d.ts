@@ -1013,6 +1013,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 动态: what happened in my projects and needs nothing from me */
+        get: operations["my-feed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/feed/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** I saw 动态 up to a time */
+        post: operations["mark-feed-seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/locale": {
         parameters: {
             query?: never;
@@ -1198,6 +1232,23 @@ export interface paths {
         post?: never;
         /** Sign out one of my sessions */
         delete: operations["delete-my-session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What waits on me in every unarchived project */
+        get: operations["my-waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1471,6 +1522,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What happened in the project since I last looked */
+        get: operations["project-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/ci/detect": {
         parameters: {
             query?: never;
@@ -1625,6 +1693,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project home: what waits, milestones, threads, changes, findings, deliverables */
+        get: operations["project-home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/library": {
         parameters: {
             query?: never;
@@ -1674,6 +1759,74 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-milestones"];
+        /** Save the whole list (add, rename, reorder, delete); saving confirms a draft */
+        put: operations["save-milestones"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/milestones/{mid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change one milestone, or mark it done */
+        patch: operations["update-milestone"];
+        trace?: never;
+    };
+    "/api/projects/{pid}/observer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The observer: the latest check against the goal, its findings, the daily digests */
+        get: operations["project-observer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/observer/findings/{fid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Give a finding to the coordinator, ignore it, or undo that */
+        patch: operations["update-finding"];
         trace?: never;
     };
     "/api/projects/{pid}/office": {
@@ -1752,6 +1905,23 @@ export interface paths {
         get: operations["project-search"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** I saw the project's changes up to a time */
+        post: operations["mark-project-seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3918,6 +4088,8 @@ export interface components {
             apns_env?: "" | "production" | "sandbox";
             /** @description iOS: the APNs device token (hex) */
             apns_token?: string;
+            /** @description iOS: the app's bundle id (the apps of one team share the key); empty = the configured one */
+            bundle_id?: string;
             desktop_id?: string;
             device_name?: string;
             fcm_token?: string;
@@ -3936,6 +4108,10 @@ export interface components {
             /** Format: date-time */
             last_active_at: string;
             platform: string;
+        };
+        Digest: {
+            enabled: boolean;
+            time: string;
         };
         DispatchSource: {
             /** @description Same shape as a message's meta.attachments */
@@ -4071,6 +4247,34 @@ export interface components {
             /** @description Shown once */
             token: string;
         };
+        FeedEntry: {
+            /** Format: date-time */
+            created_at: string;
+            detail: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "thread_opened" | "thread_review" | "thread_done" | "thread_failed" | "step_done" | "pr_opened" | "pr_merged" | "deliverable" | "milestone_done" | "observer_finding" | "digest";
+            /** @description null: the daily digest, which covers every project */
+            project_id: string | null;
+            project_name: string;
+            /** Format: int64 */
+            thread_no: number | null;
+            title: string;
+            /** @description Page to open (a path of this site; '' = none) */
+            url: string;
+        };
+        FeedPage: {
+            items: components["schemas"]["FeedEntry"][] | null;
+            next_cursor: string | null;
+            /** Format: date-time */
+            seen_at: string | null;
+            /**
+             * Format: int64
+             * @description Entries since seen_at
+             */
+            unseen: number;
+        };
         FeedbackInputBody: {
             /** @description Attach the thread's conversation (latest 100 messages) */
             include_content?: boolean;
@@ -4121,9 +4325,41 @@ export interface components {
         FilesUploaded: {
             files: components["schemas"]["FileEntry"][] | null;
         };
+        Finding: {
+            /** Format: date-time */
+            created_at: string;
+            detail: string;
+            id: string;
+            /** @enum {string} */
+            severity: "normal" | "serious";
+            /**
+             * @description rule = a rule of the platform; goal = the check against the project goal
+             * @enum {string}
+             */
+            source: "rule" | "goal";
+            /** @enum {string} */
+            status: "open" | "handed" | "ignored" | "resolved";
+            /** Format: int64 */
+            thread_no: number | null;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        FindingInputBody: {
+            /**
+             * @description handed = give it to the coordinator (posted as your message); ignored = not raised again; open = undo ignored
+             * @enum {string}
+             */
+            status: "handed" | "ignored" | "open";
+        };
         Flow: {
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description The flow's last step (交付), carried out by the platform: how a thread that works by it ends. follow = the project's merge_policy; report = no pull request, the report is the result
+             * @enum {string}
+             */
+            delivery: "follow" | "pr" | "auto" | "manual" | "report";
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
             /** @description Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled) */
@@ -4135,6 +4371,11 @@ export interface components {
             updated_at: string;
         };
         FlowDraft: {
+            /**
+             * @description The last step (交付); not given = follow on create, unchanged on update
+             * @enum {string}
+             */
+            delivery?: "follow" | "pr" | "auto" | "manual" | "report";
             description?: string;
             edges?: components["schemas"]["FlowEdge"][] | null;
             /** @description Followed by projects that did not turn it off; not given = true on create, unchanged on update */
@@ -4393,6 +4634,16 @@ export interface components {
             /** @description Translatable form of message */
             text?: components["schemas"]["Text"];
         };
+        GoalItem: {
+            /**
+             * @description missing = no thread covers it
+             * @enum {string}
+             */
+            status: "done" | "active" | "waiting" | "review" | "todo" | "missing";
+            /** @description Numbers of the threads that cover it */
+            threads: number[] | null;
+            title: string;
+        };
         GrantableRoleView: {
             /** @description Always true (kept for older clients: every role may be granted servers) */
             grantable: boolean;
@@ -4650,6 +4901,62 @@ export interface components {
                 [key: string]: unknown;
             };
             role: string;
+        };
+        Milestone: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            done_at: string | null;
+            /** @description What makes it done, in a sentence */
+            done_when: string;
+            id: string;
+            /** Format: int64 */
+            pos: number;
+            /**
+             * @description Set by the coordinator or the user; never by itself when its threads end
+             * @enum {string}
+             */
+            status: "todo" | "doing" | "done";
+            /** Format: int64 */
+            tasks_done: number;
+            /**
+             * Format: int64
+             * @description Threads in it, archived ones left out
+             */
+            tasks_total: number;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MilestoneItem: {
+            /** @description What makes it done; not given = unchanged */
+            done_when?: string;
+            /** @description An existing milestone; omit for a new one */
+            id?: string;
+            title: string;
+        };
+        MilestoneList: {
+            items: components["schemas"]["Milestone"][] | null;
+            /** @description Names this state of the list: PUT with an older one is refused (409) */
+            rev: string;
+            /**
+             * @description none = no milestones; draft = the coordinator's first split waits for the user's confirmation; ready = confirmed
+             * @enum {string}
+             */
+            state: "none" | "draft" | "ready";
+        };
+        MilestonesBrief: {
+            /** @description Title of the milestone under way, else of the next one ('' = all done, or none) */
+            current: string;
+            /** Format: int64 */
+            done: number;
+            /**
+             * @description draft = waits for the user's confirmation
+             * @enum {string}
+             */
+            state: "none" | "draft" | "ready";
+            /** Format: int64 */
+            total: number;
         };
         ModeOption: {
             /**
@@ -4985,6 +5292,32 @@ export interface components {
             /** @description Only this device; omit for all of the user's devices */
             device_id?: string;
         };
+        Observer: {
+            /** @description The latest completed check (null: none yet) */
+            check: components["schemas"]["ObserverCheck"];
+            /** @description This project's part of the latest daily digests */
+            digests: components["schemas"]["ProjectDigest"][] | null;
+            /** @description The daily check against the goal is on (ProjectView.observer) */
+            enabled: boolean;
+            /** @description Newest first, the ones that went away left out */
+            findings: components["schemas"]["Finding"][] | null;
+            /** @description A check is going on */
+            running: boolean;
+        };
+        ObserverCheck: {
+            /** Format: date-time */
+            created_at: string;
+            error: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            id: string;
+            items: components["schemas"]["GoalItem"][] | null;
+            /** @enum {string} */
+            status: "running" | "completed" | "skipped" | "failed";
+            summary: string;
+            /** @enum {string} */
+            trigger: "daily" | "milestone";
+        };
         OfficeSnapshot: {
             /** @description By thread number */
             ci: {
@@ -5035,9 +5368,24 @@ export interface components {
             /** @enum {string} */
             status: "todo" | "doing" | "done";
         };
+        PatchMilestoneInputBody: {
+            done_when?: string;
+            /** @enum {string} */
+            status?: "todo" | "doing" | "done";
+            title?: string;
+        };
         PatchThreadInputBody: {
             /** @description Allow everything in this thread (needs sandbox isolation) */
             auto_approve?: boolean;
+            /**
+             * @description How this thread is delivered, ahead of its workflows and the project; '' = by them again
+             * @enum {string}
+             */
+            delivery?: "" | "pr" | "auto" | "manual" | "report";
+            /** @description What it is for, in one sentence; '' = the title says it */
+            goal?: string;
+            /** @description The milestone it belongs to; '' = none */
+            milestone_id?: string;
             /** @description Pin the thread to the top of its group, or unpin it */
             pinned?: boolean;
             /** @enum {string} */
@@ -5063,6 +5411,8 @@ export interface components {
             refs?: components["schemas"]["MessageRef"][] | null;
         };
         Prefs: {
+            /** @description The daily summary, sent at time in dnd.timezone (used even with the quiet hours off); not given = unchanged */
+            digest?: components["schemas"]["Digest"];
             dnd: components["schemas"]["DND"];
             enabled: boolean;
             muted_projects: string[] | null;
@@ -5093,6 +5443,20 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        ProjectChanges: {
+            /** @description Newest first */
+            items: components["schemas"]["FeedEntry"][] | null;
+            /**
+             * Format: date-time
+             * @description Up to when the user saw the changes (null: never; items are the last 7 days' then)
+             */
+            seen_at: string | null;
+        };
+        ProjectDigest: {
+            /** Format: date-time */
+            at: string;
+            text: string;
+        };
         ProjectEmployeeUsage: {
             /** Format: double */
             cost_usd: number;
@@ -5109,6 +5473,17 @@ export interface components {
             /** @description Folders first, then files, by name */
             entries: components["schemas"]["FileEntry"][] | null;
             reason?: string;
+        };
+        ProjectHome: {
+            changes: components["schemas"]["ProjectChanges"];
+            /** @description What the observer raised and the user has not handled (值得关注) */
+            findings: components["schemas"]["Finding"][] | null;
+            milestones: components["schemas"]["MilestoneList"];
+            project: components["schemas"]["ProjectView"];
+            recent_deliverables: components["schemas"]["DeliverableView"][] | null;
+            /** @description The open threads and the latest ended ones (list form; not the archived ones). A milestone's older threads: GET /projects/{pid}/threads?milestone_id= */
+            threads: components["schemas"]["ThreadView"][] | null;
+            waiting: components["schemas"]["WaitingItem"][] | null;
         };
         ProjectInput: {
             auto_approve?: boolean;
@@ -5130,6 +5505,8 @@ export interface components {
             description?: string;
             /** @description Delivered to the project coordinator */
             first_message?: string;
+            /** @description What the project is for; the coordinator splits it into milestones */
+            goal?: string;
             /** @description What new threads' leads start on; omitted = auto */
             lead_pick?: components["schemas"]["PickInput"];
             /**
@@ -5191,6 +5568,8 @@ export interface components {
             coordinator_pick?: components["schemas"]["PickInput"];
             delivery?: components["schemas"]["DeliveryPatch"];
             description?: string;
+            digest?: boolean;
+            goal?: string;
             /** @description '' = initial; an emoji; or color:#RRGGBB */
             icon?: string;
             /** @description What new threads' leads start on (running threads keep theirs) */
@@ -5198,11 +5577,14 @@ export interface components {
             /** @enum {string} */
             merge_policy?: "pr" | "auto" | "manual";
             name?: string;
+            observer?: boolean;
             /** @description '' = global default */
             office_layout?: string;
             pinned?: boolean;
             /** @description Replaces the bound repositories (order kept); [] unbinds all */
             repos?: components["schemas"]["RepoRef"][];
+            /** @description Replaces the member roles (role keys) this project does not use */
+            roles_disabled?: string[];
             /**
              * @deprecated
              * @description lead_pick: the lead role's first Codex agent with this model ('' = auto when the pick is a Codex agent)
@@ -5255,6 +5637,10 @@ export interface components {
             created_at: string;
             delivery: components["schemas"]["Delivery"];
             description: string;
+            /** @description The project takes part in the owner's daily digest */
+            digest: boolean;
+            /** @description What the project is for: read by the coordinator, checked by the observer */
+            goal: string;
             /** @description '' = initial on the default color; an emoji; or color:#RRGGBB */
             icon: string;
             id: string;
@@ -5270,11 +5656,16 @@ export interface components {
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";
+            milestones: components["schemas"]["MilestonesBrief"];
             name: string;
+            /** @description The daily check against the goal is on (it runs a model; the rule checks always run) */
+            observer: boolean;
             office_layout: string;
             pinned: boolean;
             /** @description Bound repositories in project order; base branches belong in context (the project instructions) */
             repos: components["schemas"]["RepoRef"][] | null;
+            /** @description Member roles (role keys) this project does not use */
+            roles_disabled: string[] | null;
             /** @description A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting */
             session_status: string;
             /**
@@ -5331,6 +5722,12 @@ export interface components {
         };
         PushDevicesOutputBody: {
             items: components["schemas"]["DeviceView"][] | null;
+        };
+        PutMilestonesInputBody: {
+            /** @description The whole list in its new order: milestones left out are deleted, their threads belong to none */
+            items: components["schemas"]["MilestoneItem"][] | null;
+            /** @description The rev of the list this was made from; 409 when it changed meanwhile */
+            rev: string;
         };
         QuestionView: {
             answer: string | null;
@@ -5858,6 +6255,13 @@ export interface components {
             tasks: components["schemas"]["TaskView"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
         };
+        SeenBody: {
+            /**
+             * Format: date-time
+             * @description The created_at of the newest entry shown, or the time the page was read; an earlier one than saved changes nothing
+             */
+            at: string;
+        };
         Server: {
             args: string[] | null;
             /** @description stdio: the program the node runs */
@@ -6191,6 +6595,8 @@ export interface components {
             temp_password: string;
         };
         Template: {
+            /** @enum {string} */
+            delivery: "follow" | "pr" | "auto" | "manual" | "report";
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
             /** @description The suggested default; the user may change it when adding */
@@ -6269,6 +6675,18 @@ export interface components {
             /** Format: int64 */
             waiting: number;
         };
+        ThreadDelivery: {
+            /**
+             * @description thread = the user set it for this thread; flow = its workflows (the strictest of several); project = the project's merge_policy
+             * @enum {string}
+             */
+            source: "thread" | "flow" | "project";
+            /**
+             * @description report = no pull request, the report is the result; the others as merge_policy
+             * @enum {string}
+             */
+            value: "pr" | "auto" | "manual" | "report";
+        };
         ThreadDetail: {
             auto_approve: boolean;
             /** @description Deprecated: bases are per repository (repos) */
@@ -6280,6 +6698,7 @@ export interface components {
             counts: components["schemas"]["ThreadCounts"];
             /** Format: date-time */
             created_at: string;
+            delivery: components["schemas"]["ThreadDelivery"];
             /** @description How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation) */
             dispatch: components["schemas"]["ThreadDispatch"];
             /**
@@ -6292,6 +6711,10 @@ export interface components {
              * @description When it reached done, failed or archived
              */
             finished_at: string | null;
+            /** @description The workflows its lead works by, as they were when it recorded them */
+            flows: components["schemas"]["ThreadFlow"][] | null;
+            /** @description What the thread is for, in one sentence (the title when none was given) */
+            goal: string;
             id: string;
             /**
              * Format: date-time
@@ -6316,6 +6739,7 @@ export interface components {
              */
             merge_policy: "pr" | "auto" | "manual";
             messages?: components["schemas"]["MessageView"][] | null;
+            milestone_id: string | null;
             /** Format: int64 */
             no: number;
             /** @description coordinator | user | lead (a subthread opened with open_subthread) */
@@ -6326,6 +6750,8 @@ export interface components {
              */
             parent_no: number | null;
             pause_reason: string;
+            /** @description The thread's state in words: the one place it is worked out */
+            phase: components["schemas"]["ThreadPhase"];
             /**
              * Format: date-time
              * @description When the user pinned it (null: not pinned); pinned threads sort first
@@ -6372,6 +6798,11 @@ export interface components {
             started_at: string | null;
             /** @enum {string} */
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
+            /**
+             * Format: date-time
+             * @description When the thread got its current status
+             */
+            status_since: string;
             summary: string;
             title: string;
             /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
@@ -6389,6 +6820,19 @@ export interface components {
             opened_by: string;
             /** @description The user's project-chat message the thread was opened for (null: none, or deleted) */
             source: components["schemas"]["DispatchSource"];
+        };
+        ThreadFlow: {
+            /** @enum {string} */
+            delivery: "follow" | "pr" | "auto" | "manual" | "report";
+            id: string;
+            name: string;
+        };
+        ThreadPhase: {
+            /** @enum {string} */
+            group: "waiting" | "active" | "paused" | "done" | "archived";
+            id: string;
+            label: string;
+            note: string;
         };
         ThreadRepoView: {
             base_branch: string;
@@ -6439,6 +6883,7 @@ export interface components {
             counts: components["schemas"]["ThreadCounts"];
             /** Format: date-time */
             created_at: string;
+            delivery: components["schemas"]["ThreadDelivery"];
             /** @description How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation) */
             dispatch: components["schemas"]["ThreadDispatch"];
             /**
@@ -6451,6 +6896,10 @@ export interface components {
              * @description When it reached done, failed or archived
              */
             finished_at: string | null;
+            /** @description The workflows its lead works by, as they were when it recorded them */
+            flows: components["schemas"]["ThreadFlow"][] | null;
+            /** @description What the thread is for, in one sentence (the title when none was given) */
+            goal: string;
             id: string;
             /**
              * Format: date-time
@@ -6474,6 +6923,7 @@ export interface components {
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";
+            milestone_id: string | null;
             /** Format: int64 */
             no: number;
             /** @description coordinator | user | lead (a subthread opened with open_subthread) */
@@ -6484,6 +6934,8 @@ export interface components {
              */
             parent_no: number | null;
             pause_reason: string;
+            /** @description The thread's state in words: the one place it is worked out */
+            phase: components["schemas"]["ThreadPhase"];
             /**
              * Format: date-time
              * @description When the user pinned it (null: not pinned); pinned threads sort first
@@ -6529,6 +6981,11 @@ export interface components {
             started_at: string | null;
             /** @enum {string} */
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
+            /**
+             * Format: date-time
+             * @description When the thread got its current status
+             */
+            status_since: string;
             summary: string;
             title: string;
             /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
@@ -6567,6 +7024,10 @@ export interface components {
             acceptance: boolean;
             ai_request: boolean;
             approval: boolean;
+            /** @description A milestone is done; not given = unchanged */
+            milestone_done?: boolean;
+            /** @description The observer found the project far off its goal; not given = unchanged */
+            observer_drift?: boolean;
             question: boolean;
         };
         UpdateGitCredInputBody: {
@@ -6875,8 +7336,42 @@ export interface components {
             ok: boolean;
         };
         Waiting: {
+            /** @description Everything that waits on the user, newest first (the one list: badge, home, inbox and notifications follow it); questions and reviews are its cards and acceptances in full */
+            items: components["schemas"]["WaitingItem"][] | null;
             questions: components["schemas"]["QuestionView"][] | null;
             reviews: components["schemas"]["ThreadView"][] | null;
+        };
+        WaitingItem: {
+            /**
+             * Format: date-time
+             * @description Since when it waits
+             */
+            at: string;
+            /** @description Where to answer it */
+            conversation_id: string;
+            /** @description Who waits, or why */
+            detail: string;
+            /** @description Names the thing while it waits (also the notification's source) */
+            id: string;
+            /** @enum {string} */
+            kind: "question" | "approval" | "acceptance" | "ai_request" | "milestones" | "reminder" | "stalled" | "failed" | "lead_down";
+            project_id: string;
+            project_name: string;
+            /** @description question, approval: the card (POST /conversations/{cid}/questions/{qid}/answer) */
+            question_id: string | null;
+            /**
+             * Format: int64
+             * @description null: the project's coordinator
+             */
+            thread_no: number | null;
+            thread_title: string;
+            /** @description What waits: the question, the command to approve, the thread */
+            title: string;
+            /** @description Page to open (a path of this site) */
+            url: string;
+        };
+        WaitingList: {
+            items: components["schemas"]["WaitingItem"][] | null;
         };
         Warning: {
             message: string;
@@ -9463,6 +9958,70 @@ export interface operations {
             };
         };
     };
+    "my-feed": {
+        parameters: {
+            query?: {
+                /** @description next_cursor of the previous page */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "mark-feed-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "put-my-locale": {
         parameters: {
             query?: never;
@@ -9947,6 +10506,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "my-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingList"];
+                };
             };
             /** @description Error */
             default: {
@@ -10638,6 +11226,37 @@ export interface operations {
             };
         };
     };
+    "project-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChanges"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "ci-detect": {
         parameters: {
             query?: {
@@ -11065,6 +11684,37 @@ export interface operations {
             };
         };
     };
+    "project-home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectHome"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "upload-library-file": {
         parameters: {
             query?: never;
@@ -11219,6 +11869,175 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "save-milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutMilestonesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "update-milestone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMilestoneInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "project-observer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Observer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "update-finding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                fid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finding"];
+                };
             };
             /** @description Error */
             default: {
@@ -11432,6 +12251,39 @@ export interface operations {
             };
         };
     };
+    "mark-project-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "project-server-audit": {
         parameters: {
             query?: {
@@ -11610,6 +12462,8 @@ export interface operations {
                 /** @description Comma separated statuses */
                 status?: string;
                 group?: "waiting" | "active" | "done" | "";
+                /** @description Only the threads of this milestone */
+                milestone_id?: string;
             };
             header?: never;
             path: {

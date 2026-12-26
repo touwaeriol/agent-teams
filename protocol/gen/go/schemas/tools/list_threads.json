@@ -69,6 +69,14 @@
         "parent_no": {
           "description": "The parent thread of a subthread.",
           "$ref": "common.json#/$defs/ThreadNo"
+        },
+        "goal": {
+          "description": "What the thread is for, in one sentence (absent: the title says it).",
+          "type": "string"
+        },
+        "milestone": {
+          "description": "Title of the milestone it belongs to (absent: none).",
+          "type": "string"
         }
       }
     }
