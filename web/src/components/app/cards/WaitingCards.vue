@@ -12,7 +12,7 @@ defineProps<{ items: WaitingItem[]; collapsed?: boolean }>();
 
 <template>
   <section v-if="items.length" class="flex flex-col gap-2.5" data-waiting-cards>
-    <h2 v-if="collapsed" class="flex items-center gap-1.5 text-[14px] font-semibold">
+    <h2 class="flex items-center gap-1.5 text-[14px] font-semibold">
       {{ $t("等你处理") }}<WaitingCount :count="items.length" />
     </h2>
     <div class="divide-y overflow-hidden rounded-xl border bg-panel">

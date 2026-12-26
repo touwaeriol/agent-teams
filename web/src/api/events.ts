@@ -53,7 +53,7 @@ export const PROJECT_EVENTS = [
 ] as const;
 export type ProjectEventType = (typeof PROJECT_EVENTS)[number];
 
-export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "feed", "reset"] as const;
+export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "reset"] as const;
 
 export interface StatusFrame {
   seq: number;
@@ -486,7 +486,6 @@ export function applyUserEvent(qc: QueryClient, type: string, data: unknown): No
     return undefined;
   }
   if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
-  if (type === "feed" || type === "reset") invalidateSoon(qc, keys.feed, WAITING_REFRESH_MS);
   if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });
   if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });

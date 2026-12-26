@@ -150,8 +150,6 @@ export const keys = {
   jobs: ["admin", "jobs"] as const,
   jobRuns: (name: string) => ["admin", "jobs", name, "runs"] as const,
   sessions: ["me", "sessions"] as const,
-  /** 动态 of the inbox (GET /api/me/feed). */
-  feed: ["me", "feed"] as const,
 };
 
 const path = <P extends Record<string, string>>(p: P) => ({ params: { path: p } });

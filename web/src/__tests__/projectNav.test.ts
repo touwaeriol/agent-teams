@@ -4,7 +4,7 @@ import { QueryClient } from "@tanstack/vue-query";
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h } from "vue";
-import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS, WAITING_REFRESH_MS } from "@/api/events";
+import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, WAITING_REFRESH_MS } from "@/api/events";
 import { keys } from "@/api/queries";
 import { projectMenuItems } from "@/components/shell/projectActions";
 import ProjectTabs from "@/components/shell/ProjectTabs.vue";
@@ -57,8 +57,7 @@ describe("events", () => {
     expect(refreshed((qc) => applyProjectEvent(qc, "p1", "observer", {}))).toEqual(expect.arrayContaining([keys.observer("p1"), keys.home("p1")]));
   });
   it("the user's project and feed events refresh that project's home", () => {
-    expect(USER_EVENTS).toContain("feed");
     expect(refreshed((qc) => applyUserEvent(qc, "project", { op: "waiting", project_id: "p1" }))).toContainEqual(keys.home("p1"));
-    expect(refreshed((qc) => applyUserEvent(qc, "feed", { project_id: "p1" }))).toEqual(expect.arrayContaining([keys.home("p1"), keys.feed]));
+    expect(refreshed((qc) => applyUserEvent(qc, "feed", { project_id: "p1" }))).toContainEqual(keys.home("p1"));
   });
 });
