@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  approvalCardStatus, approvalCommand, busyElsewhereText, reviewNote, checkLook, deliverableKind, mainProgress, markTone, memberDoing, memberTone, mergeLook, openForUser,
-  projectTint, onePRLook, prLook, questionLine, taskLook, taskTitle, threadBases, threadKind, threadLine, threadPRs, INK,
+  ACCEPTANCE_LABEL, approvalCardStatus, approvalCommand, busyElsewhereText, reviewNote, checkLook, deliverableKind, mainProgress, markTone, memberDoing, memberTone, mergeLook, openForUser,
+  projectTint, onePRLook, prLook, questionLine, taskLook, taskTitle, threadBases, threadKind, threadLine, threadLook, threadPRs, INK,
 } from "@/lib/present";
+import { WAITING_KINDS } from "@/components/app/cards/waiting";
+import { taskState } from "@/components/app/thread/task";
 import { question, task, thread } from "./fixtures";
 
 const counts = (c: Partial<ReturnType<typeof thread>["counts"]>) => ({ ...thread(1).counts, ...c });
@@ -87,14 +89,18 @@ describe("looks", () => {
       { repo: "o/api", base_branch: "main", branch_created: true, pr_number: 8, pr_url: "https://github.com/o/api/pull/8", pr_state: "open" },
       { repo: "o/docs", base_branch: "", branch_created: false, pr_number: null, pr_url: null, pr_state: "" },
     ];
-    expect(prLook({ pr_number: 7, pr_state: "open", status: "review", repos }).label).toBe("2 个 PR 等验收");
+    expect(prLook({ pr_number: 7, pr_state: "open", status: "review", repos }).label).toBe("2 个 PR 等你验收");
     expect(threadPRs({ pr_number: 7, pr_url: null, pr_state: "open", repos }).map((p) => `${p.repo}#${p.number}→${p.base}`)).toEqual(["o/web#7→dev", "o/api#8→main"]);
     expect(threadPRs({ pr_number: 5, pr_url: "u", pr_state: "open", base_branch: "main" })).toEqual([{ repo: "", number: 5, url: "u", base: "main", state: "open" }]);
     expect(threadBases({ base_branch: "", repos })).toBe("o/web → dev、o/api → main");
     expect(threadBases({ base_branch: "main" })).toBe("main");
     expect(onePRLook({ state: "merged" }).label).toBe("已合并");
     expect(onePRLook({ state: "accepting" }).label).toBe("合并中");
-    expect(onePRLook({ state: "open" }).label).toBe("等验收");
+    expect(onePRLook({ state: "open" }).label).toBe("等你验收");
+    expect(ACCEPTANCE_LABEL).toBe("等你验收");
+    expect(threadLook(thread(1, { status: "review" })).label).toBe(ACCEPTANCE_LABEL);
+    expect(WAITING_KINDS.acceptance.label).toBe(ACCEPTANCE_LABEL);
+    expect(taskState(thread(1, { status: "review" })).label).toBe(ACCEPTANCE_LABEL);
     expect(onePRLook({ state: "closed" }).tone).toBe(INK.bad);
     expect(threadLine(thread(1, { status: "done", pr_number: 7, repos }))).toBe("2 个 PR 已合并");
     expect(deliverableKind("slides").label).toBe("幻灯片");
@@ -108,7 +114,9 @@ describe("approval decisions", () => {
   it("explains why a card reached the user", () => {
     const asked = question("q4", { kind: "approval", detail: { ...bash, review: { by: "lead:lead-1", decision: "ask_user", reason: "会改线上" } } });
     expect(reviewNote(asked)).toBe("组长 lead-1 拿不准：会改线上");
-    expect(reviewNote(question("q5", { kind: "approval", detail: { ...bash, review: { by: "policy:lead_timeout", decision: "ask_user", reason: "" } } }))).toContain("没有及时判断");
+    expect(reviewNote(question("q5", { kind: "approval", detail: { ...bash, review: { by: "policy:lead_timeout", decision: "ask_user", reason: "" } } }))).toBe("组长 lead-1 没有及时判断，转给你");
+    expect(reviewNote(question("q5b", { kind: "approval", detail: { tool_name: "Bash", input: { command: "ls" }, review: { by: "policy:lead_timeout", decision: "ask_user", reason: "" } } }))).toBe("组长没有及时判断，转给你");
+    expect(reviewNote(question("q4b", { kind: "approval", detail: { tool_name: "Bash", input: { command: "ls" }, review: { by: "lead:", decision: "ask_user", reason: "请确认" } } }))).toBe("组长拿不准：请确认");
     expect(reviewNote(question("q6", { kind: "approval", detail: bash }))).toBeNull();
     expect(approvalCardStatus(asked)).toBe("组长转给你");
     expect(approvalCardStatus(question("q6", { kind: "approval", detail: bash }))).toBe("等你处理");

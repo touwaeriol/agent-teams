@@ -16,8 +16,15 @@ export const personName = (name: string | null | undefined): string => ownName(n
 export const speakerLabel = (name: string | null | undefined, leadName?: string | null): string =>
   (leadName && name === leadName) || isLeadHandle(name) ? $t("组长") : personName(name);
 
-/** Joins a display name with a Chinese action ("统筹提问", "组长提问", "a2 请求权限"): space only after ASCII letters/digits. */
-export const personAction = (who: string, action: string): string => (/[A-Za-z0-9]$/.test(who) ? `${who} ${action}` : `${who}${action}`);
+const ASCII_END = /[A-Za-z0-9]$/;
+const ASCII_START = /^[A-Za-z0-9]/;
+
+/** Joins a display name with a following phrase ("统筹提问", "统筹在线", "a2 请求权限"): space only across an ASCII boundary. */
+export const personAction = (who: string, action: string): string =>
+  who && action && (ASCII_END.test(who) || ASCII_START.test(action)) ? `${who} ${action}` : `${who}${action}`;
+
+/** Prefix form of a display name before Chinese text ("统筹" → "统筹", "Alice" → "Alice "). */
+export const personPrefix = (who: string): string => (ASCII_END.test(who) ? `${who} ` : who);
 
 /** The coordinator with its title: "项目统筹", "项目统筹 · 小统" when it has a name of its own. */
 export const coordinatorTitle = (name: string | null | undefined): string => [$t("项目统筹"), ownName(name)].filter(Boolean).join(" · ");

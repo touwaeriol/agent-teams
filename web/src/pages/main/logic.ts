@@ -2,7 +2,7 @@ import { $t } from "@/i18n";
 import type { CoordinatorView, QuestionView } from "@/api/views";
 import type { ThreadViewId } from "@/components/app/threadMenu";
 import type { OverviewTab } from "@/lib/overviewTab";
-import { personName } from "@/lib/people";
+import { personAction, personName } from "@/lib/people";
 
 /** Waiting questions keyed by thread number (first open one wins), for list lines. */
 export function waitingIndex(questions: QuestionView[] | undefined): Map<number, QuestionView> {
@@ -28,9 +28,9 @@ export function threadPath(pid: string, no: number, view?: ThreadViewId | null):
 
 export function coordinatorState(c: CoordinatorView | undefined): { tone: string; text: string } {
   const name = personName(c?.employee.name);
-  if (!c?.employee.node) return { tone: "#B7B3AA", text: $t("{name} 待命", { name }) };
-  if (!c.employee.node.online) return { tone: "#B42318", text: $t("{name} 离线", { name }) };
-  return { tone: "#2E7D4F", text: $t("{name} 在线", { name }) };
+  if (!c?.employee.node) return { tone: "#B7B3AA", text: personAction(name, $t("待命")) };
+  if (!c.employee.node.online) return { tone: "#B42318", text: personAction(name, $t("离线")) };
+  return { tone: "#2E7D4F", text: personAction(name, $t("在线")) };
 }
 
 export function coordinatorBusy(c: CoordinatorView | undefined): boolean {

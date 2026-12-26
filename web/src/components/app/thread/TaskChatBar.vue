@@ -4,13 +4,14 @@ import { ChevronUp, MessageSquareText } from "lucide-vue-next";
 import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
+import { personPrefix } from "@/lib/people";
 import { leadOf } from "@/lib/present";
 
 const props = defineProps<{ thread: ThreadView; page?: boolean }>();
 const emit = defineEmits<{ open: [] }>();
 const archived = computed(() => props.thread.status === "archived");
 const sub = computed(() =>
-  archived.value ? $t("归档了，只能看以前的对话") : $t("发要求、给文件、引用任务，{name} 会直接收到", { name: leadOf(props.thread)?.name ?? $t("组长") }),
+  archived.value ? $t("归档了，只能看以前的对话") : $t("发要求、给文件、引用任务，{who}会直接收到", { who: personPrefix(leadOf(props.thread)?.name || $t("组长")) }),
 );
 </script>
 

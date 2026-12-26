@@ -1,6 +1,7 @@
 // The observer's page: how its latest check went and how each point of the goal reads. Pure.
 import { $t } from "@/i18n";
 import type { GoalItem, ObserverView } from "@/api/views";
+import { ACCEPTANCE_LABEL } from "@/lib/phase";
 import { clock, timeAgo } from "@/lib/utils";
 
 /** When it last looked (nothing changed counts, a failed try does not), or that it is looking now. */
@@ -26,7 +27,7 @@ const GOAL_LOOK: Record<GoalItem["status"], { label: string; text: string }> = {
   done: { label: $t("已完成"), text: "text-ok" },
   active: { label: $t("进行中"), text: "text-info" },
   waiting: { label: $t("等你决定"), text: "text-warn" },
-  review: { label: $t("等你验收"), text: "text-[#7A4FD1] dark:text-[#B9A2F5]" },
+  review: { label: ACCEPTANCE_LABEL, text: "text-[#7A4FD1] dark:text-[#B9A2F5]" },
   todo: { label: $t("未开始"), text: "text-muted-foreground" },
   missing: { label: $t("没排进计划"), text: "text-bad" },
 };

@@ -87,6 +87,9 @@ interface PhaseDisplay {
   label?: string;
 }
 
+/** Single display name for any state waiting on the user's acceptance. */
+export const ACCEPTANCE_LABEL = $t("等你验收");
+
 const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
   archived: { id: "archived", group: "archived", mark: "archived" },
   done: { id: "done", group: "done", mark: "done" },
@@ -95,7 +98,7 @@ const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
   finished: { id: "finished", group: "done", mark: "finished" },
   paused: { id: "paused", group: "idle", mark: "paused" },
   reminded: { id: "reminded", group: "waiting", mark: "wait" },
-  acceptance: { id: "acceptance", group: "waiting", mark: "wait", label: $t("待验收") },
+  acceptance: { id: "acceptance", group: "waiting", mark: "wait", label: ACCEPTANCE_LABEL },
   asking: { id: "asking", group: "waiting", mark: "wait" },
   lead_down: { id: "lead_down", group: "waiting", mark: "wait" },
   stalled: { id: "stalled", group: "waiting", mark: "wait" },
@@ -123,7 +126,7 @@ export const awaitsAcceptance = (t: Pick<ThreadView, "status"> & { phase?: Threa
 export const REVIEW_LINE: Record<ThreadDelivery["value"], string> = {
   pr: $t("等检查通过"),
   auto: $t("检查通过后自动合并"),
-  manual: $t("等你验收"),
+  manual: ACCEPTANCE_LABEL,
   report: $t("交报告"),
 };
 

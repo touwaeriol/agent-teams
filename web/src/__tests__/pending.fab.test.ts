@@ -46,7 +46,8 @@ describe("pending helpers", () => {
     expect(cardLabel(b)).toBe("dev-2 请求权限");
     expect(cardLabel(approval("p", "", { detail: { tool_name: "ExitPlanMode", input: { plan: "1. x" } } }))).toBe("dev-2 的计划");
     expect(cardLabel(ask("x", "", { asker: "lead-1" }), "lead-1")).toBe("组长提问");
-    expect(cardLabel(ask("x", "", { asker: "lead-1" }), "lead-1", "员工")).toBe("员工 提问");
+    expect(cardLabel(ask("x", "", { asker: "lead-1" }), "lead-1", "员工")).toBe("员工提问");
+    expect(cardLabel(serverGit("s", "", { asker: "coordinator" }))).toBe("统筹凭据确认");
   });
 
   it("steps newest first, then up, wrapping back to the newest", () => {

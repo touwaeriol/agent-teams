@@ -19,7 +19,7 @@ function defaultPhase(t: ThreadView): NonNullable<ThreadView["phase"]> {
   }
   if (t.status === "review") {
     if (t.delivery?.value === "manual" || t.merge_error) {
-      return { id: "acceptance", group: "waiting", label: "待验收", note: t.merge_error ? `合并没有完成，等用户处理：${t.merge_error}` : "等用户验收" };
+      return { id: "acceptance", group: "waiting", label: "等你验收", note: t.merge_error ? `合并没有完成，等用户处理：${t.merge_error}` : "等用户验收" };
     }
     const note = t.pr_state === "merged" ? "已合并，等组长收尾" : t.delivery?.value === "auto" ? "检查通过后自动合并" : "等检查通过";
     return { id: "checks", group: "active", label: "进行中", note };

@@ -197,7 +197,7 @@ describe("SystemEventGroup", () => {
   it("a folded group still names what needs the user: failed and in-review counts", () => {
     const ms = [ev("1", { type: "thread_status", status: "done" }), ev("2", { type: "thread_status", status: "failed" }), ev("3", { type: "thread_status", status: "review" }), ev("4", { type: "wake" })];
     const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
-    expect(w.findAll("[data-group-attention]").map((e) => e.text())).toEqual(["1 条失败", "1 条待验收"]);
+    expect(w.findAll("[data-group-attention]").map((e) => e.text())).toEqual(["1 条失败", "1 条等你验收"]);
     expect(mountWith(SystemEventGroup, { messages: ms.slice(0, 1).concat(ms.slice(3)), pid: "p1" }).find("[data-group-attention]").exists()).toBe(false);
   });
   it("unfolds when a jump looks for an event inside it", async () => {

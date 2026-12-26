@@ -23,8 +23,15 @@ const label = computed(() => (count.value ? $t("任务和资料（{n} 个待你�
 </script>
 
 <template>
-  <button type="button" :aria-label="label" :title="label" :class="[ROUND_BUTTON, 'relative']" data-overview-button @click="emit('click')">
-    <ListTodo class="size-5" :stroke-width="1.8" />
+  <button
+    type="button"
+    :aria-label="label"
+    :title="label"
+    :class="[ROUND_BUTTON, 'relative', $slots.default && '!w-auto min-w-11 gap-1 px-3']"
+    data-overview-button
+    @click="emit('click')"
+  >
+    <slot><ListTodo class="size-5" :stroke-width="1.8" /></slot>
     <span
       v-if="count"
       class="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C8622A] px-1 text-[11px] font-semibold tabular-nums text-white"

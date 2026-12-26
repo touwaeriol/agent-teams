@@ -6,6 +6,7 @@
 // thread) until reset to the project default (source auto when that is automatic).
 import type { components } from "@/api/schema";
 import { $t } from "@/i18n";
+import { personAction } from "./people";
 import { modelName } from "@/lib/models";
 import { effortChoices, effortLabel } from "@/lib/projectSettings";
 import { runtimeLabel } from "@/lib/runtimes";
@@ -155,5 +156,5 @@ export interface SwitchedMeta {
 export function switchedText(who: string, m: SwitchedMeta): string {
   const to = m.to ?? { runtime: "", model: "" };
   const where = m.how === "handoff" ? $t("新会话，已迁移会话记录") : m.how === "next_open" ? $t("下次开会话时生效") : $t("当前会话，立即生效");
-  return $t("{who} 已切换到 {model}（{runtime}）· {where}", { who, model: modelName(to.model) || $t("默认模型"), runtime: runtimeLabel(to.runtime), where });
+  return personAction(who, $t("已切换到 {model}（{runtime}）· {where}", { model: modelName(to.model) || $t("默认模型"), runtime: runtimeLabel(to.runtime), where }));
 }

@@ -2,7 +2,7 @@
 // Pure: milestones.test.ts.
 import { $t } from "@/i18n";
 import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
-import { threadPhase } from "@/lib/phase";
+import { ACCEPTANCE_LABEL, threadPhase } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
 import { currentStep, mainProgress } from "@/lib/threadList";
 
@@ -18,7 +18,7 @@ export const TASK_FILTERS: readonly { id: TaskFilter; label: string; kinds: read
   { id: "all", label: $t("全部"), kinds: [] },
   { id: "doing", label: $t("进行中"), kinds: ["doing", "idle", "queued", "paused"] },
   { id: "wait", label: $t("等你决定"), kinds: ["wait"] },
-  { id: "review", label: $t("等你验收"), kinds: ["review"] },
+  { id: "review", label: ACCEPTANCE_LABEL, kinds: ["review"] },
   { id: "done", label: $t("已完成"), kinds: [...ENDED, "failed"] },
 ];
 
@@ -64,8 +64,8 @@ function resultLine(t: ThreadView): string {
 }
 
 function acceptanceLine(t: ThreadView): string {
-  if (!t.pr_number) return t.merge_error ? $t("合并失败，等你处理") : $t("等你验收");
-  return t.merge_error ? $t("PR #{pr_number} 合并失败，等你处理", { pr_number: t.pr_number }) : $t("PR #{pr_number} 等你验收", { pr_number: t.pr_number });
+  if (!t.pr_number) return t.merge_error ? $t("合并失败，等你处理") : ACCEPTANCE_LABEL;
+  return t.merge_error ? $t("PR #{pr_number} 合并失败，等你处理", { pr_number: t.pr_number }) : `PR #${t.pr_number} ${ACCEPTANCE_LABEL}`;
 }
 
 /** The line under a task: what it waits on, the step it is at or its result; never what its lead said in chat. */

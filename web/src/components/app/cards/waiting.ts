@@ -18,7 +18,7 @@ import { waitingItemsOf } from "@/lib/inbox";
 import { REVIEW_CARD } from "@/lib/jump";
 import { pendingCards } from "@/lib/pending";
 import { ownName, personAction, speakerLabel } from "@/lib/people";
-import { showReviewCard } from "@/lib/present";
+import { ACCEPTANCE_LABEL, showReviewCard } from "@/lib/present";
 import { toast } from "@/lib/toast";
 
 export type WaitingKind = WaitingItem["kind"];
@@ -36,7 +36,7 @@ export interface WaitingKindSpec {
 export const WAITING_KINDS: Record<WaitingKind, WaitingKindSpec> = {
   question: { icon: MessageCircleQuestion, tone: "text-warn", tile: "#C2570C", label: $t("提问"), inline: true, actionLabel: $t("去对话里看") },
   approval: { icon: ShieldCheck, tone: "text-info", tile: "#2F6FDB", label: $t("审批"), inline: true, actionLabel: $t("去对话里看") },
-  acceptance: { icon: CircleCheck, tone: "text-[#7A4FD1] dark:text-[#B9A2F5]", tile: "#7A4FD1", label: $t("待验收"), inline: true, actionLabel: $t("看这个任务") },
+  acceptance: { icon: CircleCheck, tone: "text-[#7A4FD1] dark:text-[#B9A2F5]", tile: "#7A4FD1", label: ACCEPTANCE_LABEL, inline: true, actionLabel: $t("看这个任务") },
   ai_request: { icon: MessageSquareText, tone: "text-warn", tile: "#C2570C", label: $t("等你回复"), inline: false, actionLabel: $t("去回复") },
   milestones: { icon: Flag, tone: "text-warn", tile: "#C2570C", label: $t("里程碑待确认"), inline: false, actionLabel: $t("去确认") },
   reminder: { icon: Bell, tone: "text-warn", tile: "#C2570C", label: $t("提醒到点"), inline: false, actionLabel: $t("去看任务") },
@@ -73,8 +73,8 @@ export function waitingWhatOf(item: WaitingItem): string {
     return raw || $t("请求权限");
   }
   if (item.kind === "acceptance") {
-    if (!raw || raw === "PR 已就绪，等你验收合并" || raw === $t("PR 已就绪，等你验收合并") || raw === $t("等你验收")) {
-      return $t("等你验收");
+    if (!raw || raw === "PR 已就绪，等你验收合并" || raw === $t("PR 已就绪，等你验收合并") || raw === ACCEPTANCE_LABEL) {
+      return ACCEPTANCE_LABEL;
     }
     return raw;
   }

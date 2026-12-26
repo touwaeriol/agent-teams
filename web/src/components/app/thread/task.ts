@@ -3,7 +3,7 @@
 import type { Milestone, MilestoneList, ThreadDelivery, ThreadView } from "@/api/views";
 import { $t } from "@/i18n";
 import { deliveryLabel, flowDeliveries } from "@/lib/delivery";
-import { awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
+import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase, type PhaseId } from "@/lib/phase";
 import { currentStep, mainProgress, threadNodes } from "@/lib/threadList";
 
 export type TaskTone = "wait" | "doing" | "review" | "done" | "bad" | "quiet";
@@ -96,7 +96,7 @@ export function taskState(t: ThreadView): TaskState {
     case "acceptance":
       return t.merge_error
         ? make("bad", $t("合并失败"), $t("卡点"), t.merge_error, { note: $t("可以重试，或者让组长先处理。") })
-        : make("review", $t("等你验收"), $t("结果"), resultOf(t, t.pr_number ? $t("PR #{no} 已准备好", { no: t.pr_number }) : $t("做完了")), {
+        : make("review", ACCEPTANCE_LABEL, $t("结果"), resultOf(t, t.pr_number ? $t("PR #{no} 已准备好", { no: t.pr_number }) : $t("做完了")), {
             note: $t("你通过后才会合并。"),
           });
     case "asking":

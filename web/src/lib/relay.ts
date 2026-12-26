@@ -3,8 +3,9 @@
 // "已向协调者发送 1 条消息" / "来自 <任务> 的 1 条消息". Pure and unit-tested.
 import { $t } from "@/i18n";
 import type { MessageView, RelayMeta } from "@/api/views";
+import { ACCEPTANCE_LABEL } from "./phase";
 
-const STATUS: Record<string, string> = { waiting: $t("等用户处理"), review: $t("待验收"), done: $t("已完成"), failed: $t("失败"), running: $t("进行中") };
+const STATUS: Record<string, string> = { waiting: $t("等用户处理"), review: ACCEPTANCE_LABEL, done: $t("已完成"), failed: $t("失败"), running: $t("进行中") };
 
 const peerName = (r: RelayMeta) => (r.peer === "coordinator" ? $t("项目统筹") : `#${r.no ?? "?"} ${r.title ?? ""}`.trim());
 

@@ -218,8 +218,10 @@ describe("shell and main helpers", () => {
     expect([...waitingIndex(qs).entries()].map(([no, q]) => [no, q.id])).toEqual([[2, "a"]]);
   });
   it("coordinator state", () => {
-    const c = (node: object | null, state = "idle") => ({ conversation_id: "c", employee: { name: "lead", node, status: { state } } }) as never;
-    expect(coordinatorState(undefined)).toEqual({ tone: "#B7B3AA", text: "统筹 待命" });
+    const c = (node: object | null, state = "idle", name = "lead") => ({ conversation_id: "c", employee: { name, node, status: { state } } }) as never;
+    expect(coordinatorState(undefined)).toEqual({ tone: "#B7B3AA", text: "统筹待命" });
+    expect(coordinatorState(c({ online: true }, "idle", "coordinator")).text).toBe("统筹在线");
+    expect(coordinatorState(c({ online: false }, "idle", "小统")).text).toBe("小统离线");
     expect(coordinatorState(c({ online: false })).text).toBe("lead 离线");
     expect(coordinatorState(c({ online: true })).tone).toBe("#2E7D4F");
     expect(coordinatorBusy(c({ online: true }, "typing"))).toBe(true);
