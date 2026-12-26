@@ -90,9 +90,9 @@ export function describeSchedule(s: Pick<ScheduleLike, "kind" | "cron" | "run_at
 }
 
 export function scheduleTarget(s: Pick<ScheduleLike, "target" | "thread_no" | "thread_title" | "employee" | "task_id">): string {
-  if (s.target === "member") return $t("{n}（{n2}任务 {n3}）", { n: s.employee ?? $t("员工"), n2: s.thread_no ? `#${s.thread_no} ` : "", n3: s.task_id ?? "" });
+  if (s.target === "member") return $t("{n}（{n2}旧任务 {n3}）", { n: s.employee ?? $t("员工"), n2: s.thread_no ? `#${s.thread_no} ` : "", n3: s.task_id ?? "" });
   if (s.target !== "lead") return $t("统筹");
-  return s.thread_no ? $t("#{thread_no} {n} 的组长", { thread_no: s.thread_no, n: s.thread_title ?? "" }).replace(/\s+的/, " 的") : $t("讨论串组长");
+  return s.thread_no ? $t("#{thread_no} {n} 的组长", { thread_no: s.thread_no, n: s.thread_title ?? "" }).replace(/\s+的/, " 的") : $t("任务组长");
 }
 
 const CREATORS = { user: $t("你"), coordinator: $t("统筹"), lead: $t("组长"), member: $t("员工") } as const;

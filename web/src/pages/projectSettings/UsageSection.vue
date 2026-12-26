@@ -49,7 +49,7 @@ const stats = computed(() => {
         </div>
       </div>
       <DayBars :by-day="u.by_day ?? []" :days="days" />
-      <UsageTable :title="$t('按讨论串')" :rows="threadRows(u)" />
+      <UsageTable :title="$t('按任务')" :rows="threadRows(u)" />
       <UsageTable :title="$t('按员工')" :rows="employeeRows(u)" />
       <p class="text-xs text-muted-foreground">{{ $t("费用来自 Claude 每个回合结束时报告的数字，订阅账号下是按 API 价格的估算。输入含缓存读写。") }}</p>
     </template>

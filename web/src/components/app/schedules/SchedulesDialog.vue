@@ -15,7 +15,7 @@ const open = defineModel<boolean>("open", { required: true });
     <template #header>
       <div class="flex flex-col gap-1.5 pr-6">
         <h2 class="text-base font-semibold">{{ $t("定时任务") }}</h2>
-        <p class="text-[13px] leading-5 text-muted-foreground">{{ $t("到点后把消息发给项目统筹或某个讨论串的组长。统筹和组长自己设置的定时唤醒也在这里，可以停用或删除。按你的时区（{browserTimeZone}）计算。", { browserTimeZone: browserTimeZone() }) }}</p>
+        <p class="text-[13px] leading-5 text-muted-foreground">{{ $t("到点后把消息发给项目统筹或某个任务的组长。统筹和组长自己设置的定时唤醒也在这里，可以停用或删除。按你的时区（{browserTimeZone}）计算。", { browserTimeZone: browserTimeZone() }) }}</p>
       </div>
     </template>
     <SchedulesPanel :pid="pid" :active="open" />

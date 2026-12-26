@@ -27,6 +27,7 @@ import ScheduleNoteLine from "./ScheduleNoteLine.vue";
 import SystemEvent from "./SystemEvent.vue";
 import SystemEventGroup from "./SystemEventGroup.vue";
 import ThreadChip from "./ThreadChip.vue";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{
   block: ChatBlock;
@@ -36,7 +37,7 @@ const props = defineProps<{
   compact?: boolean;
   pid: string;
   messageUrl?: (id: number | string) => string;
-  /** The user's bubbles offer "转发到讨论串" (project chat). */
+  /** The user's bubbles offer "转发到任务" (project chat). */
   forwardable?: boolean;
   /** Selection mode: bubbles toggle instead. */
   selecting?: boolean;
@@ -84,8 +85,8 @@ const remove = () => local.value && dropPending(local.value.key);
     <button
       v-else-if="forwardable && !local"
       type="button"
-      :aria-label="$t('转发到讨论串')"
-      :title="$t('转发到讨论串')"
+      :aria-label="$t('转发到任务')"
+      :title="$t('转发到任务')"
       class="mt-1.5 flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity hover:bg-raised hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100"
       @click.stop="emit('forward', id)"
     >
@@ -129,7 +130,7 @@ const remove = () => local.value && dropPending(local.value.key);
   <article v-else :id="messageAnchor(block.message.id)" v-bind="msgCtx" class="flex flex-col gap-2.5">
     <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
       <Dot :color="speakerColor" :size="8" />
-      {{ speakerName || block.message.author || "leader" }} · {{ clock(block.message.created_at) }}
+      {{ speakerName || personName(block.message.author) }} · {{ clock(block.message.created_at) }}
       <span v-if="block.message.kind === 'interrupt'" class="text-[#B4530B]">{{ $t("· 插话") }}</span>
       <span v-if="finalReport(block.message)" class="rounded-[5px] bg-ok/10 px-1.5 text-[11.5px] leading-[18px] text-ok" data-final-report>{{ $t("最终汇报") }}</span>
     </span>

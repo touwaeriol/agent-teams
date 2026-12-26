@@ -32,9 +32,9 @@ export interface EventKind {
 export const EVENT_KINDS: Record<EventType, EventKind> = {
   wake: { icon: AlarmClock, label: $t("定时唤醒"), tone: "text-brand" },
   schedule: { icon: CalendarClock, label: $t("定时任务"), tone: "text-info" },
-  thread_status: { icon: GitCommitHorizontal, label: $t("讨论串") },
+  thread_status: { icon: GitCommitHorizontal, label: $t("任务") },
   answer: { icon: MessageCircleReply, label: $t("卡片回答") },
-  task: { icon: SquareCheck, label: $t("任务") },
+  task: { icon: SquareCheck, label: $t("旧任务") },
   agent: { icon: Bot, label: $t("子代理") },
   check: { icon: ShieldAlert, label: $t("平台检查"), tone: "text-warn" },
   comment: { icon: MessageSquareQuote, label: $t("批注") },
@@ -119,7 +119,7 @@ export function eventShown(m: Pick<MessageView, "meta">, page: ChatPage): boolea
 /** Where an event links to once unfolded: the thread, the deliverable. */
 export function eventLinks(ev: EventMeta, pid: string): { label: string; to: string }[] {
   const out: { label: string; to: string }[] = [];
-  if (ev.ref?.thread_no != null) out.push({ label: $t("查看讨论串"), to: `/projects/${pid}/threads/${ev.ref.thread_no}` });
+  if (ev.ref?.thread_no != null) out.push({ label: $t("查看任务"), to: `/projects/${pid}/threads/${ev.ref.thread_no}` });
   if (ev.ref?.deliverable_id) out.push({ label: $t("查看交付物"), to: `/projects/${pid}/deliverables/${ev.ref.deliverable_id}` });
   return out;
 }

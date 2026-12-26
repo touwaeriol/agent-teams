@@ -29,7 +29,7 @@ const request = useAction(() => projectActions.requestDeliverable(props.pid, pro
   <FormDialog
     v-model:open="open"
     :title="$t('做一个{label}', { label })"
-    :description="$t('会作为一条消息发给项目统筹，它决定怎么开讨论串去做。')"
+    :description="$t('会作为一条消息发给项目统筹，它决定怎么开任务去做。')"
     :submit-label="$t('交给统筹')"
     :busy="request.isPending.value"
     :disabled="!brief.trim()"

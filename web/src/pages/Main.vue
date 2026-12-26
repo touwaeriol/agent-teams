@@ -41,6 +41,7 @@ import { useIsWide } from "@/lib/media";
 import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
+import { personName } from "@/lib/people";
 
 const props = withDefaults(defineProps<{ openNo?: number | null; view?: ThreadViewId | null; active?: boolean }>(), {
   openNo: null,
@@ -122,7 +123,7 @@ const backToChat = () => {
 const mainEl = ref<HTMLElement | null>(null);
 watch(peek, (on) => {
   if (!on || !mainEl.value?.contains(document.activeElement)) return;
-  void nextTick(() => boardEl.value?.querySelector<HTMLElement>(`aside[aria-label="${$t("讨论串")}"]`)?.focus({ preventScroll: true }));
+  void nextTick(() => boardEl.value?.querySelector<HTMLElement>(`aside[aria-label="${$t("任务")}"]`)?.focus({ preventScroll: true }));
 });
 /** The panel is expanded (the list's expand button then shrinks it back to the default). */
 const isWide = computed(() => panelWidth.width.value >= Math.min(PANEL_WIDE, panelWidth.max.value) && panelWidth.width.value > PANEL_DEFAULT);
@@ -155,7 +156,7 @@ watchEffect(() => {
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
         <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :place="place" @panel="setPanel" @library="toggleLibraryTab" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
-        <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
+        <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="personName(coordinator.data.value?.employee.name)">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">
             <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
           </div>
@@ -189,8 +190,8 @@ watchEffect(() => {
       :width="panelWidth.width.value"
       :min="PANEL_MIN"
       :max="panelWidth.max.value"
-      :label="$t('讨论串')"
-      :handle-label="$t('调整讨论串宽度')"
+      :label="$t('任务')"
+      :handle-label="$t('调整任务宽度')"
       @change="panelWidth.set"
       @reset="panelWidth.reset"
     >

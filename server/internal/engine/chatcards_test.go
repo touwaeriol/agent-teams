@@ -180,7 +180,7 @@ func TestResumeFailedHandsOff(t *testing.T) {
 		t.Fatalf("fresh session %+v", open)
 	}
 	first := open.FirstMessage.Text
-	for _, want := range []string{"[会话恢复]", "主任务", "用户：暗号是 heron-42", "你：记住了：heron-42", "---\n暗号是什么？",
+	for _, want := range []string{"[会话恢复]", "步骤", "用户：暗号是 heron-42", "你：记住了：heron-42", "---\n暗号是什么？",
 		"- 平台：【定时唤醒：巡检】（你用 schedule_create 设置的，id sc_1）\n看一下 CI", "- 平台：（平台）节点守护进程重启后检查：没有成员在工作",
 		"- 平台：[Answer to q9] 用蓝色", "- 平台：[交付物批注] 对「稿」的批注：标题短一点"} {
 		if !strings.Contains(first, want) {

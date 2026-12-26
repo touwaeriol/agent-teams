@@ -292,7 +292,7 @@ func (a *API) forward(ctx context.Context, in *forwardInput) (*forwardOutput, er
 		return nil, httpapi.Invalid("cid", "只能从项目对话转发消息")
 	}
 	if (in.Body.ThreadNo > 0) == (in.Body.NewThread != nil) {
-		return nil, httpapi.Invalid("thread_no", "选一个讨论串，或者新建一个")
+		return nil, httpapi.Invalid("thread_no", "选一个任务，或者新建一个")
 	}
 	if err := a.limitMessages(ctx, u.ID); err != nil {
 		return nil, err
@@ -310,7 +310,7 @@ func (a *API) forward(ctx context.Context, in *forwardInput) (*forwardOutput, er
 		return a.runForward(ctx, req)
 	})
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	return &forwardOutput{Body: v}, nil
 }

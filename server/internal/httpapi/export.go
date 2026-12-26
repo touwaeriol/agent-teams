@@ -50,7 +50,7 @@ func RequireAdmin(ctx context.Context) (store.User, error) {
 // the message key (web i18n).
 func Fail(status int, code, detail string) error { return fail(status, code, detail) }
 
-// Failf is Fail with placeholders: Failf(409, "bad_state", "讨论串现在是 {status}", "status", s).
+// Failf is Fail with placeholders: Failf(409, "bad_state", "任务现在是 {status}", "status", s).
 func Failf(status int, code, key string, kv ...any) error { return failf(status, code, key, kv...) }
 
 // FailErr reports an engine error, keeping its translatable message when it has one (msg.Of).

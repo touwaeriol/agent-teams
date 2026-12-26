@@ -476,19 +476,19 @@ func (o *Orchestrator) archiveSubthreads(ctx context.Context, tx *core.Tx, paren
 // refused: the user accepts or rejects it. After a reject the PR is back with the lead, and
 // the user may still close the thread (the PR stays open on the host).
 func (o *Orchestrator) Complete(ctx context.Context, tx *core.Tx, t core.Thread, summary string) error {
-	return o.completeAs(ctx, tx, t, summary, "用户在页面上把讨论串标记为完成。")
+	return o.completeAs(ctx, tx, t, summary, "用户在页面上把任务标记为完成。")
 }
 
 // CloseByCoordinator is the coordinator ending a thread as done (close_thread): the same checks
 // as Complete, the reason kept as the summary.
 func (o *Orchestrator) CloseByCoordinator(ctx context.Context, tx *core.Tx, t core.Thread, reason string) error {
-	return o.completeAs(ctx, tx, t, reason, "统筹把讨论串标记为完成。")
+	return o.completeAs(ctx, tx, t, reason, "统筹把任务标记为完成。")
 }
 
 // CloseByParent is the parent's lead ending a subthread as done (close_subthread): the same
 // checks as Complete, the reason kept as the summary.
 func (o *Orchestrator) CloseByParent(ctx context.Context, tx *core.Tx, t core.Thread, parentNo int, reason string) error {
-	return o.completeAs(ctx, tx, t, reason, fmt.Sprintf("父讨论串 #%d 的组长关闭了这个子讨论串。", parentNo))
+	return o.completeAs(ctx, tx, t, reason, fmt.Sprintf("父任务 #%d 的组长关闭了这个子任务。", parentNo))
 }
 
 func (o *Orchestrator) completeAs(ctx context.Context, tx *core.Tx, t core.Thread, summary, line string) error {

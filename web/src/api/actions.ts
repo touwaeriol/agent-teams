@@ -154,7 +154,7 @@ export const servers = {
     unwrap(client.PUT("/api/projects/{pid}/servers", { params: { path: { pid } }, body: { servers: list } })) as Promise<ProjectServersView>,
 };
 
-/** SSH keys (讨论串 #163): sealed on the server; only a generated key's private key comes back, once, from create. */
+/** SSH keys (任务 #163): sealed on the server; only a generated key's private key comes back, once, from create. */
 export const sshKeys = {
   create: (body: S["CreateSSHKeyInputBody"]) => unwrap(client.POST("/api/ssh-keys", { body })) as Promise<SshKeyCreated>,
   rename: (id: string, name: string) => unwrap(client.PATCH("/api/ssh-keys/{id}", { params: { path: { id } }, body: { name } })) as Promise<SshKeyView>,

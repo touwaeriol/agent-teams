@@ -75,7 +75,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	switch v.Status {
 	case "queued":
 		if v.QueuePosition != nil && *v.QueuePosition > 0 {
-			return ph("queued", "排队中", fmt.Sprintf("前面还有 %d 个讨论串", *v.QueuePosition))
+			return ph("queued", "排队中", fmt.Sprintf("前面还有 %d 个任务", *v.QueuePosition))
 		}
 		return ph("queued", "排队中", "等节点空出来")
 	case "paused":
@@ -116,7 +116,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	}
 	lead := leadOf(v)
 	if v.Counts.TasksOpen > 0 {
-		return ph("tasks", "进行中", fmt.Sprintf("等成员处理任务（%d 个未完成）", v.Counts.TasksOpen))
+		return ph("tasks", "进行中", fmt.Sprintf("等成员处理旧任务（%d 个未完成）", v.Counts.TasksOpen))
 	}
 	if v.Counts.RunsOpen > 0 {
 		return ph("runs", "进行中", fmt.Sprintf("等子代理完成（%d 个在跑）", v.Counts.RunsOpen))
@@ -146,7 +146,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	}
 	if v.LeadBackgroundTasks > 0 {
 		// The runtime wakes the lead itself when its background task ends: nothing to remind.
-		return ph("bg_tasks", "进行中", "组长在等后台任务，结束后会自动继续")
+		return ph("bg_tasks", "进行中", "组长在等后台命令，结束后会自动继续")
 	}
 	if v.LeadLast == nil {
 		return ph("reading", "进行中", "组长正在阅读任务")
@@ -173,7 +173,7 @@ func (c ThreadCounts) PlanOpen() bool { return c.MainDone < c.MainTotal }
 func openWork(c ThreadCounts) string {
 	var parts []string
 	if c.TasksOpen > 0 {
-		parts = append(parts, fmt.Sprintf("%d 个小任务", c.TasksOpen))
+		parts = append(parts, fmt.Sprintf("%d 个旧任务", c.TasksOpen))
 	}
 	if c.RunsOpen > 0 {
 		parts = append(parts, fmt.Sprintf("%d 个子代理", c.RunsOpen))

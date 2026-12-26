@@ -171,8 +171,8 @@ const historyRuns = computed<AgentRunView[]>(() => (agentsQuery.data.value?.page
             <option v-for="r in memberRoles" :key="r.role" :value="r.role">{{ r.title }} ({{ r.role }})</option>
           </select>
 
-          <select v-model="threadFilter" :aria-label="$t('按讨论串筛选')" class="h-8 max-w-full rounded-lg border border-input bg-panel px-2.5 text-xs">
-            <option value="all">{{ $t("全部讨论串") }}</option>
+          <select v-model="threadFilter" :aria-label="$t('按任务筛选')" class="h-8 max-w-full rounded-lg border border-input bg-panel px-2.5 text-xs">
+            <option value="all">{{ $t("全部任务") }}</option>
             <option v-for="t in threads" :key="t.id" :value="String(t.no)">#{{ t.no }} {{ t.title.slice(0, 18) }}</option>
           </select>
 

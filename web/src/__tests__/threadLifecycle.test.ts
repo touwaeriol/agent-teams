@@ -121,7 +121,7 @@ describe("closed bar above the message box", () => {
   });
   it("已归档: 取消归档 unarchives", async () => {
     const w = bar(10, "archived");
-    expect(w.text()).toBe("此讨论串已归档取消归档");
+    expect(w.text()).toBe("此任务已归档取消归档");
     await w.get("button").trigger("click");
     await flushPromises();
     expect(calls(fetch)).toEqual(["/api/threads/th_10/unarchive"]);

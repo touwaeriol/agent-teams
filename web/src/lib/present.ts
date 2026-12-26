@@ -5,6 +5,7 @@ import { $t } from "@/i18n";
 import type { EmployeeBrief, QuestionView, TaskStatus, TaskView, ThreadView } from "@/api/views";
 import { awaitsAcceptance, pauseLine, reviewLine, threadPhase, type PhaseId, type PhaseInput } from "./phase";
 import { RUNTIME_SPECS } from "./runtimes";
+import { personName } from "@/lib/people";
 
 export { awaitsAcceptance, pauseLine } from "./phase";
 
@@ -110,8 +111,8 @@ export function threadLine(t: ThreadView, open?: QuestionView): string {
 }
 
 export function questionLine(q: QuestionView): string {
-  if (q.kind === "approval") return $t("{asker} 请求执行 {q}", { asker: q.asker, q: approvalCommand(q) });
-  return $t("{n}问：{text}", { n: q.asker.startsWith("lead") ? $t("组长") : q.asker, text: q.text });
+  if (q.kind === "approval") return $t("{asker} 请求执行 {q}", { asker: personName(q.asker), q: approvalCommand(q) });
+  return $t("{n}问：{text}", { n: q.asker.startsWith("lead") ? $t("组长") : personName(q.asker), text: q.text });
 }
 
 /** Why a card reached the user although the lead reviews first (null: it came straight to the user). */
@@ -183,8 +184,6 @@ const STATE_TEXT: Record<string, string> = {
   reading: $t("看代码"),
   running: $t("跑命令"),
   thinking: $t("思考中"),
-  walking_to_board: $t("去任务板"),
-  claiming: $t("领任务"),
   returning: $t("回工位"),
   raising_hand: $t("等你处理"),
   idle: $t("空闲"),
@@ -207,7 +206,7 @@ export function memberTone(m: Pick<EmployeeBrief, "status" | "node"> & { busy_el
 /** “在 #12 忙” for a shared member working in another thread ("" otherwise). */
 export function busyElsewhereText(m: Pick<EmployeeBrief, "busy_elsewhere" | "thread_no">): string {
   if (!m.busy_elsewhere) return "";
-  return m.thread_no ? $t("在 #{thread_no} 忙", { thread_no: m.thread_no }) : $t("在别的讨论串忙");
+  return m.thread_no ? $t("在 #{thread_no} 忙", { thread_no: m.thread_no }) : $t("在别的任务忙");
 }
 
 export function memberDoing(m: Pick<EmployeeBrief, "status">): string {
@@ -278,7 +277,7 @@ export function checkLook(c: { status: string; conclusion: string | null }): Loo
 
 /** The final PR row of the delivery tab (several PRs: one per changed repository). */
 export function prLook(t: Pick<ThreadView, "pr_number" | "pr_state" | "status" | "repos"> & { pr_url?: string | null }): Look {
-  if (!t.pr_number) return { tone: INK.gray, label: $t("全部主要任务完成后开（每个有改动的仓库一个）") };
+  if (!t.pr_number) return { tone: INK.gray, label: $t("全部步骤完成后开（每个有改动的仓库一个）") };
   const n = threadPRs({ ...t, pr_url: t.pr_url ?? null }).length;
   const what = n > 1 ? $t("{n} 个 PR", { n }) : `PR #${t.pr_number}`;
   if (t.pr_state === "merged" || t.status === "done") return { tone: INK.done, label: $t("{what} 已合并", { what }) };

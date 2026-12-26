@@ -115,7 +115,7 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
     });
     cleanups.push(() => w.unmount());
 
-    await w.get("button[aria-label^=讨论串]").trigger("click");
+    await w.get("button[aria-label^=任务]").trigger("click");
     await vi.waitFor(() => expect(document.body.querySelector(".el-dropdown-menu__item")).not.toBeNull());
     [...document.body.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")].find((el) => el.textContent?.includes("归档"))!.click();
     await flushPromises();
@@ -140,7 +140,7 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
     });
     cleanups.push(() => w.unmount());
 
-    await w.get("button[aria-label^=讨论串]").trigger("click");
+    await w.get("button[aria-label^=任务]").trigger("click");
     await vi.waitFor(() => expect(document.body.querySelector(".el-dropdown-menu__item")).not.toBeNull());
     [...document.body.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")].find((el) => el.textContent?.includes("删除"))!.click();
     await flushPromises();

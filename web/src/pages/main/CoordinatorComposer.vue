@@ -11,6 +11,7 @@ import { useAttachments } from "@/components/app/attachments";
 import Composer from "@/components/app/Composer.vue";
 import { draftKey } from "@/lib/persist";
 import { coordinatorBusy } from "./logic";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ pid: string; coordinator?: CoordinatorView }>();
 const cid = computed(() => props.coordinator?.conversation_id ?? "");
@@ -21,7 +22,7 @@ const attachments = useAttachments(() => props.pid, undefined, draft);
 // The message shows in the chat at once (api/pending.ts); the box does not wait for the server.
 const send = useSendMessage(() => cid.value, { draft: () => draft.value, attachments, assist: () => ({ scope: "coordinator", pid: props.pid, cid: cid.value }) });
 const stop = useAction(() => conversations.interrupt(cid.value), { success: $t("已让统筹停下") });
-const name = computed(() => props.coordinator?.employee.name ?? "leader");
+const name = computed(() => personName(props.coordinator?.employee.name));
 </script>
 
 <template>
@@ -30,7 +31,7 @@ const name = computed(() => props.coordinator?.employee.name ?? "leader");
       id="boss"
       class="mx-auto max-w-[700px]"
       :label="$t('给 {name} 发消息', { name })"
-      :placeholder="$t('说需求或问进度，{name} 会开讨论串去做；/ 命令，{at} 引用文件和讨论串', { name, at: '@' })"
+      :placeholder="$t('说需求或问进度，{name} 会开任务去做；/ 命令，{at} 引用文件和任务', { name, at: '@' })"
       :hint="$t('{name} 只分派、不改代码', { name })"
       :attachments="attachments"
       :on-send="send"

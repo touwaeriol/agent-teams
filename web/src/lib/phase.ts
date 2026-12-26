@@ -114,7 +114,7 @@ export function reviewLine(t: Pick<ThreadView, "merge_policy" | "counts"> & { pr
 export function openWork(t: Pick<ThreadView, "counts">): string {
   const tasks = openTasks(t);
   const runs = openRuns(t);
-  const parts = [tasks > 0 ? $t("{n} 个小任务", { n: tasks }) : "", runs > 0 ? $t("{n} 个子代理", { n: runs }) : ""];
+  const parts = [tasks > 0 ? $t("{n} 个旧任务", { n: tasks }) : "", runs > 0 ? $t("{n} 个子代理", { n: runs }) : ""];
   return parts.filter(Boolean).join($t("、"));
 }
 
@@ -197,7 +197,7 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   if (t.status === "paused") return phase("paused", "idle", "paused", pauseLine(t.pause_reason));
   if (t.status === "review") return phase("checks", "active", "working", reviewLine(t));
   if (t.members.some(workingHere)) return phase("working", "active", "working", liveLine(t) || $t("进行中"));
-  if (openTasks(t) > 0) return phase("tasks", "active", "working", $t("等成员处理任务"));
+  if (openTasks(t) > 0) return phase("tasks", "active", "working", $t("等成员处理旧任务"));
   if (openRuns(t) > 0) return phase("runs", "active", "working", $t("等子代理完成（{n} 个在跑）", { n: openRuns(t) }));
   if (openMerges(t) > 0) return phase("merging", "active", "working", $t("等 CI / 合并"));
   if (openSchedules(t) > 0) return phase("scheduled", "active", "working", $t("组长在等定时唤醒"));
@@ -214,7 +214,7 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   // user confirms it solved or goes on. Same rule as the sidebar (server sessionStatusCol) and
   // core.PhaseOf.
   if (t.solo) return phase("finished", "done", "finished", $t("做完了，等你确认是否解决"));
-  if ((t.lead_background_tasks ?? 0) > 0) return phase("bg_tasks", "active", "working", $t("组长在等后台任务，结束后会自动继续"));
+  if ((t.lead_background_tasks ?? 0) > 0) return phase("bg_tasks", "active", "working", $t("组长在等后台命令，结束后会自动继续"));
   if (!t.lead_last) return phase("reading", "active", "working", $t("组长正在阅读任务"));
   if (!planOpen(t)) return phase("idle", "active", "idle", $t("组长这一轮做完了，等它收尾"));
   if (t.stalled_at) return phase("stalled", "waiting", "wait", $t("组长停下了，计划还没完成，需要你发条消息推一下"));
@@ -235,7 +235,7 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
   };
   switch (p.id) {
     case "paused":
-      return { text: $t("讨论串已暂停"), spin: false };
+      return { text: t.solo ? $t("会话已暂停") : $t("任务已暂停"), spin: false };
     case "queued":
       return { text: $t("排队中，等节点空出来"), spin: true };
     case "working":

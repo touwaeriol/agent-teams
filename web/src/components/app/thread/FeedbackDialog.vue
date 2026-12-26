@@ -28,6 +28,6 @@ const send = useAction(() => threadActions.feedback(props.thread.id, text.value.
     @submit="send.mutate()"
   >
     <el-input v-model="text" type="textarea" :rows="5" maxlength="5000" show-word-limit :placeholder="$t('哪里不好用、出了什么错，或者你的建议')" :aria-label="$t('反馈内容')" />
-    <el-checkbox v-model="include" :label="$t('包含讨论串内容（最近 100 条消息）')" />
+    <el-checkbox v-model="include" :label="$t('包含任务内容（最近 100 条消息）')" />
   </FormDialog>
 </template>

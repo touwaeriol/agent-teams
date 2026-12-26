@@ -30,5 +30,5 @@ export function projectGroups(list: ProjectView[], q = "", sessions = false) {
 /** Recent threads the 项目 tab shows before 查看全部 (#116: the projects come first, the recents stay short). */
 export const PHONE_RECENT_THREADS = 3;
 
-/** The 项目 tab's 最近讨论串: the first few unless expanded; search results are shown in full. */
+/** The 项目 tab's 最近任务: the first few unless expanded; search results are shown in full. */
 export const recentPreview = <T>(items: readonly T[], expanded: boolean, q = "") => previewOf(items, expanded || Boolean(q.trim()), PHONE_RECENT_THREADS);

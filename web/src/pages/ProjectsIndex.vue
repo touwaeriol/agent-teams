@@ -55,7 +55,7 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
             <Plus class="size-4 sm:hidden" :stroke-width="2.2" /><span class="max-sm:sr-only">{{ $t("新建项目") }}</span>
           </RouterLink>
         </div>
-        <EmptyState v-if="none" :title="$t('还没有项目')" :description="$t('项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。临时的活直接点左上角「新建」开个会话就行。')">
+        <EmptyState v-if="none" :title="$t('还没有项目')" :description="$t('项目适合长期协作：关联仓库，和项目统筹说需求，它会开任务让团队去做。临时的活直接点左上角「新建」开个会话就行。')">
           <template #icon><FolderPlus /></template>
         </EmptyState>
         <p v-else-if="groups.length === 0" class="text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>

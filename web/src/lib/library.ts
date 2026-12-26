@@ -5,6 +5,7 @@ import type { DeliverableView } from "@/api/views";
 import { isHosted } from "./artifacts";
 import { deliverableKind } from "./present";
 import { safeHref } from "./safeurl";
+import { personName } from "@/lib/people";
 
 export type SortKey = "name" | "owner" | "modified" | "size" | "type";
 export type SortDir = "asc" | "desc";
@@ -69,7 +70,7 @@ export function typeLabel(d: Pick<DeliverableView, "kind" | "detail">): string {
 export function ownerLabel(publishedBy: string): string {
   if (publishedBy === "user") return $t("你");
   if (!publishedBy || publishedBy === "platform") return $t("平台");
-  return publishedBy;
+  return personName(publishedBy);
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

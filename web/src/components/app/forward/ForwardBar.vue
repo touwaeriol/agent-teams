@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
-/** Replaces the project-chat composer while selecting messages: 已选 N 条 · 转发到讨论串 · 取消 (Esc). */
+/** Replaces the project-chat composer while selecting messages: 已选 N 条 · 转发到任务 · 取消 (Esc). */
 import { Forward } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted } from "vue";
 import { MAX_FORWARD } from "@/lib/forward";
@@ -21,7 +21,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <span class="flex-1" />
       <el-button type="primary" :disabled="count === 0" @click="emit('forward')">
         <Forward class="mr-1.5 size-4" />
-        {{ $t("转发到讨论串") }}
+        {{ $t("转发到任务") }}
       </el-button>
       <el-button @click="emit('cancel')">{{ $t("取消") }}</el-button>
     </div>

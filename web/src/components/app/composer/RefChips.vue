@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { ComposerAssist } from "./useComposerAssist";
 
 defineProps<{ assist: ComposerAssist; class?: string }>();
-const KIND: Record<string, string> = { file: $t("文件"), thread: $t("讨论串"), deliverable: $t("交付物"), memory: $t("记忆") };
+const KIND: Record<string, string> = { file: $t("文件"), thread: $t("任务"), deliverable: $t("交付物"), memory: $t("记忆") };
 </script>
 
 <template>

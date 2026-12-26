@@ -125,7 +125,7 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
           ? $t("换 runtime 没办法沿用原来的会话。平台会结束当前会话，在 {runtime} 上新开一个，并把完整的会话记录迁移过去：你的消息、{who}的回复、工具调用和结果、思考摘要都会带上。", { runtime: toRuntime, who })
           : $t("{who}现在没有打开的会话：下一条消息就用 {runtime}，并迁移之前的会话记录。", { runtime: toRuntime, who }) }}
       </p>
-      <p class="text-xs leading-5 text-muted-foreground">{{ coordinator ? $t("会保存到项目设置，统筹之后一直用它，直到再切换；不改岗位配置。") : $t("已经派出的子代理不受影响，结果照常送到新会话。本讨论串的组长之后一直用它，直到再切换；不改岗位配置。") }}</p>
+      <p class="text-xs leading-5 text-muted-foreground">{{ coordinator ? $t("会保存到项目设置，统筹之后一直用它，直到再切换；不改岗位配置。") : $t("已经派出的子代理不受影响，结果照常送到新会话。本任务的组长之后一直用它，直到再切换；不改岗位配置。") }}</p>
       <p v-if="target && !target.choice.ready" class="text-xs leading-5 text-[#B45309]">{{ $t("{runtime} 现在没有可用节点，切换后会等有节点再开会话。", { runtime: toRuntime }) }}</p>
       <div v-if="working" class="flex flex-col gap-2" role="radiogroup" :aria-label="$t('什么时候切换')">
         <label v-for="r in WHEN_ROWS" :key="r.id" :class="cn('flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-[13px]', when === r.id && 'border-[#2563EB] bg-[#EFF6FF]')">

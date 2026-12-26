@@ -103,7 +103,7 @@ describe("rows", () => {
     expect(rowLine(thread(1, { members: [member("typing")], summary: "总结" }))).toBe("总结");
     expect(rowLine(thread(1, { members: [member("typing")] }))).toBe("brief");
     // Nobody working, small tasks open: says so.
-    expect(rowLine(thread(1, { counts: going, lead_last: { text: "派好了", at: "" } }))).toBe("等成员处理任务");
+    expect(rowLine(thread(1, { counts: going, lead_last: { text: "派好了", at: "" } }))).toBe("等成员处理旧任务");
     // The lead finished its round with nothing running.
     expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" } }))).toBe("组长这一轮做完了，等它收尾");
     expect(rowLine(thread(1))).toBe("组长正在阅读任务");

@@ -315,7 +315,7 @@ func TestRunQueueReleases(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
 	rt.spawn(t, "第一个")
 	res := rt.spawn(t, "第二个")
-	if res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "讨论串并发已满 1/1" {
+	if res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "本任务的子代理并发已满 1/1" {
 		t.Fatalf("second spawn %+v", res)
 	}
 	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {

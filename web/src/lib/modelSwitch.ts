@@ -49,7 +49,7 @@ export interface Chip {
 /** Where the choice lives, for the chip's tip. */
 const SOURCE_TIPS: Record<ModelState["source"], string> = {
   project: $t("保存在项目设置里，一直有效，点击切换"),
-  thread: $t("本讨论串的组长一直用它，直到再切换"),
+  thread: $t("本任务的组长一直用它，直到再切换"),
   auto: $t("项目默认：按负载自动分配，点击切换"),
 };
 
@@ -118,7 +118,7 @@ export function rowHint(s: ModelState, choice: AgentChoice, model: string): stri
 
 /** when: the server's default (after_turn) unless the user picked one. */
 export const switchBody = (choice: AgentChoice, model: string, when: When = "after_turn"): SwitchBody => ({ scope: "lead", agent: choice.id, model, when });
-/** Back to the project's 讨论串组长 setting (leads only: the coordinator always has a pick). */
+/** Back to the project's 任务组长 setting (leads only: the coordinator always has a pick). */
 export const RESET_BODY: SwitchBody = { scope: "lead", model: "", reset: true, when: "after_turn" };
 
 /** The effort options of the agent the employee runs (or is switching to): none for a runtime without role effort (Codex). */

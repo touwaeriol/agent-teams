@@ -166,7 +166,7 @@ describe("WakeupList", () => {
     expect(w.emitted("task")).toHaveLength(1);
     const plain = mountWith(WakeupList, { pid: "p1", items, tasks: false });
     expect(plain.find("[data-wakeup-task]").exists()).toBe(false);
-    expect(plain.text()).toContain("#7 任务 t7");
+    expect(plain.text()).toContain("#7 旧任务 t7");
   });
 });
 

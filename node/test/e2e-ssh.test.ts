@@ -1,4 +1,4 @@
-// End-to-end remote servers (讨论串 #38, docs/v2/remote-servers-verification.md): a real console
+// End-to-end remote servers (任务 #38, docs/v2/remote-servers-verification.md): a real console
 // (atctl serve), a real daemon with scripted Claude sessions, real OpenSSH clients (ssh, scp, rsync)
 // and two real targets. Skipped unless server/scripts/e2e-ssh/run.sh sets AT_E2E_URL.
 import { spawn } from "node:child_process";
@@ -350,12 +350,12 @@ describe.skipIf(!BASE)("e2e: remote servers through a real console", () => {
     await new Promise((r) => setTimeout(r, 1500));
     const t1 = Date.now();
     const archived = await api("POST", `/api/threads/${thread.id}/archive`, {});
-    note(`归档讨论串：${archived.status}`);
+    note(`归档任务：${archived.status}`);
     const heldEnd = await held;
     note(`归档时 dev-1 正连着 keybox（sleep 60）：${((Date.now() - t1) / 1000).toFixed(1)} 秒后断开，${short(heldEnd)}`);
     expect(heldEnd.out).not.toContain("late");
     const closed = await waitFor("dev-1 session directory removed", () => !existsSync(sdir), 60_000).catch(() => false);
-    note(`归档讨论串后：会话目录存在=${existsSync(sdir)}，agent.sock 存在=${existsSync(join(sdir, "agent.sock"))}`);
+    note(`归档任务后：会话目录存在=${existsSync(sdir)}，agent.sock 存在=${existsSync(join(sdir, "agent.sock"))}`);
     if (closed) {
       const r = await run("ssh", ["pwbox", "echo ok"], A);
       note(`会话结束后用旧环境 $ ssh pwbox → ${short(r)}`);

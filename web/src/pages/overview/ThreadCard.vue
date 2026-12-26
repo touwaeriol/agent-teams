@@ -27,7 +27,7 @@ const progress = computed(() => mainProgress(props.thread));
     <span class="text-[13px] leading-[21px] text-[#4A4843]">{{ thread.summary || thread.lead_last?.text || thread.brief }}</span>
     <span class="flex items-center gap-2.5">
       <ProgressBar :pct="progress.pct" :tone="look.tone" />
-      <span class="whitespace-nowrap text-xs text-muted-foreground">{{ $t("主要任务 {text}", { text: progress.text }) }}</span>
+      <span class="whitespace-nowrap text-xs text-muted-foreground">{{ $t("步骤 {text}", { text: progress.text }) }}</span>
     </span>
     <span class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
       <span>{{ $t("组长") }} {{ leadOf(thread)?.name ?? "—" }}</span>

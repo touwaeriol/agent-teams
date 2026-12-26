@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
-/** 每个讨论串中都包含的仓库: a draft of the list (order, ✕ remove, + 添加 opens the searchable
+/** 每个任务中都包含的仓库: a draft of the list (order, ✕ remove, + 添加 opens the searchable
  * picker of GitHub and standalone repositories); 保存 appears once it differs from the project. */
 import { Plus } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -28,9 +28,9 @@ const adding = ref(false);
 </script>
 
 <template>
-  <section class="flex flex-col rounded-xl border" :aria-label="$t('每个讨论串中都包含的仓库')">
+  <section class="flex flex-col rounded-xl border" :aria-label="$t('每个任务中都包含的仓库')">
     <div class="flex min-h-12 items-center justify-between gap-3 px-4">
-      <span class="text-[13px] text-muted-foreground">{{ $t("每个讨论串中都包含的仓库") }}</span>
+      <span class="text-[13px] text-muted-foreground">{{ $t("每个任务中都包含的仓库") }}</span>
       <span class="flex items-center gap-1">
         <el-button v-if="dirty" size="small" type="primary" :disabled="update.isPending.value" @click="update.mutate({ repos: reposPayload(draft) })">{{ $t("保存") }}</el-button>
         <el-button v-if="canAdd" size="small" text :aria-expanded="adding" @click="adding = !adding"><Plus />{{ $t("添加") }}</el-button>

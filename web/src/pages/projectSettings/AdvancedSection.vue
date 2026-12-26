@@ -85,10 +85,10 @@ const MERGE = [
       :checked="project.delivery.notify_on_ask"
       @change="(v: boolean) => update.mutate({ delivery: { notify_on_ask: v } })"
     />
-    <Row :title="$t('讨论串开出 PR 后')" :desc="$t('提交 PR 即完成：检查通过就结束，PR 留给你在 GitHub 上合并。自动合并：检查通过后直接合并进基准分支。等我验收：停在待验收，你点了才合并。检查没过都会交回员工修。')">
+    <Row :title="$t('任务开出 PR 后')" :desc="$t('提交 PR 即完成：检查通过就结束，PR 留给你在 GitHub 上合并。自动合并：检查通过后直接合并进基准分支。等我验收：停在待验收，你点了才合并。检查没过都会交回员工修。')">
       <el-select
         :model-value="project.merge_policy"
-        :aria-label="$t('讨论串开出 PR 后')"
+        :aria-label="$t('任务开出 PR 后')"
         class="at-select-36 at-raised !w-44"
         @update:model-value="(v: ProjectView['merge_policy']) => update.mutate({ merge_policy: v })"
       >
@@ -97,7 +97,7 @@ const MERGE = [
     </Row>
     <Row
       :title="$t('GitHub CI')"
-      :desc="$t('等 CI 通过：合并队列和 PR 都等检查全绿。后台兜底：不等 CI，失败时通知组长（讨论串结束后通知统筹）。不看 CI：完全不读检查。')"
+      :desc="$t('等 CI 通过：合并队列和 PR 都等检查全绿。后台兜底：不等 CI，失败时通知组长（任务结束后通知统筹）。不看 CI：完全不读检查。')"
     >
       <el-select
         :model-value="project.delivery.ci.mode"
@@ -108,7 +108,7 @@ const MERGE = [
         <el-option v-for="m in CI_MODE" :key="m.value" :value="m.value" :label="m.label" />
       </el-select>
     </Row>
-    <Row :title="$t('合并方式')" :desc="$t('讨论串 PR 合并到基准分支时用。')">
+    <Row :title="$t('合并方式')" :desc="$t('任务 PR 合并到基准分支时用。')">
       <el-select
         :model-value="project.delivery.merge_method"
         :aria-label="$t('合并方式')"
@@ -119,10 +119,10 @@ const MERGE = [
       </el-select>
     </Row>
     <span class="pb-1 pt-4 text-[13px] text-muted-foreground">{{ $t("分支") }}</span>
-    <Row :title="$t('讨论串分支命名')" :desc="$t('每个有改动的仓库各开一条讨论串分支，成员分支挂在它下面。')">
+    <Row :title="$t('任务分支命名')" :desc="$t('每个有改动的仓库各开一条任务分支，成员分支挂在它下面。')">
       <span class="font-mono text-[13px] text-muted-foreground">thread/{{ "{" + $t("编号") + "}" }}-{{ "{" + $t("标题") + "}" }}</span>
     </Row>
-    <Row :title="$t('讨论串结束后')" :desc="$t('有未推送改动时保留并提醒。')">
+    <Row :title="$t('任务结束后')" :desc="$t('有未推送改动时保留并提醒。')">
       <span class="text-[13px] text-muted-foreground">{{ $t("清理工作目录") }}</span>
     </Row>
   </div>

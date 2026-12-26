@@ -70,7 +70,7 @@ Each step in detail (in flow order):
    做完的标准：用户选定要修的问题；都不修就直接写报告。
    take only one by condition: if 修选中的 → 修复; if 都不修 → 审计报告
 9. 修复 (work, optional, do it only when needed)
-   Instructions: 按 Bug 修复流程修，较大的另开讨论串。
+   Instructions: 按 Bug 修复流程修，较大的另开任务。
    做完的标准：修复已合并（需要时已部署）。
    then → 复测
 10. 复测 (review, optional, do it only when needed)

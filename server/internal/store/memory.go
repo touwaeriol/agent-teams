@@ -294,7 +294,7 @@ func AppendThreadSummary(ctx context.Context, q DB, projectID string, no int, ti
 		if utf8.RuneCountInString(content) > MemoryContentMax {
 			content = keepSections(content, threadSummaryKeep/3)
 		}
-		desc := fmt.Sprintf("已结束讨论串的总结（最近 %d 个）", threadSummaryKeep)
+		desc := fmt.Sprintf("已结束任务的总结（最近 %d 个）", threadSummaryKeep)
 		if _, err := upsertMemory(ctx, tx, s, MemoryWrite{Name: ThreadSummaries, Description: desc, Type: f.Type, Content: content, By: "platform"}); err != nil {
 			return err
 		}

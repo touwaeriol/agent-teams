@@ -13,7 +13,7 @@ const update = useUpdate(() => props.project.id);
 
 <template>
   <SwitchRow
-    :title="$t('新讨论串默认“全部放行”')"
+    :title="$t('新任务默认“全部放行”')"
     :desc="$t('只影响设成“逐条问”的成员：打开后它们的操作也不再询问。')"
     :checked="project.auto_approve"
     @change="(v: boolean) => update.mutate({ auto_approve: v })"

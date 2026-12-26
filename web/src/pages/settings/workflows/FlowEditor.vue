@@ -67,7 +67,7 @@ const allAgents = computed(() => agentChoices(props.team));
 const joins = computed(() => new Map(joinScenarios(props.modelValue).map((j) => [j.step, joinBadge(j, stepName)])));
 function cost(id: string) {
   const e = estimate(props.modelValue, id);
-  return e && $t("约 {tasks} 个任务，约单人的 {times} 倍", { ...e });
+  return e && $t("约 {tasks} 份工作，约单人的 {times} 倍", { ...e });
 }
 const nodeData = (s: FlowStep): StepNodeData => ({
   name: s.name || $t("未命名"),
@@ -201,7 +201,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
           <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步时，方框旁的汇合徽标说明它要等哪些，悬停可看各种情况。") }}</span>
           <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
           <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
-          <span>{{ $t("组长拆任务时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
+          <span>{{ $t("组长拆分工作时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
         </div>
       </el-popover>
     </div>
@@ -254,7 +254,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
           <el-checkbox :model-value="!!step.optional" @update:model-value="(v: boolean | string | number) => patchStep(step!.id, { optional: !!v })">{{ $t("可选步骤") }}</el-checkbox>
           <span class="text-xs leading-5 text-muted-foreground">{{ $t("组长按需执行，用不上可以跳过。") }}</span>
         </div>
-        <Field v-slot="{ id }" :label="$t('说明和验收标准')" :hint="$t('组长拆任务时会把它写进这一步的任务里。')">
+        <Field v-slot="{ id }" :label="$t('说明和验收标准')" :hint="$t('组长拆分工作时会把它写进这一步的说明里。')">
           <el-input
             :id="id"
             type="textarea"

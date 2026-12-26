@@ -111,7 +111,7 @@ func TestMessageReferences(t *testing.T) {
 	var msg core.MessageView
 	b.must(202, "POST", "/api/conversations/"+thread.ID+"/messages", map[string]any{"content": "看看这些", "refs": refs}, &msg)
 	send := lead.expectSend("暗号 42")
-	for _, part := range []string{"看看这些\n\n---\n[用户用 @ 引用的上下文]", "### 文件 src/app.go（仓库 o/r，分支 main）", "### 讨论串 #1 Login", "任务说明：登录页",
+	for _, part := range []string{"看看这些\n\n---\n[用户用 @ 引用的上下文]", "### 文件 src/app.go（仓库 o/r，分支 main）", "### 任务 #1 Login", "任务说明：登录页",
 		"### 交付物 设计稿", "https://docs/x", "### 记忆文件 deploy.md", "部署用 make ship"} {
 		if !strings.Contains(send.Text, part) {
 			t.Fatalf("delivered text lacks %q:\n%s", part, send.Text)

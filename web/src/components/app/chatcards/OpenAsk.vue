@@ -11,6 +11,7 @@ import { answerBody, complete, emptyChoices, oneClick, toggle, typeOther } from 
 import { cn } from "@/lib/utils";
 import AskBlock from "./AskBlock.vue";
 import { CARD } from "./style";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ cid: string; pid: string; question: QuestionView; items: AskItem[]; who?: string }>();
 const choices = ref<AskChoice[]>(emptyChoices(props.items));
@@ -34,7 +35,7 @@ const showSubmit = computed(() => !quick.value || Boolean(choices.value[0]?.othe
 </script>
 
 <template>
-  <section :aria-label="$t('{n} 的提问', { n: who ?? question.asker })" :class="cn(CARD, 'flex flex-col gap-4 px-4 py-3.5')">
+  <section :aria-label="$t('{n} 的提问', { n: who ?? personName(question.asker) })" :class="cn(CARD, 'flex flex-col gap-4 px-4 py-3.5')">
     <AskBlock
       v-for="(item, i) in items"
       :key="i"

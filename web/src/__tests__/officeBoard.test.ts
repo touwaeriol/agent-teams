@@ -140,7 +140,7 @@ describe("run duration, timeout warning, timeline folding and transcript", () =>
 describe("unified office seating, flat run sorting and headline active thread count", () => {
   const now = Date.parse("2026-12-06T10:55:00Z");
   // #129 is status=running on the thread record, but its lead is idle and it has 0 open runs -> omitted!
-  const t129 = thread(129, { id: "th_129", title: "空闲讨论串", status: "running" });
+  const t129 = thread(129, { id: "th_129", title: "空闲任务", status: "running" });
   const t128 = thread(128, { id: "th_128", title: "办公室重设计", status: "running", branch: "thread/128-work" });
   const t127 = thread(127, { id: "th_127", title: "去掉项目编制", status: "running", pr_number: 170 });
   // #125 is in review (待验收) yet still has a lingering active run -> counted & drawn!
@@ -258,7 +258,7 @@ describe("unified office seating, flat run sorting and headline active thread co
     expect(lead128.screen).toBe("waiting");
     expect(lead128.raised).toBe(true);
     expect(floor.leads[1].bubble).toBe("协调子代理");
-    expect(floor.coordinator?.bubble).toBe("3 个活跃讨论串推进中");
+    expect(floor.coordinator?.bubble).toBe("3 个活跃任务推进中");
 
     // Seats stay put: thread (newest first) then handle order, status never reshuffles them
     expect(floor.runs.map((p) => `${p.threadNo}/${p.run?.handle}`)).toEqual(["128/a1", "128/a3", "127/a2", "127/a4", "127/a5", "127/a6", "125/a1"]);

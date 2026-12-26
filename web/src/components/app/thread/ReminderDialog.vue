@@ -22,7 +22,7 @@ function submit() {
 </script>
 
 <template>
-  <FormDialog v-model:open="open" :title="$t('提醒 #{no}', { no: thread.no })" :description="$t('到时间后讨论串会移到“等你处理”，浏览器允许时还会弹出通知。')" :submit-label="$t('设置提醒')" :disabled="!valid" width="26rem" @submit="submit">
+  <FormDialog v-model:open="open" :title="$t('提醒 #{no}', { no: thread.no })" :description="$t('到时间后任务会移到“等你处理”，浏览器允许时还会弹出通知。')" :submit-label="$t('设置提醒')" :disabled="!valid" width="26rem" @submit="submit">
     <el-date-picker
       v-model="at"
       type="datetime"

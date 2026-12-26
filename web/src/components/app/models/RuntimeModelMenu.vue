@@ -55,7 +55,7 @@ const row = (touch?: boolean) => cn("flex w-full items-start gap-2 rounded-lg px
   <div class="flex flex-col text-[13px]" data-testid="runtime-model-menu">
     <div class="flex items-baseline justify-between gap-2 px-2.5 pb-1.5 pt-0.5">
       <span class="text-xs font-semibold text-foreground">{{ title }}</span>
-      <span class="text-[11px] text-muted-foreground">{{ coordinator ? $t("保存到项目设置") : $t("本讨论串一直有效") }}</span>
+      <span class="text-[11px] text-muted-foreground">{{ coordinator ? $t("保存到项目设置") : $t("本任务一直有效") }}</span>
     </div>
     <div v-if="pending" class="mx-1.5 mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-[#FEF3C7] px-2.5 py-1.5 text-xs text-[#92400E]" data-testid="switch-pending">
       <Clock class="size-3.5 shrink-0" />

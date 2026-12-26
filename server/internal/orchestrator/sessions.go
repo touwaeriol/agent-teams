@@ -161,7 +161,7 @@ var resumableClose = []string{"thread_done", "employee_removed", "node_closed", 
 
 // reopenedPrefix starts the first message of a session that resumes after its thread ended
 // (the user reopened it, or unarchived and resumed it): the employee goes on from where it was.
-const reopenedPrefix = "[平台] 讨论串已重新打开，接着之前的对话继续。\n\n"
+const reopenedPrefix = "[平台] 任务已重新打开，接着之前的对话继续。\n\n"
 
 // continuation decides how a new session for e starts: resuming the previous session's
 // conversation, with the recap prefixed when that session was lost with its node, or fresh.

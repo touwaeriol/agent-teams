@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The project header from md up: project switcher, coordinator state, 等你 N, then the icons
-// 资料库 / 讨论串 panel / 办公室 and the ⋯ menu (项目首页, 定时任务, 设置); below lg the list column (beside the rail) holds
+// 资料库 / 任务 panel / 办公室 and the ⋯ menu (项目首页, 定时任务, 设置); below lg the list column (beside the rail) holds
 // the overview. In the shell's one column (phones, short landscape windows: useSingleColumn) it is the three-part bar
 // instead: back · the project capsule (switch project) · the overview button with what waits on the user (#81 K4).
 import { $t } from "@/i18n";
@@ -19,7 +19,7 @@ import { useSingleColumn } from "@/components/shell/nav";
 import { useColumnTab, type OverviewPlace } from "@/lib/overviewTab";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 
-/** `place`: where the project overview is (Main): the 讨论串 panel toggle only exists beside the desktop panel, and with the
+/** `place`: where the project overview is (Main): the 任务 panel toggle only exists beside the desktop panel, and with the
  * overview in the list column 资料库 is that column's tab (`library`) instead of a panel over the chat. */
 const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel; place: OverviewPlace }>();
 const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: []; library: [] }>();
@@ -67,7 +67,7 @@ const COMMANDS: Record<string, () => void> = {
       </IconButton>
       <IconButton
         v-if="place === 'panel'"
-        :label="panel === 'threads' ? $t('收起讨论串') : $t('显示讨论串')"
+        :label="panel === 'threads' ? $t('收起任务') : $t('显示任务')"
         :active="panel === 'threads'"
         @click="emit('panel', panel === 'threads' ? 'none' : 'threads')"
       >

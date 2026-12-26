@@ -50,7 +50,7 @@ const accept = useMutation<ThreadView, Error, void, Before>({
   onSuccess: (view) => {
     // A live event that came first (merged, or failed back to open) wins over this older answer.
     if (view && typeof view === "object") patch((t) => (t.pr_state === "accepting" ? { ...t, ...view } : t));
-    toast.success($t("已开始合并，完成后讨论串会自动更新"));
+    toast.success($t("已开始合并，完成后任务会自动更新"));
   },
   onError: (e, _vars, before) => {
     // Only undo our own change: a live event may already have moved the thread on.
@@ -92,7 +92,7 @@ function sendReject(reason: string) {
 const merging = computed(() => accepting.value || props.thread.pr_state === "accepting");
 const mergeError = computed(() => (!merging.value && props.thread.merge_error) || "");
 const prs = computed(() => threadPRs(props.thread));
-const subject = computed(() => (prs.value.length > 1 ? $t("{prsCount} 个 PR", { prsCount: prs.value.length }) : props.thread.pr_number ? `PR #${props.thread.pr_number}` : $t("讨论串")));
+const subject = computed(() => (prs.value.length > 1 ? $t("{prsCount} 个 PR", { prsCount: prs.value.length }) : props.thread.pr_number ? `PR #${props.thread.pr_number}` : $t("任务")));
 const code = computed(() => $t("{branch} → {n}{n2}", { branch: props.thread.branch, n: threadBases(props.thread) || $t("基准分支"), n2: props.files ? $t(" · 改了 {files} 个文件", { files: props.files }) : "" }));
 const label = computed(() => (merging.value ? $t("合并中") : mergeError.value ? $t("合并失败") : $t("等你验收")));
 </script>

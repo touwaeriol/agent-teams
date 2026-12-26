@@ -166,7 +166,7 @@ describe("threadPhase", () => {
     expectAll(at("idle", null), "active", "组长正在阅读任务…", true);
     expectAll(thread(1, { lead_last: null }), "active", "组长正在阅读任务…", true);
     // Open tasks, sub-agents, merges and scheduled wake-ups all keep it 进行中.
-    expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ tasks_open: 1 }), lead_last: replied }), "active", "等成员处理任务", true);
+    expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ tasks_open: 1 }), lead_last: replied }), "active", "等成员处理旧任务", true);
     expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ runs_open: 2 }), lead_last: replied }), "active", "等子代理完成（2 个在跑）", true);
     expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ merges_open: 1 }), lead_last: replied }), "active", "等 CI / 合并", true);
     expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ schedules_open: 1 }), lead_last: replied }), "active", "组长在等定时唤醒", true);
@@ -192,8 +192,8 @@ describe("threadPhase", () => {
     const open = { members: [leadIdle], lead_last: replied, counts: counts({ main_total: 3, main_done: 1 }) };
     const bg = everywhere(thread(1, { ...open, lead_background_tasks: 1, stalled_at: "2026-12-09T10:10:00Z" }));
     expect([bg.phase, bg.group, bg.kindGroup]).toEqual(["bg_tasks", "active", "active"]);
-    expect(bg.typing).toEqual({ text: "组长在等后台任务，结束后会自动继续", spin: true });
-    expect(bg.line).toBe("组长在等后台任务，结束后会自动继续");
+    expect(bg.typing).toEqual({ text: "组长在等后台命令，结束后会自动继续", spin: true });
+    expect(bg.line).toBe("组长在等后台命令，结束后会自动继续");
     expect(threadPhase(thread(1, { ...open, lead_background_tasks: 1, lead_last: null })).id).toBe("bg_tasks");
     expect(threadPhase(thread(1, { ...open, lead_background_tasks: 1, members: [person("lead-1", "offline")] })).id).toBe("lead_down");
     expect(threadPhase(thread(1, { ...open, lead_background_tasks: 0, stall_nudged_at: "x" })).id).toBe("lead_idle");
@@ -208,10 +208,10 @@ describe("threadPhase", () => {
   it("notes say what it waits on", () => {
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr" })).note).toBe("等检查通过");
     expect(threadPhase(thread(1, { status: "review", merge_policy: "auto" })).note).toBe("检查通过后自动合并");
-    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1 }) })).note).toBe("等检查通过，还有 1 个小任务没结束");
+    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1 }) })).note).toBe("等检查通过，还有 1 个旧任务没结束");
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", pr_state: "merged" })).note).toBe("已合并，等组长收尾");
-    expect(threadPhase(thread(1, { counts: counts({ tasks_open: 1 }) })).note).toBe("等成员处理任务");
-    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1, runs_open: 2 }) })).note).toBe("等检查通过，还有 1 个小任务、2 个子代理没结束");
+    expect(threadPhase(thread(1, { counts: counts({ tasks_open: 1 }) })).note).toBe("等成员处理旧任务");
+    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1, runs_open: 2 }) })).note).toBe("等检查通过，还有 1 个旧任务、2 个子代理没结束");
     expect(threadPhase(thread(1, { counts: counts({ runs_open: 2 }), lead_last: replied })).note).toBe("等子代理完成（2 个在跑）");
     expect(threadPhase(thread(1, { counts: counts({ merges_open: 1 }), lead_last: replied })).note).toBe("等 CI / 合并");
     expect(threadPhase(thread(1, { counts: counts({ schedules_open: 1 }), lead_last: replied })).note).toBe("组长在等定时唤醒");

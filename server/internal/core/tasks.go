@@ -10,7 +10,7 @@ import (
 )
 
 // ErrTaskDone refuses moving a done task to another status: done is final.
-var ErrTaskDone = msg.Err("任务已完成，done 是终态，不能再改状态")
+var ErrTaskDone = msg.Err("旧任务已完成，done 是终态，不能再改状态")
 
 func tasks(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Model(&Task{}) }
 

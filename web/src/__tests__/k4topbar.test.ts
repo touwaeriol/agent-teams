@@ -70,7 +70,7 @@ describe("phone header of the project chat", () => {
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     const header = w.get("[data-desktop-header]");
     // Every labelled control, in order: the project switcher, then the header's buttons.
-    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "资料库", "收起讨论串", "办公室", "更多"]);
+    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "资料库", "收起任务", "办公室", "更多"]);
     expect(header.get('[aria-label="切换项目"]').text()).toContain("agent team");
     expect(header.find("[data-back-button]").exists()).toBe(false);
     expect(header.find("[data-project-capsule]").exists()).toBe(false);
@@ -88,9 +88,9 @@ describe("phone header of a thread", () => {
     const link = bar.get("[data-project-link]");
     expect(link.attributes("href")).toBe("/projects/p1");
     expect(link.text()).toContain("agent team");
-    const capsule = bar.get('button[aria-label="讨论串 #12 的操作"]');
+    const capsule = bar.get('button[aria-label="任务 #12 的操作"]');
     expect(capsule.text()).toContain("#12 员工通信");
-    expect(bar.find('[aria-label="返回讨论串列表"]').exists()).toBe(false);
+    expect(bar.find('[aria-label="返回任务列表"]').exists()).toBe(false);
     await bar.get("[data-overview-button]").trigger("click");
     expect(w.emitted("back")).toHaveLength(1);
   });
@@ -101,7 +101,7 @@ describe("phone header of a thread", () => {
     await flushPromises();
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     // ‹ · the title capsule · outline · the actions capsule (nodes, resolve/archive, ⋯) · ✕, in order.
-    expect(w.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["返回讨论串列表", "进行中", "会话大纲（0 轮）", "节点：还没有分配节点", "标记为已解决", "讨论串 #12 的操作", "关闭"]);
+    expect(w.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["返回任务列表", "进行中", "会话大纲（0 轮）", "节点：还没有分配节点", "标记为已解决", "任务 #12 的操作", "关闭"]);
     expect(w.findAll("[data-capsule]").map((e) => e.attributes("data-capsule"))).toEqual(["title", "actions"]);
     expect(w.get('[data-capsule="title"]').text()).toContain("#12 员工通信");
     expect(w.get('[data-capsule="actions"]').find("[data-node]").exists()).toBe(true);

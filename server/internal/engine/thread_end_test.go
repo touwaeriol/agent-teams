@@ -304,7 +304,7 @@ func TestAutoMergeOnlyReminds(t *testing.T) {
 	c.checks("success")
 	c.update(t, map[string]any{"status": "review"})
 	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
-	lead.expectSend("（平台）[Thread #1 · 可以收尾] 讨论串的结束条件已经满足（PR 已合并")
+	lead.expectSend("（平台）[Thread #1 · 可以收尾] 任务的结束条件已经满足（PR 已合并")
 	c.stays(t, "review", 1500*time.Millisecond)
 	c.reminded(t, 1)
 	finishInTurn(t, lead, "合并了", "最终汇报：合并了", c.status(t))

@@ -63,7 +63,7 @@ useJumpQuery(cid, { messages: () => !route.params.no });
     <template #empty>
       <div class="flex flex-col items-center gap-2 py-16 text-center">
         <p class="text-[15px] font-medium">{{ $t("和项目统筹说说要做什么") }}</p>
-        <p class="max-w-md text-[13px] leading-6 text-muted-foreground">{{ $t("统筹只分派、不改代码：它会判断要做什么，开讨论串让组长带成员在仓库里完成，有结论回到这里告诉你。") }}</p>
+        <p class="max-w-md text-[13px] leading-6 text-muted-foreground">{{ $t("统筹只分派、不改代码：它会判断要做什么，开任务让组长带成员在仓库里完成，有结论回到这里告诉你。") }}</p>
       </div>
     </template>
   </Chat>

@@ -1,4 +1,4 @@
-// SSH keys (讨论串 #163): the key list servers pick from, as plain functions (tested in sshKeys.test.ts).
+// SSH keys (任务 #163): the key list servers pick from, as plain functions (tested in sshKeys.test.ts).
 // A key's private half is sealed on the server and never read back; only a newly generated key's
 // private key comes once in the create answer, which splitCreated keeps out of the query caches.
 import { $t } from "@/i18n";

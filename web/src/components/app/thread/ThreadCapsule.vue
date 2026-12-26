@@ -17,5 +17,5 @@ const progress = computed(() => mainProgress(props.thread));
   <ThreadMark :thread="thread" :mark="mark" class="!mt-0" />
   <Pin v-if="thread.pinned_at" class="size-3 shrink-0 rotate-45 text-muted-foreground" :stroke-width="2" :aria-label="$t('已置顶')" />
   <span aria-current="page" class="truncate text-[13px] font-medium" @dblclick="emit('rename')">#{{ thread.no }} {{ thread.title }}</span>
-  <span v-if="progress" class="shrink-0 text-xs tabular-nums text-muted-foreground" :aria-label="$t('主任务完成 {label}', { label: progress.label })" data-progress="">{{ progress.label }}</span>
+  <span v-if="progress" class="shrink-0 text-xs tabular-nums text-muted-foreground" :aria-label="$t('步骤完成 {label}', { label: progress.label })" data-progress="">{{ progress.label }}</span>
 </template>

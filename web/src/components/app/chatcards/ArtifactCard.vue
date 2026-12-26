@@ -12,6 +12,7 @@ import { safeHref } from "@/lib/safeurl";
 import { cn } from "@/lib/utils";
 import { FILE_ICONS } from "../fileIcons";
 import { CARD } from "./style";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ message: MessageView; pid: string }>();
 const d = computed(() => props.message.meta.deliverable);
@@ -36,7 +37,7 @@ const cls = cn(CARD, "flex max-w-[420px] items-center gap-3 px-3 py-2.5 hover:bo
     </span>
     <span class="flex min-w-0 flex-1 flex-col">
       <span class="truncate text-sm font-medium">{{ d.title }}</span>
-      <span class="text-xs text-muted-foreground">{{ look.label }}{{ d.version ? $t(" · 第 {version} 版", { version: d.version }) : "" }} · {{ message.meta.employee ?? message.author }} {{ $t("发布") }}</span>
+      <span class="text-xs text-muted-foreground">{{ look.label }}{{ d.version ? $t(" · 第 {version} 版", { version: d.version }) : "" }} · {{ personName(message.meta.employee ?? message.author) }} {{ $t("发布") }}</span>
     </span>
     <ExternalLink aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" :stroke-width="1.8" />
   </component>

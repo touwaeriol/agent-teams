@@ -138,7 +138,7 @@ func branchedWithoutPR(rows []core.ThreadRepo, only string, standalone map[strin
 // nothingToPRError says how to get a thread branch: merge a run's work with merge_branch, or
 // finish without a PR when nothing needs changing.
 func (e *Engine) nothingToPRError(_ context.Context, _ core.Thread) error {
-	return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：还没有用 merge_branch 合并子代理的改动；如果不需要代码改动，请直接调用 finish(summary) 收尾")
+	return msg.Wrap(ErrNothingToPR, "任务还没有生成任务分支：还没有用 merge_branch 合并子代理的改动；如果不需要代码改动，请直接调用 finish(summary) 收尾")
 }
 
 // openOne opens a repository's pull request; false when GitHub finds nothing to merge there.
@@ -215,7 +215,7 @@ func (e *Engine) prText(ctx context.Context, t core.Thread, req PRRequest) (stri
 		return "", "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n## 主任务\n", t.Brief)
+	fmt.Fprintf(&b, "%s\n\n## 步骤\n", t.Brief)
 	for _, m := range plan {
 		fmt.Fprintf(&b, "- [%s] %s\n", map[bool]string{true: "x", false: " "}[m.Status == "done"], m.Title)
 	}
@@ -223,7 +223,7 @@ func (e *Engine) prText(ctx context.Context, t core.Thread, req PRRequest) (stri
 	for _, r := range runs {
 		fmt.Fprintf(&b, "- %s（%s）：%s\n", r.Handle, r.DefName, clip(r.Title, 300))
 	}
-	b.WriteString("\n— 由 Agent Teams 讨论串生成")
+	b.WriteString("\n— 由 Agent Teams 的任务生成")
 	return title, b.String(), nil
 }
 

@@ -37,7 +37,7 @@ const tab = (id: ThreadViewId) => cn("h-9 border-b-2 px-2 text-[13px]", props.vi
     <div :class="cn('flex flex-col', dialog ? 'max-h-[85vh]' : 'min-h-0 flex-1')">
       <div :class="cn('flex shrink-0 flex-col gap-2 border-b px-5 pb-0', dialog && 'pt-4')">
         <h2 v-if="dialog" class="truncate pr-8 text-[15px] font-semibold">#{{ thread.no }} {{ thread.title }}</h2>
-        <nav :aria-label="$t('讨论串视图')" class="-mb-px flex gap-1">
+        <nav :aria-label="$t('任务视图')" class="-mb-px flex gap-1">
           <button v-for="[id, label] in THREAD_VIEWS" :key="id" type="button" :aria-pressed="view === id" :class="tab(id)" @click="emit('view', id)">{{ label }}</button>
         </nav>
       </div>

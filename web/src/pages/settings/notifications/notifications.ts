@@ -14,7 +14,7 @@ export const PLATFORM_LABEL = (): Partial<Record<string, string>> =>
 export const TYPE_ROWS = (): { key: NotificationKind; label: string; hint: string }[] => [
   { key: "question", label: $t("提问卡片"), hint: $t("员工或组长通过提问卡请你做决定时") },
   { key: "approval", label: $t("权限与计划审批"), hint: $t("需要你批准权限、方案或服务器凭据时") },
-  { key: "acceptance", label: $t("待验收提醒"), hint: $t("讨论串开出 PR 等待你验收合并，或合并出错时") },
+  { key: "acceptance", label: $t("待验收提醒"), hint: $t("任务开出 PR 等待你验收合并，或合并出错时") },
   { key: "ai_request", label: $t("AI 主动请求回复"), hint: $t("AI 在对话中主动发通知请你回复某个问题时") },
 ];
 

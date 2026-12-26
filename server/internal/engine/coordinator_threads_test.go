@@ -49,7 +49,7 @@ func TestCoordinatorReopensDoneThread(t *testing.T) {
 	}
 	var note bool
 	for _, m := range threadMessages(t, tm, tm.thread.ID) {
-		note = note || strings.Contains(m.Content, "统筹发来新消息，讨论串重新打开。")
+		note = note || strings.Contains(m.Content, "统筹发来新消息，任务重新打开。")
 	}
 	if !note {
 		t.Fatal("no reopen note in the thread chat")

@@ -216,8 +216,8 @@ func (e *Engine) openCIPR(ctx context.Context, repo ghops.Repo, base string, fil
 			return "", err
 		}
 	}
-	pr, err := e.gh.CreatePR(ctx, repo, branch, base, "CI：讨论串和合并队列分支也运行检查",
-		"Agent Teams 的合并队列在 mq/** 试合并分支上等待 CI，讨论串分支是 thread/**。这个 PR 把它们加进 workflow 的 push 触发条件。")
+	pr, err := e.gh.CreatePR(ctx, repo, branch, base, "CI：任务和合并队列分支也运行检查",
+		"Agent Teams 的合并队列在 mq/** 试合并分支上等待 CI，任务分支是 thread/**。这个 PR 把它们加进 workflow 的 push 触发条件。")
 	return pr.HTMLURL, err
 }
 

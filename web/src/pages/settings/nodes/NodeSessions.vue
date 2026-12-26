@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useNodeSessions } from "@/api/queries";
 import { sessionCounts } from "./nodes";
+import { personName } from "@/lib/people";
 
 const props = defineProps<{ nodeId: string; runtimes?: string[] }>();
 const sessions = useNodeSessions(() => props.nodeId);
@@ -42,7 +43,7 @@ const open = ref(false);
       </button>
       <div v-if="open" class="flex flex-col gap-1.5" data-sessions-list>
         <span v-for="s in list" :key="s.session_id" class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 rounded-lg bg-background px-2.5 py-2 text-[13px]" data-session-row>
-          <span class="font-mono">{{ s.employee }}</span>
+          <span class="font-mono">{{ personName(s.employee) }}</span>
           <span class="min-w-0 text-muted-foreground at-wrap">{{ s.thread_no ? `#${s.thread_no} · ` : "" }}{{ s.project }}</span>
           <span class="ml-auto font-mono text-xs text-muted-foreground">{{ s.state }}</span>
         </span>

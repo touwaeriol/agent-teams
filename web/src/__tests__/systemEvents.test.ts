@@ -145,7 +145,7 @@ describe("SystemEvent", () => {
     const m = ev("7", { type: "thread_status", title: "#104 修复定时器时区", status: "done", ref: { thread_no: 104 } });
     const w = mountWith(SystemEvent, { message: m, pid: "p1" });
     expect(w.attributes("data-event")).toBe("thread_status");
-    expect(w.text()).toContain("讨论串");
+    expect(w.text()).toContain("任务");
     expect(w.text()).toContain("#104 修复定时器时区");
     expect(w.text()).toContain("已完成");
     expect(w.text()).not.toContain("完整原文");

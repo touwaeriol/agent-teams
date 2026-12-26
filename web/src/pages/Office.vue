@@ -162,7 +162,7 @@ function jumpToRole(defName: string) {
               <strong class="text-foreground">{{ headline.running }}</strong> {{ $t("运行中") }}
               · <strong class="text-foreground">{{ headline.queued }}</strong> {{ $t("排队") }}
               · <strong :class="headline.attention ? 'text-[hsl(var(--warn))]' : 'text-foreground'">{{ headline.attention }}</strong> {{ $t("需关注") }}
-              · <strong class="text-foreground">{{ headline.activeThreads }}</strong> {{ $t("活跃讨论串") }}
+              · <strong class="text-foreground">{{ headline.activeThreads }}</strong> {{ $t("活跃任务") }}
             </span>
           </div>
 

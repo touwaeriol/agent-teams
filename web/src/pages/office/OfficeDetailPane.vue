@@ -12,6 +12,7 @@ import AgentOutputBody from "@/components/app/agents/AgentOutputBody.vue";
 import LeadComposer from "@/components/app/thread/LeadComposer.vue";
 import ThreadChat from "@/components/app/thread/ThreadChat.vue";
 import Loading from "@/components/common/Loading.vue";
+import { coordinatorTitle } from "@/lib/people";
 import { memberDoing } from "@/lib/present";
 import CoordinatorChat from "../main/CoordinatorChat.vue";
 import CoordinatorComposer from "../main/CoordinatorComposer.vue";
@@ -76,7 +77,7 @@ function onSelectRun(t: { tid: string; handle: string; title?: string; threadNo?
           <span class="truncate font-mono text-sm font-bold text-brand" data-detail-heading>
             <template v-if="selection.kind === 'run'"><template v-if="selection.threadNo">#{{ selection.threadNo }} / </template>{{ selection.handle }}</template>
             <template v-else-if="selection.kind === 'lead'">#{{ selection.threadNo }} · {{ $t("组长") }}</template>
-            <template v-else>{{ $t("项目统筹") }} · {{ coordEmp?.name ?? "leader" }}</template>
+            <template v-else>{{ coordinatorTitle(coordEmp?.name) }}</template>
           </span>
         </div>
         <h2 v-if="selection.kind === 'run' ? selection.title : thread?.title" class="at-wrap m-0 text-[14px] font-semibold leading-snug text-foreground">
@@ -99,7 +100,7 @@ function onSelectRun(t: { tid: string; handle: string; title?: string; threadNo?
           class="inline-flex h-7 items-center gap-0.5 rounded-md border bg-panel px-2 text-xs hover:bg-raised"
           data-detail-open-thread
         >
-          {{ $t("进入讨论串") }} <ArrowUpRight class="size-3.5" />
+          {{ $t("进入任务") }} <ArrowUpRight class="size-3.5" />
         </RouterLink>
         <RouterLink v-else :to="`/projects/${pid}`" class="inline-flex h-7 items-center gap-0.5 rounded-md border bg-panel px-2 text-xs hover:bg-raised" data-detail-open-coordinator>
           {{ $t("进入统筹页") }} <ArrowUpRight class="size-3.5" />
@@ -132,7 +133,7 @@ function onSelectRun(t: { tid: string; handle: string; title?: string; threadNo?
         </div>
         <LeadComposer :pid="pid" :thread="thread" class="border-t px-3 pb-3 pt-2" />
       </template>
-      <p v-else class="px-4 py-10 text-center text-[13px] text-muted-foreground">{{ $t("这个讨论串已经不在办公室快照里了") }}</p>
+      <p v-else class="px-4 py-10 text-center text-[13px] text-muted-foreground">{{ $t("这个任务已经不在办公室快照里了") }}</p>
     </template>
 
     <template v-else>

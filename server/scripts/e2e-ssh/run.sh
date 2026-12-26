@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remote servers end to end (讨论串 #38, docs/v2/remote-servers-verification.md): a throwaway
+# Remote servers end to end (任务 #38, docs/v2/remote-servers-verification.md): a throwaway
 # PostgreSQL, the real console (atctl serve), two real SSH targets and the real node daemon driven
 # by node/test/e2e-ssh.test.ts (scripted Claude sessions, real ssh / scp / rsync).
 #

@@ -21,13 +21,13 @@ const save = (tier: PickTier, pick: AgentPick) => pickValid(pick, tier) && updat
   <div class="flex flex-col pt-3">
     <span class="pb-1">{{ $t("模型") }}</span>
     <span class="text-[13px] text-muted-foreground">
-      {{ $t("统筹和讨论串组长各用岗位里的哪个方案、什么模型和思考强度；只列出有可用节点的方案。模型留空用方案默认，也可以直接输入模型 ID。成员和子代理按自己岗位的方案。") }}
+      {{ $t("统筹和任务组长各用岗位里的哪个方案、什么模型和思考强度；只列出有可用节点的方案。模型留空用方案默认，也可以直接输入模型 ID。成员和子代理按自己岗位的方案。") }}
     </span>
     <Row :title="$t('统筹')" :desc="$t('立即生效，和统筹输入框下方的切换是同一个设置。')" data-testid="model-row-coordinator">
       <AgentPicker :model-value="project.coordinator_pick" tier="coordinator" :label="$t('统筹方案')" effort @update:model-value="(p: AgentPick) => save('coordinator', p)" />
     </Row>
-    <Row :title="$t('讨论串组长')" :desc="$t('新讨论串的默认；已有讨论串在组长输入框下方切换。自动：在岗位启用的方案间按负载分配。')" data-testid="model-row-lead">
-      <AgentPicker :model-value="project.lead_pick" tier="lead" :label="$t('讨论串组长方案')" :auto="$t('自动（按负载分配）')" effort @update:model-value="(p: AgentPick) => save('lead', p)" />
+    <Row :title="$t('任务组长')" :desc="$t('新任务的默认；已有任务在组长输入框下方切换。自动：在岗位启用的方案间按负载分配。')" data-testid="model-row-lead">
+      <AgentPicker :model-value="project.lead_pick" tier="lead" :label="$t('任务组长方案')" :auto="$t('自动（按负载分配）')" effort @update:model-value="(p: AgentPick) => save('lead', p)" />
     </Row>
   </div>
 </template>

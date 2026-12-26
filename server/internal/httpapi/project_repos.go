@@ -131,7 +131,7 @@ func standaloneBase(slug, want string, refs gitremote.Refs) (string, error) {
 }
 
 func emptyRepoMsg(slug string) msg.Text {
-	return msg.T("仓库 {repo} 是空的，还没有任何分支，讨论串没有可以开始的分支。请先推送一个分支，再添加这个仓库", "repo", slug)
+	return msg.T("仓库 {repo} 是空的，还没有任何分支，任务没有可以开始的分支。请先推送一个分支，再添加这个仓库", "repo", slug)
 }
 
 func missingBranchMsg(slug, branch string) msg.Text {

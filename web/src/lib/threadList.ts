@@ -132,7 +132,7 @@ export function nestSubthreads(items: ThreadView[]): ThreadView[] {
   return out;
 }
 
-/** How a row sits in its group: a subthread under its parent (nested), one whose parent is elsewhere (shows "#n 的子讨论串"), or a parent with n subthreads right under it. */
+/** How a row sits in its group: a subthread under its parent (nested), one whose parent is elsewhere (shows "#n 的子任务"), or a parent with n subthreads right under it. */
 export interface RowNest {
   nested: boolean;
   parentElsewhere: number | null;

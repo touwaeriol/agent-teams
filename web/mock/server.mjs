@@ -482,7 +482,7 @@ const routes = [
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/threads\/(\d+)$/, (req, res, [pid, no]) => {
     const t = (pid === "p1" ? state.threads : state.sessionThreads.filter((x) => x.project_id === pid)).find((x) => x.no === Number(no));
-    return t ? json(res, 200, threadOut(t)) : fail(res, 404, "没有这个讨论串", "not_found");
+    return t ? json(res, 200, threadOut(t)) : fail(res, 404, "没有这个任务", "not_found");
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/waiting$/, (req, res, [pid]) => json(res, 200, pid === "p1" ? waiting() : { questions: [], reviews: [] })],
   ["GET", /^\/api\/projects\/([^/]+)\/overview$/, (req, res, [pid]) => {
@@ -507,7 +507,7 @@ const routes = [
     const name = String(b.name).split(/[\\/]/).pop();
     if (/\.(png|jpe?g|gif|webp|svg)$/i.test(name)) {
       // Same as the real server: 422 validation on the name field.
-      const detail = `截图和图片（含 SVG）不是交付物：${name}。可以把图片直接内联进 HTML（data: 地址或内嵌 SVG）再上传，或作为附件发在讨论串消息里（支持 html、md、pdf、txt、json、csv）`;
+      const detail = `截图和图片（含 SVG）不是交付物：${name}。可以把图片直接内联进 HTML（data: 地址或内嵌 SVG）再上传，或作为附件发在任务消息里（支持 html、md、pdf、txt、json、csv）`;
       return json(res, 422, { detail, code: "validation", fields: [{ path: "name", message: detail }] });
     }
     const d = { id: `d${Date.now()}`, project_id: pid, thread_no: null, kind: /\.html?$/i.test(name) ? "design" : "doc", title: b.title || name, url: "", detail: { hosted: true, entry: name, size, version: 1, files: 1, by: "user" }, published_by: "user", created_at: now(), updated_at: now() };
@@ -678,7 +678,7 @@ const routes = [
   // 已解决 (api.md: POST /api/threads/{tid}/complete); the next message reopens a session.
   ["POST", /^\/api\/threads\/([^/]+)\/complete$/, (req, res, [tid]) => {
     const t = threadById(tid);
-    if (!t) return fail(res, 404, "找不到讨论串", "thread_not_found");
+    if (!t) return fail(res, 404, "找不到任务", "thread_not_found");
     Object.assign(t, { status: "done", finished_at: now(), updated_at: now() });
     if (t.solo) syncSession(t);
     else emit("thread", { thread: threadOut(t) }, t.project_id);
@@ -687,7 +687,7 @@ const routes = [
   // 重新打开 a done or failed thread (the toast's 撤销 after 标记为已解决).
   ["POST", /^\/api\/threads\/([^/]+)\/reopen$/, (req, res, [tid]) => {
     const t = threadById(tid);
-    if (!t) return fail(res, 404, "找不到讨论串", "thread_not_found");
+    if (!t) return fail(res, 404, "找不到任务", "thread_not_found");
     if (["done", "failed"].includes(t.status)) Object.assign(t, { status: "running", finished_at: null, updated_at: now() });
     emit("thread", { thread: threadOut(t) }, t.project_id);
     json(res, 200, threadOut(t));
@@ -796,7 +796,7 @@ const routes = [
     if (!d?.detail.hosted) return fail(res, 404, "没有文件");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#F4EFE8"/><rect x="24" y="28" width="272" height="64" rx="12" fill="#FFF9F4" stroke="#F0C9A8"/><rect x="40" y="48" width="120" height="10" rx="5" fill="#C8622A"/><rect x="40" y="66" width="200" height="8" rx="4" fill="#E2DFD8"/><rect x="24" y="108" width="80" height="28" rx="8" fill="#1F1E1C"/><rect x="112" y="108" width="80" height="28" rx="8" fill="#fff" stroke="#E2DFD8"/></svg>`;
     const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;font-family:system-ui;background:#FBF8F4"><div style="padding:56px 64px"><div style="width:120px;height:18px;border-radius:9px;background:#C8622A"></div><h1 style="font-size:64px;margin:40px 0 16px;color:#1F1E1C">让 AI 团队替你交付</h1><p style="font-size:26px;color:#6B6862;margin:0 0 36px">在你自己的机器上运行 Claude Code 员工</p><div style="display:flex;gap:20px"><span style="padding:18px 34px;border-radius:14px;background:#1F1E1C;color:#fff;font-size:24px">开始使用</span><span style="padding:18px 34px;border-radius:14px;border:2px solid #E2DFD8;font-size:24px">看演示</span></div><div style="display:flex;gap:24px;margin-top:64px">${[1, 2, 3].map(() => '<div style="flex:1;height:220px;border-radius:20px;background:#fff;border:2px solid #EFEDE8"></div>').join("")}</div></div></body>`;
-    const md = `# ${d.title.replace(/\.md$/, "")}\n\n控制台、节点和员工三部分组成。控制台负责项目、讨论串和交付物；节点在你自己的机器上运行员工。\n\n## 组成\n\n- server：Go，提供 API 和事件流\n- node：在机器上拉起 Claude Code\n- web：Vue 控制台\n`;
+    const md = `# ${d.title.replace(/\.md$/, "")}\n\n控制台、节点和员工三部分组成。控制台负责项目、任务和交付物；节点在你自己的机器上运行员工。\n\n## 组成\n\n- server：Go，提供 API 和事件流\n- node：在机器上拉起 Claude Code\n- web：Vue 控制台\n`;
     const url = d.detail.render === "html" ? `data:text/html;base64,${Buffer.from(html).toString("base64")}` : d.detail.render === "markdown" ? `data:text/markdown;charset=utf-8;base64,${Buffer.from(md).toString("base64")}` : `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
     json(res, 200, { deliverable_id: id, version: 1, versions: [{ version: 1, created_at: d.created_at, by: d.published_by, files: 1, size: d.detail.size }], entry: d.detail.entry, render: d.detail.render ?? "image", files: [], base_url: "", entry_url: url, expires_at: ago(-120) });
   }],

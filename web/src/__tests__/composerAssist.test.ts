@@ -67,7 +67,7 @@ describe("assist logic", () => {
       { kind: "thread", label: "#3 登录", detail: "进行中", no: 3 },
       { kind: "file", label: "src/app.go", detail: "o/r@main", repo: "o/r", path: "src/app.go" },
     ]);
-    expect(items.map((i) => [i.group, i.insert])).toEqual([["文件", "@src/app.go "], ["讨论串", "@#3 "], ["记忆", "@deploy.md "]]);
+    expect(items.map((i) => [i.group, i.insert])).toEqual([["文件", "@src/app.go "], ["任务", "@#3 "], ["记忆", "@deploy.md "]]);
     const t = findTrigger("看 @ap", 5)!;
     expect(applyPick("看 @ap 吧", t, "@src/app.go ")).toEqual({ text: "看 @src/app.go  吧", caret: 14 });
     const refs = items.map((i) => i.ref!);

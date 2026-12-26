@@ -9,7 +9,7 @@ import { roleRuntimes, runtimeLabel, runtimeSpec, type Runtime } from "./runtime
 
 export const LEVEL: Record<RoleView["tier"], { label: string; bg: string; fg: string }> = {
   coordinator: { label: $t("项目级"), bg: "#F4E3D7", fg: "#8A3D14" },
-  lead: { label: $t("讨论串级"), bg: "#E3ECFA", fg: "#1F4E9E" },
+  lead: { label: $t("任务级"), bg: "#E3ECFA", fg: "#1F4E9E" },
   member: { label: $t("成员"), bg: "#E6F2EA", fg: "#1F5E3A" },
 };
 
@@ -45,7 +45,7 @@ type RuleOf = Pick<RoleView, "tier" | "runtime" | "sandbox" | "read_only"> & Pla
 
 export function ruleText(r: RuleOf): string {
   if (isPlatformOnly(r)) return $t("只用平台工具：没有仓库，不能读写文件或执行命令。");
-  if (r.tier === "lead") return isReadOnly(r) ? $t("可以只读查看代码来拆任务，不能修改文件；合并成员分支、开 PR 由平台代为执行。") : $t("可以读写文件、执行命令；合并成员分支、开 PR 由平台代为执行。");
+  if (r.tier === "lead") return isReadOnly(r) ? $t("可以只读查看代码来拆分工作，不能修改文件；合并成员分支、开 PR 由平台代为执行。") : $t("可以读写文件、执行命令；合并成员分支、开 PR 由平台代为执行。");
   if (isReadOnly(r)) return $t("只读：没有写文件的工具（隔离节点上还有沙箱），可以执行命令，不改代码。");
   if (roleRuntimes(r).includes("codex")) return $t("{n}沙箱：{n2}；权限设成“直接执行”时沙箱完全放开。", { n: roleRuntimes(r).length > 1 ? "Codex " : "", n2: r.sandbox || "workspace-write" });
   return $t("可以给其他成员发消息、问组长、问你；不能直接推送基准分支。");
@@ -109,7 +109,7 @@ export function usesAsk(list: (Pick<RoleView, "permission_mode" | "read_only"> &
 
 /** The name tags the preview shows: lead-1 / dev-1, dev-2 … */
 export function previewTags(r: Pick<RoleView, "tier" | "role">): [string, string] {
-  if (r.tier === "coordinator") return ["leader", "leader"];
+  if (r.tier === "coordinator") return [$t("统筹"), $t("统筹")];
   const key = r.tier === "lead" ? "lead" : r.role;
   return [`${key}-1`, `${key}-2`];
 }

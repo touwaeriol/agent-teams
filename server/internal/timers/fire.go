@@ -56,7 +56,7 @@ func (r *Runner) Fire(ctx context.Context, s Schedule, owner string) error {
 			return err
 		}
 		if p.deferBy > 0 {
-			return invalid("id", "员工正在别的讨论串跑回合，请稍后再试")
+			return invalid("id", "员工正在别的任务跑回合，请稍后再试")
 		}
 		if err := recordRun(ctx, tx, Run{ScheduleID: s.ID, Manual: true, Outcome: RunDelivered, MessageID: p.msgID}); err != nil {
 			return err
@@ -276,9 +276,9 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 	}
 	switch {
 	case t.Status == "archived":
-		return posted{ended: s.CreatedBy == ByLead}, skipped(msg.K("讨论串已归档，没有唤醒组长"))
+		return posted{ended: s.CreatedBy == ByLead}, skipped(msg.K("任务已归档，没有唤醒组长"))
 	case (t.Status == "done" || t.Status == "failed") && s.CreatedBy == ByLead:
-		return posted{ended: true}, skipped(msg.K("讨论串已结束，组长自己设的唤醒取消"))
+		return posted{ended: true}, skipped(msg.K("任务已结束，组长自己设的唤醒取消"))
 	}
 	if err := r.orch.Reopen(ctx, tx, t, orchestrator.ReopenBySchedule); err != nil {
 		return posted{}, err
@@ -294,7 +294,7 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 // mechanism (#119): it ends.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string, ev core.SystemEvent) (posted, error) {
 	if s.RunID == nil {
-		return posted{ended: true}, skipped(msg.K("任务机制已下线，成员的唤醒取消"))
+		return posted{ended: true}, skipped(msg.K("旧任务机制已下线，成员的唤醒取消"))
 	}
 	return r.deliverRun(ctx, tx, s, text, ev)
 }

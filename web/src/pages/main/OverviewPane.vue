@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A project's overview (design #107 §2): 讨论串 / 资料库 / 定时任务 under a segmented control, with search for the
+// A project's overview (design #107 §2): 任务 / 资料库 / 定时任务 under a segmented control, with search for the
 // first two. Self-contained (only the project id), so it goes wherever the window puts it: the phone's sheet
 // (MobileOverview, `sheet`) or the list column of a medium window (`pane`: with ‹ 项目 above it, ProjectShell gets it from the router).
 // Visited tabs stay mounted (useMountOnce + v-show) so their scroll and state survive switching.
@@ -57,7 +57,7 @@ const open = (no: number) => void router.push(threadPath(props.pid, no));
     </header>
     <div :class="cn('flex shrink-0 items-center gap-2', !android && 'px-4 pb-2')">
       <SegmentedTabs v-model="tab" :items="OVERVIEW_TABS" :aria-label="$t('项目概览')" class="min-w-0 flex-1" />
-      <IconButton v-if="tab !== 'schedules'" :label="tab === 'threads' ? $t('搜索讨论串') : $t('搜索资料库')" :active="searching" :class="android ? 'mr-2' : undefined" @click="toggleSearch">
+      <IconButton v-if="tab !== 'schedules'" :label="tab === 'threads' ? $t('搜索任务') : $t('搜索资料库')" :active="searching" :class="android ? 'mr-2' : undefined" @click="toggleSearch">
         <Search :stroke-width="1.8" />
       </IconButton>
     </div>

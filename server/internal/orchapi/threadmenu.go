@@ -108,7 +108,7 @@ func (a *API) reminder(ctx context.Context, tid string, at *time.Time) (*threadO
 		return tx.EmitThread(ctx, t.ID)
 	})
 	if err != nil {
-		return nil, fail(err, "没有这个讨论串")
+		return nil, fail(err, "没有这个任务")
 	}
 	if t, err = core.ThreadByID(ctx, a.e.Core.Pool, t.ID); err != nil {
 		return nil, err

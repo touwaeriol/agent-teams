@@ -41,7 +41,7 @@ type ModelChange struct {
 
 // Errors of SetConversationModel.
 var (
-	ErrNoThreadScope = msg.Err("统筹对话没有讨论串成员可以统一切换")
+	ErrNoThreadScope = msg.Err("统筹对话没有任务成员可以统一切换")
 	ErrSoloSwitch    = msg.Err("普通会话请用输入框上方的模型菜单切换")
 )
 

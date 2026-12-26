@@ -5,6 +5,7 @@ import { $t } from "@/i18n";
 import type { QuestionView } from "@/api/views";
 import { askerTitle } from "@/components/app/cards/variant";
 import { chatQuestions } from "./ask";
+import { personName } from "@/lib/people";
 
 /** The open cards drawn in one chat (each has its q-<id> anchor), oldest first. */
 export function pendingCards(list: QuestionView[] | undefined): QuestionView[] {
@@ -15,8 +16,8 @@ export function pendingCards(list: QuestionView[] | undefined): QuestionView[] {
 
 /** Who asks: 组长提问 / dev-3 请求权限 / dev-2 的计划 / dev-3 凭据确认; `speaker` names the chat's own asker (员工 in a session, the coordinator's name). */
 export function cardLabel(q: QuestionView, lead?: string, speaker?: string): string {
-  if (q.detail?.server_git) return $t("{asker} 凭据确认", { asker: q.asker });
-  if (q.kind === "approval" && q.detail?.tool_name === "ExitPlanMode") return $t("{asker} 的计划", { asker: q.asker });
+  if (q.detail?.server_git) return $t("{asker} 凭据确认", { asker: personName(q.asker) });
+  if (q.kind === "approval" && q.detail?.tool_name === "ExitPlanMode") return $t("{asker} 的计划", { asker: personName(q.asker) });
   if (speaker && q.kind === "question" && q.asker === lead) return $t("{asker} 提问", { asker: speaker });
   return askerTitle(q, lead);
 }

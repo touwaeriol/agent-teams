@@ -180,7 +180,7 @@ describe("schedule wake-ups", () => {
       { id: 1, schedule_id: "sc_1", planned_at: null, fired_at: "2026-11-22T08:00:00Z", manual: true, outcome: "delivered", message_id: 9, error: "" },
     ]]]);
     const w = mountWith(ScheduleRow, { pid: "p1", item: schedule });
-    expect(w.text()).toContain("发给dev-1（#3 任务 t2）");
+    expect(w.text()).toContain("发给dev-1（#3 旧任务 t2）");
     expect(w.text()).toContain("员工设置");
     await w.get("button[aria-label=运行记录]").trigger("click");
     await flushPromises();
@@ -539,7 +539,7 @@ describe("Project settings · 通用", () => {
     };
     const spy = api([["PATCH", /\/api\/projects\/p1$/, project]]);
     const w = mountWith(GeneralSection, { project });
-    await w.get("[aria-label='使用限额重置后自动继续讨论串']").trigger("click");
+    await w.get("[aria-label='使用限额重置后自动继续任务']").trigger("click");
     await flushPromises();
     const intro = w.get("input[aria-label='一句话简介']");
     await intro.setValue("新简介");
@@ -642,7 +642,7 @@ describe("Project settings · 环境", () => {
     const spy = api([["GET", /\/api\/git\/connections$/, [connection]], ["GET", /\/repos$/, { items: [], next_cursor: null }], ["PATCH", /\/api\/projects\/p1$/, settingsProject]]);
     const w = mountWith(EnvironmentSection, { project: settingsProject });
     await flushPromises();
-    expect(w.text()).toContain("每个讨论串中都包含的仓库");
+    expect(w.text()).toContain("每个任务中都包含的仓库");
     expect(w.text()).not.toMatch(/云环境|管理节点|分支命名/);
     expect(w.findAll("li").map((li) => li.text())).toEqual(["1o/apiGitHub · touwaeriol默认分支"]);
     expect(w.find("[aria-label='o/api 的起点分支']").exists()).toBe(true);
@@ -721,8 +721,8 @@ describe("Project models", () => {
     expect(listed.some((l) => l?.startsWith("Codex"))).toBe(false);
     await choose(w, "统筹方案", "c2");
     await choose(w, "统筹方案的思考强度", "high");
-    await choose(w, "讨论串组长方案", "l2");
-    await typeIn(w, "讨论串组长方案的模型", "claude-fable-5-2");
+    await choose(w, "任务组长方案", "l2");
+    await typeIn(w, "任务组长方案的模型", "claude-fable-5-2");
     const body = await submitted(w, spy);
     expect(body.coordinator_pick).toEqual({ agent: "c2", model: "", effort: "high" });
     expect(body.lead_pick).toEqual({ agent: "l2", model: "claude-fable-5-2", effort: "" });
@@ -749,10 +749,10 @@ describe("Project models", () => {
     expect(w.get("[data-testid=model-row-coordinator] input[aria-label='统筹方案的模型']").element).toHaveProperty("value", "claude-opus-5-5");
     // The lead on automatic shows 自动 (not the placeholder) and has no model box.
     expect(w.get("[data-testid=model-row-lead] .el-select").text()).toContain("自动（按负载分配）");
-    expect(w.find("input[aria-label='讨论串组长方案的模型']").exists()).toBe(false);
+    expect(w.find("input[aria-label='任务组长方案的模型']").exists()).toBe(false);
     await choose(w, "统筹方案", "c2");
-    await choose(w, "讨论串组长方案", "l1");
-    await choose(w, "讨论串组长方案的思考强度", "max");
+    await choose(w, "任务组长方案", "l1");
+    await choose(w, "任务组长方案的思考强度", "max");
     await typeIn(w, "统筹方案的模型", "bad id");
     await typeIn(w, "统筹方案的模型", "claude-fable-5-2");
     const bodies = await Promise.all(calls(spy, "PATCH", /\/api\/projects\/p1$/).map((r) => r.json()));
@@ -804,7 +804,7 @@ describe("DeleteAccount", () => {
     await flushPromises();
     button("删除账号").click();
     await flushPromises();
-    expect(document.body.textContent).toContain("所有项目、讨论串和对话");
+    expect(document.body.textContent).toContain("所有项目、任务和对话");
     expect(document.body.textContent).toContain("7 天内完成删除");
     expect(document.body.querySelector("input[type=password]")).toBeNull();
     button("继续").click();

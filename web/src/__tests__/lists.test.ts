@@ -247,7 +247,7 @@ describe("ProjectList", () => {
     qc.setQueryData(["p", "web", "threads"], [1, 2, 3, 4, 5].map((no) => thread(no, { project_id: "web", updated_at: `2026-11-1${no}T00:00:00Z` })));
     const w = mount({ render: () => h(ProjectList, { projects: [p("web")] }) }, { global: { plugins: [router, ElementPlus, [VueQueryPlugin, { queryClient: qc }] as never] }, attachTo: document.body });
     await flushPromises();
-    expect(w.findAll(".at-glist-head").map((x) => x.text())).toEqual(["其他项目", "最近讨论串"]);
+    expect(w.findAll(".at-glist-head").map((x) => x.text())).toEqual(["其他项目", "最近任务"]);
     const titles = () => w.findAll("[data-testid=recent-threads] a .at-row-title").map((x) => x.text());
     expect(titles()).toEqual(["#5 T5", "#4 T4", "#3 T3"]);
     await w.get("[data-testid=recent-threads-more]").trigger("click");

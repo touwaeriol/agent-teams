@@ -392,7 +392,7 @@ describe("project settings", () => {
     const t = { input: 1, output: 2, cache_read: 3, cache_write: 4 };
     const u = { by_thread: [{ thread_no: null, title: "", cost_usd: 1, tokens: t }, { thread_no: 12, title: "置顶", cost_usd: 2, tokens: t }], by_employee: [{ thread_no: 12, employee: "dev-1", cost_usd: 1, tokens: t }, { thread_no: null, employee: "leader", cost_usd: 1, tokens: t }] } as never;
     expect(threadRows(u).map((r) => [r.key, r.name])).toEqual([["c", "项目统筹"], ["12", "#12 置顶"]]);
-    expect(employeeRows(u).map((r) => [r.key, r.name])).toEqual([["12-dev-1", "dev-1 · #12"], ["c-leader", "leader"]]);
+    expect(employeeRows(u).map((r) => [r.key, r.name])).toEqual([["12-dev-1", "dev-1 · #12"], ["c-leader", "统筹"]]);
   });
 });
 

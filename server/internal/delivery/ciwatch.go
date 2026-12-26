@@ -167,7 +167,7 @@ func (e *Engine) watchFailed(ctx context.Context, w ciWatch, failed []core.Check
 			return err
 		}
 		if w.Kind == watchMerged || core.ThreadEnded(t.Status) {
-			what := fmt.Sprintf("%s 上 %s 的后台 CI 没有通过（讨论串已结束或 PR 已合并），请安排修复（比如开一个新讨论串）", w.Repo, commitOf(w))
+			what := fmt.Sprintf("%s 上 %s 的后台 CI 没有通过（任务已结束或 PR 已合并），请安排修复（比如开一个新任务）", w.Repo, commitOf(w))
 			return e.orch.ReportUp(ctx, tx, t, "CI 失败", failedList(what, failed))
 		}
 		what := fmt.Sprintf("%s 上 %s 的后台 CI 没有通过（后台 CI 不挡合并），请安排修复", w.Repo, commitOf(w))
@@ -183,5 +183,5 @@ func commitOf(w ciWatch) string {
 	if w.Kind == watchMerged {
 		return "PR 的合并提交 " + short
 	}
-	return "讨论串分支的提交 " + short
+	return "任务分支的提交 " + short
 }

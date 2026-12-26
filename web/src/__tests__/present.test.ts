@@ -80,7 +80,7 @@ describe("looks", () => {
     expect(checkLook({ status: "completed", conclusion: "success" }).label).toBe("通过");
     expect(checkLook({ status: "completed", conclusion: "failure" }).tone).toBe(INK.bad);
     expect(checkLook({ status: "in_progress", conclusion: null }).label).toBe("运行中");
-    expect(prLook({ pr_number: null, pr_state: null, status: "running" }).label).toContain("全部主要任务");
+    expect(prLook({ pr_number: null, pr_state: null, status: "running" }).label).toContain("全部步骤");
     expect(prLook({ pr_number: 3, pr_state: "merged", status: "done" }).label).toBe("PR #3 已合并");
     const repos = [
       { repo: "o/web", base_branch: "dev", branch_created: true, pr_number: 7, pr_url: "https://github.com/o/web/pull/7", pr_state: "open" },

@@ -131,7 +131,7 @@ func libraryFile(b UploadBody) (artifacts.ArtifactFile, error) {
 	}
 	if artifacts.Render(artifacts.ContentType(name)) == "image" {
 		return artifacts.ArtifactFile{}, httpapi.Invalidf("name",
-			"截图和图片（含 SVG）不是交付物：{name}。可以把图片直接内联进 HTML（data: 地址或内嵌 SVG）再上传，或作为附件发在讨论串消息里（{supported}）",
+			"截图和图片（含 SVG）不是交付物：{name}。可以把图片直接内联进 HTML（data: 地址或内嵌 SVG）再上传，或作为附件发在任务消息里（{supported}）",
 			"name", uploadName(b.Name), "supported", librarySupported)
 	}
 	data, err := base64.StdEncoding.DecodeString(b.Data)

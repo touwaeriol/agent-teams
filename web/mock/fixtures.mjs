@@ -90,7 +90,7 @@ export const threads = [
     counts: counts({ waiting: 1, questions_open: 1, tasks_total: 6, tasks_done: 3, main_total: 3, main_done: 1 }),
     lead_last: { text: "代码部分已完成并通过测试，剩下要在节点上装好 codex 才能联调。", at: ago(9) },
     // The brief the coordinator handed the lead, from the user's project-chat message 1 (with a screenshot).
-    brief: "## 目标\n\n让 **Codex 员工**能像 Claude 员工一样领任务、汇报和提问。\n\n## 要做\n\n1. 节点上实现 `CodexWorker`：启动、事件流解析、中断与恢复\n2. 员工配置里可以选 `codex`，模型在岗位里手动填写\n3. 提问 / 审批卡片在网页上能点，结果回传给 Codex\n4. 节点安装脚本检测并安装 codex CLI\n\n## 验收\n\n- 在 cvp 节点上用 Codex 员工跑通一个小任务\n- `go test ./...` 与 web 测试全部通过",
+    brief: "## 目标\n\n让 **Codex 员工**能像 Claude 员工一样接活、汇报和提问。\n\n## 要做\n\n1. 节点上实现 `CodexWorker`：启动、事件流解析、中断与恢复\n2. 员工配置里可以选 `codex`，模型在岗位里手动填写\n3. 提问 / 审批卡片在网页上能点，结果回传给 Codex\n4. 节点安装脚本检测并安装 codex CLI\n\n## 验收\n\n- 在 cvp 节点上用 Codex 员工跑通一个小任务\n- `go test ./...` 与 web 测试全部通过",
     dispatch: {
       opened_by: "coordinator",
       at: ago(66),
@@ -110,7 +110,7 @@ export const threads = [
       step("m125", 5, "开 PR 并交统筹验收", "todo"),
     ],
     counts: counts({ waiting: 1, approvals_open: 1, tasks_total: 13, tasks_done: 7, main_total: 4, main_done: 2 }),
-    lead_last: { text: "后端已合并进讨论串分支，网页卡片还差计划和子任务展示，预计再 1 小时。", at: ago(3) },
+    lead_last: { text: "后端已合并进任务分支，网页卡片还差计划和子任务展示，预计再 1 小时。", at: ago(3) },
   }),
   thread(11, "项目菜单（置顶 / 归档 / 删除）", "review", {
     branch: "thread/11-project-menu", updated_at: ago(20), pr_number: 41, pr_url: "https://github.com/touwaeriol/agent-teams/pull/41", pr_state: "open",
@@ -172,8 +172,8 @@ const msg = (id, role, author, content, min, meta = {}) => ({ id, role, author, 
 export const messages = {
   c0: [
     msg("1", "user", "liu", "员工之间要能互相沟通，审批卡片要能在网页上点。另外 Codex 员工也接上。", 75),
-    msg("2", "leader", "leader", "这是两件独立的事，我开了两个讨论串分别去做，有结论会回到这里告诉你。", 74, { opens_thread: 12 }),
-    msg("3", "system", "platform", "已开讨论串 #13", 74, { opens_thread: 13 }),
+    msg("2", "leader", "leader", "这是两件独立的事，我开了两个任务分别去做，有结论会回到这里告诉你。", 74, { opens_thread: 12 }),
+    msg("3", "system", "platform", "已开任务 #13", 74, { opens_thread: 13 }),
     msg("4", "user", "liu", "项目菜单那个做完了吗？", 6),
     msg("5", "leader", "leader", "#11「项目菜单」做完了：置顶、重命名、归档、删除都好了，测试通过。PR #41 在右侧“等你处理”里，点开就能验收。", 5),
     { ...msg("6", "system", "leader", "会话已恢复", 4, { employee: "leader" }), kind: "resumed" },
@@ -181,7 +181,7 @@ export const messages = {
   ],
   t12: [
     msg("a1", "user", "liu", "审批卡片要能在网页上直接点，员工之间也要能互相发消息。", 70),
-    msg("a2", "leader", "lead-12", "收到。拆成 4 个主要任务、13 个小任务：\n\n1. **后端通信**：信箱、提问、计划（dev-1）\n2. **审批走 permission-prompt-tool**（dev-1）\n3. **网页卡片**：提问 / 审批卡片、侧栏小圆点（dev-2）\n4. **联调测试**：PG 往返、超时不中断（qa-1）\n\n实现约定写在 `docs/agent-comms.md`，有结论我会在这里汇报。", 62),
+    msg("a2", "leader", "lead-12", "收到。拆成 4 个步骤、13 份小活：\n\n1. **后端通信**：信箱、提问、计划（dev-1）\n2. **审批走 permission-prompt-tool**（dev-1）\n3. **网页卡片**：提问 / 审批卡片、侧栏小圆点（dev-2）\n4. **联调测试**：PG 往返、超时不中断（qa-1）\n\n实现约定写在 `docs/agent-comms.md`，有结论我会在这里汇报。", 62),
     msg("a3", "employee", "dev-1 → 组长", "审批工具的返回格式按 permission-prompt-tool 要求做好了，请审查。", 24),
     msg("a4", "user", "liu", "卡片的按钮太挤了，照这个改，红框那块不要", 20, { attachments: [{ id: "img_seed", name: "截图.png", content_type: "image/svg+xml", size: 0 }] }),
     msg("a42", "user", "liu", "需求和日志都在附件里，上周那份导出也附上了", 20, {
@@ -200,7 +200,7 @@ export const messages = {
     { ...msg("a46", "system", "dev-2", "## 卡片改版计划\n\n1. 按钮改成一行三个，去掉红框里的说明\n2. 提问卡片用字母标出选项，推荐项加标签\n3. 回答后收起，只留选中的那一项\n\n> 不动审批的接口，只改 `cards.tsx`。", 15, { employee: "dev-2" }), kind: "plan" },
     { ...msg("a47", "system", "dev-2", "dev-2 发布了交付物：审批卡片样式", 12, { employee: "dev-2", deliverable: { id: "d1", kind: "design", title: "审批卡片样式", url: "", hosted: true, entry: "index.html", version: 3 } }), kind: "artifact" },
     { ...msg("a48", "system", "dev-2", "dev-2 上传了截图：卡片改版后", 10, { employee: "dev-2", title: "卡片改版后", attachments: [{ id: "img_seed", name: "卡片改版后.png", content_type: "image/svg+xml", size: 0 }] }), kind: "image" },
-    msg("a5", "leader", "lead-12", "已改，按钮换成一行三个，红框那块去掉了。目前进度：\n\n| 主要任务 | 状态 |\n| --- | --- |\n| 后端通信 | 已合并 |\n| 审批走 permission-prompt-tool | 审查中 |\n| 网页卡片 | 进行中 |\n\n- `pnpm test` 全部通过\n- dev-2 想加一个依赖做长列表虚拟滚动，我拿不准，**需要你定一下**（下面的卡片）。", 8),
+    msg("a5", "leader", "lead-12", "已改，按钮换成一行三个，红框那块去掉了。目前进度：\n\n| 步骤 | 状态 |\n| --- | --- |\n| 后端通信 | 已合并 |\n| 审批走 permission-prompt-tool | 审查中 |\n| 网页卡片 | 进行中 |\n\n- `pnpm test` 全部通过\n- dev-2 想加一个依赖做长列表虚拟滚动，我拿不准，**需要你定一下**（下面的卡片）。", 8),
   ],
   t13: [], t11: [], t10: [], t9: [],
 };
@@ -219,7 +219,7 @@ export const tasks = {
     task("t5", 12, "m122", "开发", "dev-1", "review", "审批走 permission-prompt-tool"),
     task("t7", 12, "m122", "测试", "qa-1", "running", "PG 往返测试"),
     task("t9", 12, "m124", "测试", "", "pending", "审批超过 5 分钟不中断", { depends_on: ["t6"] }),
-    ...[3, 4, 10, 11, 12].map((n) => task(`t${n}`, 12, "m122", "开发", "dev-1", "done", `后端小任务 ${n}`)),
+    ...[3, 4, 10, 11, 12].map((n) => task(`t${n}`, 12, "m122", "开发", "dev-1", "done", `后端旧任务 ${n}`)),
   ],
 };
 
@@ -256,10 +256,10 @@ export const sharedFiles = {
 };
 
 export const memory = [
-  memoryFile("MEMORY.md", "", "# 项目记忆\n- 用户喜欢小 PR，提交信息用中文。\n- 部署走滚动发布，不停渠道。\n- [testing.md](testing.md) — 怎么跑测试、常见失败\n- [github.md](github.md) — GitHub App 授权与令牌\n- [thread-summaries.md](thread-summaries.md) — 已结束讨论串的总结（最近 30 个）\n", "coordinator", 600),
+  memoryFile("MEMORY.md", "", "# 项目记忆\n- 用户喜欢小 PR，提交信息用中文。\n- 部署走滚动发布，不停渠道。\n- [testing.md](testing.md) — 怎么跑测试、常见失败\n- [github.md](github.md) — GitHub App 授权与令牌\n- [thread-summaries.md](thread-summaries.md) — 已结束任务的总结（最近 30 个）\n", "coordinator", 600),
   memoryFile("github.md", "GitHub App 授权与令牌", "# GitHub\n- 用 App 安装授权，令牌每次运行现取，不落盘。\n", "lead-1 · #9", 500),
   memoryFile("testing.md", "怎么跑测试、常见失败", "# 测试\n- 后端测试在 at-dev 容器里跑。\n- 改完前端要跑 tsc 和 vite build，构建产物不提交。\n", "lead-1 · #10", 1000),
-  memoryFile("thread-summaries.md", "已结束讨论串的总结（最近 30 个）", "## #12 审批卡片\n员工工具走 /mcp；审批用 permission-prompt-tool，等待期间每 30 秒发心跳。\n", "platform", 2000),
+  memoryFile("thread-summaries.md", "已结束任务的总结（最近 30 个）", "## #12 审批卡片\n员工工具走 /mcp；审批用 permission-prompt-tool，等待期间每 30 秒发心跳。\n", "platform", 2000),
 ];
 
 const deliverable = (id, kind, title, thread_no, min, summary, extra = {}) => ({
@@ -283,8 +283,8 @@ function hosted(id, kind, title, min, size, by, entry = title, thread_no = by ==
 }
 
 export const schedules = [
-  { id: "sc1", project_id: "p1", name: "每日进展", cron: "0 9 * * *", timezone: "Asia/Shanghai", message: "汇总昨天各讨论串的进展，有卡住的告诉我。", enabled: true, next_run_at: ago(-600), last_run_at: ago(840), last_error: "", created_at: ago(60 * 24 * 3), updated_at: ago(840) },
-  { id: "sc2", project_id: "p1", name: "周一清理", cron: "0 10 * * 1", timezone: "Asia/Shanghai", message: "列出超过一周没动的讨论串，建议归档哪些。", enabled: false, next_run_at: null, last_run_at: null, last_error: "", created_at: ago(60 * 24 * 2), updated_at: ago(60) },
+  { id: "sc1", project_id: "p1", name: "每日进展", cron: "0 9 * * *", timezone: "Asia/Shanghai", message: "汇总昨天各任务的进展，有卡住的告诉我。", enabled: true, next_run_at: ago(-600), last_run_at: ago(840), last_error: "", created_at: ago(60 * 24 * 3), updated_at: ago(840) },
+  { id: "sc2", project_id: "p1", name: "周一清理", cron: "0 10 * * 1", timezone: "Asia/Shanghai", message: "列出超过一周没动的任务，建议归档哪些。", enabled: false, next_run_at: null, last_run_at: null, last_error: "", created_at: ago(60 * 24 * 2), updated_at: ago(60) },
 ];
 
 const tok = (input, output) => ({ input, output, cache_read: input * 3, cache_write: Math.round(input / 4) });
@@ -341,7 +341,7 @@ const role = (id, tier, roleKey, title, runtime, node_ids, description, lk, extr
 });
 
 export const roles = [
-  role("r0", "coordinator", "coordinator", "项目统筹", "claude", ["n1", "n2"], "和你对话，判断要做什么，开讨论串、跟进状态、向你汇报。", look("#7A4FD1", "hoodie", "headset", "#3B2A20"), {
+  role("r0", "coordinator", "coordinator", "项目统筹", "claude", ["n1", "n2"], "和你对话，判断要做什么，开任务、跟进状态、向你汇报。", look("#7A4FD1", "hoodie", "headset", "#3B2A20"), {
     model: "claude-fable-5-2",
     runtimes: ["claude", "codex"],
     agents: [
@@ -350,7 +350,7 @@ export const roles = [
     ],
     platform_only: true,
   }),
-  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列主要任务、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
+  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列步骤、派子代理、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
     model: "claude-opus-5-6",
     runtimes: ["claude", "codex", "antigravity"],
     models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" },
@@ -362,8 +362,8 @@ export const roles = [
     read_only: true,
     compact_at_tokens: 800000,
   }),
-  role("r2", "member", "dev", "开发", "claude", ["n1", "n2"], "从任务池领开发类小任务，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"], compact_at_tokens: 256000 }),
-  role("r3", "member", "qa", "测试", "codex", ["n2"], "领测试类小任务：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
+  role("r2", "member", "dev", "开发", "claude", ["n1", "n2"], "做组长派的开发工作，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"], compact_at_tokens: 256000 }),
+  role("r3", "member", "qa", "测试", "codex", ["n2"], "做组长派的测试工作：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
   role("r4", "member", "review", "审查", "claude", ["n1"], "审查合并前的改动，指出问题，不改代码。", look("#4A4843", "suit", "glasses", "#1F1E1C"), { sort: 3, read_only: true, model: "opus" }),
   role("r5", "member", "research", "调研", "antigravity", ["n4"], "查资料、读代码，写调研结论。", look("#2F6FB0", "coat", "none", "#3B2A20"), { sort: 4, model: "gemini-4-neon-high" }),
 ];
@@ -884,7 +884,7 @@ export const agentRuns = [
     merged: true,
     merge_handle: "mg1",
     read_only: false,
-    progress: "已完成并合并至讨论串分支",
+    progress: "已完成并合并至任务分支",
     session_id: "ses_12_a0",
     timeout_min: 90,
     timeout_at: null,
@@ -967,7 +967,7 @@ export const agentRuns = [
     timeline: [
       { at: ago(180), kind: "spawned", text: "组长 lead-11 派发任务", actor: "lead-11" },
       { at: ago(152), kind: "finished", text: "已完成侧栏菜单置顶、归档与删除确认", actor: "a1" },
-      { at: ago(150), kind: "merged", text: "已合并到讨论串分支 (mg2)", actor: "lead-11" },
+      { at: ago(150), kind: "merged", text: "已合并到任务分支 (mg2)", actor: "lead-11" },
     ],
     files: {
       base: "thread/11-project-menu",

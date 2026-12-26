@@ -4,7 +4,7 @@
 // 2. Four main entries: 项目 / 普通会话 (filter toggle) / 资料库 / 定时任务
 // 3. Three groups: 已置顶 (collapsible) / 项目 / 普通会话 in the stable project order, archived folded;
 //    rows are dragged within their group to reorder (not while searching), saved to the server
-// 4. Cross-project 最近讨论串 (up to 10, ThreadMark + #no title + project tag; cached-only search per D4)
+// 4. Cross-project 最近任务 (up to 10, ThreadMark + #no title + project tag; cached-only search per D4)
 // 5. SidebarFooter: mobile floating avatar + "+ 新建会话"; desktop adds node status + settings gear
 import { $t } from "@/i18n";
 import { useQueryClient, type QueryClient } from "@tanstack/vue-query";
@@ -210,7 +210,7 @@ function openSchedules() {
       <input
         ref="searchInput"
         v-model="q"
-        :placeholder="$t('搜索项目、会话或 #讨论串')"
+        :placeholder="$t('搜索项目、会话或 #任务')"
         class="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
         @keydown.esc="closeSearch"
       />
@@ -297,7 +297,7 @@ function openSchedules() {
       </div>
 
       <div v-if="recentItems.length > 0" class="mt-3.5" data-testid="sidebar-recent-threads">
-        <span class="block px-2.5 pb-1.5 text-xs text-muted-foreground">{{ hasQuery ? $t("讨论串") : $t("最近讨论串") }}</span>
+        <span class="block px-2.5 pb-1.5 text-xs text-muted-foreground">{{ hasQuery ? $t("任务") : $t("最近任务") }}</span>
         <div class="flex flex-col gap-px">
           <RouterLink
             v-for="item in recentItems"

@@ -22,7 +22,7 @@ export const INSTRUCTIONS_MAX = 16000;
 
 /** 环境 → 工作树: the two work modes the daemon implements (git worktree, or a full clone each). */
 export const WORKTREE_CHOICES = [
-  { value: "worktree" as const, label: $t("开启，使用工作树"), desc: $t("每个节点克隆一份仓库，讨论串和每个成员各开一个 worktree：省磁盘、开工快，并行互不干扰。") },
+  { value: "worktree" as const, label: $t("开启，使用工作树"), desc: $t("每个节点克隆一份仓库，任务和每个成员各开一个 worktree：省磁盘、开工快，并行互不干扰。") },
   { value: "clone" as const, label: $t("关闭，直接在检出目录工作"), desc: $t("不用 worktree：每个员工一份完整克隆，直接在自己的检出目录里工作。最稳，但占磁盘。") },
 ];
 

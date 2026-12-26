@@ -149,7 +149,7 @@ func researchTemplate() Template {
 			optional(step("external", "work", 1, 2, msg.K("查外部资料"), msg.K("需要时查官方文档、issue、同类做法。\n做完的标准：引用的资料注明出处。"))),
 			step("report", "work", 2, 1, msg.K("汇总分析并写报告"), msg.K("把各方向的发现合起来，得出结论和建议，写成调研报告，较长的发布成交付物。\n做完的标准：结论有证据支撑；报告包含结论、证据、建议和待定问题。")),
 			step("conclusion_ok", approvalKind, 3, 1, msg.K("核对证据、等用户确认结论"), msg.K("先看证据够不够，够了把报告和待定问题交给用户。\n做完的标准：用户认可结论；证据不足或有追问就退回补充调查。")),
-			lead(step("wrap_up", "work", 4, 1, msg.K("记忆和收尾"), msg.K("以后还会用到的事实和决定写进项目记忆（不写凭证）；汇报结论，要动手改的另开讨论串按功能开发或 Bug 修复流程做。\n做完的标准：报告已发给用户，需要记的已写进记忆。"))),
+			lead(step("wrap_up", "work", 4, 1, msg.K("记忆和收尾"), msg.K("以后还会用到的事实和决定写进项目记忆（不写凭证）；汇报结论，要动手改的另开任务按功能开发或 Bug 修复流程做。\n做完的标准：报告已发给用户，需要记的已写进记忆。"))),
 		},
 		Edges: joined(
 			edges(nextEdge, "", from("scope"), probes...),
@@ -174,7 +174,7 @@ func securityTemplate() Template {
 			lead(step("findings", "work", 3, 1, msg.K("汇总发现并定级"), msg.K("合并发现，按高、中、低定级，写修复建议。\n做完的标准：每条发现有等级、证据和建议。"))),
 			lead(step("any_fix", "decision", 4, 1, msg.K("有要修的吗？"), msg.K("看有没有需要修复的问题。\n做完的标准：有就请用户决定修哪些；没有直接写报告。"))),
 			step("fix_ok", approvalKind, 5, 0, msg.K("等用户决定修哪些"), msg.K("列出问题、风险和修复成本，给出推荐。\n做完的标准：用户选定要修的问题；都不修就直接写报告。")),
-			optional(step("fix", "work", 6, 0, msg.K("修复"), msg.K("按 Bug 修复流程修，较大的另开讨论串。\n做完的标准：修复已合并（需要时已部署）。"))),
+			optional(step("fix", "work", 6, 0, msg.K("修复"), msg.K("按 Bug 修复流程修，较大的另开任务。\n做完的标准：修复已合并（需要时已部署）。"))),
 			optional(step("retest", "review", 7, 0, msg.K("复测"), msg.K("用原来的方法再测一遍。\n做完的标准：问题已消除；没消除退回修复。"))),
 			step("report", "work", 8, 1, msg.K("审计报告"), msg.K("写报告：范围、发现、已修和遗留风险，遗留风险记进项目记忆。\n做完的标准：报告已发给用户。")),
 		},
