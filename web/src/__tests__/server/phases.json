@@ -192,6 +192,15 @@
       "key": "有问题或操作要你决定"
     }
   },
+  "flow auto over project manual": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过，通过后平台自动合并",
+    "note_text": {
+      "key": "等 PR 检查通过，通过后平台自动合并"
+    }
+  },
   "flow manual over project auto": {
     "id": "acceptance",
     "group": "waiting",
@@ -621,15 +630,6 @@
       "params": {
         "n": "3"
       }
-    }
-  },
-  "thread auto over project manual": {
-    "id": "checks",
-    "group": "active",
-    "label": "进行中",
-    "note": "等 PR 检查通过，通过后平台自动合并",
-    "note_text": {
-      "key": "等 PR 检查通过，通过后平台自动合并"
     }
   },
   "working": {

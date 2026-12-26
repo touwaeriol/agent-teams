@@ -597,10 +597,10 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 	}
 }
 
-// TestPerThreadDeliveryReviewAndFeed checks that core.AwaitsUser, ReviewsAwaitingUser,
-// SetThreadStatus and UpdateThread all follow DeliveryOfThread rather than the project's
+// TestFlowDeliveryReviewAndFeed checks that core.AwaitsUser, ReviewsAwaitingUser,
+// SetThreadStatus and SetThreadFlows all follow DeliveryOfThread rather than the project's
 // merge_policy alone, and that ThreadView.MergePolicy says the same to older clients.
-func TestPerThreadDeliveryReviewAndFeed(t *testing.T) {
+func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 	w := newStaffWorld(t)
 
 	// Project p1 has merge_policy = 'pr'.
