@@ -4,10 +4,12 @@
 // non-inline items navigate directly to their target page.
 import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
+import { errorText } from "@/api/mutations";
 import type { WaitingItem } from "@/api/views";
 import { provideAnswered, waitingItemUrl, waitingKindOf } from "@/components/app/cards/waiting";
 import WaitingItemBody from "@/components/app/cards/WaitingItemBody.vue";
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 import GroupedList from "@/components/common/GroupedList.vue";
 import ListRow from "@/components/common/ListRow.vue";
 import Loading from "@/components/common/Loading.vue";
@@ -15,7 +17,7 @@ import PullToRefresh from "@/components/common/PullToRefresh.vue";
 import { $t } from "@/i18n";
 import { inboxRowLabel, inboxRowSubtitle } from "@/pages/inbox";
 
-const props = defineProps<{ items: WaitingItem[]; loading: boolean; refresh: () => Promise<unknown> }>();
+const props = defineProps<{ items: WaitingItem[]; loading: boolean; error?: unknown; retry?: () => unknown; refresh: () => Promise<unknown> }>();
 const router = useRouter();
 provideAnswered();
 
@@ -34,6 +36,9 @@ function open(i: WaitingItem) {
 <template>
   <PullToRefresh :refresh="refresh" class="flex flex-1 flex-col pb-6">
     <Loading v-if="loading && items.length === 0" class="py-16" />
+    <EmptyState v-else-if="error && items.length === 0" class="m-4" :title="$t('读取失败')" :description="errorText(error)">
+      <template #action><el-button size="small" data-inbox-retry @click="retry ? retry() : refresh()">{{ $t("重试") }}</el-button></template>
+    </EmptyState>
     <GroupedList v-else :footer="$t('所有项目里等你做决定的事，处理完自动消失。')">
       <ListRow
         v-for="i in items"

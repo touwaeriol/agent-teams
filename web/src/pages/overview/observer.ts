@@ -27,7 +27,7 @@ const GOAL_LOOK: Record<GoalItem["status"], { label: string; text: string }> = {
   done: { label: $t("已完成"), text: "text-ok" },
   active: { label: $t("进行中"), text: "text-info" },
   waiting: { label: $t("等你决定"), text: "text-warn" },
-  review: { label: ACCEPTANCE_LABEL, text: "text-[#7A4FD1] dark:text-[#B9A2F5]" },
+  review: { label: ACCEPTANCE_LABEL, text: "text-review" },
   todo: { label: $t("未开始"), text: "text-muted-foreground" },
   missing: { label: $t("没排进计划"), text: "text-bad" },
 };

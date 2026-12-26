@@ -11,7 +11,7 @@ export interface Waiting {
   items?: WaitingItem[] | null;
 }
 
-/** Synthesizes server-shaped WaitingItem[] only when a legacy test fixture sent bare questions + reviews without `items`. */
+/** Synthesizes WaitingItem[] when an older server (or fixture) returns bare questions + reviews without `items`. */
 function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, "id" | "name" | "kind">, threads: ThreadView[] = []): WaitingItem[] {
   if (!w) return [];
   const pid = project?.id ?? "";
@@ -42,11 +42,12 @@ function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, 
       at: q.created_at,
     });
   }
+  const fromWaiting = new Set((w.reviews ?? []).map((t) => t.id));
   const reviews = new Map<string, ThreadView>();
   for (const t of w.reviews ?? []) reviews.set(t.id, byId.get(t.id) ?? t);
   for (const t of threads) if (showReviewCard(t)) reviews.set(t.id, t);
   for (const t of reviews.values()) {
-    if (!showReviewCard(t)) continue;
+    if (!(fromWaiting.has(t.id) ? t.status === "review" : showReviewCard(t))) continue;
     const tp = pid || t.project_id;
     items.push({
       id: `review:${t.id}`,
@@ -66,7 +67,7 @@ function legacyWaitingItems(w: Waiting | undefined, project?: Pick<ProjectView, 
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Normalized WaitingItem[] of one project's waiting payload: server `items` when present, else synthesized for legacy fixtures. */
+/** Normalized WaitingItem[] of one project's waiting payload: server `items` when present, else synthesized from questions + reviews (older servers). */
 export function waitingItemsOf(w: Waiting | undefined, project?: Pick<ProjectView, "id" | "name" | "kind">, threads: ThreadView[] = []): WaitingItem[] {
   if (Array.isArray(w?.items)) return w.items;
   return legacyWaitingItems(w, project, threads);

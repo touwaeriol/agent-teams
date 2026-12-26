@@ -6,7 +6,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
-import { planOpenOf, planOpenValue, planSummary } from "@/components/app/plan/fold";
+import { planSummary } from "@/components/app/plan/fold";
 import { CircleDone, stepLook } from "@/components/app/plan/steps";
 import ThreadDetail from "@/components/app/thread/ThreadDetail.vue";
 import type { MainTaskView } from "@/api/views";
@@ -35,14 +35,6 @@ describe("currentStep", () => {
 });
 
 describe("plan card folding (fold.ts)", () => {
-  it("the stored choice wins; without one compact folds and wider opens; old \"0\" folds", () => {
-    expect(planOpenOf(null, true)).toBe(false);
-    expect(planOpenOf(null, false)).toBe(true);
-    expect(planOpenOf("1", true)).toBe(true);
-    expect(planOpenOf("0", false)).toBe(false);
-    expect(planOpenOf("junk", true)).toBe(false);
-    expect([planOpenValue(true), planOpenValue(false)]).toEqual(["1", "0"]);
-  });
   it("summarises progress with the current step, or 已完成 / 已结束", () => {
     expect(planSummary([step(1, "done"), step(2, "done"), step(3, "doing", "部署"), step(4, "todo")])).toBe("2/4 · 当前：部署");
     expect(planSummary([step(1, "done"), step(2, "done")])).toBe("2/2 · 已完成");

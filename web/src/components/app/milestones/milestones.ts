@@ -30,7 +30,7 @@ export function filterTasks(threads: ThreadView[], filter: TaskFilter): ThreadVi
 /** Text and bar colours of a thread's state; states not named are quiet. */
 const TONES: Partial<Record<ThreadKind, { text: string; bar: string }>> = {
   wait: { text: "text-warn", bar: "bg-warn" },
-  review: { text: "text-[#7A4FD1] dark:text-[#B9A2F5]", bar: "bg-[#7A4FD1] dark:bg-[#B9A2F5]" },
+  review: { text: "text-review", bar: "bg-review" },
   doing: { text: "text-info", bar: "bg-info" },
   done: { text: "text-ok", bar: "bg-ok" },
   finished: { text: "text-ok", bar: "bg-ok" },

@@ -1,39 +1,65 @@
 // Inbox sits outside any single project's SSE stream: when the user clicks "通过并合并" on an acceptance card here,
-// poll the accepting thread and `/api/me/waiting` every 2s until the merge settles, then toast.
+// subscribe to QueryCache updates, poll the accepting thread and `/api/me/waiting` every 2s until settled, then toast.
 import { useQueryClient } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, watch } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import { keys, waitingKeys } from "@/api/queries";
-import type { ThreadView, WaitingItem } from "@/api/views";
+import type { ThreadView, WaitingItem, WaitingView } from "@/api/views";
 import { $t } from "@/i18n";
 import { toast } from "@/lib/toast";
 
 export function useMergeWatch(items: () => WaitingItem[]) {
   const qc = useQueryClient();
-  const accepting = computed(() =>
-    items().filter((i) => {
-      if (i.kind !== "acceptance") return false;
-      const t = qc.getQueryData<ThreadView>(keys.thread(i.conversation_id));
-      return t?.pr_state === "accepting";
-    }),
-  );
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const stop = () => clearInterval(timer);
+  const cacheTick = ref(0);
+  const unsub = qc.getQueryCache().subscribe((ev) => {
+    if (ev.type === "updated") cacheTick.value++;
+  });
 
-  watch(accepting, (now, was = []) => {
-    for (const i of was) {
-      if (!items().some((x) => x.id === i.id) && i.thread_no !== null) {
-        toast.success($t("#{no} 已合并", { no: i.thread_no }));
+  const cachedThreadOf = (i: WaitingItem): ThreadView | undefined =>
+    qc.getQueryData<ThreadView>(keys.thread(i.conversation_id)) ??
+    qc.getQueryData<ThreadView[]>(keys.threads(i.project_id))?.find((t) => t.id === i.conversation_id) ??
+    qc.getQueryData<WaitingView>(keys.waiting(i.project_id))?.reviews?.find((t) => t.id === i.conversation_id);
+
+  const watching = new Map<string, WaitingItem>();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stop = () => {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+  };
+
+  function sync() {
+    const current = items();
+    for (const i of current) {
+      if (i.kind !== "acceptance") continue;
+      if (cachedThreadOf(i)?.pr_state === "accepting") watching.set(i.id, i);
+    }
+    for (const [id, i] of [...watching.entries()]) {
+      const t = cachedThreadOf(i);
+      const stillInList = current.some((x) => x.id === id);
+      const merged = t?.pr_state === "merged" || t?.status === "done" || (!stillInList && !t?.merge_error);
+      if (merged) {
+        watching.delete(id);
+        if (i.thread_no !== null) toast.success($t("#{no} 已合并", { no: i.thread_no }));
+        if (stillInList) void qc.invalidateQueries({ queryKey: keys.myWaiting });
+      } else if (t && t.pr_state !== "accepting") {
+        // Failed / reopened without merging: stop watching until the user retries.
+        watching.delete(id);
       }
     }
     stop();
-    if (!now.length) return;
+    if (!watching.size) return;
+    const active = [...watching.values()];
     const queryKeys = [
       keys.myWaiting,
-      ...now.map((i) => keys.thread(i.conversation_id)),
-      ...[...new Set(now.map((i) => i.project_id))].flatMap(waitingKeys),
+      ...active.map((i) => keys.thread(i.conversation_id)),
+      ...[...new Set(active.map((i) => i.project_id))].flatMap(waitingKeys),
     ];
     timer = setInterval(() => queryKeys.forEach((queryKey) => void qc.invalidateQueries({ queryKey })), 2000);
-  });
+  }
 
-  onBeforeUnmount(stop);
+  watch([items, cacheTick], sync, { immediate: true });
+
+  onBeforeUnmount(() => {
+    unsub();
+    stop();
+  });
 }

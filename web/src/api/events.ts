@@ -190,10 +190,11 @@ export function refreshOffice(qc: QueryClient, pid: string) {
 
 const refreshHome = (qc: QueryClient, pid: string) => invalidateSoon(qc, keys.home(pid), WAITING_REFRESH_MS);
 
-/** Refetches what thread and question events make stale but do not carry: the waiting list, the overview and the home. */
+/** Refetches what thread and question events make stale but do not carry: the waiting list, milestones, the overview and the home. */
 function refreshWaiting(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
   invalidateSoon(qc, keys.myWaiting, WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.milestones(pid), WAITING_REFRESH_MS);
   refreshHome(qc, pid);
   invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }

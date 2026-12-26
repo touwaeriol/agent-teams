@@ -16,7 +16,7 @@ export const INK = {
   line: "#E7E5E0",
   wait: "#C2570C",
   doing: "#2F6FDB",
-  review: "#7A4FD1",
+  review: "hsl(var(--review))",
   done: "#2E7D4F",
   gray: "#8A877F",
   idle: "#B7B3AA",

@@ -4,7 +4,7 @@ import { CheckCheck, Inbox } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { inbox as inboxActions } from "@/api/actions";
-import { useAction } from "@/api/mutations";
+import { errorText, useAction } from "@/api/mutations";
 import { keys, useMyFeed } from "@/api/queries";
 import type { FeedEntry } from "@/api/views";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -63,6 +63,9 @@ const refresh = () => feed.refetch();
 <template>
   <PullToRefresh v-if="props.list" :refresh="refresh" class="flex flex-1 flex-col pb-6">
     <Loading v-if="feed.isLoading.value && items.length === 0" class="py-16" />
+    <EmptyState v-else-if="feed.error.value && items.length === 0" class="m-4" :title="$t('读取失败')" :description="errorText(feed.error.value)">
+      <template #action><el-button size="small" data-feed-retry @click="feed.refetch()">{{ $t("重试") }}</el-button></template>
+    </EmptyState>
     <EmptyState v-else-if="items.length === 0" :title="$t('还没有动态')" :description="$t('里程碑完成、任务交付和观察员提醒会出现在这里。')">
       <template #icon><Inbox /></template>
     </EmptyState>
@@ -98,6 +101,9 @@ const refresh = () => feed.refetch();
   </PullToRefresh>
 
   <Loading v-else-if="feed.isLoading.value && items.length === 0" class="py-16" />
+  <EmptyState v-else-if="feed.error.value && items.length === 0" :title="$t('读取失败')" :description="errorText(feed.error.value)">
+    <template #action><el-button size="small" data-feed-retry @click="feed.refetch()">{{ $t("重试") }}</el-button></template>
+  </EmptyState>
   <EmptyState v-else-if="items.length === 0" :title="$t('还没有动态')" :description="$t('里程碑完成、任务交付和观察员提醒会出现在这里。')">
     <template #icon><Inbox /></template>
   </EmptyState>

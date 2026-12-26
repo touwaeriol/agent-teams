@@ -439,9 +439,16 @@ describe("events patch instead of refetching", () => {
     applyProjectEvent(qc, "p1", "thread", { thread: thread(1, { title: "b" }) });
     applyProjectEvent(qc, "p1", "question", { thread_no: 1, question: { id: "q1", thread_no: 1 } });
     const waiting = () => spy.mock.calls.filter((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey) === JSON.stringify(keys.waiting("p1")));
+    const milestones = () => spy.mock.calls.filter((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey) === JSON.stringify(keys.milestones("p1")));
+    qc.setQueryData(keys.milestones("p1"), { state: "ready", items: [], rev: "1" });
+    qc.setQueryData(keys.milestoneThreads("p1", "m1"), []);
     expect(waiting()).toHaveLength(0);
+    expect(milestones()).toHaveLength(0);
     vi.advanceTimersByTime(WAITING_REFRESH_MS);
     expect(waiting()).toHaveLength(1);
+    expect(milestones()).toHaveLength(1);
+    expect(qc.getQueryState(keys.milestones("p1"))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.milestoneThreads("p1", "m1"))?.isInvalidated).toBe(true);
     expect(qc.getQueryData<ThreadView[]>(keys.threads("p1"))![0].title).toBe("b");
   });
 });

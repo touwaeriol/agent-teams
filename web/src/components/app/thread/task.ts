@@ -7,18 +7,10 @@ import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase, type PhaseId } from "@
 import { currentStep, mainProgress, threadNodes } from "@/lib/threadList";
 
 export type TaskTone = "wait" | "doing" | "review" | "done" | "bad" | "quiet";
-export const TONE_TEXT: Record<TaskTone, string> = {
-  wait: "text-warn",
-  doing: "text-info",
-  review: "text-[#7A4FD1] dark:text-[#B9A2F5]",
-  done: "text-ok",
-  bad: "text-bad",
-  quiet: "text-muted-foreground",
-};
 export const TONE_PILL: Record<TaskTone, string> = {
   wait: "bg-warn/10 text-warn",
   doing: "bg-info/10 text-info",
-  review: "bg-[#7A4FD1]/10 text-[#7A4FD1] dark:bg-[#B9A2F5]/15 dark:text-[#B9A2F5]",
+  review: "bg-review/10 text-review dark:bg-review/15",
   done: "bg-ok/10 text-ok",
   bad: "bg-bad/10 text-bad",
   quiet: "bg-raised text-muted-foreground",
