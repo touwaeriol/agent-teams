@@ -31,7 +31,7 @@ const ANDROID = "tap-area flex size-10 shrink-0 items-center justify-center roun
   >
     <span v-if="platform === 'ios'" :class="LABEL">
       <ChevronLeft class="h-10 w-7 shrink-0" :stroke-width="2" />
-      <span class="-ml-1 truncate leading-10">{{ back.label.value }}</span>
+      <span class="-ml-1 truncate leading-10 group-has-[[data-project-tabs]]/bar:shrink-0">{{ back.label.value }}</span>
     </span>
     <ArrowLeft v-else-if="platform === 'android'" class="size-6" :stroke-width="2" />
     <ChevronLeft v-else class="size-5" :stroke-width="1.8" />

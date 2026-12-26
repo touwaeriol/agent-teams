@@ -27,7 +27,7 @@ const label = computed(() => (count.value ? $t("任务和资料（{n} 个待你�
     type="button"
     :aria-label="label"
     :title="label"
-    :class="[ROUND_BUTTON, 'relative', $slots.default && '!w-auto min-w-11 gap-1 px-3']"
+    :class="[ROUND_BUTTON, 'relative has-[[data-pill]]:!w-auto has-[[data-pill]]:min-w-11 has-[[data-pill]]:px-3']"
     data-overview-button
     @click="emit('click')"
   >

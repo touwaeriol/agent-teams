@@ -13,9 +13,9 @@ const summary = computed(() => milestoneSummary(project.data.value, milestones.d
 </script>
 
 <template>
-  <template v-if="summary.state === 'ready'">
-    <Flag class="size-[17px]" :stroke-width="1.9" aria-hidden="true" />
+  <span v-if="summary.state === 'ready'" class="flex items-center gap-1 whitespace-nowrap" data-pill>
+    <Flag class="size-[17px] shrink-0" :stroke-width="1.9" aria-hidden="true" />
     <span class="text-[13px] font-medium tabular-nums" :aria-label="$t('里程碑')">{{ summary.done }}/{{ summary.total }}</span>
-  </template>
+  </span>
   <ListTodo v-else class="size-5" :stroke-width="1.8" />
 </template>

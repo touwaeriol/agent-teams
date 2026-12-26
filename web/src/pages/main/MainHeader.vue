@@ -47,9 +47,9 @@ const COMMANDS: Record<string, () => void> = {
 
 <template>
   <NavBar v-if="phone">
-    <!-- One row on phones: the project shrinks to its icon (still opens 切换项目) beside 首页 / 统筹. -->
-    <div class="flex min-w-0 items-center gap-2 [&_[data-project-capsule]>.truncate]:hidden [&_[data-project-capsule]]:shrink-0 [&_[data-project-capsule]]:pr-2 max-[374px]:[&_[data-project-capsule]>svg]:hidden">
-      <ProjectSwitcher :project="project" />
+    <!-- One row on phones: the project shrinks to its icon (and drops its arrow when translations or 10/12 milestones need the room) beside 首页 / 统筹. -->
+    <div class="flex min-w-0 items-center gap-1.5 [&_[data-project-capsule]>.truncate]:hidden [&_[data-project-capsule]]:shrink-0 [&_[data-project-capsule]]:pr-2">
+      <span class="at-cap-slot flex w-[68px] min-w-10 shrink-[999] justify-end"><ProjectSwitcher :project="project" /></span>
       <ProjectTabs :pid="project.id" current="chat" />
     </div>
     <template #right><OverviewButton :pid="project.id" @click="emit('overview')"><MilestonePill :pid="project.id" /></OverviewButton></template>
@@ -95,3 +95,29 @@ const COMMANDS: Record<string, () => void> = {
     </span>
   </header>
 </template>
+
+<style scoped>
+.at-cap-slot {
+  container: cap / inline-size;
+}
+@container cap (max-width: 67px) {
+  .at-cap-slot :deep([data-project-capsule]) {
+    width: 2.5rem;
+    padding-inline: 5px;
+  }
+  .at-cap-slot :deep([data-project-capsule] > svg) {
+    display: none;
+  }
+}
+@supports not (container-type: inline-size) {
+  @media (max-width: 390px) {
+    .at-cap-slot :deep([data-project-capsule]) {
+      width: 2.5rem;
+      padding-inline: 5px;
+    }
+    .at-cap-slot :deep([data-project-capsule] > svg) {
+      display: none;
+    }
+  }
+}
+</style>
