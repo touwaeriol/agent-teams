@@ -292,7 +292,7 @@ func claudeOptions(in sessionInput) protocol.ClaudeSessionOptions {
 	e := in.emp
 	system := in.system
 	c := protocol.ClaudeSessionOptions{Model: core.Model(e, in.project), SystemAppend: &system, SettingSources: []string{},
-		AllowedTools: []string{"mcp__platform__*"}}
+		AllowedTools: []string{platformTool + "*"}}
 	if eff := effort(e, in.project); eff != "" {
 		c.Effort = &eff
 	}
@@ -459,6 +459,8 @@ func mergeLists(lists ...[]string) []string {
 	return out
 }
 
+func isPlatformTool(name string) bool { return strings.HasPrefix(name, platformTool) }
+
 // ToolsAllowed checks the init tool list of a session against its role (§10.2 third line of
 // defence). memoryFiles: the session may have the memory file tools (claude.memory_files; the
 // daemon keeps them inside .memory/).
@@ -467,7 +469,7 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 		if memoryFiles && slices.Contains(memoryFileTools, t) {
 			continue
 		}
-		if platformOnly(e) && !strings.HasPrefix(t, "mcp__platform__") && !slices.Contains(chatTools, t) && !roleTool(e, t) {
+		if platformOnly(e) && !isPlatformTool(t) && !slices.Contains(chatTools, t) && !roleTool(e, t) {
 			return false, t
 		}
 		if readOnly(e) && slices.Contains(writeTools, t) {

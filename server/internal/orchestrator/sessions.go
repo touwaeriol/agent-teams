@@ -87,10 +87,35 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 		return m, err
 	case err != nil:
 		return m, err
-	case sess.State == "crashed":
+	}
+	stale, err := o.lacksTools(ctx, tx, e, sess)
+	if err != nil {
+		return m, err
+	}
+	if stale || sess.State == "crashed" {
 		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
 	}
 	return m, o.send(ctx, tx, sess, e.ProjectID, msgID, d)
+}
+
+// lacksTools reports whether an idle session was opened before a platform upgrade added a tool its
+// employee has now: the node keeps the tools of session.open, so only a reopen brings the new one.
+func (o *Orchestrator) lacksTools(ctx context.Context, tx *core.Tx, e core.Employee, s core.AgentSession) (bool, error) {
+	if s.InTurn || s.BackgroundTasks > 0 || (s.State != "active" && s.State != "parked") {
+		return false, nil
+	}
+	var init struct {
+		Tools []string `json:"tools"`
+	}
+	if json.Unmarshal(s.Init, &init) != nil || !slices.ContainsFunc(init.Tools, isPlatformTool) {
+		return false, nil // the runtime did not report them
+	}
+	tools, err := platformTools(e)
+	if err != nil || !slices.ContainsFunc(tools, func(t protocol.PlatformToolSpec) bool { return !slices.Contains(init.Tools, platformTool+t.Name) }) {
+		return false, err
+	}
+	queued, err := o.inFlight(ctx, tx, s, nil)
+	return len(queued) == 0, err // a message on its way starts a turn: the next idle delivery reopens
 }
 
 // target is where a delivery goes.

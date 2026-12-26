@@ -160,6 +160,9 @@ func TestAcceptAsync(t *testing.T) {
 	if pr, _ := c.gh.prOf("o/r", c.thread.Branch); !pr.merged {
 		t.Fatal("PR not merged on GitHub")
 	}
+	if note := doneNote(t, c.w, c.thread.ProjectID); note != "[Thread #1 · Acc · done] （PR 已合并）验收完成" {
+		t.Fatalf("coordinator note %q", note)
+	}
 }
 
 // TestAcceptNotInReview: only a thread in review can be accepted.

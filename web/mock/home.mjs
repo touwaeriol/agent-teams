@@ -38,7 +38,7 @@ const PROPOSALS = {
     ["上线给大家用", "正式环境可访问，完整流程跑通一次", []],
   ],
 };
-const change = (id, kind, no, title, detail, min) => ({ id, project_id: "p1", project_name: "小队指挥台", thread_no: no, kind, title, detail, url: no ? `/projects/p1/threads/${no}` : "", created_at: ago(min) });
+const change = (id, kind, no, title, detail, min) => ({ id, project_id: "p1", project_name: "小队指挥台", thread_no: no, kind, title: no ? `#${no} ${title}` : title, detail, url: no ? `/projects/p1/threads/${no}` : "", created_at: ago(min) });
 const FEED = [
   change(108, "deliverable", 14, "落地页改版发布了第 2 版", "交付物", 2),
   change(107, "thread_review", 11, "项目菜单（置顶 / 归档 / 删除）等你验收", "PR #41", 20),

@@ -6,7 +6,9 @@ import (
 	"sync"
 	"testing"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 func (tm *team) milestones(t *testing.T) core.MilestoneList {
@@ -160,4 +162,35 @@ func TestCoordinatorPromptHasGoal(t *testing.T) {
 	if sys := *open.Claude.SystemAppend; !strings.Contains(sys, "## Project goal (written by the user)\n做一个商城") || strings.Contains(sys, "## Milestones") {
 		t.Fatalf("prompt %q", sys)
 	}
+}
+
+// TestUpgradeGivesTheCoordinatorNewTools: a coordinator session opened before the platform had a tool
+// is reopened, resuming its conversation, by the next message that finds it idle; not in a turn, and
+// only once.
+func TestUpgradeGivesTheCoordinatorNewTools(t *testing.T) {
+	tm := startTeam(t)
+	conv := tm.coordinatorConv(t)
+	_, coord := projectChat(t, tm, conv, map[string]any{"content": "你好"})
+	old := func(inTurn bool) {
+		eventually(t, "the session as an older platform opened it", func() bool {
+			_, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_agent_sessions SET state = 'parked', in_turn = $2,
+				init = jsonb_set(init, '{tools}', (init->'tools') - 'mcp__platform__update_milestones') WHERE id = $1`, coord.session, inTurn)
+			return err == nil
+		})
+	}
+	old(true)
+	tm.userSays(t, conv, "回合中")
+	sent := coord.expectSend("回合中")
+	coord.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: sent.SessionID, MsgID: sent.MsgID})
+
+	old(false)
+	tm.userSays(t, conv, "整理里程碑")
+	again, open := expectOpen(t, tm.w, tm.n, "coordinator")
+	if again.session != coord.session || again.gen != coord.gen+1 || open.Resume == nil || !strings.Contains(open.FirstMessage.Text, "整理里程碑") {
+		t.Fatalf("reopened as %s gen %d, resume %v, first %q", again.session, again.gen, open.Resume, open.FirstMessage.Text)
+	}
+	again.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: open.FirstMessage.MsgID})
+	again.mustCall("update_milestones", map[string]any{"milestones": []map[string]any{{"title": "登录"}}})
+	tm.userSays(t, conv, "第二句")
+	again.expectSend("第二句")
 }
