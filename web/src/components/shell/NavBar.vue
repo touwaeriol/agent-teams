@@ -20,7 +20,8 @@ const bar = ref<HTMLElement | null>(null);
 const top = useScrollTop(bar, () => props.large === true, () => props.scroller);
 const state = computed(() => largeTitleAt(top.value));
 const collapsed = computed(() => !props.large || state.value.progress >= 1);
-const BAR = "hidden shrink-0 items-center gap-2 px-2.5 single:flex";
+// With 首页 / 统筹 in the middle, the back button gives way first (NavButton drops its label), then the tabs.
+const BAR = "group/bar hidden shrink-0 items-center gap-2 px-2.5 single:flex";
 const TONE: Record<StatusTone, string> = {
   background: "bg-background",
   panel: "bg-panel",
@@ -50,7 +51,7 @@ useStatusTone(bar, tone, useSubtreeActive());
   >
     <NavButton />
     <slot name="left" />
-    <div :class="cn('flex min-w-0 flex-1', android ? 'justify-start' : 'justify-center')">
+    <div :class="cn('flex min-w-0 flex-1 group-has-[[data-project-tabs]]/bar:basis-auto', android ? 'justify-start' : 'justify-center')">
       <slot>
         <span v-if="title" class="truncate text-[17px] font-semibold" :style="large ? { opacity: state.progress } : undefined" :aria-hidden="large || undefined">{{ title }}</span>
       </slot>

@@ -1,0 +1,647 @@
+{
+  "archived": {
+    "id": "archived",
+    "group": "archived",
+    "label": "已归档",
+    "note": ""
+  },
+  "asking": {
+    "id": "asking",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "有问题或操作要你决定",
+    "note_text": {
+      "key": "有问题或操作要你决定"
+    }
+  },
+  "asking card": {
+    "id": "asking",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "有问题或操作要你决定",
+    "note_text": {
+      "key": "有问题或操作要你决定"
+    }
+  },
+  "bg tasks beat the stalled mark": {
+    "id": "bg_tasks",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长在等后台命令，结束后会自动继续",
+    "note_text": {
+      "key": "组长在等后台命令，结束后会自动继续"
+    }
+  },
+  "bg tasks before reading": {
+    "id": "bg_tasks",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长在等后台命令，结束后会自动继续",
+    "note_text": {
+      "key": "组长在等后台命令，结束后会自动继续"
+    }
+  },
+  "bg tasks, plan open": {
+    "id": "bg_tasks",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长在等后台命令，结束后会自动继续",
+    "note_text": {
+      "key": "组长在等后台命令，结束后会自动继续"
+    }
+  },
+  "card beats runs and schedules": {
+    "id": "asking",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "有问题或操作要你决定",
+    "note_text": {
+      "key": "有问题或操作要你决定"
+    }
+  },
+  "checks auto": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过，通过后平台自动合并",
+    "note_text": {
+      "key": "等 PR 检查通过，通过后平台自动合并"
+    }
+  },
+  "checks pr": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+    "note_text": {
+      "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+    }
+  },
+  "checks tasks": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务没结束，结束后才会收尾",
+    "note_text": {
+      "key": "{note}；还有 {work}没结束，结束后才会收尾",
+      "params": {
+        "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+        "work": "1 个旧任务"
+      },
+      "nested": {
+        "note": {
+          "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+        },
+        "work": {
+          "key": "{n} 个旧任务",
+          "params": {
+            "n": "1"
+          }
+        }
+      }
+    }
+  },
+  "checks tasks and runs": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务、2 个子代理没结束，结束后才会收尾",
+    "note_text": {
+      "key": "{note}；还有 {work}没结束，结束后才会收尾",
+      "params": {
+        "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+        "work": "1 个旧任务、2 个子代理"
+      },
+      "nested": {
+        "note": {
+          "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+        },
+        "work": {
+          "key": "{tasks} 个旧任务、{runs} 个子代理",
+          "params": {
+            "runs": "2",
+            "tasks": "1"
+          }
+        }
+      }
+    }
+  },
+  "done": {
+    "id": "done",
+    "group": "done",
+    "label": "已完成",
+    "note": ""
+  },
+  "failed": {
+    "id": "failed",
+    "group": "done",
+    "label": "失败",
+    "note": ""
+  },
+  "failed past the grace": {
+    "id": "failed",
+    "group": "waiting",
+    "label": "失败",
+    "note": "任务失败，统筹未在宽限期内处理",
+    "note_text": {
+      "key": "任务失败，统筹未在宽限期内处理"
+    }
+  },
+  "finishing": {
+    "id": "finishing",
+    "group": "active",
+    "label": "进行中",
+    "note": "工作已完成，等组长写最终汇报并收尾",
+    "note_text": {
+      "key": "工作已完成，等组长写最终汇报并收尾"
+    }
+  },
+  "finishing in review": {
+    "id": "finishing",
+    "group": "active",
+    "label": "进行中",
+    "note": "工作已完成，等组长写最终汇报并收尾",
+    "note_text": {
+      "key": "工作已完成，等组长写最终汇报并收尾"
+    }
+  },
+  "finishing lead down": {
+    "id": "lead_down",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长离线：节点不在线，节点上线后才能继续",
+    "note_text": {
+      "key": "组长离线：节点不在线，节点上线后才能继续"
+    }
+  },
+  "finishing not in a solo": {
+    "id": "finished",
+    "group": "done",
+    "label": "已完成",
+    "note": "员工这一轮做完了，等你确认是否解决",
+    "note_text": {
+      "key": "员工这一轮做完了，等你确认是否解决"
+    }
+  },
+  "finishing with a card": {
+    "id": "asking",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "有问题或操作要你决定",
+    "note_text": {
+      "key": "有问题或操作要你决定"
+    }
+  },
+  "flow manual over project auto": {
+    "id": "acceptance",
+    "group": "waiting",
+    "label": "待验收",
+    "note": "等你验收",
+    "note_text": {
+      "key": "等你验收"
+    }
+  },
+  "flow pr over project manual": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+    "note_text": {
+      "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+    }
+  },
+  "idle after lead spoke": {
+    "id": "idle",
+    "group": "active",
+    "label": "等组长收尾",
+    "note": "组长这一轮做完了，等它收尾",
+    "note_text": {
+      "key": "组长这一轮做完了，等它收尾"
+    }
+  },
+  "idle, plan done": {
+    "id": "idle",
+    "group": "active",
+    "label": "等组长收尾",
+    "note": "组长这一轮做完了，等它收尾",
+    "note_text": {
+      "key": "组长这一轮做完了，等它收尾"
+    }
+  },
+  "idle, plan open": {
+    "id": "lead_idle",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长暂停了一下，平台会提醒它继续",
+    "note_text": {
+      "key": "组长暂停了一下，平台会提醒它继续"
+    }
+  },
+  "lead broken": {
+    "id": "lead_down",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长的会话出错了，需要你看一下",
+    "note_text": {
+      "key": "组长的会话出错了，需要你看一下"
+    }
+  },
+  "lead message": {
+    "id": "asking",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长发来消息，等你回复",
+    "note_text": {
+      "key": "组长发来消息，等你回复"
+    }
+  },
+  "lead offline": {
+    "id": "lead_down",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长离线：节点不在线，节点上线后才能继续",
+    "note_text": {
+      "key": "组长离线：节点不在线，节点上线后才能继续"
+    }
+  },
+  "lead offline beats bg tasks": {
+    "id": "lead_down",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长离线：节点不在线，节点上线后才能继续",
+    "note_text": {
+      "key": "组长离线：节点不在线，节点上线后才能继续"
+    }
+  },
+  "lead offline within the grace": {
+    "id": "lead_down",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长离线：节点不在线，节点上线后才能继续",
+    "note_text": {
+      "key": "组长离线：节点不在线，节点上线后才能继续"
+    }
+  },
+  "lead queued": {
+    "id": "lead_queued",
+    "group": "active",
+    "label": "进行中",
+    "note": "等组长上线（节点工位已满，排队中）",
+    "note_text": {
+      "key": "等组长上线（节点工位已满，排队中）"
+    }
+  },
+  "lead waiting": {
+    "id": "lead_waiting",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长在等别人回复",
+    "note_text": {
+      "key": "组长在等别人回复"
+    }
+  },
+  "lead without a runtime": {
+    "id": "lead_down",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长排队中：没有已登录 Claude Code 的在线节点",
+    "note_text": {
+      "key": "组长排队中：{reason}",
+      "params": {
+        "reason": "没有已登录 Claude Code 的在线节点"
+      },
+      "nested": {
+        "reason": {
+          "key": "没有已登录 Claude Code 的在线节点"
+        }
+      }
+    }
+  },
+  "lead working": {
+    "id": "working",
+    "group": "active",
+    "label": "进行中",
+    "note": "有人在干活（lead-1）",
+    "note_text": {
+      "key": "有人在干活（{name}）",
+      "params": {
+        "name": "lead-1"
+      }
+    }
+  },
+  "manual acceptance": {
+    "id": "acceptance",
+    "group": "waiting",
+    "label": "待验收",
+    "note": "等你验收",
+    "note_text": {
+      "key": "等你验收"
+    }
+  },
+  "merge error": {
+    "id": "acceptance",
+    "group": "waiting",
+    "label": "待验收",
+    "note": "合并没有完成，等你处理：PR 上没有出现项目要求的 CI 检查，无法合并",
+    "note_text": {
+      "key": "合并没有完成，等你处理：{error}",
+      "params": {
+        "error": "PR 上没有出现项目要求的 CI 检查，无法合并"
+      }
+    }
+  },
+  "merged both": {
+    "id": "merged_waiting",
+    "group": "active",
+    "label": "进行中",
+    "note": "PR 已合并，等 2 个旧任务结束、合并队列清空后收尾",
+    "note_text": {
+      "key": "PR 已合并，等 {work}结束、合并队列清空后收尾",
+      "params": {
+        "work": "2 个旧任务"
+      },
+      "nested": {
+        "work": {
+          "key": "{n} 个旧任务",
+          "params": {
+            "n": "2"
+          }
+        }
+      }
+    }
+  },
+  "merged ending": {
+    "id": "merged_waiting",
+    "group": "active",
+    "label": "进行中",
+    "note": "PR 已合并，等组长收尾",
+    "note_text": {
+      "key": "PR 已合并，等组长收尾"
+    }
+  },
+  "merged queue": {
+    "id": "merged_waiting",
+    "group": "active",
+    "label": "进行中",
+    "note": "PR 已合并，等合并队列清空后收尾",
+    "note_text": {
+      "key": "PR 已合并，等合并队列清空后收尾"
+    }
+  },
+  "merged runs": {
+    "id": "merged_waiting",
+    "group": "active",
+    "label": "进行中",
+    "note": "PR 已合并，等 2 个子代理结束后收尾",
+    "note_text": {
+      "key": "PR 已合并，等 {work}结束后收尾",
+      "params": {
+        "work": "2 个子代理"
+      },
+      "nested": {
+        "work": {
+          "key": "{n} 个子代理",
+          "params": {
+            "n": "2"
+          }
+        }
+      }
+    }
+  },
+  "merged tasks": {
+    "id": "merged_waiting",
+    "group": "active",
+    "label": "进行中",
+    "note": "PR 已合并，等 1 个旧任务结束后收尾",
+    "note_text": {
+      "key": "PR 已合并，等 {work}结束后收尾",
+      "params": {
+        "work": "1 个旧任务"
+      },
+      "nested": {
+        "work": {
+          "key": "{n} 个旧任务",
+          "params": {
+            "n": "1"
+          }
+        }
+      }
+    }
+  },
+  "merging": {
+    "id": "merging",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 CI / 合并",
+    "note_text": {
+      "key": "等 CI / 合并"
+    }
+  },
+  "paused": {
+    "id": "paused",
+    "group": "paused",
+    "label": "已暂停",
+    "note": "Claude 使用限额用完，已暂停",
+    "note_text": {
+      "key": "Claude 使用限额用完，已暂停"
+    }
+  },
+  "paused by the user": {
+    "id": "paused",
+    "group": "paused",
+    "label": "已暂停",
+    "note": "你暂停了它",
+    "note_text": {
+      "key": "你暂停了它"
+    }
+  },
+  "queued": {
+    "id": "queued",
+    "group": "active",
+    "label": "排队中",
+    "note": "前面还有 2 个任务",
+    "note_text": {
+      "key": "前面还有 {n} 个任务",
+      "params": {
+        "n": "2"
+      }
+    }
+  },
+  "queued for a node": {
+    "id": "queued",
+    "group": "active",
+    "label": "排队中",
+    "note": "等节点空出来",
+    "note_text": {
+      "key": "等节点空出来"
+    }
+  },
+  "reading": {
+    "id": "reading",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长正在阅读任务",
+    "note_text": {
+      "key": "组长正在阅读任务"
+    }
+  },
+  "reminded": {
+    "id": "reminded",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "提醒时间到了，等你处理",
+    "note_text": {
+      "key": "提醒时间到了，等你处理"
+    }
+  },
+  "report delivery in review": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等组长写最终汇报并收尾",
+    "note_text": {
+      "key": "等组长写最终汇报并收尾"
+    }
+  },
+  "review merged": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "PR 已合并，等收尾",
+    "note_text": {
+      "key": "PR 已合并，等收尾"
+    }
+  },
+  "runs": {
+    "id": "runs",
+    "group": "active",
+    "label": "进行中",
+    "note": "等子代理完成（2 个在跑）",
+    "note_text": {
+      "key": "等子代理完成（{n} 个在跑）",
+      "params": {
+        "n": "2"
+      }
+    }
+  },
+  "scheduled": {
+    "id": "scheduled",
+    "group": "active",
+    "label": "进行中",
+    "note": "组长在等定时唤醒",
+    "note_text": {
+      "key": "组长在等定时唤醒"
+    }
+  },
+  "session card": {
+    "id": "asking",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "有问题或操作要你决定",
+    "note_text": {
+      "key": "有问题或操作要你决定"
+    }
+  },
+  "session done": {
+    "id": "resolved",
+    "group": "done",
+    "label": "已解决",
+    "note": "你已确认问题解决",
+    "note_text": {
+      "key": "你已确认问题解决"
+    }
+  },
+  "session offline": {
+    "id": "lead_down",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长离线：节点不在线，节点上线后才能继续",
+    "note_text": {
+      "key": "组长离线：节点不在线，节点上线后才能继续"
+    }
+  },
+  "session replied": {
+    "id": "finished",
+    "group": "done",
+    "label": "已完成",
+    "note": "员工这一轮做完了，等你确认是否解决",
+    "note_text": {
+      "key": "员工这一轮做完了，等你确认是否解决"
+    }
+  },
+  "session stopped, no reply": {
+    "id": "finished",
+    "group": "done",
+    "label": "已完成",
+    "note": "员工这一轮做完了，等你确认是否解决",
+    "note_text": {
+      "key": "员工这一轮做完了，等你确认是否解决"
+    }
+  },
+  "session working": {
+    "id": "working",
+    "group": "active",
+    "label": "进行中",
+    "note": "有人在干活（lead-1）",
+    "note_text": {
+      "key": "有人在干活（{name}）",
+      "params": {
+        "name": "lead-1"
+      }
+    }
+  },
+  "stalled after the reminder": {
+    "id": "stalled",
+    "group": "waiting",
+    "label": "等你处理",
+    "note": "组长停下了，计划还没完成，需要你发条消息推一下",
+    "note_text": {
+      "key": "组长停下了，计划还没完成，需要你发条消息推一下"
+    }
+  },
+  "stalled mark with a run going": {
+    "id": "runs",
+    "group": "active",
+    "label": "进行中",
+    "note": "等子代理完成（1 个在跑）",
+    "note_text": {
+      "key": "等子代理完成（{n} 个在跑）",
+      "params": {
+        "n": "1"
+      }
+    }
+  },
+  "tasks": {
+    "id": "tasks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等成员处理旧任务（3 个未完成）",
+    "note_text": {
+      "key": "等成员处理旧任务（{n} 个未完成）",
+      "params": {
+        "n": "3"
+      }
+    }
+  },
+  "thread auto over project manual": {
+    "id": "checks",
+    "group": "active",
+    "label": "进行中",
+    "note": "等 PR 检查通过，通过后平台自动合并",
+    "note_text": {
+      "key": "等 PR 检查通过，通过后平台自动合并"
+    }
+  },
+  "working": {
+    "id": "working",
+    "group": "active",
+    "label": "进行中",
+    "note": "有人在干活（dev-1）",
+    "note_text": {
+      "key": "有人在干活（{name}）",
+      "params": {
+        "name": "dev-1"
+      }
+    }
+  }
+}

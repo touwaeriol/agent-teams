@@ -6,7 +6,7 @@ import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { errorText } from "@/api/mutations";
 import type { WaitingItem } from "@/api/views";
-import { provideAnswered, waitingItemUrl, waitingKindOf } from "@/components/app/cards/waiting";
+import { provideAnswered, waitingItemUrl, waitingKindOf, waitingTitle } from "@/components/app/cards/waiting";
 import WaitingItemBody from "@/components/app/cards/WaitingItemBody.vue";
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -43,7 +43,7 @@ function open(i: WaitingItem) {
       <ListRow
         v-for="i in items"
         :key="i.id"
-        :title="i.title"
+        :title="waitingTitle(i)"
         :subtitle="inboxRowSubtitle(i)"
         :inset="68"
         chevron

@@ -1,7 +1,7 @@
-import { $t } from "@/i18n";
+import { $t, currentLocale } from "@/i18n";
 
-/** The names the platform itself gives a coordinator ("leader" on older projects); the interface says 统筹 instead. */
-const DEFAULT_COORDINATOR = new Set(["coordinator", "leader"]);
+/** The names the platform itself gives a coordinator ("leader" on older projects) and its title: the interface says 统筹, translated. */
+const DEFAULT_COORDINATOR = new Set(["coordinator", "leader", "统筹"]);
 
 /** Whether an employee handle is a thread's default lead ("lead", "lead-13", "lead_1"), excluding "leader". */
 export const isLeadHandle = (name: string | null | undefined): boolean => Boolean(name && /^lead(?:$|[-_])/i.test(name));
@@ -24,7 +24,17 @@ export const personAction = (who: string, action: string): string =>
   who && action && (ASCII_END.test(who) || ASCII_START.test(action)) ? `${who} ${action}` : `${who}${action}`;
 
 /** Prefix form of a display name before Chinese text ("统筹" → "统筹", "Alice" → "Alice "). */
-export const personPrefix = (who: string): string => (ASCII_END.test(who) ? `${who} ` : who);
+export const personPrefix = (who: string): string => (currentLocale() === "zh-CN" && ASCII_END.test(who) ? `${who} ` : who);
+
+export type Ask = "question" | "approval" | "ai_request";
+const ASK_LINE: Record<Ask, (who: string) => string> = {
+  question: (who) => $t("{who}提问", { who }),
+  approval: (who) => $t("{who}请求权限", { who }),
+  ai_request: (who) => $t("{who}请你回复", { who }),
+};
+
+/** Who asks for what, one sentence in each language ("统筹提问", "a2 请求权限"; Chinese puts a space after a Latin name). */
+export const askLine = (who: string, ask: Ask): string => ASK_LINE[ask](personPrefix(who));
 
 /** The coordinator with its title: "项目统筹", "项目统筹 · 小统" when it has a name of its own. */
 export const coordinatorTitle = (name: string | null | undefined): string => [$t("项目统筹"), ownName(name)].filter(Boolean).join(" · ");

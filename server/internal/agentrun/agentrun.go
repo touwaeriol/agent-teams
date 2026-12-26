@@ -75,7 +75,7 @@ type Engine struct {
 // New builds the engine (engine.New, next to the scheduler); its River workers join reg (before
 // reg.Build).
 func New(cs *core.Store, orch *orchestrator.Orchestrator, reg *jobs.Registry, log *slog.Logger) *Engine {
-	e := &Engine{cs: cs, orch: orch, jobs: reg, log: log, sessions: orch, Batch: 2 * time.Second, Minute: time.Minute, Now: time.Now}
+	e := &Engine{cs: cs, orch: orch, jobs: reg, log: log, sessions: orch, Batch: 2 * time.Second, Minute: time.Minute, Now: func() time.Time { return cs.Now() }}
 	river.AddWorker(reg.Workers(), &deliverWorker{e: e})
 	river.AddWorker(reg.Workers(), &timeoutWorker{e: e})
 	return e

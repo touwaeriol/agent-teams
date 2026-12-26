@@ -1,13 +1,13 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -46,9 +46,16 @@ type WaitingItem struct {
 	QuestionID     *string   `json:"question_id" doc:"question, approval: the card (POST /conversations/{cid}/questions/{qid}/answer)"`
 	Title          string    `json:"title" doc:"What waits: the question, the command to approve, the thread"`
 	Detail         string    `json:"detail" doc:"Who waits, or why"`
+	Asker          string    `json:"asker,omitempty" doc:"question, approval, ai_request: who asks (an employee's name, as on the card)"`
 	URL            string    `json:"url" doc:"Page to open (a path of this site)"`
 	At             time.Time `json:"at" doc:"Since when it waits"`
+
+	TitleText  *msg.Text `json:"title_text,omitempty" gorm:"-" doc:"title as a translatable message (absent: title is somebody's own words)"`
+	DetailText *msg.Text `json:"detail_text,omitempty" gorm:"-" doc:"detail as a translatable message"`
 }
+
+// say sets why it waits, for the page to translate and in Chinese.
+func (it *WaitingItem) say(detail msg.Text) { it.Detail, it.DetailText = detail.String(), &detail }
 
 // ProjectPath is the page of a project, of its thread no, or of a session (whose one thread it is).
 func ProjectPath(projectID string, session bool, no *int) string {
@@ -83,7 +90,6 @@ const waitingScope = `p.user_id = $1 AND (p.id = $2 OR $2 = '' AND NOT p.archive
 
 type waitingRow struct {
 	WaitingItem `gorm:"embedded"`
-	Asker       string
 	Session     bool
 	Card        []byte
 	MergeError  *string
@@ -100,7 +106,11 @@ func waitingCards(ctx context.Context, q DB, userID, projectID string) ([]Waitin
 	for i, r := range rows {
 		it := r.WaitingItem
 		it.ID = "q:" + it.ConversationID + ":" + *it.QuestionID
-		it.Detail = r.Asker + map[string]string{WaitQuestion: " 提问", WaitApproval: " 请求确认"}[it.Kind]
+		if it.Kind == WaitApproval {
+			it.say(msg.T("{asker} 请求确认", "asker", it.Asker))
+		} else {
+			it.say(msg.T("{asker} 提问", "asker", it.Asker))
+		}
 		if it.Title == "" {
 			it.Title = firstQuestion(r.Card)
 		}
@@ -131,9 +141,11 @@ func waitingReviews(ctx context.Context, q DB, userID, projectID string) ([]Wait
 	out := make([]WaitingItem, len(rows))
 	for i, r := range rows {
 		it := r.WaitingItem
-		it.Kind, it.ID, it.Detail = WaitAcceptance, "review:"+it.ConversationID, "PR 已就绪，等你验收合并"
-		if deref(r.MergeError) != "" {
-			it.Detail = "合并未完成，等你处理：" + *r.MergeError
+		it.Kind, it.ID = WaitAcceptance, "review:"+it.ConversationID
+		if e := deref(r.MergeError); e != "" {
+			it.say(msg.T("合并未完成，等你处理：{error}", "error", e))
+		} else {
+			it.say(msg.T("PR 已就绪，等你验收合并"))
 		}
 		it.URL = ProjectPath(it.ProjectID, false, it.ThreadNo) + "?card=review"
 		out[i] = it
@@ -153,11 +165,14 @@ func waitingAIRequests(ctx context.Context, q DB, userID, projectID string) ([]W
 	for i, r := range rows {
 		it := r.WaitingItem
 		it.Kind = WaitAIRequest
-		who := cmp.Or(r.Asker, "统筹")
-		if it.ThreadID != nil && r.Asker == "" {
-			who = "组长"
+		switch {
+		case it.Asker != "":
+			it.say(msg.T("{asker} 请你回复", "asker", it.Asker))
+		case it.ThreadID != nil:
+			it.say(msg.T("组长 请你回复"))
+		default:
+			it.say(msg.T("统筹 请你回复"))
 		}
-		it.Detail = who + " 请你回复"
 		if it.URL == "" {
 			it.URL = ProjectPath(it.ProjectID, r.Session, it.ThreadNo)
 		}
@@ -176,9 +191,10 @@ func waitingMilestones(ctx context.Context, q DB, userID, projectID string) ([]W
 	for i, r := range rows {
 		it := r.WaitingItem
 		it.ID, it.Kind = "milestones:"+it.ProjectID, WaitMilestones
-		it.Title = "里程碑草稿待确认"
-		it.Detail = fmt.Sprintf("统筹拆了 %d 个里程碑，等你确认后生效", r.Count)
-		it.URL = ProjectPath(it.ProjectID, false, nil)
+		title := msg.T("里程碑草稿待确认")
+		it.Title, it.TitleText = title.String(), &title
+		it.say(msg.T("统筹拆了 {n} 个里程碑，等你确认后生效", "n", r.Count))
+		it.URL = ProjectPath(it.ProjectID, false, nil) + "/overview" // the home has the draft and its 确认
 		out[i] = it
 	}
 	return out, err
@@ -230,19 +246,21 @@ func waitingThreadStates(ctx context.Context, q DB, userID, projectID string) ([
 	var out []WaitingItem
 	for _, r := range rows {
 		tid, no := r.ID, r.No
-		add := func(kind, id, detail string, at time.Time) {
-			out = append(out, WaitingItem{ID: id, Kind: kind, ProjectID: r.ProjectID, Project: r.Project,
+		add := func(kind, id string, detail msg.Text, at time.Time) {
+			it := WaitingItem{ID: id, Kind: kind, ProjectID: r.ProjectID, Project: r.Project,
 				ThreadID: &tid, ThreadNo: &no, ThreadTitle: r.Title, ConversationID: r.ID,
-				Title: r.Title, Detail: detail, URL: ProjectPath(r.ProjectID, r.Session, &no), At: at})
+				Title: r.Title, URL: ProjectPath(r.ProjectID, r.Session, &no), At: at}
+			it.say(detail)
+			out = append(out, it)
 		}
 		if r.Reminded && r.RemindedAt != nil {
-			add(WaitReminder, "reminder:"+r.ID, "提醒时间到了，等你处理", *r.RemindedAt)
+			add(WaitReminder, "reminder:"+r.ID, msg.T("提醒时间到了，等你处理"), *r.RemindedAt)
 		}
 		if r.Stalled && r.StalledAt != nil {
-			add(WaitStalled, "stalled:"+r.ID, "组长停下了，计划还没完成，需要你发条消息推一下", *r.StalledAt)
+			add(WaitStalled, "stalled:"+r.ID, msg.T("组长停下了，计划还没完成，需要你发条消息推一下"), *r.StalledAt)
 		}
 		if r.Failed {
-			add(WaitFailed, "failed:"+r.ID, "任务失败，统筹未在宽限期内处理，等你查看", r.FailedAt)
+			add(WaitFailed, "failed:"+r.ID, msg.T("任务失败，统筹未在宽限期内处理，等你查看"), r.FailedAt)
 		}
 		if r.LeadDown && r.LeadSince != nil {
 			add(WaitLeadDown, "lead_down:"+r.ID, leadDownText(r.LeadState, r.LeadSubstate, r.LeadBubble), *r.LeadSince)

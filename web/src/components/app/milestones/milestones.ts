@@ -4,7 +4,7 @@ import { $t } from "@/i18n";
 import type { Milestone, MilestoneInput, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
 import { ACCEPTANCE_LABEL, threadPhase } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
-import { currentStep, mainProgress } from "@/lib/threadList";
+import { stepAt } from "@/lib/threadList";
 
 export type MilestoneStatus = Milestone["status"];
 
@@ -47,12 +47,6 @@ export interface TaskLine {
   tone: "normal" | "warn" | "bad";
 }
 
-/** "第 2/4 步" of the step being worked on; "" without a plan or with every step done. */
-function stepOf(t: ThreadView): string {
-  const p = mainProgress(t);
-  return p && p.done < p.total ? $t("第 {n}/{total} 步", { n: p.done + 1, total: p.total }) : "";
-}
-
 const WAITING_FOR: Partial<Record<WaitingItem["kind"], (title: string) => string>> = {
   question: (title) => $t("等你回答：{title}", { title }),
   approval: (title) => $t("等你批准：{title}", { title }),
@@ -75,10 +69,10 @@ export function taskLine(t: ThreadView, waiting?: WaitingItem): TaskLine {
   if (ENDED.includes(kind)) return { text: resultLine(t), tone: "normal" };
   if (kind === "failed") return { text: t.summary.trim() || $t("执行失败"), tone: "bad" };
   if (kind === "review") return { text: acceptanceLine(t), tone: "warn" };
-  const step = stepOf(t);
+  const at = stepAt(t);
+  const step = at ? $t("第 {n}/{total} 步", { n: at.n, total: at.total }) : "";
   if (kind === "wait") return { text: [step, (waiting && WAITING_FOR[waiting.kind]?.(waiting.title)) || note].filter(Boolean).join(" · "), tone: "warn" };
-  const title = currentStep(t.main_tasks)?.title;
-  return { text: step && title ? $t("{step}：{title}", { step, title }) : note || label, tone: "normal" };
+  return { text: at?.title ? $t("{step}：{title}", { step, title: at.title }) : note || label, tone: "normal" };
 }
 
 export interface MilestoneGroup {

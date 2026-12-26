@@ -24,6 +24,7 @@ import { threadLook } from "@/lib/present";
 import { threadMark } from "@/lib/threadList";
 import type { ThreadView } from "@/api/views";
 import { question, thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 function plugins() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -304,7 +305,7 @@ describe("ThreadList", () => {
   it("running, lead idle, nothing running (#132): list row, header mark, bottom line and card agree on 等组长收尾 in 进行中", () => {
     const t20 = thread(20, {
       ...idle,
-      phase: { id: "idle", group: "active", label: "等组长收尾", note: "组长这一轮做完了，等它收尾" },
+      phase: serverPhase("idle after lead spoke"),
       counts: { ...thread(20).counts, tasks_total: 2, tasks_done: 2, tasks_open: 0 },
       lead_last: { text: "改好了，你看看", at: "" },
     });

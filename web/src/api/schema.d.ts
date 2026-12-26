@@ -6850,6 +6850,8 @@ export interface components {
             id: string;
             label: string;
             note: string;
+            /** @description note as a translatable message (absent: no note) */
+            note_text?: components["schemas"]["Text"];
         };
         ThreadRepoView: {
             base_branch: string;
@@ -7359,6 +7361,8 @@ export interface components {
             reviews: components["schemas"]["ThreadView"][] | null;
         };
         WaitingItem: {
+            /** @description question, approval, ai_request: who asks (an employee's name, as on the card) */
+            asker?: string;
             /**
              * Format: date-time
              * @description Since when it waits
@@ -7368,6 +7372,8 @@ export interface components {
             conversation_id: string;
             /** @description Who waits, or why */
             detail: string;
+            /** @description detail as a translatable message */
+            detail_text?: components["schemas"]["Text"];
             /** @description Names the thing while it waits (also the notification's source) */
             id: string;
             /** @enum {string} */
@@ -7384,6 +7390,8 @@ export interface components {
             thread_title: string;
             /** @description What waits: the question, the command to approve, the thread */
             title: string;
+            /** @description title as a translatable message (absent: title is somebody's own words) */
+            title_text?: components["schemas"]["Text"];
             /** @description Page to open (a path of this site) */
             url: string;
         };

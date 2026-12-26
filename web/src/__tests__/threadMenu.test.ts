@@ -15,6 +15,7 @@ import { freshReminders } from "@/lib/reminders";
 import { keyLabel, threadShortcut } from "@/lib/shortcuts";
 import { groupThreads, listGroupOf, listOrder, neighbours, visibleOrder, NO_FILTER, reminderLabel, reminderPresets } from "@/lib/threadList";
 import { thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 let router: Router;
 function plugins() {
@@ -209,7 +210,7 @@ describe("list order, pins and reminders", () => {
         thread(1, {
           status: "done",
           reminded_at: at(0),
-          phase: { id: "reminded", group: "waiting", label: "提醒到点", note: "你设的提醒到点了" },
+          phase: serverPhase("reminded"),
         }),
       ),
     ).toBe("waiting");
@@ -218,7 +219,7 @@ describe("list order, pins and reminders", () => {
         thread(1, {
           status: "archived",
           reminded_at: at(0),
-          phase: { id: "archived", group: "archived", label: "已归档", note: "" },
+          phase: serverPhase("archived"),
         }),
       ),
     ).toBe("archived");
