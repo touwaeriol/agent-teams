@@ -174,6 +174,10 @@ func threadWrites(tm *team, coord *fakeAgent) []lockOp {
 			code, raw := tm.b.do("PATCH", "/api/threads/"+tid, map[string]any{"milestone_id": "支付"})
 			return answered(code, raw, 200, 404, 422) // the milestone may be gone
 		}},
+		{"thread_goal", func(n int64) error { // the user changes what the thread is for: its lead is told
+			code, raw := tm.b.do("PATCH", "/api/threads/"+tid, map[string]any{"goal": fmt.Sprint("goal ", n)})
+			return answered(code, raw, 200)
+		}},
 		{"open_pr", func(n int64) error { // delivery.recordPR (the real one: delivery.TestPullRequestWritesDoNotDeadlock)
 			return inTx(func(tx *core.Tx) error {
 				if _, err := core.LockThread(w.ctx, tx, tid); err != nil {

@@ -64,6 +64,7 @@ func (o *Orchestrator) renewBranch(ctx context.Context, t core.Thread, r ghops.R
 // keepBranch records a thread branch that got commits after its pull request merged as the thread's again,
 // so open_pr delivers them and finish does not leave them behind, and tells the lead.
 func (o *Orchestrator) keepBranch(ctx context.Context, t core.Thread, repo, base, head string) error {
+	o.WarmProject(ctx, t.ProjectID) // telling the lead may open its session
 	return o.inTxRetry(ctx, func(tx *core.Tx) error {
 		cur, err := core.LockThread(ctx, tx, t.ID)
 		if err != nil {

@@ -249,7 +249,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | --- | --- | --- |
 | POST | `/api/projects/{pid}/threads` | `{title, brief, roles?: [{role, count}]}` → 201 `ThreadView`（用户直接开串，跳过统筹）。**`roles` 的含义变了**：以前是按岗位覆盖这个讨论串的人数，现在成员只是定义（没有编制），`roles` 只取岗位名，**限定**组长只能用这些岗位的定义 spawn 子代理（`only_roles`），`count` 忽略；不传 = 所有岗位。传了模板里没有的岗位 → 422 |
 | GET | `/api/threads/{tid}` | → `ThreadView`（完整，不截断） |
-| PATCH | `/api/threads/{tid}` | `{title?, status?: "paused"|"running"|"archived", auto_approve?}` → `ThreadView`。`auto_approve` = “本讨论串内全部放行”（只影响 `ask` 岗位，任何节点都能开；打开时一并放行当前所有待审批，并审计） |
+| PATCH | `/api/threads/{tid}` | `{title?, status?: "paused"|"running"|"archived", auto_approve?, goal?, milestone_id?}` → `ThreadView`。`goal` = 一句话目标，改了会通知组长（redesign.md §2「改任务目标」）；`auto_approve` = “本讨论串内全部放行”（只影响 `ask` 岗位，任何节点都能开；打开时一并放行当前所有待审批，并审计） |
 | POST | `/api/threads/{tid}/archive` | → `ThreadView`。归档：讨论串结束（会话关闭、节点上的检出按 `git.cleanup keep_unpushed` 清理），从主列表移到“已归档”，记下归档前的状态（`at_threads.archived_from`）。已结束的讨论串（done / failed）常用它在“解决后归档” |
 | POST | `/api/projects/{pid}/threads/batch` | `{action: "complete"\|"archive"\|"unarchive"\|"reopen"\|"pin"\|"unpin", ids: string[]（1～200 个）}` → `{done: [{id, no}], skipped: [{id, no, code, reason}]}`。逐个执行，互不影响；统筹只收一条汇总。细节见 `redesign.md` §3 |
 | POST | `/api/threads/{tid}/complete` | body `{summary?}` → `ThreadView`。用户把讨论串标记为完成（组长做完了但没自己收尾）：状态改成 `done`（和 finish 同一条路径：会话关闭、未答卡片取消、检出清理），协调员收到 `[Thread #n · 标题 · done] 用户在页面上把讨论串标记为完成。`。已是 done → 原样返回；failed / archived → 409 `thread_not_active`；PR 等待接受/拒绝（review）或正在合并 → 409 `pr_awaiting`；还有 merge_branch 在等 CI → 409 `merge_in_progress` |

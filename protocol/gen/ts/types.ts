@@ -7875,7 +7875,7 @@ export interface UpdateMilestonesInput {
 export interface UpdatePlanInput {
   steps: PlanStep[];
   /**
-   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser (only the user can). Omit to leave them as they are.
+   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser. Omit to leave them as they are.
    *
    * @maxItems 10
    */

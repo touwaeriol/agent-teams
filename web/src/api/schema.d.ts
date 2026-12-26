@@ -5434,12 +5434,7 @@ export interface components {
         PatchThreadInputBody: {
             /** @description Allow everything in this thread (needs sandbox isolation) */
             auto_approve?: boolean;
-            /**
-             * @description How this thread is delivered, ahead of its workflows and the project; '' = by them again
-             * @enum {string}
-             */
-            delivery?: "" | "pr" | "auto" | "manual" | "report";
-            /** @description What it is for, in one sentence; '' = the title says it */
+            /** @description What it is for, in one sentence; '' = the title says it. A change is told to the lead; refused (409 bad_state) once the thread ended */
             goal?: string;
             /** @description The milestone it belongs to; '' = none */
             milestone_id?: string;
@@ -6760,10 +6755,10 @@ export interface components {
         };
         ThreadDelivery: {
             /**
-             * @description thread = the user set it for this thread; flow = its workflows (the strictest of several); project = the project's merge_policy
+             * @description flow = its workflows (the strictest of several); project = the project's merge_policy
              * @enum {string}
              */
-            source: "thread" | "flow" | "project";
+            source: "flow" | "project";
             /**
              * @description report = no pull request, the report is the result; the others as merge_policy
              * @enum {string}

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"time"
@@ -65,11 +66,12 @@ type Thread struct {
 	Goal             string // one sentence; '' = the title says it
 	// StatusSince is when Status was last changed (nil: not since 01010).
 	StatusSince *time.Time
-	// Flows are the workflows the lead works by; Delivery is the user's choice for this thread
-	// ('' = none), see DeliveryOfThread.
-	Flows    []ThreadFlow `gorm:"serializer:jsonb"`
-	Delivery string
+	// Flows are the workflows the lead works by, see DeliveryOfThread.
+	Flows []ThreadFlow `gorm:"serializer:jsonb"`
 }
+
+// GoalOrTitle is what the thread is for: its goal, else its title.
+func (t Thread) GoalOrTitle() string { return cmp.Or(t.Goal, t.Title) }
 
 // TableName maps Thread to at_threads.
 func (Thread) TableName() string { return "at_threads" }

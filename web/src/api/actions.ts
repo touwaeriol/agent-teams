@@ -124,7 +124,6 @@ export const threads = {
       pinned?: boolean;
       goal?: string;
       milestone_id?: string;
-      delivery?: "" | "pr" | "auto" | "manual" | "report";
     },
   ) => unwrap(client.PATCH("/api/threads/{tid}", { params: { path: { tid } }, body })),
   remind: (tid: string, at: Date) => unwrap(client.PUT("/api/threads/{tid}/reminder", { params: { path: { tid } }, body: { at: at.toISOString() } })),
