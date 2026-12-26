@@ -46,7 +46,7 @@ const setStatus = useAction((v: { mid: string; status: MilestoneStatus }) => mil
           <span class="at-wrap text-[14px] font-semibold leading-5">{{ milestone?.title ?? $t("没归到里程碑的任务") }}</span>
           <span v-if="milestone" :class="cn('text-[11px] font-medium', LABEL_TONE[milestone.status])">{{ MILESTONE_LABEL[milestone.status] }}</span>
         </span>
-        <span v-if="milestone?.done_when" class="at-wrap text-xs leading-[18px] text-muted-foreground">{{ milestone.done_when }}</span>
+        <span v-if="milestone?.done_when" class="at-wrap whitespace-pre-line text-xs leading-[18px] text-muted-foreground">{{ milestone.done_when }}</span>
         <span v-if="milestone?.status === 'doing' && threads.length" class="mt-0.5 flex max-w-[180px] items-center gap-1" aria-hidden="true">
           <span v-for="t in threads" :key="t.id" :class="cn('h-[3.5px] flex-1 rounded-full', taskTone(t).bar)" />
         </span>

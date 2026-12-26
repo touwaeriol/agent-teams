@@ -13,6 +13,7 @@
 | `at_projects.goal` | 项目目标：进统筹提示词，是观察员的对照物 | 随项目 |
 | `at_projects.milestones_confirmed_at` | 空 = 里程碑还是统筹拆的草稿，等用户确认；清空里程碑后重新变空 | 随项目 |
 | `at_projects.observer` | 每天对照目标的检查开着。已有项目 false，新项目 true，普通会话 false | 随项目 |
+| `at_projects.observer_since` | 从什么时候起可以对照：新建、开关从关到开、目标从空到有时是当时，只在 `store.UpdateProject` 里更新；改目标的内容不算 | 随项目 |
 | `at_projects.digest` | 参加每日摘要，默认 true | 随项目 |
 | `at_projects.roles_disabled` | 本项目不用的成员岗位（role key） | 随项目；岗位改名、删除时在保存岗位的同一事务里跟着改 |
 | `at_projects.seen_at` | 用户看项目变化看到哪了。项目只属于一个用户，所以是列不是表 | 随项目 |
@@ -87,14 +88,14 @@
 
 | 接口 | 说明 |
 |---|---|
-| `GET /api/projects/{pid}/home` | 首页一次取齐：`project`、`waiting`、`milestones`、`threads`（未结束的全部加最近结束的 20 个，不含归档）、`changes`、`findings`（未处理的）、`recent_deliverables` |
+| `GET /api/projects/{pid}/home` | 首页一次取齐：`project`、`waiting`、`milestones`、`threads`（未结束的全部加最近结束的 20 个，不含归档）、`changes`、`findings`（未处理的，严重的在前）、`recent_deliverables` |
 | `GET /api/projects/{pid}/changes` | 上次看过之后的变化，新的在前；没看过时给最近 7 天 |
 | `POST /api/projects/{pid}/seen` | body `at`：看到哪了。只前进不后退，未来时间按现在算。`at` 原样传回接口给的 `created_at`，不要经过 JS 的 Date（会丢微秒） |
 | `GET /api/projects/{pid}/milestones` | `state`（none / draft / ready）、`rev`、`items`（带 `tasks_total`、`tasks_done`，不数归档的） |
 | `PUT /api/projects/{pid}/milestones` | 整表保存：新增、改名、排序、删除都用它。带上读到的 `rev`，期间被改过返回 409 `stale`。**保存即确认草稿**（空表不算），并唤醒统筹 |
 | `PATCH /api/projects/{pid}/milestones/{mid}` | 改一条或标完成，返回整表；和别的重名返回 422。不确认草稿 |
 | `GET /api/projects/{pid}/threads?milestone_id=` | 一个里程碑的任务（首页没带的旧任务） |
-| `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、最近一次 `latest`、`findings`（含已交给统筹和已忽略的）、`digests` |
+| `GET /api/projects/{pid}/observer` | `enabled`、`running`、最近一次完成的 `check`、最近一次 `latest`、`findings`（含已交给统筹和已忽略的，严重的在前）、`digests` |
 | `PATCH /api/projects/{pid}/observer/findings/{fid}` | `status`：`handed` = 以用户身份发给统筹，`ignored` = 不再提（规则类只管这一次，见 §5），`open` = 撤销忽略。已处理过的返回 409 |
 | `GET /api/me/waiting` | 所有未归档项目的等你处理 |
 | `GET /api/me/feed?before=&limit=` | 动态，`next_cursor` 翻页，`unseen` 是新条数 |
@@ -163,10 +164,10 @@
 
 ### 对照目标
 
-- **什么时候**：每天 08:00（用户时区），以及里程碑完成时。目标为空、`observer` 关闭、项目归档、没有任务的跳过。输入的 `inputs_hash` 和最近一次完成的一样就记 `skipped`，不起会话。
+- **什么时候**：每天 08:00（用户时区），以及里程碑完成时。都从 `observer_since` 和第一个任务出现之后算起：当天 08:00 以后新建、开启或才有任务的，第一次在下一个 08:00；在那之前完成的里程碑不触发。目标为空、`observer` 关闭、项目归档、没有任务的跳过。输入的 `inputs_hash` 和最近一次完成的一样就记 `skipped`，不起会话。
 - **上限**：每个用户同时 2 个，每个项目同时 1 个（`at_agent_runs_observer_live`），一次 15 分钟。没有节点、额度用完、超时、崩溃都记 `failed`；1 小时后用同一行再试，最多起 2 次会话。
 - **读多少**：任务和里程碑的材料最多 24000 字符（60 个任务，每个 12 步），加上次的要点和以前的问题（最多 30 条）。
-- **结果**：`report_result` 的 `data`：目标逐项状态和负责的任务、问题（`serious` / `normal`）、一句结论。问题的 key 由种类加任务、目标要点或标题得出，模型也能用 `same_as` 指认旧问题，所以换个说法不算新问题。写动态时严重的 `PushAt` 是现在，一般的为空；免打扰、静音、分类开关和每天的条数上限由通知发送端（B4）判断。点开地址是 `/projects/:pid/overview?finding=<id>`。
+- **结果**：`report_result` 的 `data`：目标逐项状态和负责的任务（有任务的不会是 `missing`，收结果时按任务状态改掉）、问题（`serious` / `normal`）、一句结论。问题的 key 由种类加任务、目标要点或标题得出，模型也能用 `same_as` 指认旧问题，所以换个说法不算新问题。写动态时严重的 `PushAt` 是现在，一般的为空；免打扰、静音、分类开关和每天的条数上限由通知发送端（B4）判断。点开地址是 `/projects/:pid/overview?finding=<id>`。
 
 它的会话是一个**没有任务的只读 run**：`at_agent_runs.thread_id` 为空，`parent_kind = observer`，`parent_id` = 检查的 id，handle 固定 `observer`。约束 `at_agent_runs_parent` 保证只有它可以没有任务。代码里只用 `AgentRun.Observer()` / `Employee.Observer()` 判断，不看 `thread_id`。
 
