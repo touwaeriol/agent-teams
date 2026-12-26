@@ -10,6 +10,7 @@ import MilestoneList from "@/components/app/milestones/MilestoneList.vue";
 import { SELECTION_BOTTOM, SELECTION_TOP } from "@/components/app/milestones/milestones";
 import { milestone, milestones, project, thread } from "./fixtures";
 import { mountPage, serve, writes } from "./mountPage";
+import { serverPhase } from "./server/words.mjs";
 
 /** Unmounted after each test: a list left behind would still hear the keys. */
 let shown: { unmount: () => void } | null = null;
@@ -129,6 +130,31 @@ describe("running", () => {
     await vi.waitFor(() => expect(toasts()).toContain("已归档 2 个，其中 1 个没做完，已停下"));
     [...document.querySelectorAll<HTMLElement>("[data-toast-action]")].at(-1)!.click();
     await vi.waitFor(() => expect(toasts()).toContain("已撤销，1 个变为已暂停"));
+  });
+
+  it("a session's task that shows 已完成 between its turns is not said to be unfinished; 撤销 says it is paused", async () => {
+    serve({ [BATCH]: { done: [{ id: "t4", no: 4 }], skipped: [] } });
+    const { row, key } = await open([thread(4, { milestone_id: "a", solo: true, phase: serverPhase("session replied") })]);
+    await key(row(4).element, { key: "e" });
+    await vi.waitFor(() => expect(toasts()).toContain("#4 已归档"));
+    document.querySelector<HTMLElement>("[data-toast-action]")!.click();
+    await vi.waitFor(() => expect(toasts()).toContain("已撤销，1 个变为已暂停"));
+  });
+
+  it("a task that was so already is no failure, neither among others nor alone", async () => {
+    const was = (no: number) => ({ id: `t${no}`, no, code: "unchanged", reason: "任务已经是这个状态，没有改动" });
+    serve({ [BATCH]: () => ({ done: [{ id: "t1", no: 1 }], skipped: [was(2)] }) });
+    const { row, key } = await open();
+    await row(1).trigger("click", { ctrlKey: true });
+    await row(2).trigger("click", { ctrlKey: true });
+    await key(row(2).element, { key: "e" });
+    await vi.waitFor(() => expect(toasts()).toContain("#1 已归档"));
+    expect(toasts()).not.toContain("没有成功");
+    serve({ [BATCH]: { done: [], skipped: [was(2)] } });
+    await key(row(2).element, { key: "e" });
+    await vi.waitFor(() => expect(toasts()).toContain("任务已经是这个状态，没有改动"));
+    expect(toasts()).not.toContain("没有成功");
+    expect(document.querySelector(".el-message--error")).toBeNull();
   });
 
   it("sends at most 200 in a call, and keeps what was done when a later one fails", async () => {

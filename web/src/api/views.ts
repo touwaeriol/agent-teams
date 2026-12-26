@@ -625,20 +625,12 @@ export interface WaitingView {
 // The redesign (thread #175, docs/v2/redesign.md): project home, milestones, observer, inbox.
 export type WaitingItem = S["WaitingItem"];
 export type WaitingList = S["WaitingList"];
-/** `tasks_archived`: how many of tasks_total were archived after they were done (#176; older servers leave archived ones out of every count). */
-export type Milestone = S["Milestone"] & { tasks_archived?: number };
+export type Milestone = S["Milestone"];
 /** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */
-export type MilestoneList = Omit<S["MilestoneList"], "items"> & {
-  items: Milestone[];
-  /** How many of the project's threads are archived, and how many of the others are in the 已完成 group (#176; older servers leave both out). */
-  archived?: number;
-  done?: number;
-};
-/** POST /projects/{pid}/threads/batch (#176): what changed (subthreads archived along too) and what did not, with why. */
-export interface ThreadBatchResult {
-  done: { id: string; no: number }[];
-  skipped: { id: string; no: number; code: string; reason: string }[];
-}
+export type MilestoneList = Omit<S["MilestoneList"], "items"> & { items: Milestone[] };
+/** POST /projects/{pid}/threads/batch: both lists are always arrays too. */
+export type ThreadBatchResult = { [K in keyof S["ThreadBatchResult"]]: NonNullable<S["ThreadBatchResult"][K]> };
+export type BatchAction = S["ThreadBatchInputBody"]["action"];
 export type MilestonesBrief = S["MilestonesBrief"];
 export type MilestoneInput = S["MilestoneItem"];
 export type ProjectHome = {

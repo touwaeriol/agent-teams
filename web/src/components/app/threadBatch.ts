@@ -2,12 +2,9 @@
 // asked first: whatever a batch does, 撤销 brings back (删除 and 验收通过 are not batches). The same rules as one task's menu (threadMenu.menuItems) plus two: a task whose PR still waits is never
 // part of a batch, and archiving a parent takes its subtasks along. Pure: threadBatch.test.ts.
 import { $t } from "@/i18n";
-import type { ThreadView } from "@/api/views";
-import { ACCEPTANCE_LABEL, awaitsAcceptance } from "@/lib/phase";
+import type { BatchAction, ThreadView } from "@/api/views";
+import { ACCEPTANCE_LABEL, awaitsAcceptance, threadPhase } from "@/lib/phase";
 import { menuItems } from "./threadMenu";
-
-/** The actions of POST /api/projects/{pid}/threads/batch; each is also a key of menuItems. */
-export type BatchAction = "complete" | "archive" | "unarchive" | "reopen" | "pin" | "unpin";
 
 /** What puts a batch back (重新打开 has no way back: the finished state it left is gone). */
 export const INVERSE: Partial<Record<BatchAction, BatchAction>> = { complete: "reopen", archive: "unarchive", unarchive: "archive", pin: "unpin", unpin: "pin" };
@@ -65,7 +62,10 @@ export const waitingWhy = (waiting: readonly ThreadView[]): string => (waiting.e
 const join = (...parts: string[]) => parts.filter(Boolean).join($t("，"));
 const refusedText = (n: number) => (n ? $t("{n} 个没有成功", { n }) : "");
 
-/** The tasks among these numbers that were not finished before the plan ran: their work was stopped. */
+/** Shown as 已完成 between a session's turns: not ended, but nothing of it was stopped. */
+export const atRest = (t: ThreadView): boolean => isUnfinished(t) && threadPhase(t).group === "done";
+
+/** The tasks among these numbers that had not ended before the plan ran: 撤销 does not start them again. */
 export function stoppedOf({ action, apply, along }: BatchPlan, nos: ReadonlySet<number>): ThreadView[] {
   return STOPS.includes(action) ? [...apply, ...along].filter((t) => nos.has(t.no) && isUnfinished(t)) : [];
 }
@@ -80,14 +80,14 @@ function stoppedText(action: BatchAction, done: number, stopped: number): string
 export function batchDone(plan: Pick<BatchPlan, "action" | "waiting">, done: number, stopped: number, refused: number): string {
   const { action, waiting } = plan;
   const skipped = waiting.length ? $t("跳过 {n} 个{why}", { n: waiting.length, why: waitingWhy(waiting) }) : "";
-  return join(done ? DONE[action](done) : "", stoppedText(action, done, stopped), skipped, refusedText(refused)) || $t("已经是这个状态，没有改动");
+  return join(done ? DONE[action](done) : "", stoppedText(action, done, stopped), skipped, refusedText(refused)) || $t("任务已经是这个状态，没有改动");
 }
 
 /** The line after 撤销 of `action`. Stopped work does not go on by itself: archived tasks come back paused, solved ones open again. */
 export function batchUndone(action: BatchAction, back: number, stopped: readonly ThreadView[], refused: number): string {
   const changed = action === "archive" ? stopped.filter((t) => t.status !== "paused").length : stopped.length;
   const now = !changed ? "" : action === "archive" ? $t("{n} 个变为已暂停", { n: changed }) : $t("{n} 个已重新打开", { n: changed });
-  return join(back ? $t("已撤销") : "", now, refusedText(refused)) || $t("已经是这个状态，没有改动");
+  return join(back ? $t("已撤销") : "", now, refusedText(refused)) || $t("任务已经是这个状态，没有改动");
 }
 
 /** Why an action applies to none of the picked tasks (the greyed button's tooltip); "" when it applies to some. */

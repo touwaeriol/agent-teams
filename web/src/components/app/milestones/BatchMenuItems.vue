@@ -5,7 +5,7 @@ import { $t } from "@/i18n";
 import { Archive, ArchiveRestore, CircleCheck, Link, ListChecks, Pin, PinOff, RotateCcw } from "lucide-vue-next";
 import { computed } from "vue";
 import { keyLabel } from "@/lib/shortcuts";
-import type { BatchAction } from "@/components/app/threadBatch";
+import type { BatchAction } from "@/api/views";
 import { useTaskList } from "./useTaskList";
 
 const list = useTaskList();

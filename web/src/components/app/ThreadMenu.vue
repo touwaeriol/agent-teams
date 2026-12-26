@@ -45,7 +45,7 @@ import { useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { currentUserId, keys, waitingKeys } from "@/api/queries";
-import type { ThreadView } from "@/api/views";
+import type { BatchAction, ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import PointMenu, { type MenuPoint } from "@/components/common/PointMenu.vue";
@@ -58,7 +58,6 @@ import { reminderLabel, reminderPresets } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
 import FeedbackDialog from "./thread/FeedbackDialog.vue";
 import ReminderDialog from "./thread/ReminderDialog.vue";
-import type { BatchAction } from "./threadBatch";
 import { pinThread, useThreadLifecycle } from "./threadLifecycle";
 import { menuItems, rowMenuItems, THREAD_VIEWS, threadFullPath, threadLink, type ThreadViewId } from "./threadMenu";
 

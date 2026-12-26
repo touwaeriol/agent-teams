@@ -2,6 +2,7 @@
 // Pure: milestones.test.ts.
 import { $t } from "@/i18n";
 import type { Milestone, MilestoneInput, MilestoneList, MilestonesBrief, ThreadView, WaitingItem } from "@/api/views";
+import { isUnfinished } from "@/components/app/threadBatch";
 import { markdownText } from "@/lib/markdown";
 import { ACCEPTANCE_LABEL, threadPhase, type ListGroupId } from "@/lib/phase";
 import { threadKind, type ThreadKind } from "@/lib/present";
@@ -92,13 +93,15 @@ export interface MilestoneGroup {
 const inDoneGroup = (t: ThreadView) => threadPhase(t).group === "done";
 
 /**
- * How many tasks are finished, and how many there are, archived ones left out. The page has every unfinished one but only
- * the latest finished ones, so the server's count is used; an older server gives none, then it is what the page has.
+ * How many tasks are finished, and how many there are, archived ones left out. The page has only the latest ended ones, so
+ * the server's count of those is used (an older server gives none: then what the page has). It leaves out a session's task
+ * that is done between its turns but has not ended; the page has all of these.
  */
-export function taskTotals(list: Pick<MilestoneList, "done"> | undefined, threads: ThreadView[]): { all: number; done: number } {
-  const listed = threads.filter(inDoneGroup).length;
-  const done = Math.max(list?.done ?? 0, listed);
-  return { all: threads.length - listed + done, done };
+export function taskTotals(list: Partial<Pick<MilestoneList, "done">> | undefined, threads: ThreadView[]): { all: number; done: number } {
+  const listed = threads.filter(inDoneGroup);
+  const ended = listed.filter((t) => !isUnfinished(t)).length;
+  const done = listed.length - ended + Math.max(list?.done ?? 0, ended);
+  return { all: threads.length - listed.length + done, done };
 }
 
 /** The milestones in order with their threads, then the threads without one (left out when there are none). `all`: how many the project has; not given, `threads` are all of them. */

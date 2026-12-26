@@ -1,7 +1,7 @@
 // Which tasks a batch applies to, which it skips and what it says (#176).
 import { describe, expect, it } from "vitest";
-import type { ThreadView } from "@/api/views";
-import { batchDone, batchUndone, planBatch, stoppedOf, whyNone, type BatchAction } from "@/components/app/threadBatch";
+import type { BatchAction, ThreadView } from "@/api/views";
+import { batchDone, batchUndone, planBatch, stoppedOf, whyNone } from "@/components/app/threadBatch";
 import { thread } from "./fixtures";
 import { serverPhase } from "./server/words.mjs";
 
@@ -51,7 +51,7 @@ describe("what it says", () => {
     expect(batchDone(plan("archive"), 2, 2, 0)).toBe("已归档 2 个，都没做完，已停下");
     expect(batchDone(plan("complete"), 3, 3, 0)).toBe("已解决 3 个，没做完的工作已停下");
     expect(batchDone(plan("archive", [review(1), review(2, { phase: serverPhase("checks pr") })]), 3, 0, 1)).toBe("已归档 3 个，跳过 2 个还有 PR 没合并，1 个没有成功");
-    expect(batchDone(plan("archive"), 0, 0, 0)).toBe("已经是这个状态，没有改动");
+    expect(batchDone(plan("archive"), 0, 0, 0)).toBe("任务已经是这个状态，没有改动");
   });
   it("after 撤销, what did not come back as it was", () => {
     const stopped = [thread(1, { status: "running" }), thread(2, { status: "waiting" }), thread(3, { status: "paused" })];

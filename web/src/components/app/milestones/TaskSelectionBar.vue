@@ -5,7 +5,8 @@
 import { $t } from "@/i18n";
 import { Archive, ArchiveRestore, CircleCheck, MoreHorizontal, X } from "lucide-vue-next";
 import { computed } from "vue";
-import { whyNone, type BatchAction } from "@/components/app/threadBatch";
+import type { BatchAction } from "@/api/views";
+import { whyNone } from "@/components/app/threadBatch";
 import { usePlatform } from "@/lib/platform";
 import { SELECTION_BOTTOM, SELECTION_TOP } from "./milestones";
 import { useTaskList } from "./useTaskList";

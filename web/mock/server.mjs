@@ -1243,7 +1243,7 @@ const CHANGES = {
 function refuses(action, t) {
   const ended = ["done", "failed"].includes(t.status);
   const same = { complete: t.status === "done", archive: t.status === "archived", unarchive: t.status !== "archived", reopen: !ended && t.status !== "archived", pin: Boolean(t.pinned_at), unpin: !t.pinned_at };
-  if (same[action]) return ["unchanged", "已经是这个状态"];
+  if (same[action]) return ["unchanged", "任务已经是这个状态，没有改动"];
   if (action === "complete" && t.status === "review") return ["pr_awaiting", "任务还有等待合并的 PR"];
   if (action === "complete" && (ended || t.status === "archived")) return ["not_active", "任务已经结束"];
   if (action === "reopen" && t.status === "archived") return ["archived", "任务已归档"];

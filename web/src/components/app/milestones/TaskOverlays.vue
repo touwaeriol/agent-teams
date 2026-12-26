@@ -4,7 +4,7 @@
 import { $t } from "@/i18n";
 import { computed } from "vue";
 import AcceptConfirm from "@/components/app/AcceptConfirm.vue";
-import type { BatchAction } from "@/components/app/threadBatch";
+import type { BatchAction } from "@/api/views";
 import ThreadMenu from "@/components/app/ThreadMenu.vue";
 import PointMenu from "@/components/common/PointMenu.vue";
 import BatchMenuItems from "./BatchMenuItems.vue";

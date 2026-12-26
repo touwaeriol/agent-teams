@@ -398,6 +398,8 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
    and the landscape corners on the sides they touch; dialogs and message boxes stay inside the safe
    rectangle. */
 .el-message { margin-top: var(--safe-top); }
+/* Phones: a toast with a button (撤销) stays in reach of the finger under a notification card (NotificationToasts), and over the next ones. */
+@media (max-width: 699.98px) { body:has([data-toast]) .el-message:has([data-toast-action]) { z-index: 3001 !important; margin-top: calc(var(--safe-top) + 5.5rem); } }
 .el-drawer.rtl { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0; }
 .el-drawer.ltr { padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left); }
 .el-drawer.btt { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }

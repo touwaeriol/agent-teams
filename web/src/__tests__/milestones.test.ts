@@ -45,12 +45,26 @@ describe("groups and filters", () => {
     const listed = [thread(1), thread(2, { status: "done" }), thread(3, { status: "failed", milestone_id: "a" })];
     expect(taskTotals({ done: 40 }, listed)).toEqual({ all: 41, done: 40 });
     expect(taskTotals({}, listed)).toEqual({ all: 3, done: 2 });
-    const a = milestone("a", { tasks_total: 12, tasks_done: 11, tasks_archived: 3 } as never);
+    const a = milestone("a", { tasks_total: 12, tasks_done: 11, tasks_archived: 3 });
     const [first, loose] = groupByMilestone([a], listed, 41);
     expect([first.total, loose.total, loose.threads.length]).toEqual([9, 32, 2]);
     expect(groupCount(loose)).toBe("32 个任务");
     expect([doneToArchive(first), doneToArchive(loose), doneToArchive({ ...loose, total: 2 })]).toEqual([8, null, 1]);
     expect(groupByMilestone([a], [], 15).map((g) => g.total)).toEqual([9, 6]);
+  });
+  it("counts a session's task that is done between its turns, which the server's number leaves out, once and among the finished", () => {
+    const between = [thread(90, { solo: true, phase: serverPhase("session replied") }), thread(91, { solo: true, milestone_id: "a", phase: serverPhase("session replied") })];
+    const ended = Array.from({ length: 30 }, (_, i) => thread(i + 1, { solo: true, status: "done" }));
+    const all = [thread(99), ...between, ...ended];
+    // The page has the latest 20 ended ones, the server counts 30.
+    for (const listed of [all.slice(0, 23), all]) {
+      const totals = taskTotals({ done: ended.length }, listed);
+      expect(totals).toEqual({ all: filterTasks(all, "all").length, done: filterTasks(all, "done").length });
+      expect(totals).toEqual({ all: 33, done: 32 });
+    }
+    expect(taskTotals({}, all)).toEqual({ all: 33, done: 32 });
+    const groups = groupByMilestone([milestone("a", { tasks_total: 1 })], all.slice(0, 23), 33);
+    expect(groups.map((g) => g.total)).toEqual([1, 32]);
   });
   it("filters by state", () => {
     expect(filterTasks(list, "all")).toHaveLength(4);

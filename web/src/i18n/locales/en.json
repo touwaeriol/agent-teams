@@ -1583,7 +1583,7 @@
   "已经在进行，但组长还没列出要做的步骤，看不出进度": "It is in progress, but the lead has listed no steps yet, so its progress is unknown",
   "已经处理过了": "Already handled",
   "已经存在": "Already exists",
-  "已经是这个状态，没有改动": "Already in this state, nothing changed",
+  "任务已经是这个状态，没有改动": "Already in this state, nothing changed",
   "已经有 /{name} 了": "/{name} already exists",
   "已经有叫 {name} 的 MCP 服务器了": "An MCP server named {name} already exists",
   "已经有叫 {name} 的流程了": "A flow named {name} already exists",
