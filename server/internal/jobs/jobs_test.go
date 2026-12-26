@@ -244,8 +244,8 @@ func TestOneAtATime(t *testing.T) {
 func TestQueuesFitThePool(t *testing.T) {
 	for _, conns := range []int32{1, 4, 12, 32, 200} {
 		q := queues(conns)
-		tasks, other := q[Queue].MaxWorkers, q[river.QueueDefault].MaxWorkers
-		if tasks < 1 || other < 1 || tasks > 16 || other > 4 {
+		tasks, other := q[Queue].MaxWorkers, q[river.QueueDefault].MaxWorkers+q[HostQueue].MaxWorkers
+		if tasks < 1 || other < 2 || tasks > 16 || other > 6 {
 			t.Fatalf("pool %d: tasks %d, default %d", conns, tasks, other)
 		}
 		if conns >= 12 && int32(2*tasks+other) >= conns {

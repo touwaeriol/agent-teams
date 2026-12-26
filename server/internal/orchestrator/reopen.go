@@ -28,7 +28,7 @@ const ReopenBySchedule = "schedule"
 // Pull requests that are merged or closed are
 // history: their rows lose the PR so open_pr opens a new one and finish works again. A
 // repository whose PR merged also forgets its thread branch, and that branch is deleted on the
-// host after the commit (its work is in the base): new work cuts the thread branch again from
+// host by a job after the commit (its work is in the base): new work cuts the thread branch again from
 // the updated base. A closed (unmerged) PR keeps its branch and its commits.
 // The coordinator is told "[Thread #n · 标题 · running] 用户重新打开了任务 #n。", unless it
 // reopened the thread itself (ReopenByCoordinator).
@@ -79,10 +79,7 @@ func (o *Orchestrator) reopenThread(ctx context.Context, tx *core.Tx, t core.Thr
 	if err := o.setStatus(ctx, tx, t, next, ""); err != nil {
 		return "", err
 	}
-	if len(merged) > 0 {
-		tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
-	}
-	return next, nil
+	return next, o.queueMergedBranches(ctx, tx, t.ID, merged)
 }
 
 // forgetFinishedPRs clears the merged and closed pull requests of a thread (rows and the

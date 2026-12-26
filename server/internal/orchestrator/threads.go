@@ -490,7 +490,7 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 		if err := core.EndLeadSchedules(ctx, tx, t.ID); err != nil {
 			return err
 		}
-		tx.AfterCommit(func(ctx context.Context) { o.ThreadEnded(ctx, t.ID) })
+		return o.ThreadEnded(ctx, tx, t.ID)
 	case "running":
 		if o.ResumeRuns != nil {
 			if err := o.ResumeRuns(ctx, tx, t); err != nil {
@@ -555,23 +555,16 @@ func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 		Scan(&rows).Error
 	o.logErr("list ended threads with leaked work", err)
 	for _, r := range rows {
-		// A deadlock victim (e.g. against a merge queue step on the same entries) is run again.
-		var err error
-		for range 3 {
-			err = o.core.InTx(ctx, func(tx *core.Tx) error {
-				if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
-					return err
-				}
-				if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
-					return err
-				}
-				return core.EndLeadSchedules(ctx, tx, r.ID)
-			})
-			if !store.IsRetryable(err) {
-				break
+		// It may be a deadlock victim (e.g. against a merge queue step on the same entries).
+		o.logErr("clean ended thread", o.inTxRetry(ctx, func(tx *core.Tx) error {
+			if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
+				return err
 			}
-		}
-		o.logErr("clean ended thread", err)
+			if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
+				return err
+			}
+			return core.EndLeadSchedules(ctx, tx, r.ID)
+		}))
 	}
 	if len(rows) > 0 {
 		o.log.Info("cleaned leaked work in ended threads", "threads", len(rows))

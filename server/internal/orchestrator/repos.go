@@ -85,6 +85,11 @@ func (o *Orchestrator) EnsureThreadBranch(ctx context.Context, t core.Thread, r 
 	if tr, err := core.ThreadRepoOf(ctx, o.core.Pool, t.ID, r.Slug); err == nil && tr.BranchCreated {
 		return nil
 	}
+	if left, err := o.mergedBranchLeft(ctx, t.ID, r.Slug); err != nil {
+		return err
+	} else if left { // the thread was reopened after its PR merged: not to be built on
+		o.DeleteThreadBranches(ctx, t, []string{r.Slug})
+	}
 	base := o.BaseFor(ctx, o.core.Pool, t, r)
 	if _, err := o.gh.EnsureBranch(ctx, r, t.Branch, base); err != nil {
 		return fmt.Errorf("在 %s 上从 %s 创建任务分支 %s 失败：%w", r.Slug, base, t.Branch, err)

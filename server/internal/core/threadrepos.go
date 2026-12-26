@@ -126,6 +126,17 @@ func MarkThreadBranch(ctx context.Context, q DB, threadID, repo, base string) er
 		"branch_created": true}, "base_branch", "branch_created")
 }
 
+// lockThreadRepos locks the repository rows of threads the caller has locked.
+func lockThreadRepos(ctx context.Context, tx *Tx, ts []Thread) error {
+	ids := make([]string, len(ts))
+	for i, t := range ts {
+		ids[i] = t.ID
+	}
+	var repos []string
+	return tx.Gorm(ctx).Table("at_thread_repos").Clauses(ForNoKeyUpdate).Where("thread_id IN ?", ids).
+		Order("thread_id, repo").Pluck("repo", &repos).Error
+}
+
 // threadRepoRow selects one repository row of a thread for a write.
 func threadRepoRow(ctx context.Context, q DB, threadID, repo string) *gorm.DB {
 	return q.Gorm(ctx).Table("at_thread_repos").Where("thread_id = ? AND repo = ?", threadID, repo)
