@@ -77,6 +77,9 @@ func (rt *runTeam) spawnRun(t *testing.T, brief string, readOnly bool) (core.Age
 	dev := roles[slices.IndexFunc(roles, func(r store.Role) bool { return r.Role == "dev" })]
 	var run core.AgentRun
 	err = w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+		if err := core.LockProject(w.ctx, tx, rt.projectID); err != nil { // as Spawn does
+			return err
+		}
 		if run, err = core.InsertAgentRun(w.ctx, tx, core.NewAgentRun{ThreadID: rt.thread.ID, ProjectID: rt.projectID, UserID: rt.userID,
 			DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev, Runtime: dev.Runtime}, Instruction: brief,
 			ReadOnly: readOnly, BranchPrefix: "thread/1/agent/"}); err != nil {
@@ -362,6 +365,9 @@ func TestRunStartsFromThreadBaseUntilBranchExists(t *testing.T) {
 	open := func() core.AgentRun {
 		var run core.AgentRun
 		if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+			if err := core.LockProject(w.ctx, tx, rt.projectID); err != nil { // as Spawn does
+				return err
+			}
 			if run, err = core.InsertAgentRun(w.ctx, tx, core.NewAgentRun{ThreadID: th.ID, ProjectID: rt.projectID, UserID: rt.userID,
 				DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev, Runtime: dev.Runtime}, Instruction: "做",
 				Repos: []core.RunRepo{{Repo: "o/r", Base: th.Branch}}, BranchPrefix: "thread/1/agent/"}); err != nil {
