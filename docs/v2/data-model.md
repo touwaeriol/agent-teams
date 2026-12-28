@@ -348,7 +348,9 @@ CREATE TABLE at_thread_repos (       -- 讨论串在每个仓库的状态（0007
   pr_number      INT,
   pr_url         TEXT,
   pr_state       TEXT NOT NULL DEFAULT '',        -- '' | open | accepting | merged | closed
-  pr_opened_at   TIMESTAMPTZ,                     -- 00190：开 PR 的时间，CI 只看这之后的 check；空时退回 updated_at
+  pr_opened_at   TIMESTAMPTZ,                     -- 00190：开 PR 的时间
+  pr_head_sha    TEXT,                            -- 01030：平台最近看到的 PR head 提交
+  pr_head_seen_at TIMESTAMPTZ,                    -- 01030：第一次看到这个 head 的时间，它的 check 从这时起等（architecture.md §8.4）
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (thread_id, repo)
@@ -1189,7 +1191,7 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 
 `01010_redesign.sql`（#175）：项目目标和里程碑、任务的目标 / 流程 / 交付方式、`at_feed`、观察员的检查和发现、通知的摘要和补发。每张表和列的含义、保留期见 [redesign.md](redesign.md) §1。
 
-`01030_flow_delivery.sql`（#183）：交付方式只在流程图里设。`at_workflows.delivery = 'follow'` 改成该用户未归档项目里最严的 `merge_policy`（没有项目为 `pr`），列默认改为 `pr`；`at_threads.flows` 快照里的 `follow` 改成所属项目的 `merge_policy`。`at_projects.merge_policy` 停用但保留，CHECK 里也保留 `follow`，都是为了能只换镜像回滚到 2.2.3。Down 只退列默认，不还原 `follow`。升级和回滚的检查见 [redesign.md](redesign.md) §5。
+`01030_flow_delivery.sql`（#183）：交付方式只在流程图里设。`at_workflows.delivery = 'follow'` 改成该用户未归档项目里最严的 `merge_policy`（没有项目为 `pr`），列默认改为 `pr`；`at_threads.flows` 快照里的 `follow` 改成所属项目的 `merge_policy`。`at_projects.merge_policy` 停用但保留，CHECK 里也保留 `follow`，都是为了能只换镜像回滚到 2.2.3。`at_thread_repos` 加 `pr_head_sha`、`pr_head_seen_at`（可空，旧镜像不碰）。Down 退列默认、删这两列，不还原 `follow`。升级和回滚的检查见 [redesign.md](redesign.md) §5。
 
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 
