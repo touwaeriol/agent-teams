@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerView } from "@/api/views";
 import {
   auditResult, auditWho, createBody, credentialRequired, emptyServerForm, endpoint, fingerprintCommand, patchBody,
-  knownRolesOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer, withGrants,
+  jumpOptions, knownRolesOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer, viaName, withGrants,
 } from "@/lib/servers";
 import { newRole, roleProblems } from "@/lib/roles";
 import { grantNotes, serverNote } from "@/lib/roleRisk";
@@ -11,7 +11,7 @@ import { keys } from "@/api/queries";
 
 const saved: ServerView = {
   id: "srv_1", name: "prod", host: "203.0.113.10", port: 22, username: "deploy", auth_kind: "password", has_passphrase: false,
-  key_fingerprint: "", host_key_fp: "SHA256:abc", host_key_confirmed_at: null, cred_updated_at: "", created_at: "", updated_at: "", projects: [], roles: [], key_missing: false,
+  key_fingerprint: "", host_key_fp: "SHA256:abc", host_key_confirmed_at: null, cred_updated_at: "", created_at: "", updated_at: "", projects: [], roles: [], key_missing: false, via_server_id: null,
 };
 
 describe("server form", () => {
@@ -51,6 +51,42 @@ describe("server form", () => {
     expect(patchBody(saved, { ...e, host: "h2", password: "x" })).toEqual({ host: "h2", auth: { kind: "password", password: "x" } });
     expect(endpoint(saved)).toBe("deploy@203.0.113.10");
     expect(endpoint({ ...saved, port: 2222 })).toBe("deploy@203.0.113.10:2222");
+  });
+});
+
+describe("jump servers", () => {
+  const jump: ServerView = { ...saved, id: "srv_jump", name: "ec2pool" };
+  const inner: ServerView = { ...saved, id: "srv_inner", name: "inner", host: "10.60.1.7", via_server_id: "srv_jump" };
+  const all = [saved, jump, inner];
+  it("offers only servers that connect directly, never the server itself, and none to a used jump server", () => {
+    expect(jumpOptions(all, null)).toEqual({ options: [saved, jump], usedBy: [] });
+    expect(jumpOptions(all, saved).options.map((s) => s.name)).toEqual(["ec2pool"]);
+    expect(jumpOptions(all, inner).options.map((s) => s.name)).toEqual(["prod", "ec2pool"]);
+    expect(jumpOptions(all, jump)).toEqual({ options: [], usedBy: ["inner"] });
+    expect(viaName(inner, all)).toBe("ec2pool");
+    expect(viaName(jump, all)).toBe("");
+  });
+  it("sends the way in when it changed, and treats it as a change of address", () => {
+    const f = serverForm(inner);
+    expect(f.viaId).toBe("srv_jump");
+    expect(patchBody(inner, f)).toEqual({});
+    expect(credentialRequired(inner, { ...f, viaId: "" })).toBe(true);
+    expect(serverFormProblem(inner, { ...f, viaId: "" })).toContain("重新填写凭证");
+    expect(patchBody(inner, { ...f, viaId: "", password: "pw" })).toEqual({ via_server_id: "", auth: { kind: "password", password: "pw" } });
+    const keyed: ServerView = { ...inner, auth_kind: "private_key", ssh_key: { id: "sk_1", name: "k", kind: "ed25519", fingerprint: "SHA256:k" } };
+    expect(patchBody(keyed, { ...serverForm(keyed), viaId: "srv_1" })).toEqual({ via_server_id: "srv_1" });
+    const n = { ...emptyServerForm(), name: "n", host: "10.0.0.1", username: "u", password: "pw" };
+    expect(createBody(n)).not.toHaveProperty("via_server_id");
+    expect(createBody({ ...n, viaId: "srv_jump" }).via_server_id).toBe("srv_jump");
+  });
+  it("says a test failed at the jump server, and shows forwards and the way in in the log", () => {
+    expect(testView({ ok: false, error: "jump_failed", message: "登录跳板 ec2pool 失败", host_key_pinned: false, latency_ms: 1 })).toMatchObject({
+      tone: "warn", title: "跳板连不上，还没有连到目标服务器", detail: "登录跳板 ec2pool 失败", canReset: false,
+    });
+    const row = { kind: "forward", exit_code: null, duration_ms: 1500, reason: "" };
+    expect(auditResult(row)).toEqual({ text: "1.5 s", tone: "muted" });
+    expect(auditResult({ ...row, reason: "Connection refused" })).toEqual({ text: "Connection refused", tone: "warn" });
+    expect(auditResult({ kind: "connect", exit_code: null, duration_ms: null, reason: "", detail: { jump: "ec2pool" } }).text).toBe("经由 ec2pool");
   });
 });
 

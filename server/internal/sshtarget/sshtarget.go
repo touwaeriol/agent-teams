@@ -1,6 +1,6 @@
 // Package sshtarget turns a stored server into what sshdial.Policy.Dial logs in to: its credential
 // opened, its pinned host key checked against the console's MAC, and the same for the jump server it
-// connects through (remote-servers.md §5.8). The SSH gateway and the "test connection" API share it.
+// connects through (remote-servers.md §5.9). The SSH gateway and the "test connection" API share it.
 package sshtarget
 
 import (

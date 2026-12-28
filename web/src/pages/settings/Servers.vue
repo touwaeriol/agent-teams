@@ -13,6 +13,7 @@ import Loading from "@/components/common/Loading.vue";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
+import { viaName } from "@/lib/servers";
 import { serversTab, type ServersTab } from "@/lib/sshKeys";
 import ServerCard from "./servers/ServerCard.vue";
 import ServerDialog from "./servers/ServerDialog.vue";
@@ -70,7 +71,7 @@ const addingKey = ref(false);
       <template v-if="tab === 'servers'">
         <Loading v-if="servers.isLoading.value" />
         <EmptyState v-if="servers.data.value && list.length === 0" :title="$t('还没有服务器')" :description="$t('点“添加服务器”，填主机、用户，选密码或 SSH 密钥，然后测试连接。')" />
-        <ServerCard v-for="s in list" :key="s.id" :server="s" @edit="openDialog(s)" />
+        <ServerCard v-for="s in list" :key="s.id" :server="s" :via="viaName(s, list)" @edit="openDialog(s)" />
       </template>
       <template v-else>
         <Loading v-if="sshKeys.isLoading.value" />

@@ -10,7 +10,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// TCP forwards (remote-servers.md §5.9): a session's direct-tcpip channel (ssh -J, -W, -L) is opened
+// TCP forwards (remote-servers.md §5.10): a session's direct-tcpip channel (ssh -J, -W, -L) is opened
 // again on the target as it came, so the target's sshd resolves and connects to the destination under
 // its own rules (AllowTcpForwarding, PermitOpen). The gateway never dials the destination itself: a
 // forward reaches what the target reaches, not the console's network.

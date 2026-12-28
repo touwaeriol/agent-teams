@@ -16,7 +16,7 @@ const FP = {
 const hostKeyFor = (s) => (s.name.endsWith("-changed") ? FP.changed : (FP[s.name] ?? `SHA256:${Buffer.from(s.name.padEnd(32, "x")).toString("base64").slice(0, 43)}`));
 
 function server(id, name, host, port, username, auth_kind, extra = {}) {
-  return { id, name, host, port, username, auth_kind, has_passphrase: false, key_fingerprint: "", host_key_fp: "", host_key_confirmed_at: null,
+  return { id, name, host, port, username, auth_kind, has_passphrase: false, key_fingerprint: "", host_key_fp: "", host_key_confirmed_at: null, via_server_id: null,
     cred_updated_at: ago(60 * 24 * 12), created_at: ago(60 * 24 * 30), updated_at: ago(60 * 24 * 3), ...extra };
 }
 
@@ -27,6 +27,7 @@ export function serverState() {
         host_key_fp: FP.prod, host_key_confirmed_at: ago(60 * 24 * 20) }),
       server("srv_staging", "staging", "staging.example.com", 2222, "ubuntu", "password", { host_key_fp: FP.staging, host_key_confirmed_at: ago(60 * 24 * 2) }),
       server("srv_db", "db-backup", "198.51.100.7", 22, "backup", "password"),
+      server("srv_inner", "inner-app", "10.60.1.7", 22, "ubuntu", "password", { via_server_id: "srv_prod" }),
     ],
     projectServers: { p1: [{ server_id: "srv_prod", roles: ["dev"] }, { server_id: "srv_staging", roles: ["dev", "qa"] }] },
     audit: [
@@ -38,6 +39,7 @@ export function serverState() {
         ["connect", "dev-1", "dev", "srv_prod", "prod", "", null, null, 82],
         ["exec", "qa-1", "qa", "srv_staging", "staging", "curl -fsS http://127.0.0.1:8080/healthz", 7, 2_010, 120, ""],
         ["host_key_mismatch", "dev-2", "dev", "srv_staging", "staging", "", null, null, 600, "目标主机密钥和已固定的不一致"],
+        ["forward", "dev-1", "dev", "srv_prod", "prod", "10.60.1.7:22", null, 8_400, 650],
         ["subsystem", "dev-1", "dev", "srv_prod", "prod", "sftp", 0, 5_300, 700],
       ].map(([kind, employee, role, server_id, server_name, command, exit_code, duration_ms, min, reason = ""], i) => ({
         id: 900 - i, created_at: ago(min), project_id: "p1", thread_id: i % 2 ? "t13" : "t12", session_id: `s_0${i}`, employee_id: `e_${employee}`, employee, role,
@@ -113,7 +115,7 @@ export function serverRoutes(state, { json, fail, body, roles, projects }) {
       const b = await body(req);
       if (!validate(res, b, false)) return;
       if (S.servers.some((s) => s.name === b.name)) return fail(res, 409, "已经有同名的服务器了", "server_name_taken");
-      const s = server(`srv_${Date.now()}`, b.name, b.host, b.port || 22, b.username, b.auth.kind, { ...credFields(b.auth), cred_updated_at: now(), created_at: now(), updated_at: now() });
+      const s = server(`srv_${Date.now()}`, b.name, b.host, b.port || 22, b.username, b.auth.kind, { ...credFields(b.auth), via_server_id: b.via_server_id || null, cred_updated_at: now(), created_at: now(), updated_at: now() });
       S.servers.push(s);
       json(res, 201, view(s));
     }],
@@ -123,17 +125,21 @@ export function serverRoutes(state, { json, fail, body, roles, projects }) {
       if (!s) return fail(res, 404, "没有这台服务器", "not_found");
       const b = await body(req);
       if (!validate(res, b, true)) return;
-      const bound = ["host", "port", "username"].some((k) => b[k] !== undefined && b[k] !== s[k]) || (b.auth && b.auth.kind !== s.auth_kind);
-      if (bound && !b.auth) return fail(res, 422, "改了主机、端口、用户名或认证方式，必须重新填写凭证", "credential_required");
+      const rerouted = b.via_server_id !== undefined && b.via_server_id !== (s.via_server_id ?? "");
+      const bound = rerouted || ["host", "port", "username"].some((k) => b[k] !== undefined && b[k] !== s[k]) || (b.auth && b.auth.kind !== s.auth_kind);
+      if (bound && !b.auth) return fail(res, 422, "改了主机、端口、连接方式、用户名或认证方式，必须重新填写凭证", "credential_required");
       if (b.name && b.name !== s.name && S.servers.some((x) => x.name === b.name)) return fail(res, 409, "已经有同名的服务器了", "server_name_taken");
-      const moved = (b.host !== undefined && b.host !== s.host) || (b.port !== undefined && b.port !== s.port);
+      const moved = rerouted || (b.host !== undefined && b.host !== s.host) || (b.port !== undefined && b.port !== s.port);
       for (const k of ["name", "host", "port", "username"]) if (b[k] !== undefined) s[k] = b[k];
+      if (rerouted) s.via_server_id = b.via_server_id || null;
       if (b.auth) Object.assign(s, credFields(b.auth), { cred_updated_at: now() });
       if (moved) Object.assign(s, { host_key_fp: "", host_key_confirmed_at: null });
       s.updated_at = now();
       json(res, 200, view(s));
     }],
     ["DELETE", /^\/api\/servers\/([^/]+)$/, (req, res, [id]) => {
+      const users = S.servers.filter((s) => s.via_server_id === id).map((s) => s.name).join("、");
+      if (users) return fail(res, 409, `${find(id).name} 正被 ${users} 当作跳板：先把它们改成直接连接或换一台跳板，再删除`, "server_in_use");
       S.servers = S.servers.filter((s) => s.id !== id);
       for (const pid of Object.keys(S.projectServers)) S.projectServers[pid] = S.projectServers[pid].filter((x) => x.server_id !== id);
       json(res, 204);

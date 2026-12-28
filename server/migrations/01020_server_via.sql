@@ -1,6 +1,6 @@
 -- +goose Up
 -- Servers reached through another server, and port forwards in the access log (#180,
--- docs/v2/remote-servers.md §5.8, §5.9). Only additions, so the previous image still runs on this
+-- docs/v2/remote-servers.md §5.9, §5.10). Only additions, so the previous image still runs on this
 -- schema (it ignores via_server_id and dials the address directly).
 
 -- via_server_id: the jump server the console logs in to first; NULL = dialled directly. One hop, same

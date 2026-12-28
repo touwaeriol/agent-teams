@@ -13,31 +13,34 @@ export const AUTH_LABEL: Record<AuthKind, string> = { password: $t("密码"), pr
 
 export const SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
-/** keyId: a key of the SSH key list (private_key); the private key itself is never in this form. */
+/** keyId: a key of the SSH key list (private_key); the private key itself is never in this form.
+ * viaId: the jump server the console connects through, "" = directly. */
 export interface ServerForm {
   name: string;
   host: string;
   port: number;
   username: string;
+  viaId: string;
   kind: AuthKind;
   password: string;
   keyId: string;
 }
 
-export const emptyServerForm = (): ServerForm => ({ name: "", host: "", port: 22, username: "", kind: "password", password: "", keyId: "" });
+export const emptyServerForm = (): ServerForm => ({ name: "", host: "", port: 22, username: "", viaId: "", kind: "password", password: "", keyId: "" });
 
 /** The edit form of a saved server: the password empty ("已保存，留空不修改"), its SSH key picked. */
-export const serverForm = (s: ServerView): ServerForm => ({ ...emptyServerForm(), name: s.name, host: s.host, port: s.port, username: s.username, kind: s.auth_kind, keyId: s.ssh_key?.id ?? "" });
+export const serverForm = (s: ServerView): ServerForm => ({ ...emptyServerForm(), name: s.name, host: s.host, port: s.port, username: s.username, viaId: s.via_server_id ?? "", kind: s.auth_kind, keyId: s.ssh_key?.id ?? "" });
 
 const trimmed = (f: ServerForm) => ({ name: f.name.trim(), host: f.host.trim(), username: f.username.trim() });
 
 const addressChanged = (saved: ServerView, f: ServerForm): boolean => {
   const t = trimmed(f);
-  return t.host !== saved.host || Number(f.port) !== saved.port || t.username !== saved.username;
+  return t.host !== saved.host || Number(f.port) !== saved.port || t.username !== saved.username || f.viaId !== (saved.via_server_id ?? "");
 };
 
 /** The credential must be (re)entered: always for a new server and on a change of auth kind. A password
- * is sealed for host, port and user, so changing them needs it again; a key of the list does not (only
+ * is sealed for host, port and user, so changing them (or the jump server: another way in may be another
+ * machine) needs it again; a key of the list does not (only
  * a server whose key was deleted, or one not moved to the list yet, must pick one). */
 export function credentialRequired(saved: ServerView | null, f: ServerForm): boolean {
   if (!saved || f.kind !== saved.auth_kind) return true;
@@ -59,7 +62,7 @@ export function serverFormProblem(saved: ServerView | null, f: ServerForm): stri
   if (!t.username) return $t("请填写用户名");
   if (!credentialRequired(saved, f) || credentialFilled(f)) return "";
   if (f.kind === "private_key") return $t("请选择一把 SSH 密钥");
-  return saved ? $t("改了主机、端口、用户或认证方式，要重新填写凭证") : $t("请填写密码");
+  return saved ? $t("改了主机、端口、连接方式、用户或认证方式，要重新填写凭证") : $t("请填写密码");
 }
 
 type Auth = { kind: "password"; password: string } | { kind: "private_key"; key_id: string };
@@ -69,7 +72,7 @@ const auth = (f: ServerForm): Auth => (f.kind === "password" ? { kind: "password
 /** POST /api/servers body. */
 export function createBody(f: ServerForm) {
   const t = trimmed(f);
-  return { name: t.name, host: t.host, port: Number(f.port), username: t.username, auth: auth(f) };
+  return { name: t.name, host: t.host, port: Number(f.port), username: t.username, ...(f.viaId && { via_server_id: f.viaId }), auth: auth(f) };
 }
 
 /** The form sends a credential: required, a new password typed, or another key picked. */
@@ -79,16 +82,29 @@ const credentialChanged = (saved: ServerView, f: ServerForm): boolean =>
 /** PATCH /api/servers/{id} body: only what changed, and the credential when it changed or is required. */
 export function patchBody(saved: ServerView, f: ServerForm) {
   const t = trimmed(f);
-  const out: { name?: string; host?: string; port?: number; username?: string; auth?: Auth } = {};
+  const out: { name?: string; host?: string; port?: number; username?: string; via_server_id?: string; auth?: Auth } = {};
   if (t.name !== saved.name) out.name = t.name;
   if (t.host !== saved.host) out.host = t.host;
   if (Number(f.port) !== saved.port) out.port = Number(f.port);
   if (t.username !== saved.username) out.username = t.username;
+  if (f.viaId !== (saved.via_server_id ?? "")) out.via_server_id = f.viaId;
   if (credentialChanged(saved, f)) out.auth = auth(f);
   return out;
 }
 
 export const endpoint = (s: Pick<ServerView, "host" | "port" | "username">): string => `${s.username}@${s.host}${s.port === 22 ? "" : `:${s.port}`}`;
+
+// ---- jump servers -----------------------------------------------------------------------
+
+/** The servers `saved` (null = a new one) may connect through, by the server's rules (store checkJump):
+ * not itself, and none that needs a jump server too. None at all while others connect through it (usedBy). */
+export function jumpOptions(all: ServerView[], saved: ServerView | null): { options: ServerView[]; usedBy: string[] } {
+  const usedBy = saved ? all.filter((s) => s.via_server_id === saved.id).map((s) => s.name) : [];
+  return { options: usedBy.length ? [] : all.filter((s) => s.id !== saved?.id && !s.via_server_id), usedBy };
+}
+
+/** The name of the server s is reached through, "" when directly. */
+export const viaName = (s: ServerView, all: ServerView[]): string => (s.via_server_id ? (all.find((x) => x.id === s.via_server_id)?.name ?? s.via_server_id) : "");
 
 // ---- test connection --------------------------------------------------------------------
 
@@ -116,6 +132,7 @@ const ERROR_TITLE: Record<string, string> = {
   timeout: $t("连接超时"),
   handshake_failed: $t("SSH 握手失败"),
   credential_unreadable: $t("保存的凭证解不开"),
+  jump_failed: $t("跳板连不上，还没有连到目标服务器"),
   ssh_key_deleted: $t("SSH 密钥已删除：请编辑这台服务器，选择另一把密钥"),
 };
 
@@ -190,6 +207,7 @@ export const AUDIT_KINDS: { value: string; label: string }[] = [
   { value: "exec", label: $t("执行命令") },
   { value: "shell", label: $t("交互 shell") },
   { value: "subsystem", label: $t("文件传输") },
+  { value: "forward", label: $t("端口转发") },
   { value: "connect", label: $t("连接") },
   { value: "disconnect", label: $t("断开") },
   { value: "denied", label: $t("被拒绝") },
@@ -200,7 +218,7 @@ export const AUDIT_KINDS: { value: string; label: string }[] = [
 
 export const auditKindLabel = (kind: string): string => AUDIT_KINDS.find((k) => k.value === kind)?.label ?? kind;
 
-/** The result column of an access log row. An exec / shell / sftp row is written when it starts
+/** The result column of an access log row. An exec / shell / sftp / forward row is written when it starts
  * (detail.state = "running") and completed when it ends; still running with no exit code means the
  * command is running now, or the console restarted before it could complete the row. */
 export function auditResult(
@@ -210,6 +228,8 @@ export function auditResult(
   const signal = typeof a.detail?.signal === "string" && a.detail.signal ? a.detail.signal : "";
   const took = a.duration_ms != null ? ` · ${a.duration_ms < 1000 ? `${a.duration_ms} ms` : `${(a.duration_ms / 1000).toFixed(1)} s`}` : "";
   if (["denied", "auth_fail", "host_key_mismatch"].includes(a.kind)) return { text: a.reason || auditKindLabel(a.kind), tone: "danger" };
+  if (a.kind === "forward" && a.reason) return { text: a.reason, tone: "warn" };
+  if (a.kind === "connect" && typeof a.detail?.jump === "string") return { text: $t("经由 {name}", { name: a.detail.jump }), tone: "muted" };
   if (a.kind === "test") return a.exit_code === 0 ? { text: $t("成功{took}", { took }), tone: "ok" } : { text: $t("失败{n}{took}", { n: a.reason ? `（${a.reason}）` : "", took }), tone: "warn" };
   if (a.exit_code == null) {
     if (signal) return { text: $t("被信号 {signal} 中断{took}", { signal, took }), tone: "warn" };
