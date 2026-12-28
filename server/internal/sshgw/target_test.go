@@ -36,6 +36,7 @@ type target struct {
 	subsystem atomic.Value
 	forwards  atomic.Bool  // allow direct-tcpip
 	conns     atomic.Int32 // connections open now
+	open      map[net.Conn]struct{}
 }
 
 func newTarget(t *testing.T, password string) *target {
@@ -72,6 +73,15 @@ func (tg *target) ran() []string {
 	return append([]string(nil), tg.commands...)
 }
 
+// drop cuts every open connection, as a crashed machine or network would.
+func (tg *target) drop() {
+	tg.mu.Lock()
+	defer tg.mu.Unlock()
+	for nc := range tg.open {
+		_ = nc.Close()
+	}
+}
+
 func (tg *target) accept() {
 	for {
 		c, err := tg.ln.Accept()
@@ -86,6 +96,17 @@ func (tg *target) serve(nc net.Conn) {
 	tg.conns.Add(1)
 	defer tg.conns.Add(-1)
 	defer nc.Close()
+	tg.mu.Lock()
+	if tg.open == nil {
+		tg.open = map[net.Conn]struct{}{}
+	}
+	tg.open[nc] = struct{}{}
+	tg.mu.Unlock()
+	defer func() {
+		tg.mu.Lock()
+		delete(tg.open, nc)
+		tg.mu.Unlock()
+	}()
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(m ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			tg.logins.Add(1)

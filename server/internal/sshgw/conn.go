@@ -366,15 +366,15 @@ func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
 	}
 	if n := c.open.Add(1); int(n) > c.g.cfg.PerConnChans {
 		c.open.Add(-1)
-		c.g.audit(ctx, c.base(), store.SSHAuditDenied, "too_many_channels", nil)
 		_ = nch.Reject(ssh.ResourceShortage, fmt.Sprintf("agent-teams: at most %d channels per connection", c.g.cfg.PerConnChans))
+		c.auditRefused(ctx, ch, "too_many_channels")
 		return
 	}
 	defer c.open.Add(-1)
 	if reason := c.stillAllowed(ctx); reason != "" {
-		c.g.audit(ctx, c.base(), store.SSHAuditDenied, reason, nil)
 		_ = nch.Reject(ssh.Prohibited, "agent-teams: "+reason)
 		go c.kill(reason)
+		c.auditRefused(ctx, ch, reason)
 		return
 	}
 	b, err := c.backendClient(ctx)
@@ -401,6 +401,17 @@ func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
 	}
 	ch.f = fch
 	c.bridge(ctx, ch, freqs, bch, breqs)
+}
+
+// auditRefused records a channel refused before it ran anything, with a forward's destination. Call it
+// after refusing: redacting waits for a back half still dialling (secretsCopy).
+func (c *conn) auditRefused(ctx context.Context, ch *channel, reason string) {
+	ch.mu.Lock()
+	command := ch.command
+	ch.mu.Unlock()
+	a := c.base()
+	a.Command = Redact(command, c.secretsCopy()...)
+	c.g.audit(ctx, a, store.SSHAuditDenied, reason, nil)
 }
 
 // backendClient returns the back half, dialing and logging in on first use (Gateway.dial).

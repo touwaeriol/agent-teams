@@ -576,7 +576,10 @@ func (s *Server) testServer(ctx context.Context, in *serverIDInput) (*serverTest
 	if err := s.rateLimit(ctx, "server-test-user:"+p.User.ID, serverTestPerUser, time.Minute); err != nil {
 		return nil, err
 	}
-	res := s.runServerTest(ctx, p.User.ID, sec)
+	res, err := s.runServerTest(ctx, p.User.ID, sec)
+	if err != nil {
+		return nil, err
+	}
 	exit := 0
 	if !res.OK {
 		exit = 1
@@ -593,11 +596,12 @@ func (s *Server) testServer(ctx context.Context, in *serverIDInput) (*serverTest
 	return &serverTestOutput{Body: res}, nil
 }
 
-func (s *Server) runServerTest(ctx context.Context, userID string, sec store.RemoteServerSecret) ServerTestResult {
-	failed := func(code string, m msg.Text) ServerTestResult {
-		return ServerTestResult{Error: code, Message: m.String(), Text: &m}
+// runServerTest is one test connection; an error means the console could not even try (its database).
+func (s *Server) runServerTest(ctx context.Context, userID string, sec store.RemoteServerSecret) (ServerTestResult, error) {
+	failed := func(code string, m msg.Text) (ServerTestResult, error) {
+		return ServerTestResult{Error: code, Message: m.String(), Text: &m}, nil
 	}
-	jumpFailed := func(je *sshdial.JumpError) ServerTestResult {
+	jumpFailed := func(je *sshdial.JumpError) (ServerTestResult, error) {
 		_, text := sshtarget.JumpProblem(je)
 		return failed("jump_failed", text)
 	}
@@ -611,6 +615,8 @@ func (s *Server) runServerTest(ctx context.Context, userID string, sec store.Rem
 		return failed("ssh_key_deleted", msg.Of(err))
 	case errors.Is(err, sshtarget.ErrHostKeyMAC), errors.Is(err, sshtarget.ErrHostKeyUnparsable):
 		return failed("host_key_invalid", msg.T("已固定的主机密钥校验不通过（可能被直接改过数据库），请重置主机密钥后重新测试"))
+	case !errors.Is(err, sshtarget.ErrCredentialUnreadable):
+		return ServerTestResult{}, err
 	default:
 		return failed("credential_unreadable", msg.T("保存的凭证解不开（主密钥变过，或数据被改动过），请重新填写凭证"))
 	}
@@ -638,19 +644,19 @@ func (s *Server) runServerTest(ctx context.Context, userID string, sec store.Rem
 	}
 	if err == nil {
 		res.OK = true
-		return res
+		return res, nil
 	}
 	if errors.As(err, &je) {
-		out := jumpFailed(je)
+		out, err := jumpFailed(je)
 		out.LatencyMS = res.LatencyMS
-		return out
+		return out, err
 	}
 	code, m := serverTestError(err, sec, secrets)
 	res.Error, res.Message, res.Text = code, m.String(), &m
 	if code == "host_key_mismatch" {
 		res.ExpectedHostFP = sec.HostKeyFP
 	}
-	return res
+	return res, nil
 }
 
 func serverTestError(err error, sec store.RemoteServerSecret, secrets []string) (string, msg.Text) {

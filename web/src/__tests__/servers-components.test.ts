@@ -165,8 +165,12 @@ describe("ServerDialog", () => {
     await type("名称", "inner");
     await type("主机", "10.60.1.7");
     await type("用户", "ubuntu");
-    await type("密码", "pw");
     await chooseOption("经由 ec2pool");
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    await submit();
+    expect(shown.mock.contexts.map((e) => (e as Element).textContent)).toContain("请填写密码");
+    await type("密码", "pw");
     await submit();
     expect(await bodyOf(calls(spy, "POST", /\/api\/servers$/)[0])).toMatchObject({ name: "inner", host: "10.60.1.7", via_server_id: "srv_9" });
   });

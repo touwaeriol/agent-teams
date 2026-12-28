@@ -186,6 +186,158 @@ func TestGatewayForwardCutOnRevocation(t *testing.T) {
 	}
 }
 
+// waitNoLive waits until the gateway holds no connection.
+func (f *fixture) waitNoLive() {
+	f.t.Helper()
+	for i := 0; len(f.g.live()) != 0; i++ {
+		if i == 250 {
+			f.t.Fatalf("%d gateway connections left", len(f.g.live()))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestGatewayRefusedForwardAudit: a forward refused before it reached the target still says where to.
+func TestGatewayRefusedForwardAudit(t *testing.T) {
+	f := newFixture(t)
+	f.tg.forwards.Store(true)
+	client := f.mustConnect(f.session("dev-1", "member", "dev", `{}`), "prod")
+	dest := echoServer(t)
+	for i := range f.g.cfg.PerConnChans {
+		if _, err := client.Dial("tcp", dest); err != nil {
+			t.Fatalf("forward %d: %v", i, err)
+		}
+	}
+	var refused *ssh.OpenChannelError
+	if _, err := client.Dial("tcp", targetPassword+".example:5432"); !errors.As(err, &refused) || refused.Reason != ssh.ResourceShortage {
+		t.Fatalf("over the cap: %v", err)
+	}
+	if a := f.waitAudit(store.SSHAuditDenied, "too_many_channels"); a.Command != "***.example:5432" {
+		t.Fatalf("cap audit %+v", a)
+	}
+	_ = client.Close()
+	f.waitNoLive()
+
+	client = f.mustConnect(f.session("dev-2", "member", "dev", `{}`), "prod")
+	if _, err := f.s.SetProjectServerGrants(f.ctx, f.user, f.project, f.server.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Dial("tcp", "db.internal:5432"); err == nil {
+		t.Fatal("forward after revocation")
+	}
+	if a := f.waitAudit(store.SSHAuditDenied, "吊销"); a.Command != "db.internal:5432" {
+		t.Fatalf("revoked audit %+v", a)
+	}
+	waitClosed(t, client)
+}
+
+// TestGatewayForwardStuckPeer: a forward whose reader stopped (every window full, either way) is still
+// cut at once by a revocation and leaves nothing behind.
+func TestGatewayForwardStuckPeer(t *testing.T) {
+	for name, clientSends := range map[string]bool{"client does not read": false, "destination does not read": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.tg.forwards.Store(true)
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			flood := func(w io.Writer) {
+				chunk := make([]byte, 32<<10)
+				for {
+					if _, err := w.Write(chunk); err != nil {
+						return
+					}
+				}
+			}
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				t.Cleanup(func() { _ = c.Close() })
+				if !clientSends {
+					flood(c)
+				}
+			}()
+			client := f.mustConnect(f.session("dev-1", "member", "dev", `{}`), "prod")
+			conn, err := client.Dial("tcp", ln.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if clientSends {
+				go flood(conn)
+			}
+			moved := func() int64 {
+				var n int64
+				for _, c := range f.g.live() {
+					n += c.in.Load() + c.out.Load()
+				}
+				return n
+			}
+			for last := int64(-1); ; { // until nothing moves any more: the windows are full
+				time.Sleep(300 * time.Millisecond)
+				n := moved()
+				if n > 0 && n == last {
+					break
+				}
+				last = n
+			}
+			if _, err := f.s.SetProjectServerGrants(f.ctx, f.user, f.project, f.server.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			started := time.Now()
+			f.g.RecheckAll(f.ctx)
+			waitClosed(t, client)
+			if took := time.Since(started); took > noticeTimeout+time.Second {
+				t.Fatalf("cut after %s", took)
+			}
+			f.waitForward(ln.Addr().String())
+			f.waitNoLive()
+			waitNoConns(t, f.tg)
+		})
+	}
+}
+
+// TestGatewayForwardJumpLost: when the jump server goes away in the middle, the forward ends and
+// neither half of the connection stays.
+func TestGatewayForwardJumpLost(t *testing.T) {
+	f, hop, inner, _ := viaFixture(t)
+	inner.forwards.Store(true)
+	client := f.mustConnect(f.session("dev-1", "member", "dev", `{}`), "inner")
+	dest := echoServer(t)
+	conn, err := client.Dial("tcp", dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	_, _ = io.WriteString(conn, "ping")
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.ReadFull(conn, buf)
+		ended <- err
+	}()
+	hop.drop()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("data after the jump server went away")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("forward still open")
+	}
+	if a := f.waitForward(dest); a.BytesIn != 4 || a.BytesOut != 4 {
+		t.Fatalf("audit %+v", a)
+	}
+	waitClosed(t, client) // the next keepalive finds the target gone
+	f.waitNoLive()
+	waitNoConns(t, hop, inner)
+}
+
 // viaFixture: "inner" is granted to dev and reached through "hop", which is not.
 func viaFixture(t *testing.T) (f *fixture, hop, inner *target, innerSrv store.RemoteServer) {
 	f = newFixture(t)

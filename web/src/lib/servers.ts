@@ -132,7 +132,7 @@ const ERROR_TITLE: Record<string, string> = {
   timeout: $t("连接超时"),
   handshake_failed: $t("SSH 握手失败"),
   credential_unreadable: $t("保存的凭证解不开"),
-  jump_failed: $t("跳板连不上，还没有连到目标服务器"),
+  jump_failed: $t("跳板有问题，还没有连到目标服务器"),
   ssh_key_deleted: $t("SSH 密钥已删除：请编辑这台服务器，选择另一把密钥"),
 };
 

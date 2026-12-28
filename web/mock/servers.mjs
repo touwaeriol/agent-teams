@@ -151,7 +151,10 @@ export function serverRoutes(state, { json, fail, body, roles, projects }) {
       const seen = hostKeyFor(s);
       const base = { host_key_fp: seen, host_key_type: "ssh-ed25519", host_key_pinned: false, latency_ms: 140 + Math.round(Math.random() * 60) };
       let out;
-      if (s.name.endsWith("-down")) out = { ok: false, error: "connect_failed", message: `连不上 ${s.host}，请检查主机、端口和防火墙`, latency_ms: 3000, host_key_pinned: false };
+      const jump = s.via_server_id ? find(s.via_server_id) : null;
+      if (jump && !jump.host_key_fp) out = { ok: false, error: "jump_failed", message: `跳板 ${jump.name} 的主机密钥还没有确认：请先在设置里对它点“测试连接”`, latency_ms: 0, host_key_pinned: false,
+        text: { key: "跳板 {jump} 的主机密钥还没有确认：请先在设置里对它点“测试连接”", params: { jump: jump.name } } };
+      else if (s.name.endsWith("-down")) out = { ok: false, error: "connect_failed", message: `连不上 ${s.host}，请检查主机、端口和防火墙`, latency_ms: 3000, host_key_pinned: false };
       else {
         if (!s.host_key_fp) {
           Object.assign(s, { host_key_fp: seen, host_key_confirmed_at: now() });

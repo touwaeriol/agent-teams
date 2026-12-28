@@ -81,7 +81,7 @@ describe("jump servers", () => {
   });
   it("says a test failed at the jump server, and shows forwards and the way in in the log", () => {
     expect(testView({ ok: false, error: "jump_failed", message: "登录跳板 ec2pool 失败", host_key_pinned: false, latency_ms: 1 })).toMatchObject({
-      tone: "warn", title: "跳板连不上，还没有连到目标服务器", detail: "登录跳板 ec2pool 失败", canReset: false,
+      tone: "warn", title: "跳板有问题，还没有连到目标服务器", detail: "登录跳板 ec2pool 失败", canReset: false,
     });
     const row = { kind: "forward", exit_code: null, duration_ms: 1500, reason: "" };
     expect(auditResult(row)).toEqual({ text: "1.5 s", tone: "muted" });

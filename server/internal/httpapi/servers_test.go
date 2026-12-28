@@ -522,7 +522,7 @@ func TestServerRoles(t *testing.T) {
 // server, pins only the target's key and tells the jump server's problems apart.
 func TestServerThroughJump(t *testing.T) {
 	h := newHarness(t)
-	c, _ := h.signUp("a@example.com")
+	c, me := h.signUp("a@example.com")
 	other, _ := h.signUp("b@example.com")
 	if err := h.db.SaveSetting(context.Background(), sshdial.SettingKey, sshdial.AllowedSetting{CIDRs: []string{"127.0.0.1/32"}}); err != nil {
 		t.Fatal(err)
@@ -571,6 +571,16 @@ func TestServerThroughJump(t *testing.T) {
 	}
 	if res := test(srv.ID); !res.OK || !res.HostKeyPinned || res.HostKeyFP != ssh.FingerprintSHA256(inner.HostKey()) {
 		t.Fatalf("through the hop %+v", res)
+	}
+	// A database failure while loading the hop is an internal error, not a problem of the credential.
+	sec, err := h.db.RemoteServerSecret(context.Background(), me.ID, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if res, err := h.server.runServerTest(gone, me.ID, sec); err == nil || res.Error != "" {
+		t.Fatalf("database failure: %+v %v", res, err)
 	}
 	hop.RotateHostKey(t)
 	if res := test(srv.ID); res.Error != "jump_failed" || res.HostKeyFP != "" || res.ExpectedHostFP != "" {

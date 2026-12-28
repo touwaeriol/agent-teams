@@ -4,7 +4,7 @@ import { $t } from "@/i18n";
  * user, the way in or the auth kind requires entering it again (the server seals it for those values). A private
  * key server picks a key of the SSH key list (新增密钥 adds one in place and picks it); it keeps its key
  * when the address changes. */
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { servers as serverActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useServers, useSshKeys } from "@/api/queries";
@@ -61,9 +61,12 @@ const save = useAction(
     },
   },
 );
-function submit() {
+const alert = useTemplateRef("alert");
+async function submit() {
   touched.value = true;
-  if (!problem.value) save.mutate();
+  if (!problem.value) return save.mutate();
+  await nextTick();
+  alert.value?.scrollIntoView?.({ block: "nearest" }); // on a phone it is below the fold: 保存 would seem dead
 }
 </script>
 
@@ -110,7 +113,7 @@ function submit() {
     </template>
     <template v-else>
       <Callout v-if="saved?.key_missing && form.keyId === ''" tone="bad" data-key-missing>{{ $t("这台服务器原来用的 SSH 密钥已删除，请选择另一把密钥。") }}</Callout>
-      <Field v-slot="{ id }" :label="$t('SSH 密钥')" :hint="$t('私钥在「SSH 密钥」列表里统一管理；改主机、端口或用户不用重新选。')">
+      <Field v-slot="{ id }" :label="$t('SSH 密钥')" :hint="$t('私钥在「SSH 密钥」列表里统一管理；改主机、端口、连接方式或用户不用重新选。')">
         <div class="flex gap-2">
           <el-select :id="id" v-model="form.keyId" class="min-w-0 flex-1" :placeholder="keyList.length ? $t('选择一把密钥') : $t('还没有密钥，点右边新增')" :no-data-text="$t('还没有密钥')" data-key-select>
             <el-option v-for="k in keyList" :key="k.id" :value="k.id" :label="`${k.name} · ${fingerprintTail(k.fingerprint)}`">
@@ -124,7 +127,7 @@ function submit() {
         </div>
       </Field>
     </template>
-    <p v-if="touched && problem" class="text-[13px] text-bad" role="alert">{{ problem }}</p>
+    <p v-if="touched && problem" ref="alert" class="text-[13px] text-bad" role="alert">{{ problem }}</p>
   </FormDialog>
   <SshKeyDialog v-model:open="adding" pickable @created="picked" @pick="pick" />
 </template>
