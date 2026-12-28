@@ -78,11 +78,11 @@ describe("panel width", () => {
 });
 
 describe("usePanelWidth", () => {
-  function host(board: ReturnType<typeof ref<number>>, userId = ref("u1")) {
+  function host(board: ReturnType<typeof ref<number>>, userId = ref<string | undefined>("u1"), pid = ref("p1")) {
     let api!: PanelWidth;
     const C = defineComponent({
       setup() {
-        api = usePanelWidth(() => userId.value, board as never);
+        api = usePanelWidth(userId, pid, board as never);
         return () => h("div");
       },
     });
@@ -119,12 +119,26 @@ describe("usePanelWidth", () => {
   it("follows the signed-in user once known", async () => {
     localStorage.clear();
     localStorage.setItem(panelKey("u2"), "600");
-    const user = ref("anon");
+    const user = ref<string | undefined>();
     const w = host(ref(1672), user);
     expect(w.width.value).toBe(PANEL_DEFAULT);
     user.value = "u2";
     await nextTick();
     expect(w.width.value).toBe(600);
+  });
+
+  it("is each project's own; one never dragged has the width last dragged to", async () => {
+    localStorage.clear();
+    const pid = ref("p1");
+    const w = host(ref(1672), ref("u1"), pid);
+    w.set(900);
+    pid.value = "p2";
+    expect(w.width.value).toBe(900);
+    w.set(500);
+    pid.value = "p1";
+    expect(w.width.value).toBe(900);
+    pid.value = "p3";
+    expect(w.width.value).toBe(500);
   });
 });
 

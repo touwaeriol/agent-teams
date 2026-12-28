@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { useProjectUiStore } from "@/stores/projectUi";
 import { PANEL_DEFAULT, clampWidth, loadWidth, panelMax, saveWidth } from "@/lib/panelWidth";
 
 const viewport = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
@@ -14,18 +15,18 @@ export interface PanelWidth {
 }
 
 /**
- * The thread panel's width for a user, the same with the list or a thread open. The remembered
+ * The thread panel's width in a project, the same with the list or a thread open. The remembered
  * width is re-clamped as the board changes (a narrower window squeezes it, a wider one gives it
- * back) and stored per user.
+ * back). A project whose panel was never dragged has the width the user last dragged one to.
  */
-export function usePanelWidth(userId: () => string, board: Ref<number>): PanelWidth {
-  const pref = ref(loadWidth(userId()));
-  watch(userId, (id) => (pref.value = loadWidth(id)));
-  const width = computed(() => clampWidth(pref.value, board.value));
+export function usePanelWidth(user: Ref<string | undefined>, pid: Ref<string>, board: Ref<number>): PanelWidth {
+  const store = useProjectUiStore();
+  const width = computed(() => clampWidth(store.of(user.value, pid.value).panelWidth ?? loadWidth(user.value), board.value));
   const max = computed(() => panelMax(board.value));
   const set = (w: number) => {
-    pref.value = clampWidth(w, board.value);
-    saveWidth(userId(), pref.value);
+    const panelWidth = clampWidth(w, board.value);
+    store.update(user.value, pid.value, { panelWidth });
+    if (user.value) saveWidth(user.value, panelWidth);
   };
   return { width, max, set, reset: () => set(PANEL_DEFAULT) };
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
 /** The right panel with one thread open (or a note when it is gone). */
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { useThreadByNo, useWaiting } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import ThreadDetail from "@/components/app/thread/ThreadDetail.vue";
@@ -14,9 +14,10 @@ import { listFilterOf, listView } from "@/lib/threadListView";
 import { threadPath, waitingIndex } from "./logic";
 
 const props = defineProps<{ pid: string; no: number; view: ThreadViewId | null; threads: ThreadView[]; userId: string }>();
-const emit = defineEmits<{ view: [view: ThreadViewId | null]; back: []; close: [] }>();
+const emit = defineEmits<{ view: [view: ThreadViewId | null]; back: []; close: []; missing: [] }>();
 // Not from `threads`: a thread opened at its address shows before the whole list arrives.
 const { thread, isLoading: loading } = useThreadByNo(() => props.pid, () => props.no);
+watch(() => !loading.value && !thread.value, (gone) => gone && emit("missing"), { immediate: true });
 const full = computed(() => `/projects/${props.pid}/threads/${props.no}/full`);
 const waiting = useWaiting(() => props.pid);
 /** 上一个 / 下一个任务: the list as the panel shows it (groups, search, filters, folds). */

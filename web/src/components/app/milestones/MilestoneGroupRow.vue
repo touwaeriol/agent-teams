@@ -4,7 +4,7 @@
 // (taskSelect.foldDone). On hover its mark is a checkbox for all its tasks, and a ⋯ shows (归档已完成的 N 个).
 import { $t } from "@/i18n";
 import { Archive, ChevronDown, CircleCheck, ListChecks, MoreHorizontal, RotateCcw } from "lucide-vue-next";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, watch } from "vue";
 import { milestones as milestoneActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
@@ -25,6 +25,8 @@ const props = defineProps<{ pid: string; id: string; group: MilestoneGroup; filt
 /** `pick`: all its tasks that the filter keeps (the list fetches the ones left out); `tidy`: archive its finished ones. */
 const emit = defineEmits<{ pick: [on: boolean]; tidy: []; showArchived: [] }>();
 const expanded = defineModel<boolean>("expanded", { required: true });
+/** All its finished tasks show, not only the latest few. */
+const unfolded = defineModel<boolean>("unfolded", { default: false });
 
 const list = useTaskList();
 const milestone = computed(() => props.group.milestone);
@@ -33,7 +35,6 @@ const archived = computed(() => props.filter === "archived");
 const { threads, whole, loading } = useWholeGroup(() => props.pid, () => props.group, () => (props.filter === "all" ? expanded.value : props.filter === "done"));
 const shown = computed(() => filterTasks(threads.value, props.filter));
 const open = computed(() => (props.filter === "all" ? expanded.value : shown.value.length > 0 || loading.value));
-const unfolded = ref(false);
 const folded = computed(() => (props.filter === "all" ? foldDone(shown.value, unfolded.value, props.group.total) : { rows: shown.value, hidden: 0 }));
 const foldable = computed(() => props.filter === "all" && (folded.value.hidden > 0 || shown.value.filter(isDone).length > DONE_SHOWN));
 watch([threads, folded, open], () => list.show(props.id, { all: threads.value, rows: open.value ? folded.value.rows : [] }), { immediate: true });

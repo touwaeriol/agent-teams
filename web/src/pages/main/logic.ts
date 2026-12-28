@@ -13,7 +13,7 @@ export function waitingIndex(questions: QuestionView[] | undefined): Map<number,
 
 /**
  * What the address (?panel=) names for the right-hand side: tasks by milestone (`milestones`) or full list (`threads`),
- * the library, or nothing (`none`: beside the chat the panel is then as the user left it, see panelMemory).
+ * the library, or nothing (`none`: beside the chat the panel is then as the user left it, see stores/projectUi.ts).
  */
 export type SidePanel = "milestones" | "threads" | "library" | "none";
 

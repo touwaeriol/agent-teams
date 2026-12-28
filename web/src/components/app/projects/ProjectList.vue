@@ -14,7 +14,7 @@ import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import MilestoneBar from "@/components/app/milestones/MilestoneBar.vue";
 import { projectProgress } from "@/components/app/milestones/milestones";
 import WaitingCount from "@/components/app/WaitingCount.vue";
-import { homeOf, isSession } from "@/components/app/session/session";
+import { isSession } from "@/components/app/session/session";
 import ActionSheet, { type SheetAction } from "@/components/common/ActionSheet.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -36,10 +36,12 @@ import { usePlatform } from "@/lib/platform";
 import { toast } from "@/lib/toast";
 import { cn, timeAgo } from "@/lib/utils";
 import { projectGroups, recentPreview } from "@/pages/projects";
+import { useProjectPlaces } from "@/stores/projectUi";
 
 const props = defineProps<{ projects: ProjectView[] }>();
 const qc = useQueryClient();
 const android = usePlatform().platform === "android";
+const places = useProjectPlaces();
 const prefetchOf = usePrefetchProjects();
 const q = ref("");
 const groups = computed(() => projectGroups(props.projects, q.value, true));
@@ -119,7 +121,7 @@ const dragging = computed(() => sorter.dragging.value !== null);
       <div :data-drag-group="g.id">
         <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" :trailing="swipes(p)" :disabled="dragging" @action="(k) => SWIPE[k]?.(p)">
           <ListRow
-            :to="homeOf(p)"
+            :to="places.project(p)"
             :title="p.name"
             :dim="p.archived"
             :inset="68"

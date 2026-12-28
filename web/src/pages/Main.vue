@@ -8,7 +8,7 @@ import { computed, nextTick, ref, watch, watchEffect } from "vue";
 import { MessagesSquare } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { useIdlePrefetch } from "@/api/prefetch";
-import { flattenMessages, useCoordinator, useMe, useMessages, useProject, useQuestions, useThreads } from "@/api/queries";
+import { flattenMessages, useCoordinator, useMessages, useProject, useQuestions, useThreads } from "@/api/queries";
 import type { ForwardView } from "@/api/views";
 import { fabCards, provideAnswered, useProjectWaitingItems } from "@/components/app/cards/waiting";
 import ForwardBar from "@/components/app/forward/ForwardBar.vue";
@@ -37,7 +37,8 @@ import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat 
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
 import { overviewPlace, overviewTabOf, useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
-import { ANON, isPanelView, panelMemory, rememberPanel } from "./main/panelView";
+import { isPanelView } from "./main/panelView";
+import { useProjectUi, useProjectUiStore } from "@/stores/projectUi";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
 import { useIsWide } from "@/lib/media";
@@ -61,15 +62,16 @@ const place = computed(() => overviewPlace(navMode.value, panelShown.value));
 const overviewSheet = computed(() => place.value === "sheet");
 const isActive = provideActive(() => props.active);
 watch(isActive, (on) => !on && flushDrafts());
-const me = useMe();
-const userId = () => me.data.value?.id ?? ANON;
 
 // Freeze pid, panel and sheet while hidden under ThreadPage so leaving ?sheet=threads for a thread only hides the overview sheet.
 const pid = ref(String(route.params.pid ?? ""));
 const panel = ref<Panel>(sidePanelOf(route.query.panel));
 const sheet = ref<OverviewTab | null>(overviewTabOf(route.query.sheet));
+/** How the user left this project (panel, tab, width); for the parts that key by user alone, "anon" until they are known. */
+const { ui, update, user } = useProjectUi(pid);
+const userId = () => user.value ?? "anon";
 watch(
-  [() => String(route.params.pid ?? ""), () => route.query.panel, () => route.query.sheet, isActive, userId, place] as const,
+  [() => String(route.params.pid ?? ""), () => route.query.panel, () => route.query.sheet, isActive, user, place] as const,
   ([nextPid, rawPanel, rawSheet, on]) => {
     const pidChanged = Boolean(nextPid) && nextPid !== pid.value;
     if (nextPid) pid.value = nextPid;
@@ -78,7 +80,7 @@ watch(
       sheet.value = overviewTabOf(rawSheet);
     }
     // An address naming a tab is a choice like any other; only beside the chat does it also open the panel.
-    if (on && isPanelView(panel.value)) rememberPanel(userId(), pid.value, { view: panel.value, ...(place.value === "panel" && { open: true }) });
+    if (on && isPanelView(panel.value)) update({ panelView: panel.value, ...(place.value === "panel" && { panelOpen: true }) });
   },
   { immediate: true, flush: "post" },
 );
@@ -116,24 +118,31 @@ const setPanel = (p: Panel) => void router.replace({ query: p === "none" ? {} : 
 const boardEl = ref<HTMLElement | null>(null);
 const board = useElementWidth(boardEl);
 // The tasks panel shows when the address names a tab or a task is open; beside the chat a bare address follows what the
-// user left it as (panelMemory), and until they choose it is open where its default width leaves the chat usable.
-const remembered = computed(() => panelMemory(userId(), pid.value));
+// user left it as, and until they choose it is open where its default width leaves the chat usable.
+const leftOpen = computed(() => ui.value.panelOpen ?? board.value - PANEL_DEFAULT >= COORDINATOR_COMPACT);
 const threadsPanel = computed(() => {
   if (panel.value !== "none") return isPanelView(panel.value);
-  return props.openNo !== null || (place.value === "panel" && (remembered.value.open ?? board.value - PANEL_DEFAULT >= COORDINATOR_COMPACT));
+  return props.openNo !== null || (place.value === "panel" && Boolean(user.value) && leftOpen.value);
 });
-const preferredPanel = () => remembered.value.view ?? "threads";
+const preferredPanel = () => ui.value.panelView ?? "threads";
 const showThreads = () => setPanel(preferredPanel());
 const closeThreads = () => {
-  rememberPanel(userId(), pid.value, { open: false });
+  update({ panelOpen: false });
   if (props.openNo) void router.push(`/projects/${pid.value}`);
   else setPanel("none");
 };
 const toggleThreads = () => (threadsPanel.value ? closeThreads() : showThreads());
-// Panel width: one remembered width for the list and an open thread (opening or leaving a thread
+/** The open task is gone: it is not come back to, and one opened from memory (not by a link naming it) just closes. */
+const projectUi = useProjectUiStore();
+function threadMissing() {
+  if (!props.openNo || route.params.pid !== pid.value) return;
+  projectUi.forgetThread(user.value, pid.value, props.openNo);
+  if (router.options.history.state.restored) void router.replace(`/projects/${pid.value}`);
+}
+// Panel width: one remembered width per project for the list and an open thread (opening or leaving a thread
 // keeps the panel's edge where it is), clamped to the board
 // less a strip of the coordinator chat.
-const panelWidth = usePanelWidth(userId, board);
+const panelWidth = usePanelWidth(user, pid, board);
 /** The coordinator chat is squeezed to a strip: clip it at its own width and make it a way back. */
 const peek = computed(() => panelShown.value && threadsPanel.value && board.value - panelWidth.width.value < COORDINATOR_COMPACT);
 /** The strip goes back to the coordinator chat: the thread closes and the panel narrows to give the chat room. */
@@ -245,6 +254,7 @@ watchEffect(() => {
         :threads="list"
         :user-id="userId()"
         @view="setView"
+        @missing="threadMissing"
         @back="router.push(`/projects/${pid}?panel=${preferredPanel()}`)"
         @close="closeThreads"
       />

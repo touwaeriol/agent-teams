@@ -11,7 +11,7 @@ export interface SessionRepo extends RepoRef {
 
 export const isSession = (p: Pick<ProjectView, "kind"> | undefined | null) => p?.kind === "session";
 
-/** Where opening a project or a session goes: the project's home page, the session's conversation. */
+/** A project's home page, a session's conversation. Links that just name a project return to where the user was: useProjectPlaces. */
 export const homeOf = (p: Pick<ProjectView, "id" | "kind">) => (isSession(p) ? `/sessions/${p.id}` : `/projects/${p.id}/overview`);
 
 /** The folder a repository is checked out to inside the session's directory (ghops.Dir). */

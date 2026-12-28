@@ -1,8 +1,6 @@
 // Two views of the project's tasks in the right panel (and phone overview sheet): 里程碑 and 全部任务.
-import { shallowReactive } from "vue";
 import type { MilestoneList, ProjectView } from "@/api/views";
 import { $t } from "@/i18n";
-import { readLocal, writeLocal } from "@/lib/persist";
 
 export type PanelView = "milestones" | "threads";
 export type MilestoneState = "none" | "draft" | "ready";
@@ -26,40 +24,4 @@ export function milestoneSummary(
   return { state: "none", done: 0, total: 0 };
 }
 
-/** What the user left the panel beside the chat as: open or closed, and the tab picked in it (each absent until chosen: the caller's default). */
-export interface PanelMemory {
-  open?: boolean;
-  view?: PanelView;
-}
-
-/** The user id while the signed-in user is not known yet: nothing opens by itself for it, and nothing is stored. */
-export const ANON = "anon";
-export const panelKeyOf = (userId: string, pid: string) => `at:task-panel:${userId}:${pid}`;
 export const isPanelView = (v: unknown): v is PanelView => PANEL_VIEWS.some((x) => x.id === v);
-
-/** This page's changes, over what storage holds (reactive: the board and the phone sheet show the same tab). */
-const memory = shallowReactive(new Map<string, PanelMemory>());
-
-function stored(key: string): PanelMemory {
-  try {
-    const v = JSON.parse(readLocal(key) ?? "{}") as Record<string, unknown> | null;
-    return { ...(typeof v?.open === "boolean" && { open: v.open }), ...(isPanelView(v?.view) && { view: v.view }) };
-  } catch {
-    return {};
-  }
-}
-
-export function panelMemory(userId: string, pid: string): PanelMemory {
-  const key = panelKeyOf(userId, pid);
-  return memory.get(key) ?? (userId === ANON ? { open: false } : stored(key));
-}
-
-export function rememberPanel(userId: string, pid: string, change: PanelMemory): void {
-  const key = panelKeyOf(userId, pid);
-  const next = { ...panelMemory(userId, pid), ...change };
-  memory.set(key, next);
-  if (userId !== ANON) writeLocal(key, JSON.stringify(next));
-}
-
-/** Forgets the in-memory changes (tests: a fresh page that only has localStorage). */
-export const resetPanelMemory = () => memory.clear();

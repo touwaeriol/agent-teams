@@ -4,6 +4,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
+import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -11,7 +12,7 @@ import { useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT, panelKey } from "@/lib/panelWidth";
 import { trackPane } from "@/lib/layout";
 import Main from "@/pages/Main.vue";
-import { panelKeyOf, resetPanelMemory } from "@/pages/main/panelView";
+import { projectUiKey } from "@/stores/projectUi";
 import { question, thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -72,8 +73,11 @@ async function mountMain(path: string, openNo: number | null, overrides: [string
   return { w, router };
 }
 /** What an earlier visit left in storage. */
-const remembered = (v: { open?: boolean; view?: string }, user = "u1", pid = "p1") => window.localStorage.setItem(panelKeyOf(user, pid), JSON.stringify(v));
-const stored = (user = "u1", pid = "p1") => JSON.parse(window.localStorage.getItem(panelKeyOf(user, pid)) ?? "null");
+const remembered = (v: { open?: boolean; view?: string }, user = "u1", pid = "p1") => window.localStorage.setItem(projectUiKey(user, pid), JSON.stringify({ panelOpen: v.open, panelView: v.view }));
+const stored = (user = "u1", pid = "p1") => {
+  const v = JSON.parse(window.localStorage.getItem(projectUiKey(user, pid)) ?? "null");
+  return v && JSON.parse(JSON.stringify({ open: v.panelOpen, view: v.panelView }));
+};
 const settle = async () => {
   for (let i = 0; i < 4; i++) await flushPromises();
 };
@@ -88,7 +92,6 @@ const aside = () => document.querySelector<HTMLElement>("aside[aria-label=任务
 
 beforeEach(() => {
   window.localStorage.clear();
-  resetPanelMemory();
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
   // Media queries follow innerWidth (the panel only shows from lg up).
   const query = (q: string) => ({ matches: Number(/min-width:\s*(\d+)px/.exec(q)?.[1] ?? Infinity) <= window.innerWidth, addEventListener() {}, removeEventListener() {} });
@@ -197,6 +200,7 @@ describe("Main thread panel", () => {
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/projects/p1");
     expect(window.localStorage.getItem(panelKey("u1"))).toBe(String(1440 - COORDINATOR_COMPACT));
+    expect(JSON.parse(window.localStorage.getItem(projectUiKey("u1", "p1"))!).panelWidth).toBe(1440 - COORDINATOR_COMPACT);
     expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
     w.unmount();
   }, 20_000);
@@ -229,7 +233,7 @@ describe("Main remembers the task panel", () => {
   /** Leaves for another page and comes back by the bare address, as 首页 → 统筹 does; `reload` also drops what the page held in memory. */
   async function comeBack(w: { unmount: () => void }, reload = false) {
     w.unmount();
-    if (reload) resetPanelMemory();
+    if (reload) setActivePinia(createPinia());
     return mountMain("/projects/p1", null, withMilestones);
   }
 
@@ -371,7 +375,7 @@ describe("Main remembers the task panel", () => {
     expect(panelTab()).toBe("全部任务");
     expect(stored()).toEqual({ open: false });
     expect(stored("u2")).toBeNull();
-    expect(stored("anon")).toBeNull();
+    expect(Object.keys(window.localStorage).filter((k) => k.startsWith("at:project-ui:"))).toEqual([projectUiKey("u1", "p1")]);
     w.unmount();
   }, 20_000);
 
