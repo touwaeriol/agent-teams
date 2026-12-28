@@ -5,6 +5,7 @@ import type { Notice } from "@/lib/inAppToasts";
 import { liveWrite, streamReset } from "@/lib/liveCache";
 import { isWorking } from "@/lib/live";
 import { dropDraftsOf, settleDraft, takeDelta, type MessageDelta } from "@/lib/liveDeltas";
+import { byPinThenNo } from "@/lib/threadList";
 import { withMessage } from "@/lib/turns";
 import { fetchThread, keys, type MessagePages } from "./queries";
 import type {
@@ -142,8 +143,7 @@ function onThread(qc: QueryClient, pid: string, d: { thread?: ThreadView; delete
   if (d.deleted) return onThreadDeleted(qc, pid, d.deleted);
   if (!d.thread) return;
   const thread = d.thread;
-  const sortByNo = (list: ThreadView[]) => list.slice().sort((a, b) => b.no - a.no);
-  liveWrite<ThreadView[]>(qc, keys.threads(pid), (list) => (list ? sortByNo(upsert(list, thread)) : list));
+  liveWrite<ThreadView[]>(qc, keys.threads(pid), (list) => list && [...upsert(list, thread)].sort(byPinThenNo));
   liveWrite<ThreadDetail>(qc, keys.thread(thread.id), (t) => (t ? { ...t, ...thread } : t));
   liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, threads: upsert(s.threads, thread) } : s));
   refreshWaiting(qc, pid);

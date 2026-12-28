@@ -1,6 +1,7 @@
 // Picking several tasks in the home's list, and what the list shows of a long milestone. Pure: taskSelect.test.ts.
 import type { ThreadView } from "@/api/views";
 import { isMac } from "@/lib/shortcuts";
+import { byPin } from "@/lib/threadList";
 import { isDone } from "./milestones";
 
 /** The picked task numbers. A range (Shift) runs from the anchor and replaces the previous range, on top of `base`. */
@@ -47,11 +48,12 @@ export function checkOf(nos: readonly number[], picked: ReadonlySet<number>): Ch
 
 /** How many finished tasks an open milestone shows before 还有 N 个已完成. */
 export const DONE_SHOWN = 5;
-const endedAt = (t: ThreadView) => Date.parse(t.finished_at ?? t.updated_at);
+/** A session's task can be done between its turns without having ended: its creation stands in, which activity never moves. */
+const endedAt = (t: ThreadView) => Date.parse(t.finished_at ?? t.created_at);
 
-/** Every task that is not done first, then the latest done ones; `hidden` = the ones left out: folded, or not loaded (`total` is how many there are). */
+/** Every task that is not done first, then the done ones, pinned first, then the latest; `hidden` = the ones left out: folded, or not loaded (`total` is how many there are). */
 export function foldDone(tasks: readonly ThreadView[], unfolded: boolean, total = tasks.length): { rows: ThreadView[]; hidden: number } {
-  const done = tasks.filter(isDone).sort((a, b) => endedAt(b) - endedAt(a) || b.no - a.no);
+  const done = tasks.filter(isDone).sort((a, b) => byPin(a, b) || endedAt(b) - endedAt(a) || b.no - a.no);
   const shown = unfolded ? done : done.slice(0, DONE_SHOWN);
   const rows = [...tasks.filter((t) => !isDone(t)), ...shown];
   return { rows, hidden: Math.max(total, tasks.length) - rows.length };

@@ -103,9 +103,10 @@ export function lastActivity(t: ThreadView): string {
 }
 
 const pinTime = (t: ThreadView) => (t.pinned_at ? Date.parse(t.pinned_at) : 0);
-/** Pinned first (newest pin first), then newest activity first. */
-const byPinThenActivity = (a: ThreadView, b: ThreadView) =>
-  pinTime(b) - pinTime(a) || Date.parse(lastActivity(b)) - Date.parse(lastActivity(a)) || b.no - a.no;
+/** Pinned first, newest pin first. */
+export const byPin = (a: ThreadView, b: ThreadView): number => pinTime(b) - pinTime(a);
+/** The one stable thread order (matches the server): pinned first, then the highest number. Activity never moves a thread. */
+export const byPinThenNo = (a: ThreadView, b: ThreadView): number => byPin(a, b) || b.no - a.no;
 
 export interface ListGroup {
   id: ListGroupId;
@@ -114,7 +115,7 @@ export interface ListGroup {
 }
 
 /**
- * Every thread in exactly one group, pinned ones first, then newest activity first; a subthread
+ * Every thread in exactly one group, pinned ones first, then the highest number (byPinThenNo); a subthread
  * whose parent is in the same group comes right after its parent (in number order); empty groups
  * are left out.
  */
@@ -124,7 +125,7 @@ export function groupThreads(threads: ThreadView[], waiting?: Map<number, Questi
     const g = listGroupOf(t, waiting);
     by.set(g, [...(by.get(g) ?? []), t]);
   }
-  return LIST_GROUPS.filter((g) => by.has(g.id)).map((g) => ({ ...g, items: nestSubthreads(by.get(g.id)!.sort(byPinThenActivity)) }));
+  return LIST_GROUPS.filter((g) => by.has(g.id)).map((g) => ({ ...g, items: nestSubthreads(by.get(g.id)!.sort(byPinThenNo)) }));
 }
 
 /** Puts each subthread right after its parent when the parent is in the list (keeping the list's order otherwise). */
