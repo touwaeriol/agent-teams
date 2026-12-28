@@ -358,7 +358,6 @@
   "{title} 的菜单": "{title} のメニュー",
   "{toolsCount} 个": "{toolsCount} 個",
   "{total} 个里程碑全部完成": "マイルストーン {total} 件すべて完了",
-  "{total} 个里程碑全部完成，还有 {active} 个任务没结束": "マイルストーン {total} 件すべて完了、未完了のタスク {active} 件",
   "{total} 个里程碑完成了 {done} 个，下一个是「{title}」": "マイルストーン {total} 件中 {done} 件完了、次は「{title}」",
   "{total} 个里程碑完成了 {done} 个，正在做「{title}」": "マイルストーン {total} 件中 {done} 件完了、進行中は「{title}」",
   "{total} 人": "{total} 人",

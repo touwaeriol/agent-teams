@@ -59,48 +59,6 @@ describe("confirmed milestones", () => {
     expect(byState.w.find("[data-milestone-tasks]").exists()).toBe(false);
   });
 
-  describe("under a filter", () => {
-    type Page = Awaited<ReturnType<typeof open>>["w"];
-    const choose = (w: Page, label: string) => w.findAll("[data-task-filters] button").find((x) => x.text().startsWith(label))!.trigger("click");
-    const groups = (w: Page) => w.findAll("[data-milestone-id]").map((x) => x.attributes("data-milestone-id"));
-    const NOTHING = "没有符合当前筛选的任务。";
-
-    it("lists only the milestones with such tasks, or says there are none", async () => {
-      serve({});
-      const { w } = await open(milestones([a, b]), [thread(3, { milestone_id: "a" }), thread(4, { milestone_id: "b", status: "review" }), thread(5, { status: "review" })]);
-      expect(groups(w)).toEqual(["a", "b", "none"]);
-      await choose(w, "进行中");
-      expect(groups(w)).toEqual(["a"]);
-      await choose(w, "等你验收");
-      expect(groups(w)).toEqual(["b", "none"]);
-      await choose(w, "等你决定");
-      expect(groups(w)).toEqual([]);
-      expect(w.text()).toContain(NOTHING);
-      await choose(w, "全部");
-      expect(groups(w)).toEqual(["a", "b", "none"]);
-    });
-
-    it("已完成 keeps and fetches a milestone whose finished tasks the home left out", async () => {
-      serve({ "GET /api/projects/p1/threads": [thread(1, { milestone_id: "b", status: "done" })] });
-      const { w } = await open({ ...milestones([a, { ...b, tasks_total: 1, tasks_done: 1 }]), done: 1 }, [thread(3, { milestone_id: "a" })]);
-      await choose(w, "已完成");
-      expect(groups(w)).toEqual(["b"]);
-      await vi.waitFor(() => expect(w.findAll("[data-task-row]").map((r) => r.attributes("data-task-row"))).toEqual(["1"]));
-    });
-
-    it("已归档 says there are none only once they were asked for", async () => {
-      let answer!: (list: ThreadView[]) => void;
-      serve({ "GET /api/projects/p1/threads": () => new Promise<ThreadView[]>((r) => (answer = r)) });
-      const { w } = await open({ ...milestones([a, b]), archived: 1 }, [thread(3, { milestone_id: "a" })]);
-      await choose(w, "已归档");
-      await flushPromises();
-      expect(groups(w)).toEqual([]);
-      expect(w.text()).not.toContain(NOTHING);
-      answer([thread(9, { milestone_id: "b", status: "archived" })]);
-      await vi.waitFor(() => expect(groups(w)).toEqual(["b"]));
-    });
-  });
-
   it("marks a milestone done", async () => {
     const calls = serve({ "PATCH /api/projects/p1/milestones/a": milestones([{ ...a, status: "done" }]) });
     const { w } = await open(milestones([a]));

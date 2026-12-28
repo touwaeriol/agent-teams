@@ -4,9 +4,10 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { fetchMilestoneThreads, keys, NO_MILESTONE, useMilestoneThreads } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
-import { isCut, liveThreads, type MilestoneGroup } from "./milestones";
+import { liveThreads, type MilestoneGroup } from "./milestones";
 
 const midOf = (g: MilestoneGroup) => g.milestone?.id ?? NO_MILESTONE;
+const isCut = (g: MilestoneGroup) => g.total > g.threads.length;
 
 /** `wanted`: they are on screen. Until they are here, `threads` is what the page has. */
 export function useWholeGroup(pid: MaybeRefOrGetter<string>, group: MaybeRefOrGetter<MilestoneGroup>, wanted: () => boolean) {

@@ -116,15 +116,6 @@ export function groupByMilestone(items: Milestone[], threads: ThreadView[], all?
   return total ? [...groups, { milestone: null, threads: loose, total }] : groups;
 }
 
-/** The page left some of its tasks out: only ever finished ones. */
-export const isCut = (g: MilestoneGroup): boolean => g.total > g.threads.length;
-
-/** The groups the filter finds tasks in; under 已完成 also those whose finished tasks are still to be fetched. */
-export function filterGroups(groups: MilestoneGroup[], filter: TaskFilter): MilestoneGroup[] {
-  if (filter === "all") return groups;
-  return groups.filter((g) => filterTasks(g.threads, filter).length > 0 || (filter === "done" && isCut(g)));
-}
-
 /** Finished tasks that are still in the list: what 归档已完成的 N 个 archives (null: some are not loaded, their number is not known). */
 export function doneToArchive({ milestone, threads, total }: MilestoneGroup): number | null {
   if (milestone) return milestone.tasks_done - (milestone.tasks_archived ?? 0);

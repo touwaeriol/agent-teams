@@ -14,7 +14,7 @@ import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import { groupThreads } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
-import { filterGroups, filterTasks, groupByMilestone, isDone, liveThreads, taskTotals, type MilestoneGroup, type TaskFilter } from "./milestones";
+import { filterTasks, groupByMilestone, isDone, liveThreads, taskTotals, type MilestoneGroup, type TaskFilter } from "./milestones";
 import DoneFold from "./DoneFold.vue";
 import MilestoneEditor from "./MilestoneEditor.vue";
 import MilestoneGroupRow from "./MilestoneGroupRow.vue";
@@ -48,7 +48,7 @@ const totals = computed(() => taskTotals(list.value, live.value));
 const ready = computed(() => list.value?.state === "ready");
 /** How many there are; the archived ones are always all here. */
 const total = computed(() => (filter.value === "archived" ? undefined : totals.value.all));
-const groups = computed(() => filterGroups(groupByMilestone(list.value?.items ?? [], listed.value, total.value), filter.value));
+const groups = computed(() => groupByMilestone(list.value?.items ?? [], listed.value, total.value));
 
 // Without milestones: one group of every task, shown by state, its finished ones folded like a milestone's.
 const single = computed<MilestoneGroup>(() => ({ milestone: null, threads: listed.value, total: total.value ?? listed.value.length }));
@@ -61,7 +61,6 @@ const byState = computed(() =>
     return { ...g, items: rows, count: totals.value.done, hidden };
   }),
 );
-const nothing = computed(() => !(ready.value ? groups.value : byState.value).length);
 /** The finished tasks fold, or can be folded again. */
 const foldable = (g: { id: string; items: ThreadView[]; hidden: number }) => filter.value === "all" && g.id === "done" && (g.hidden > 0 || g.items.filter(isDone).length > DONE_SHOWN);
 const waitingOn = computed(() => new Map(props.waiting.flatMap((w) => (w.thread_no == null ? [] : [[w.thread_no, w] as const])).reverse()));
@@ -152,12 +151,12 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
       <TaskFilters v-if="totals.all || list.archived" v-model="filter" :threads="live" :totals="totals" :archived="list.archived" class="single:w-[calc(100%+2rem)]" />
     </div>
 
-    <div v-if="ready && !nothing" class="divide-y overflow-hidden rounded-xl border bg-panel">
+    <div v-if="ready" class="divide-y overflow-hidden rounded-xl border bg-panel">
       <MilestoneGroupRow v-for="g in groups" :key="keyOf(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
     </div>
     <p v-else-if="!totals.all && filter === 'all'" :class="EMPTY">{{ $t("这里还没有任务。直接跟统筹说要做什么就行。") }}</p>
-    <Loading v-else-if="nothing && (singleLoading || archived.isLoading.value)" />
-    <p v-else-if="nothing" :class="EMPTY">{{ $t("没有符合当前筛选的任务。") }}</p>
+    <Loading v-else-if="!byState.length && (singleLoading || archived.isLoading.value)" />
+    <p v-else-if="!byState.length" :class="EMPTY">{{ $t("没有符合当前筛选的任务。") }}</p>
     <div v-else class="divide-y overflow-hidden rounded-xl border bg-panel">
       <div v-for="g in byState" :key="g.id" class="flex flex-col">
         <h3 class="bg-raised/45 px-3.5 py-1.5 text-xs font-medium text-muted-foreground">{{ g.label }} · {{ g.count }}</h3>

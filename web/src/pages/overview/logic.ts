@@ -1,7 +1,7 @@
 // Pure helpers of the project home (pages/Overview.vue).
 import { $t } from "@/i18n";
 import type { FeedEntry, MilestoneList, ProjectChanges, RoleView, ThreadView } from "@/api/views";
-import { isDone, liveThreads } from "@/components/app/milestones/milestones";
+import { isDone } from "@/components/app/milestones/milestones";
 import { timeAgo } from "@/lib/utils";
 import { plainDetailOf } from "@/lib/words";
 
@@ -17,8 +17,6 @@ export const isEnded = (t: ThreadView): boolean => isDone(t) || t.status === "fa
 /** Older ended threads were left out. */
 export const endedCut = (threads: ThreadView[]): boolean => threads.filter(isEnded).length >= HOME_ENDED;
 
-const openCount = (threads: ThreadView[]): number => liveThreads(threads).filter((t) => !isEnded(t)).length;
-
 /** The project in one sentence, without what waits on the user. */
 export function homeLine(list: MilestoneList, threads: ThreadView[], splitting: boolean): string {
   if (splitting) return $t("统筹正在按你的目标拆里程碑，拆好后请你确认");
@@ -26,10 +24,7 @@ export function homeLine(list: MilestoneList, threads: ThreadView[], splitting: 
   if (list.state === "draft") return $t("统筹拆好了 {total} 个里程碑，等你确认后开工", { total });
   if (list.state === "none") return threadsLine(threads);
   const done = list.items.filter((m) => m.status === "done").length;
-  if (done === total) {
-    const active = openCount(threads);
-    return active ? $t("{total} 个里程碑全部完成，还有 {active} 个任务没结束", { total, active }) : $t("{total} 个里程碑全部完成", { total });
-  }
+  if (done === total) return $t("{total} 个里程碑全部完成", { total });
   const current = list.items.find((m) => m.status === "doing");
   const next = current ?? list.items.find((m) => m.status === "todo");
   const params = { total, done, title: next?.title ?? "" };
@@ -38,7 +33,7 @@ export function homeLine(list: MilestoneList, threads: ThreadView[], splitting: 
 
 function threadsLine(threads: ThreadView[]): string {
   if (!threads.length) return $t("还没有任务");
-  const active = openCount(threads);
+  const active = threads.filter((t) => !isEnded(t)).length;
   const done = threads.filter(isDone).length;
   return endedCut(threads) ? $t("{active} 个任务还没结束", { active }) : $t("{active} 个任务还没结束，已完成 {done} 个", { active, done });
 }
