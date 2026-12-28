@@ -11,7 +11,7 @@
 //   node deploy/e2e/run_multi.mjs <scratch-dir> [--model haiku]
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPORT, answerApprovals, gitIsAncestor, gitShow, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon, threadRuns } from "./harness.mjs";
+import { MANUAL_FLOWS, REPORT, answerApprovals, checkManual, gitIsAncestor, gitShow, installDaemon, login, manualProject, nodeOnline, record, roleBody, sql, startDaemon, threadRuns } from "./harness.mjs";
 import { SSE, check, readEnv, sleep, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -37,7 +37,7 @@ const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1,
     instructions: "Keep replies to one sentence. For any change, call open_thread exactly once with a one-line brief, roles [\"dev\", \"designer\"] when a design is asked for, and repos listing every repository involved, each with the base branch the project context states for it (omit base when none is stated). Never do the work yourself." },
   { tier: "lead", role: "lead", title: "组长", count: 1,
-    instructions: "Keep it minimal. Call update_plan with one main task. Then, in one turn, call spawn_agent twice: agent \"dev\" with every repository change " +
+    instructions: `Keep it minimal. Call update_plan with one main task and flows ${MANUAL_FLOWS}. ` + "Then, in one turn, call spawn_agent twice: agent \"dev\" with every repository change " +
       "(name each repository and its file), and agent \"designer\" for the HTML page. When the dev's result [Agent aN · completed] arrives, call " +
       "merge_branch with source set to its handle (the designer's page is a deliverable: never merge its run). Once the dev run is merged and the " +
       "designer's result has arrived, mark the plan done with update_plan, call open_pr once with a one-line title and report in one sentence. Do not review at length." },
@@ -54,7 +54,7 @@ async function setup(c) {
   state.nodeId = node.node.id;
   state.nodeToken = node.token;
   const conn = await c.post("/api/git/connections", { name: "local-multi", token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", { name: "web + api", context: CONTEXT, merge_policy: "manual",
+  const project = await manualProject(c, { name: "web + api", context: CONTEXT,
     delivery: { ci: { mode: "off" } },
     repos: [{ repo: WEB, git_connection_id: conn.id }, { repo: API, git_connection_id: conn.id }] });
   check(project.repos?.map((r) => r.repo).join(",") === `${WEB},${API}`, `project binds ${WEB} and ${API} in order`, project.repos);
@@ -173,6 +173,7 @@ async function checkAccept(c, t, answered) {
     const st = (await progress(c, answered))?.t.status;
     return (st === "review" || st === "done") && st;
   }, { timeoutMs: 300_000, everyMs: 5000 });
+  await checkManual(c, t.id);
   if (status === "review") await c.post(`/api/threads/${t.id}/accept`, {}); // done already on a resumed run
   const done = await waitFor("both PRs merged", async () => {
     const p = await progress(c, answered);

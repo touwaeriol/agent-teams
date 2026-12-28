@@ -23,6 +23,15 @@ const readyNudge = "（平台）[Thread #%d · 可以收尾] 任务的结束条�
 	"平台会把它作为组长的最终汇报显示在任务里；finish 之后本回合只需一句很短的结尾，不要重复汇报。" +
 	"任务在你这一回合结束后结束。平台不会自己结束任务。"
 
+// mergeNudge reminds the lead of a thread delivered as auto that its pull requests can be merged.
+const mergeNudge = "（平台）[Thread #%d · 可以合并] %s。按流程图，这个任务的 PR 由你合并，平台不会自动合并：" +
+	"请调用 merge_pr，合并后把给用户的最终汇报写进 finish(summary) 收尾。" +
+	"用户要求先不合并的，不要合并，用 finish(summary, leave_pr_open=true) 收尾。"
+
+// stalledMerge is stalledFinish for a lead that does not merge.
+const stalledMerge = "任务 #%d 的 PR 可以合并了，按流程图由组长合并，平台已提醒，但组长 %d 分钟内没有合并收尾。" +
+	"可以催组长（message_thread）；用 close_thread（子任务由父任务组长用 close_subthread）结束会留下没合并的 PR，先问清用户。"
+
 // stalledFinish tells the coordinator (a subthread's parent lead) that a lead does not wrap up.
 const stalledFinish = "任务 #%d 的结束条件已满足，平台已提醒组长收尾，但组长 %d 分钟内没有调用 finish。" +
 	"是否结束由你决定：可以催组长（message_thread），或确认工作已完成后直接结束（close_thread；子任务由父任务组长用 close_subthread）。"
@@ -30,11 +39,11 @@ const stalledFinish = "任务 #%d 的结束条件已满足，平台已提醒组�
 // endBlocker says why the thread (locked) cannot end now as far as its work goes ("" when it can):
 // it must be going, with no sub-agent run or merge_branch still open, no question card waiting on
 // the user, and
-//   - with pull requests: all of them merged, or (delivered as pr) open in review with passing
-//     checks (ciPassed, or recorded earlier as finish_nudged_at);
+//   - with pull requests: all of them merged, or (delivered as pr, or as auto with leavePROpen) open
+//     in review with passing checks (ciPassed, or recorded earlier as finish_nudged_at);
 //   - with changes on a thread branch: a pull request opened for them, unless only a report is delivered;
 //   - without changes: nothing more.
-func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) (string, error) {
+func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed, leavePROpen bool) (string, error) {
 	if !t.Active() {
 		return "the thread is " + t.Status, nil
 	}
@@ -63,10 +72,10 @@ func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	}
 	switch {
 	case open:
-		return e.openPRBlocker(ctx, tx, t, ciPassed), nil
+		return openPRBlocker(t, ciPassed, leavePROpen), nil
 	case hasPR && t.PRState != "merged":
 		return "the PR is " + orDefault(t.PRState, "not merged"), nil
-	case branched && !hasPR && !e.ReportOnly(ctx, tx, t):
+	case branched && !hasPR && !ReportOnly(t):
 		return "the thread branch has changes without a PR: call open_pr first", nil
 	}
 	return "", nil
@@ -86,16 +95,19 @@ const (
 	blockAccepting  = "the PR is being merged after the user's acceptance"
 )
 
+// BlockMerge is the blocker of a thread delivered as auto once its lead can merge the PR.
+const BlockMerge = "its PR is not merged, and merging it is yours"
+
 // WaitsForUser reports a blocker (FinishCalled) that only the user's acceptance clears; the merge
 // after it ends the thread.
 func WaitsForUser(blocker string) bool {
 	return blocker == blockAcceptance || blocker == blockAccepting
 }
 
-// openPRBlocker says why a thread with open pull requests cannot end ("" delivered as pr in
-// review once the checks passed: the PRs are left for a person to merge).
-func (e *Engine) openPRBlocker(ctx context.Context, q core.DB, t core.Thread, ciPassed bool) string {
-	how := e.howDelivered(ctx, q, t)
+// openPRBlocker says why a thread with open pull requests cannot end ("" in review once the checks
+// passed when the PRs are left for a person to merge: delivered as pr, or as auto with leavePROpen).
+func openPRBlocker(t core.Thread, ciPassed, leavePROpen bool) string {
+	how := deliveryOf(t)
 	switch {
 	case t.Status != "review":
 		return "the PR is open but the thread is not in review (failed checks or a rejection): fix it, then call finish to resubmit"
@@ -103,12 +115,12 @@ func (e *Engine) openPRBlocker(ctx context.Context, q core.DB, t core.Thread, ci
 		return blockAccepting
 	case how == core.DeliverManual:
 		return blockAcceptance
-	case how == core.DeliverPR && (ciPassed || t.FinishNudgedAt != nil):
-		return ""
-	case how == core.DeliverAuto:
-		return "the PR checks have not passed yet (the platform merges the PR once they pass)"
+	case !ciPassed && t.FinishNudgedAt == nil:
+		return "the PR checks have not passed yet"
+	case how == core.DeliverAuto && !leavePROpen:
+		return BlockMerge
 	}
-	return "the PR checks have not passed yet"
+	return ""
 }
 
 // requestEnd is an explicit end (the lead's finish, a merge the user accepted) of the thread
@@ -116,9 +128,12 @@ func (e *Engine) openPRBlocker(ctx context.Context, q core.DB, t core.Thread, ci
 // current turn ends, so the final reply is kept (endIfIdle ends it at once when the lead is not in
 // a turn). A thread with pull requests is also marked ready (finish_nudged_at: no reminder is due,
 // and passing checks are remembered for the turn's end). It returns what still blocks the end
-// ("" when the end is requested).
-func (e *Engine) requestEnd(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) (string, error) {
-	blocker, err := e.endBlocker(ctx, tx, t, ciPassed)
+// ("" when the end is requested); what is blocked takes back a request made earlier in the turn.
+func (e *Engine) requestEnd(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed, leavePROpen bool) (string, error) {
+	blocker, err := e.endBlocker(ctx, tx, t, ciPassed, leavePROpen)
+	if err == nil && blocker != "" && t.DonePendingAt != nil {
+		err = core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil})
+	}
 	if err != nil || blocker != "" {
 		return blocker, err
 	}
@@ -138,7 +153,8 @@ func (e *Engine) settleEnd(ctx context.Context, tx *core.Tx, t core.Thread) erro
 	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil}); err != nil {
 		return err
 	}
-	blocker, err := e.endBlocker(ctx, tx, t, false)
+	// The end of an auto thread is only requested with its PR open when it is to be left open.
+	blocker, err := e.endBlocker(ctx, tx, t, false, true)
 	if err != nil {
 		return err
 	}
@@ -231,10 +247,11 @@ func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string
 }
 
 // FinishCalled requests the end after the lead called finish (in its own transaction, after the
-// tool's; the lead is in the turn that called it): see requestEnd. Open pull requests of a thread delivered as pr in review have their checks
+// tool's; the lead is in the turn that called it): see requestEnd. leavePROpen: a thread delivered as
+// auto ends with its PR open, as the user asked. Open pull requests in review nobody has to accept have their checks
 // read now (outside the transaction), so finish does not wait for the merge loop's next pass. It
 // returns what still blocks the end ("" when the thread ends).
-func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, error) {
+func (e *Engine) FinishCalled(ctx context.Context, threadID string, leavePROpen bool) (string, error) {
 	e.recordDelivered(ctx, threadID)
 	passed, read := e.checksNow(ctx, threadID)
 	var blocker string
@@ -250,21 +267,21 @@ func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, err
 			}
 			t.FinishNudgedAt, t.FinishEscalatedAt = nil, nil
 		}
-		blocker, err = e.requestEnd(ctx, tx, t, passed)
+		blocker, err = e.requestEnd(ctx, tx, t, passed, leavePROpen)
 		return err
 	})
 	return blocker, err
 }
 
-// checksNow reads whether the open pull requests of a thread delivered as pr in review pass their
+// checksNow reads whether the open pull requests of a thread in review nobody has to accept pass their
 // checks; read is false when it is not such a thread or they cannot be read.
 func (e *Engine) checksNow(ctx context.Context, threadID string) (passed, read bool) {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil || t.Status != "review" || t.PRState != "open" || e.howDelivered(ctx, e.core.Pool, t) != core.DeliverPR {
+	if err != nil || t.Status != "review" || t.PRState != "open" || deliveryOf(t) == core.DeliverManual {
 		return false, false
 	}
-	v, _, err := e.prCheck(ctx, t)
-	return v == CIPass, err == nil
+	checks, err := e.prCheck(ctx, t)
+	return checks.verdict == CIPass, err == nil
 }
 
 // readyTick looks at the threads whose end conditions may hold without their lead having ended
@@ -296,16 +313,18 @@ func (e *Engine) checkReady(ctx context.Context, threadID string, ciPassed bool)
 	})
 }
 
-// readyTx keeps the lead's wrap-up going for a watched thread (locked) whose end conditions hold: the lead is reminded once (finish_nudged_at) and, idle past FinishEscalate
+// readyTx keeps the lead's wrap-up going for a watched thread (locked) whose end conditions hold, or
+// lack only the lead's merge (BlockMerge): the lead is reminded once (finish_nudged_at) and, idle past FinishEscalate
 // after that, the coordinator is told once (finish_escalated_at). When the conditions stop
 // holding both marks are cleared, so the next time they hold reminds again. It changes no status.
 func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) error {
-	blocker, err := e.endBlocker(ctx, tx, t, ciPassed)
+	blocker, err := e.endBlocker(ctx, tx, t, ciPassed, false)
 	if err != nil {
 		return err
 	}
+	toMerge := blocker == BlockMerge
 	switch {
-	case blocker != "" || !watched(t):
+	case (blocker != "" && !toMerge) || !watched(t):
 		return e.clearReady(ctx, tx, t)
 	case t.FinishNudgedAt == nil:
 		if early, err := e.nudgeEarly(ctx, tx, t); err != nil || early {
@@ -317,7 +336,7 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 		if err := tx.EmitThread(ctx, t.ID); err != nil {
 			return err
 		}
-		return e.orch.NotifyLead(ctx, tx, t, fmt.Sprintf(readyNudge, t.No, readyWhy(t, e.ciInBackground(ctx, tx, t.ProjectID))))
+		return e.orch.NotifyLead(ctx, tx, t, e.nudgeText(ctx, tx, t, toMerge))
 	case t.FinishEscalatedAt != nil || e.now().Sub(*t.FinishNudgedAt) < e.finishEscalate():
 		return nil
 	}
@@ -328,7 +347,20 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 		return err
 	}
 	mins := max(int(e.finishEscalate()/time.Minute), 1)
-	return e.orch.ReportUp(ctx, tx, t, "等组长收尾", fmt.Sprintf(stalledFinish, t.No, mins))
+	stalled := stalledFinish
+	if toMerge {
+		stalled = stalledMerge
+	}
+	return e.orch.ReportUp(ctx, tx, t, "等组长收尾", fmt.Sprintf(stalled, t.No, mins))
+}
+
+// nudgeText is the reminder of a ready thread: to merge its pull requests, or to wrap up.
+func (e *Engine) nudgeText(ctx context.Context, q core.DB, t core.Thread, toMerge bool) string {
+	background := e.ciInBackground(ctx, q, t.ProjectID)
+	if toMerge {
+		return fmt.Sprintf(mergeNudge, t.No, checksWhy(background))
+	}
+	return fmt.Sprintf(readyNudge, t.No, readyWhy(t, background))
 }
 
 // nudgeEarly reports a reminder that would come too early: the lead is in a turn (it may still

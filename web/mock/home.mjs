@@ -75,7 +75,7 @@ const OBSERVERS = {
   },
   p2: { check: null, latest: { id: "oc_2", trigger: "daily", status: "failed", summary: "", error: "检查超时", items: [], created_at: ago(25), finished_at: ago(10), next_try_at: ago(-50) }, findings: [], digests: [] },
 };
-const FLOWS = { feature: { id: "wf_feature", name: "功能开发", delivery: "follow" }, bugfix: { id: "wf_bugfix", name: "缺陷修复", delivery: "follow" } };
+const FLOWS = { feature: { id: "wf_feature", name: "功能开发", delivery: "manual" }, bugfix: { id: "wf_bugfix", name: "缺陷修复", delivery: "auto" } };
 const THREAD_GOALS = {
   11: "项目能置顶、改名、归档和删除", 12: "提问和审批在网页上点一下就能答", 13: "Codex 员工能像 Claude 员工一样接活", 14: "访客十秒内看懂产品是干什么的", 15: "正式环境能访问，完整流程跑通一次",
 };
@@ -154,21 +154,18 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
     const ended = live.filter(isEnded).sort((a, b) => (b.finished_at ?? b.updated_at).localeCompare(a.finished_at ?? a.updated_at)).slice(0, HOME_ENDED);
     return [...active, ...ended];
   }
-  function effectiveDelivery(t, policy) {
-    const rank = { report: 1, pr: 2, auto: 3, manual: 4 };
-    const flowModes = (t.flows ?? []).map((f) => f.delivery).filter((d) => d && d !== "follow");
-    if (flowModes.length) {
-      const strictest = flowModes.slice().sort((a, b) => (rank[b] ?? 0) - (rank[a] ?? 0))[0];
-      return { value: strictest, source: "flow" };
-    }
-    return { value: policy, source: "project" };
+  const STRICTNESS = ["report", "auto", "pr", "manual"];
+  function effectiveDelivery(t) {
+    const flows = t.flows ?? [];
+    if (!flows.length) return { value: "pr", source: "none" };
+    const value = STRICTNESS[Math.max(...flows.map((f) => STRICTNESS.indexOf(f.delivery)))];
+    return { value: value === "report" && t.pr_number ? "pr" : value, source: "flow" };
   }
   const projectOut = (p) => ({ ...p, waiting: waitingItems(p.id).length, milestones: brief(p.id) });
   function threadOut(t) {
-    const policy = projectOf(t.project_id)?.merge_policy ?? "pr";
-    const delivery = effectiveDelivery(t, policy);
+    const delivery = effectiveDelivery(t);
     const acceptance = t.status === "review" && (delivery.value === "manual" || Boolean(t.merge_error));
-    return { ...t, merge_policy: delivery.value === "report" ? policy : delivery.value, phase: phaseOf(t, acceptance), status_since: t.finished_at ?? t.updated_at, goal: t.goal || t.title, milestone_id: t.milestone_id ?? null, flows: t.flows ?? [], delivery };
+    return { ...t, merge_policy: delivery.value === "report" ? "pr" : delivery.value, phase: phaseOf(t, acceptance), status_since: t.finished_at ?? t.updated_at, goal: t.goal || t.title, milestone_id: t.milestone_id ?? null, flows: t.flows ?? [], delivery };
   }
   /** The coordinator of a project: busy while it splits the goal. */
   const coordinatorOf = (pid) => (splitting.has(pid) ? { ...state.coordinator, status: { ...state.coordinator.status, state: "thinking", bubble: "拆里程碑" } } : state.coordinator);

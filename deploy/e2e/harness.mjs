@@ -34,6 +34,25 @@ export function roleBody(r, i, model) {
 export const SPAWN_ONE = "Keep it minimal: call update_plan with one main task, then call spawn_agent exactly once with agent \"dev\" " +
   "and the brief copied verbatim as the instruction. When its result [Agent aN · completed] arrives, report in one sentence.";
 
+/** What the lead passes to update_plan so its thread waits for the user's acceptance (manualProject turns that flow on). */
+export const MANUAL_FLOWS = '["等验收"]';
+
+/** manualProject creates a project whose lead can record the flow 等验收 (delivered as manual); other projects do not follow it. */
+export async function manualProject(c, body) {
+  const [name] = JSON.parse(MANUAL_FLOWS);
+  const mine = (await c.get("/api/workflows")).workflows.find((f) => f.name === name);
+  const flow = mine ?? await c.post("/api/workflows", { name, delivery: "manual", enabled_by_default: false,
+    description: "For every thread of this test.", steps: [{ id: "s1", name: "按任务说明做" }] });
+  const project = await c.post("/api/projects", body);
+  return c.patch(`/api/projects/${project.id}`, { workflows_enabled: [flow.id] });
+}
+
+/** checkManual: the lead recorded the flow, so its PR is only merged once the user accepts. */
+export async function checkManual(c, threadId) {
+  const { delivery } = await c.get(`/api/threads/${threadId}`);
+  check(delivery.value === "manual", "the thread is delivered as manual", delivery);
+}
+
 /** REPORT: how a run hands in (docs/v2/subagents.md §5). */
 export const REPORT = "call report_result with status completed and a one-line summary";
 

@@ -3399,9 +3399,13 @@ func (j *FileDownload) UnmarshalJSON(value []byte) error {
 // when its end conditions hold it ends (done) when this turn ends; otherwise the
 // result says what is missing and nothing ends it by itself. With code changes,
 // call it after open_pr once the platform reminds you ("可以收尾": checks passed or PR
-// merged). A thread that changed no repository (research, review, Q&A) needs no
-// PR.
+// merged); a thread delivered as auto needs merge_pr first ("可以合并"). A thread that
+// changed no repository (research, review, Q&A) needs no PR.
 type FinishInput struct {
+	// Only for a thread delivered as auto whose PR the user asked not to merge now:
+	// end it with the PR left open (your final report says so).
+	LeavePROpen *bool `json:"leave_pr_open,omitempty,omitzero"`
+
 	// Your final report to the user: the conclusion, what was done, PRs / merges /
 	// deploys, test results, open issues and what the user needs to do. The platform
 	// shows it on the thread as your final report; after finish end the turn with one
@@ -6051,6 +6055,13 @@ func (j *MergeBranchResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Merge every open pull request of this thread (one per repository) with the
+// project's merge method. Only for a thread its workflow delivers as auto, in
+// review, once the PR checks pass ("可以合并"); otherwise it is refused and says who
+// merges. It does not end the thread: call finish afterwards. It may be called
+// again after an error: what is merged stays merged.
+type MergePRInput map[string]interface{}
+
 // Send a message to a run: an idle run starts a new turn (rework, a follow-up), a
 // busy one gets it queued. A completed run goes back to running in the same
 // context and reports again.
@@ -6940,8 +6951,9 @@ func (j *OpenGen) UnmarshalJSON(value []byte) error {
 }
 
 // Open one pull request per repository the thread changed (thread branch to that
-// repository's base branch); the thread moves to review. Only for code changes: a
-// thread that changed nothing ends with finish alone.
+// repository's base branch); the thread moves to review, and the result says how
+// it is delivered (its workflow; pr when none is recorded) and who merges. Only
+// for code changes: a thread that changed nothing ends with finish alone.
 type OpenPRInput struct {
 	// PR base branch for repo (or for the only repository to open); default the
 	// thread's base there.
@@ -13586,9 +13598,10 @@ func (j *UpdateMilestonesResult) UnmarshalJSON(value []byte) error {
 // one that does not wait for another.
 type UpdatePlanInput struct {
 	// The workflows (the names in "## Workflows") this thread works by, all of them:
-	// give it once you picked. They decide how the thread is delivered. Once recorded
-	// they cannot be cleared, and other flows cannot make the delivery looser. Omit
-	// to leave them as they are.
+	// give it once you picked. They decide how the thread is delivered and who merges
+	// its PR (none recorded: the PR is left for a person to merge); the result says
+	// it. Once recorded they cannot be cleared, and other flows cannot make the
+	// delivery looser. Omit to leave them as they are.
 	Flows []string `json:"flows,omitempty,omitzero"`
 
 	// Steps corresponds to the JSON schema field "steps".

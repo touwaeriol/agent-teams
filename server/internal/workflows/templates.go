@@ -11,7 +11,7 @@ type Template struct {
 	Key              string     `json:"key" doc:"feature / bugfix / research / security"`
 	Name             string     `json:"name"`
 	Description      string     `json:"description"`
-	Delivery         string     `json:"delivery" enum:"follow,pr,auto,manual,report"`
+	Delivery         string     `json:"delivery" enum:"pr,auto,manual,report"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"The suggested default; the user may change it when adding"`
 	Steps            []FlowStep `json:"steps"`
 	Edges            []FlowEdge `json:"edges"`

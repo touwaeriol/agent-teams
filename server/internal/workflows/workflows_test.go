@@ -236,6 +236,30 @@ func TestLibrary(t *testing.T) {
 	if got, err := Get(ctx, pool, "u1", a.ID); err != nil || got.Steps[4].Kind != "review" {
 		t.Fatalf("legacy meeting step %+v %v", got.Steps, err)
 	}
+	// Delivery: pr by default; an older client's follow, or none, keeps what is saved and saves pr on
+	// create; what an older image wrote after a rollback reads as manual.
+	fast := FlowDraft{Name: "交付", Steps: second.Steps, Delivery: "follow"}
+	Normalize(&fast)
+	f, err := Create(ctx, pool, "u1", fast)
+	if err != nil || f.Delivery != "pr" {
+		t.Fatalf("created with follow: %q %v", f.Delivery, err)
+	}
+	for _, c := range [][2]string{{"auto", "auto"}, {"follow", "auto"}, {"", "auto"}, {"manual", "manual"}} {
+		fast.Delivery = c[0]
+		Normalize(&fast)
+		if f, err = Update(ctx, pool, "u1", f.ID, fast); err != nil || f.Delivery != c[1] {
+			t.Fatalf("saved with %q: %q %v, want %q", c[0], f.Delivery, err, c[1])
+		}
+	}
+	if _, err := store.Exec(ctx, pool, `UPDATE at_workflows SET delivery = 'follow' WHERE id = $1`, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f, err = Get(ctx, pool, "u1", f.ID); err != nil || f.Delivery != "manual" {
+		t.Fatalf("follow in the database: %q %v", f.Delivery, err)
+	}
+	if err := Delete(ctx, pool, "u1", f.ID); err != nil {
+		t.Fatal(err)
+	}
 	renamed := first
 	renamed.Name = "开发流程 v2"
 	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || u.Name != "开发流程 v2" || !u.EnabledByDefault {

@@ -8,7 +8,7 @@
 //   node deploy/e2e/run_compact.mjs <scratch-dir> [--model haiku]
 import { readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installDaemon, login, nodeOnline, roleBody, sql, startDaemon } from "./harness.mjs";
+import { MANUAL_FLOWS, checkManual, installDaemon, login, manualProject, nodeOnline, roleBody, sql, startDaemon } from "./harness.mjs";
 import { check, readEnv, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -28,7 +28,8 @@ const ROLES = [
   { tier: "member", role: "plain", title: "默认", count: 1, permission_mode: "bypass", instructions: MEMBER },
 ];
 const SLEEP = "Run the Bash command `sleep 150` in the foreground (timeout 200000 ms), then call report_result with status completed and summary \"slept\".";
-const BRIEF = "In ONE turn call spawn_agent twice, both with read_only true and this exact instruction: " + SLEEP +
+const BRIEF = `First call update_plan with steps [{"title":"compact","status":"done"}] and flows ${MANUAL_FLOWS}. ` +
+  "Then, in the SAME turn, call spawn_agent twice, both with read_only true and this exact instruction: " + SLEEP +
   " First agent \"big\" (title \"big\"), then agent \"plain\" (title \"plain\"). Then end your turn. When both results arrive, call finish with summary \"done\".";
 
 /** role bodies without the retired context fields (#157 removed them from the API). */
@@ -63,8 +64,8 @@ async function main() {
   const c = await login(base);
   const node = await c.post("/api/nodes", { name: `rc-e2e-compact-${Date.now() % 100000}` });
   const conn = await c.post("/api/git/connections", { name: `local-compact-${Date.now() % 100000}`, token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", { name: `compact e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
-    merge_policy: "manual", repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
+  const project = await manualProject(c, { name: `compact e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
+    repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
   const pkg = process.env.E2E_DAEMON ? null : installDaemon(base, nodeDir);
   const daemon = startDaemon({ base, nodeDir, token: node.token, gitRoot: env.E2E_GIT_ROOT, pkg });
   try {
@@ -87,6 +88,7 @@ async function main() {
       return procs.filter((p) => p.window).length >= 3 && procs;
     }, { timeoutMs: 180_000, everyMs: 3000 });
     note(`daemon pid ${daemon.pid}; runs ${Object.values(runs).map((r) => `${r.handle}=${r.def_name}`).join(", ")}`);
+    await checkManual(c, tid);
     for (const p of seen) note(`pid ${p.pid} cwd=${p.cwd} CLAUDE_CODE_AUTO_COMPACT_WINDOW=${p.window ?? "(unset)"} PCT_OVERRIDE=${p.pct ?? "(unset)"} cmd=${p.cmd}`);
     const who = (p) => Object.values(runs).find((r) => p.cwd.includes(`/agent/${r.handle}`) || p.cwd.includes(`/${r.handle}/`) || p.cwd.endsWith(`/${r.handle}`))?.def_name;
     for (const name of ["big", "plain"]) {

@@ -17,7 +17,7 @@ import { computed, nextTick, ref, useId, watch } from "vue";
 import type { FlowDelivery, FlowDraft, FlowEdge, FlowStep, RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import RadioCards from "@/components/common/RadioCards.vue";
-import { deliveryLabel, flowDeliveries, type MergePolicy } from "@/lib/delivery";
+import { FLOW_DELIVERIES, deliveryLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import {
   BOX_KINDS,
@@ -53,12 +53,10 @@ const props = withDefaults(
     modelValue: FlowDraft;
     roles: RoleChoice[];
     team?: RoleView[];
-    /** The default delivery of the project the editor was opened from. */
-    projectDefault?: MergePolicy;
     /** Open with the delivery selected. */
     openDelivery?: boolean;
   }>(),
-  { team: () => [], projectDefault: undefined },
+  { team: () => [] },
 );
 const emit = defineEmits<{ "update:modelValue": [d: FlowDraft]; delivery: [v: FlowDelivery] }>();
 
@@ -274,7 +272,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
             <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
             <span>{{ $t("组长拆分工作时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
-            <span>{{ $t("最后固定有一步“交付”，点它选任务做完后怎么交付；这一步由平台执行，不能删。") }}</span>
+            <span>{{ $t("最后固定有一步“交付”，点它选任务做完后怎么交付，由谁合并也看它；这一步不能删。") }}</span>
           </div>
         </el-popover>
         <div class="ml-auto hidden items-center gap-1 rounded-lg border bg-panel/90 px-2 py-1 text-[11px] backdrop-blur 2xl:flex" :aria-label="$t('步骤类型图例')">
@@ -327,10 +325,10 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             <el-radio-button v-for="k in BOX_KINDS" :key="k.value" :value="k.value" :disabled="k.value !== 'delivery'">{{ k.label }}</el-radio-button>
           </el-radio-group>
         </Field>
-        <p class="rounded-lg border border-teal-500/30 bg-teal-500/[0.06] px-3 py-2 text-xs leading-5">{{ $t("这一步由平台执行，组长不能跳过；其他步骤仍是给组长的参考。") }}</p>
+        <p class="rounded-lg border border-teal-500/30 bg-teal-500/[0.06] px-3 py-2 text-xs leading-5">{{ $t("任务按这一步交付，组长不能改也不能跳过；其他步骤仍是给组长的参考。") }}</p>
         <div class="flex flex-col gap-1.5">
           <span class="text-[13px] font-medium">{{ $t("交付方式") }}</span>
-          <RadioCards :options="flowDeliveries(projectDefault)" :value="modelValue.delivery ?? 'follow'" :label="$t('交付方式')" @change="(v) => emit('delivery', v)" />
+          <RadioCards :options="FLOW_DELIVERIES" :value="modelValue.delivery" :label="$t('交付方式')" @change="(v) => emit('delivery', v)" />
         </div>
       </template>
 

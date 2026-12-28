@@ -22,7 +22,8 @@
 | `at_threads.status_since` | 进入当前状态的时间，`core.SetThreadStatus` 写；老任务为空，视图回退到结束或更新时间 | 随任务 |
 | `at_threads.flows` | 组长登记的流程**快照** `[id, name, delivery]`：之后改流程不影响进行中的任务怎么结束 | 随任务 |
 | `at_threads.delivery` | **已停用**（#177）：2.2.1 及以前是用户给单个任务定的交付方式。现在不读也不写，列留着是因为 2.2.1 的代码还会读它，留着就能只换镜像回滚；等不再需要回滚到 2.2.1 时用迁移删掉 | 随任务 |
-| `at_workflows.delivery` | 流程的最后一步「交付」：follow / pr / auto / manual / report，默认 follow | 随流程 |
+| `at_workflows.delivery` | 流程的最后一步「交付」：pr / auto / manual / report，默认 pr。`follow`（跟随项目默认）01030 起没有了，CHECK 仍允许它，因为回滚后的 2.2.3 新建流程会写它；新代码读到按 manual | 随流程 |
+| `at_projects.merge_policy` | **已停用**（#183，01030）：2.2.3 及以前是项目默认的交付方式。现在不读也不写，列留着是因为 2.2.3 的代码还会读它，留着就能只换镜像回滚；等不再需要回滚到 2.2.3 时用迁移删掉 | 随项目 |
 | `at_feed` | 发生过的事，一行一件；项目首页的「变化」和收件箱的「动态」读同一张表。`data` 除了各类自己的内容，还放平台文案的 `title_text`、`detail_text` | 90 天，每日维护 |
 | `at_users.feed_seen_at` | 用户看动态看到哪了 | 随用户 |
 | `at_observer_checks` | 观察员的一次检查：触发原因、状态、输入摘要 `inputs_hash`、对照结果 `items`、结论 | 90 天，每个项目最近一次完成的一直留；每日维护 |
@@ -40,30 +41,34 @@
 |---|---|---|
 | 等你处理 | `core.WaitingItems`（`core/waiting_items.go`）：一个用户、一个项目或全部未归档项目；宽限期 `core.WaitingGrace`（10 分钟） | 首页、项目角标、`ThreadCounts.waiting`、`/waiting`、`/api/me/waiting`、通知 |
 | 任务状态和分组 | `core.PhaseOf`：`id`、`group`（waiting / active / paused / done / archived）、`label`、`note`、`note_text` | `ThreadView.phase`、thread_status |
-| 交付方式 | `core.DeliveryOfThread(任务, 项目 merge_policy)`：流程取最严（manual > pr > auto，全是 report 才是 report）→ 项目；report 的任务开了 PR 就按项目 | `ThreadView.delivery`；收尾、验收、自动合并（`delivery` 的 `howDelivered`）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
+| 交付方式 | `core.DeliveryOfThread(任务)`：登记的流程取最严（manual > pr > auto，全是 report 才是 report），没登记流程固定 pr；report 的任务开了 PR 就是 pr | `ThreadView.delivery`；收尾、验收、合并（`delivery` 的 `deliveryOf`）。给组长看的说法是 `core.DeliveredAs`（值和来自哪个流程）和 `core.DeliveryHow`（谁来合并）。SQL 版是 `store.ThreadDelivery`，`TestThreadDeliverySQL` 用同一组用例加全部组合核对两边一致 |
 | 哪些事进动态、哪些推送 | `core.FeedKinds`、`core.AddFeed`、`notify.Engine.Sweep` | `InboxFeed`、内置后台任务 `notifications`（里程碑完成、观察员严重偏离每项目每天最多 3 条、免打扰结束后合并补发、按用户时区的每日摘要） |
 
 ### 交付方式怎么执行
 
-读不到项目、或遇到不认识的取值，一律按 manual。事务里读交付方式和仓库都用这个事务的连接（`howDelivered`、`reposIn` 的 `q`），不另取连接。只有两种情况平台会合并 PR：用户点了验收（`pr_state = accepting`），或交付方式是 auto。发出合并请求前，在任务行锁内重新读一次状态和交付方式。
+交付方式只在流程图的最后一步设，项目没有默认值（#183）。遇到不认识的取值一律按 manual。合并 PR 只有两条路：用户点了验收，平台合并（`pr_state = accepting`）；交付方式是 auto，任务的组长调用 `merge_pr`。平台的循环不会自己合并没人验收的 PR。两条路都只合并检查过的提交，并在发出合并请求前，在任务行锁内重新读一次状态，组长的合并还看交付方式和有没有等回答的问题卡片。
 
 | 情况 | 行为 |
 |---|---|
-| 待验收的项目默认改成 auto / pr | 立即唤醒合并循环：检查已通过的，auto 直接合并、pr 提醒组长收尾。自动合并不等于验收，任务仍由组长收尾 |
-| auto 途中改成 manual（改项目，或组长登记了更严的流程） | 还没发给 GitHub 的合并停住，任务等验收；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住 |
-| 改项目默认 | `Hooks.ProjectUpdated` 立即让跟随项目的任务重新判断：改松时继续合并，改严时停下、进「等你处理」并记一条待验收动态。由流程定的不受影响 |
-| pr 已提醒收尾、甚至组长已调 finish，再改成 manual | 这一回合结束时重新判断，不结束，等验收 |
-| 用户已点验收，再改交付方式 | 验收有效，继续合并；要停就点退回 |
+| auto，检查通过（`background` / `off` 不等检查） | 提醒组长「可以合并」一次；过 30 分钟没合并收尾，告诉统筹一次。组长 `merge_pr` 后 `finish`，合并本身不结束任务 |
+| auto，PR 没合并就 `finish` | 不结束，返回里说明先调 `merge_pr`。用户要求留着 PR 的才带 `leave_pr_open`：按 pr 的条件结束，最终汇报末尾由平台写明「PR 未合并，按要求留着」（这时已在 GitHub 上合并的不写）。这个请求只在当前回合有效，同一回合里再开 PR 或不带它重新 `finish` 就作废 |
+| pr / manual / report 调 `merge_pr` | 拒绝，返回里写明是什么交付方式、来自哪个流程、该谁合并 |
+| `merge_pr` 途中登记了更严的流程 | 还没发给 GitHub 的合并停住；已经发出的不撤回，照常记为已合并。多个仓库时，没合的停住，返回里列出已合并和没合并的 |
+| `merge_pr` 途中组长或成员开了问题卡片 | 还没发给 GitHub 的合并停住，等用户回答。用户自己点的验收不受卡片影响 |
+| 检查之后又推了提交 | 新提交不合并。`merge_pr` 说明后可重试，新提交的检查通过后再提醒一次；用户点过的验收继续有效，等新提交的检查 |
+| `merge_pr` 途中用户点了验收，或 webhook 先记了合并 | 只合并一次，谁都不报错；用户点了验收的，合并后任务结束 |
+| 用户在 pr / auto 的任务上点验收 | 有效，平台立即合并 |
+| pr 已提醒收尾、甚至组长已调 finish，再登记 manual 的流程 | 这一回合结束时重新判断，不结束，等验收 |
 | report，没有 PR | `finish` 直接结束。任务分支上有改动也不要求开 PR：分支在结束和归档后都保留，平台在最终汇报末尾写明分支和仓库。计划没做完时仍拒绝 |
-| report，开了 PR | 按项目默认 |
+| report，开了 PR | 按 pr |
 
 组长登记流程（`update_plan` 的 `flows`）：
 
-- 没登记 = 项目默认。项目没启用、或不存在的流程名被拒绝，返回里列出可用的。
+- 没登记 = pr。项目没启用、或不存在的流程名被拒绝，返回里列出可用的。
+- 登记后和 `open_pr` 后，返回里写明生效的交付方式、来自哪个流程，以及下一步。
 - 登记过的名字保留当时的快照：之后流程被改、停用、删除，或又建了同名流程，再次登记这个名字仍用原快照。重复的名字只记一次。
-- 第一次登记不受限制。登记过之后，或 PR 已经开出，只能让交付方式不变或更严，也不能清空；「现在」和「开了 PR 之后」都不能变松。被拒时整次 `update_plan` 不生效，并告诉组长：改流程的交付步骤只对之后登记的任务有效（快照）；只有跟随项目的任务（没登记流程，或登记的是「跟随项目默认」）能请用户改项目默认来放松。
-- 升级前就开着的组长会话拿不到 `flows` 这个参数，会话重开之前登记不了流程，任务按项目默认交付。
-- 流程渲染给组长的文字以「Delivery（交付）」结尾，写明由平台执行、不能改也不能跳过。
+- 第一次登记不受限制。登记过之后，或 PR 已经开出，只能让交付方式不变或更严，也不能清空；「现在」和「开了 PR 之后」都不能变松。所以没登记流程就开了 PR 的任务，之后登记 auto 的流程会被拒绝。被拒时整次 `update_plan` 不生效，并告诉组长：改流程的交付步骤只对之后登记的任务有效（快照）。
+- 流程渲染给组长的文字以「Delivery（交付）」结尾，写明具体方式和谁来合并，不能改也不能跳过。
 
 没有「给单个任务改交付方式」（#177 去掉）：2.2.0、2.2.1 的客户端发来的 `PATCH /api/threads/{tid}` 带 `delivery` 会得到 422，整个请求都不生效。
 
@@ -136,14 +141,15 @@
 | ProjectView | `goal`、`observer`、`digest`、`roles_disabled`、`milestones`（`state`、`done`、`total`、`current`） |
 | `POST /api/projects` | `goal` |
 | `PATCH /api/projects/{pid}` | `goal`、`observer`、`digest`、`roles_disabled`（整表替换，只收成员岗位） |
-| ThreadView | `phase`、`status_since`、`goal`、`milestone_id`、`flows`、`delivery`（`value` 和 `source`：flow / project） |
+| ThreadView | `phase`、`status_since`、`goal`、`milestone_id`、`flows`、`delivery`（`value` 和 `source`：flow / none，none = 没登记流程） |
 | `PATCH /api/threads/{tid}` | `goal`（空串 = 用标题；改了会通知组长，已结束的任务 409，见 §2）、`milestone_id`（空串 = 不归类） |
 | `GET /api/projects/{pid}/waiting` | `items`；`questions`、`reviews` 照旧给老客户端 |
-| 流程和模板 | `delivery`；保存时不带 = 不变，新建时不带 = follow |
+| 流程和模板 | `delivery`；保存时不带 = 不变，新建时不带 = pr。老客户端带回的 `follow` 当作没带 |
+| 项目的 `merge_policy`（deprecated，只为老客户端） | `ProjectView` 里固定是 pr；`POST` 接受并忽略；`PATCH` 带它返回 422，整个请求不生效 |
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
 | `POST /api/me/push-devices` | `bundle_id` |
 
-`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给项目的设置。新页面只读 `delivery`；连上没有 `phase` 和 `delivery` 的旧服务端时，才用它判断待验收（`lib/phase.ts` 的 `deliveryMode`）。
+`ThreadView.merge_policy` 只给不认识 `delivery` 的老客户端（它们靠它判断显不显示验收卡）：值是任务实际生效的交付方式，生效值是 report 时给 pr。新页面只读 `delivery`；连上没有 `phase` 和 `delivery` 的旧服务端时，才用它判断待验收（`lib/phase.ts` 的 `deliveryMode`）。
 
 交付步骤是流程的一个字段，不是 `steps` 里的一项：它必须唯一且在最后，做成字段就不用校验，老页面也不会遇到不认识的步骤。编辑器把它画成固定的最后一步，不存坐标。
 
@@ -157,8 +163,10 @@
 | `open_thread` | 可选 `goal`、`milestone`（id 或准确标题） |
 | `list_threads` | 每个任务多 `goal`、`milestone`（标题）；文本开头列出当前里程碑 |
 | `update_plan`（组长） | 可选 `flows`：这个任务所用流程的名称，不给 = 不变；登记后不能清空。组长只能登记用了哪个流程，不能改交付方式，也不能靠换流程放松它（§2） |
+| `merge_pr`（组长，#183 新） | 没有参数。合并本任务全部未合并的 PR，只在交付方式是 auto 时能用（§2） |
+| `finish`（组长） | 可选 `leave_pr_open`：auto 的任务按用户要求留着 PR 结束（§2） |
 
-新参数都可选，协议版本不变；工具表由服务端下发，节点不用升级。节点只记着开会话时的工具表：升级前就开着的统筹会话空闲时，下一条消息会先续接重开它（`orchestrator.lacksTools`），才有新工具；正在回合中的等这一回合结束。比的是上次 `session.open` 发出的工具（`controls.tools`），重开一定发全，所以运行时漏报也不会反复重开；没存过这一项的旧会话看它上报的 `init.tools`，一个平台工具都没报的不重开。
+新参数都可选，协议版本不变；工具表由服务端下发，节点不用升级。节点只记着开会话时的工具表：升级前就开着的统筹和组长会话空闲时，下一条消息（包括平台的「可以合并」提醒）会先续接重开它（`orchestrator.lacksTools`），才有新工具；正在回合中的等这一回合结束。比的是上次 `session.open` 发出的工具（`controls.tools`），重开一定发全，所以运行时漏报也不会反复重开；没存过这一项的旧会话看它上报的 `init.tools`，一个平台工具都没报的不重开。
 
 ### 里程碑和统筹
 
@@ -210,6 +218,59 @@
 
 `roles_disabled` 在 `orchestrator.MemberRoles` 一处过滤，组长看到的名单里没有停用的岗位；`spawn_agent` 和 `open_thread` 点名停用的岗位会报错并说明原因。正在跑的子代理不受影响。
 
+### 升级到 01030（交付方式只由流程图决定）之前
+
+迁移把 `follow` 换成当时实际生效的值，登记了流程的任务不受影响。**没登记流程、还没结束的任务**不改数据，升级后固定按 pr：原来项目是 auto 的不再合并，原来是 manual 的不再等验收，都由组长收尾、PR 留给人合并。升级前先只读查一次，有结果就告诉用户：
+
+```sql
+SELECT p.name, p.merge_policy, t.no, t.title, t.status, t.pr_state
+FROM at_threads t JOIN at_projects p ON p.id = t.project_id
+WHERE t.flows = '[]' AND p.merge_policy <> 'pr' AND p.kind = 'project' AND t.status NOT IN ('done', 'failed', 'archived')
+ORDER BY p.name, t.no;
+```
+
+一个用户的流程由他的所有项目共用，迁移取未归档项目里最严的，所以只要有一个项目是 manual，跟随项目的流程都会变成 manual；要更松就在流程图里改。
+
+升级后第一次看到每个打开的 PR 时，等检查的时间重新计一次（`appear_timeout_s`，默认 5 分钟）：没有 CI 的仓库，已提醒过「可以收尾」的组长几分钟后会再收到一次提醒。
+
+### 从 01030 回滚到 2.2.3
+
+库留在 01030，不做 goose down，只换镜像（2.2.3 不读也不写新加的 `pr_head_*` 列）。但 2.2.3 的平台会**自动合并** auto 的 PR，换上几秒内就会合，撤不回来，包括用户要求组长先留着的；没登记流程的任务也会重新按项目的 `merge_policy`（停用前的值）来。**换镜像之前**先停掉新版服务，再只读查出会被合并的任务：
+
+```sql
+SELECT id, project, no, title, status, pr_state, flows FROM (
+  SELECT t.id, p.name AS project, t.no, t.title, t.status, t.pr_state, t.flows, p.merge_policy,
+    (SELECT f->>'delivery' FROM jsonb_array_elements(t.flows) f
+     ORDER BY COALESCE(array_position(ARRAY['manual', 'pr', 'auto', 'report'], f->>'delivery'), 0) LIMIT 1) AS flow
+  FROM at_threads t JOIN at_projects p ON p.id = t.project_id
+  WHERE t.status NOT IN ('done', 'failed', 'archived')) x
+WHERE CASE WHEN flow IS NULL OR flow = 'report' THEN merge_policy ELSE flow END = 'auto'
+ORDER BY status = 'review' DESC, project, no;
+```
+
+`status = review` 的一换镜像就会合并，其余的以后开出 PR、检查通过时合并。逐个问用户：同意合并的不用管；要留着的，保存上面查出的 `flows`（升级回来时改回去），再改成 pr（`<id>` 换成要留着的）：
+
+```sql
+BEGIN;
+UPDATE at_threads SET flows = '[{"id": "", "name": "回滚期间 PR 留给人合并", "delivery": "pr"}]' WHERE id IN ('<id>', …);
+UPDATE at_projects SET merge_policy = 'pr' WHERE merge_policy = 'auto'; -- 没登记流程的任务和之后新开的
+COMMIT;
+```
+
+已经结束、留着 PR 的任务，2.2.3 不会动；重新打开并再次提交后就按上面的规则。流程里的 auto 在 2.2.3 上又变成「检查通过后平台自动合并」，用户不要这样就先在流程图里改成 pr。2.2.3 上组长没有 `merge_pr`。
+
+再升级回来：回滚期间新建的流程、登记的快照可能是 `follow`，迁移不会再跑一次，新代码把它们当 manual。启动新镜像之前补一次（和 01030 里的两条 UPDATE 相同）：
+
+```sql
+UPDATE at_workflows w SET delivery = COALESCE((SELECT p.merge_policy FROM at_projects p
+  WHERE p.user_id = w.user_id AND p.kind = 'project' AND NOT p.archived
+  ORDER BY array_position(ARRAY['manual', 'pr', 'auto'], p.merge_policy) LIMIT 1), 'pr') WHERE w.delivery = 'follow';
+UPDATE at_threads t SET flows = (
+    SELECT jsonb_agg(CASE WHEN f.e->>'delivery' = 'follow' THEN jsonb_set(f.e, '{delivery}', to_jsonb(p.merge_policy)) ELSE f.e END ORDER BY f.n)
+    FROM jsonb_array_elements(t.flows) WITH ORDINALITY f(e, n))
+  FROM at_projects p WHERE p.id = t.project_id AND t.flows @> '[{"delivery": "follow"}]';
+```
+
 ### 升级到 2.2.2 之前
 
 2.2.2 起忽略 `at_threads.delivery`。以前单独设成 `manual` 的任务升级后按流程或项目默认交付，可能被**自动合并**。升级前先只读查一次：
@@ -224,7 +285,7 @@ WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
 
 ### 回滚到旧镜像
 
-以下是换回 2.2.0 之前的镜像。换回 2.2.0、2.2.1 没有迁移要退，直接换镜像即可。
+以下是换回 2.2.0 之前的镜像，从 01030 换回时先做上一节的检查和处理。
 
 库留在 01010，**不做 goose down**（Down 会删掉新数据），只换镜像：旧镜像的 `migrate up` 遇到更高的版本会正常退出，`serve` 和 `/readyz` 也不拒绝。但换镜像之前必须做完第 1、2 步，漏掉的后果是：
 
@@ -315,7 +376,7 @@ WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
 |---|---|---|
 | B1 等你处理、状态、变化 | 补齐 kind 并让角标同源；`AddFeed` 接到任务、PR、交付物、步骤事件；首页接口瘦身 | `core/waiting_items.go`、`core/waiting.go`、`core/phase.go`、`core/threadviews.go`、`core/views.go`、`core/threads.go`、`core/tasks.go`（计划步骤）、`core/delivery.go`（交付物）、`store/projects.go`、`orchapi/redesign.go` 的首页部分、`orchapi/project.go`、`notify/items.go` |
 | B2 里程碑和目标 | 统筹提示词（目标、拆分、维护）、完成时记动态、改名查重 | `core/milestones.go`、`orchapi/milestones.go`、`toolsvc/milestones.go`、`toolsvc/coordinator.go`、`orchestrator/prompt.go` |
-| B3 交付 | 收尾、验收、自动合并按 `DeliveryOfThread`；组长提示词里的收尾说明；流程渲染 | `core/thread_delivery.go`、`store/thread_delivery.go`、`delivery/*`、`workflows/*`、`toolsvc/lead.go`、`orchapi/threads.go` |
+| B3 交付 | 收尾、验收、合并按 `DeliveryOfThread`；组长提示词里的收尾说明；流程渲染 | `core/thread_delivery.go`、`store/thread_delivery.go`、`delivery/*`、`workflows/*`、`toolsvc/lead.go`、`orchapi/threads.go` |
 | B4 通知 | 推送新种类、每日摘要、免打扰补发、按设备的 Bundle ID | `notify/*`（除 `items.go`）、`core/feed.go`、`orchapi/notifications.go`、`mobile/` 里注册设备的地方、`web/src/lib/{pushDevice,host}.ts`、`NotificationRuntime.vue`（设备注册） |
 | B5 观察员和停用岗位 | 规则检查、对照检查、`roles_disabled` 生效 | `core/observer.go`、新包 `internal/observer`、`core/agent_run*.go`、`agentrun/*`、`orchestrator/runs.go`、`orchestrator/threads.go` 的 `MemberRoles`、`internal/roles`、`orchapi/redesign.go` 的观察员部分 |
 | W1 首页和导航 | 首页、项目列表、观察员页、导航 | `web/src/pages/Overview.vue`、`pages/overview/`、`pages/ProjectsIndex.vue`、`components/app/projects/`、`components/shell/`、`lib/navigation.ts`、`router.ts` |
@@ -334,7 +395,7 @@ WHERE t.delivery <> '' AND t.status NOT IN ('done', 'failed', 'archived');
 | `httpapi/authz/policy.csv` | 谁加接口谁加行 | 路由已经齐了，一般不用动 |
 | `web/src/api/views.ts` | W1 | 类型已经导出，缺了告诉 W1 |
 
-`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadCounts.MergePolicy` 是项目的设置，只用来算交付方式；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
+`store.ReviewAwaitsUser`（读 `store.ThreadDelivery`）、`core.AwaitsUser`、`core.PhaseOf` 和 `reviewNotes` 均已按任务最终交付方式（`DeliveryOfThread` / `store.ThreadDelivery`）判断；`ThreadView.merge_policy` 见 §3。新增读取处一律用 `DeliveryOfThread` 或 `store.ThreadDelivery`。
 
 加锁顺序：任务（`core.LockThread`，多个按 id 顺序）→ 项目（`core.LockProject`）→ 成员和其他行；任务的 PR 行（`at_thread_repos`）在任务之后、项目之前。`AddFeed` 会锁项目，所以有任务的动态要先锁任务再记。每条事件都会更新项目行，所以要改任务的事务，在发第一条事件之前就先锁任务；网络和文件操作期间两把锁都不持有。
 
@@ -358,7 +419,7 @@ B1 注意：`AddFeed` 要放在状态变化的同一个事务里；`SetThreadSta
 ## 8. 已知的边界
 
 - 系统推送和每日摘要的正文目前只有中文，不随界面语言变；页面上的动态、提醒标题和说明会翻译。
-- 已有用户流程库里的「调研排查」升级后仍是「跟随项目默认」，只有新用户或重新添加的模板是「只出报告」：数据迁移只做目标这一项。
+- 2.2.0 之前就有的「调研排查」流程没有自动改成「只出报告」（01030 按项目的设置转换），只有新用户或重新添加的模板是。
 - 旧页面保存流程不带 `delivery`，保留原值；旧页面整体保存通知设置同理。
 - `rev` 由条数和最近修改时间算出，任务归属的变化、内容没变的保存不改变它。`PATCH` 不带 `rev`：只写给出的字段，后写的为准。
 - 回滚到旧镜像前要先停掉观察员，并把会被误合并的项目改成手动验收，步骤见 §5。

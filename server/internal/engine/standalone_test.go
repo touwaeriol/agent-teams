@@ -51,7 +51,7 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
 	b.must(200, "GET", "/api/roles", nil, nil)
 	var project struct{ ID string }
-	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "merge_policy": "manual",
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "web",
 		"repos": []map[string]any{{"repo": repo.Slug, "git_repo_id": repo.ID}}}, &project)
 	n := w.connect(node.Token, nodetest.Options{Features: runFeatures})
 	events := b.stream("/api/projects/"+project.ID+"/events?topics=thread", "")

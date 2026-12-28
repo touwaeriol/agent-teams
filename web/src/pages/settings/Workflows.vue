@@ -11,7 +11,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { workflows as flowActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useProjects, useRoles, useWorkflows } from "@/api/queries";
+import { keys, useRoles, useWorkflows } from "@/api/queries";
 import type { FlowDraft, FlowView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -19,7 +19,6 @@ import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { deliveryLabel } from "@/lib/delivery";
-import { settingsReturn } from "@/lib/projectSettings";
 import { cn } from "@/lib/utils";
 import BackToSettings from "@/pages/projectSettings/BackToSettings.vue";
 import { useLeaveGuard } from "./team/leaveGuard";
@@ -33,12 +32,6 @@ const roles = useRoles();
 const flows = computed(() => list.data.value?.workflows ?? []);
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
 const picking = ref(false);
-const projects = useProjects();
-/** The default delivery of the project it was opened from. */
-const projectDefault = computed(() => {
-  const from = settingsReturn(route.query.from);
-  return projects.data.value?.find((p) => p.id === from?.pid)?.merge_policy;
-});
 
 /** The flow being edited: a saved one (id) or a new one (id null). */
 const current = ref<{ id: string | null; draft: FlowDraft } | null>(null);
@@ -129,7 +122,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       <header class="flex flex-wrap items-start gap-3">
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”由平台执行，其余步骤给组长拆分工作时参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”决定怎么交付、由谁合并，其余步骤给组长拆分工作时参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>
@@ -198,7 +191,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             </Field>
           </div>
 
-          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" :project-default="projectDefault" :open-delivery="route.query.select === 'delivery'" @update:model-value="edit" @delivery="(delivery) => change({ delivery })" />
+          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" :open-delivery="route.query.select === 'delivery'" @update:model-value="edit" @delivery="(delivery) => change({ delivery })" />
 
           <p v-if="loose.length" class="text-[13px] text-amber-700 dark:text-amber-300">{{ $t("这些步骤还没连线：{loose}。组长会把它们当作和别的步骤无关、可以单独做的事。", { loose: loose.join("、") }) }}</p>
 

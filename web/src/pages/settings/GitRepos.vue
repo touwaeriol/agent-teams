@@ -82,7 +82,7 @@ function openCredential(c: GitCredentialView) {
       <section class="flex flex-col gap-3" :aria-label="$t('GitHub 连接')">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h2 class="text-[15px] font-semibold">{{ $t("GitHub 连接") }}</h2>
-          <span class="text-xs text-muted-foreground">{{ $t("经 GitHub App 授权的仓库，PR、CI 检查和自动合并都可用") }}</span>
+          <span class="text-xs text-muted-foreground">{{ $t("经 GitHub App 授权的仓库，PR、CI 检查和合并都可用") }}</span>
         </div>
         <Callout v-if="app.data.value && !app.data.value.configured" tone="warn">
           {{ $t("平台的 GitHub App 还没创建，“连接 GitHub”暂时不可用。") }}<RouterLink v-if="me.data.value?.role === 'admin'" to="/admin/github-app">{{ $t("去创建") }}</RouterLink><template v-else>{{ $t("请联系管理员。") }}</template>

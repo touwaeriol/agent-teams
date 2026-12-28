@@ -25,7 +25,7 @@ const project = (id, name, extra = {}) => ({
 export const projects = [
   project("p1", "小队指挥台", {
     icon: "color:#2E7D4F", auto_resume: true, lead_pick: { agent: "", model: "", effort: "medium" },
-    pinned: true, waiting: 4, merge_policy: "manual", threads_active: 2, repo: "acme/crew-console", git_connection_id: "g1", updated_at: ago(1),
+    pinned: true, waiting: 4, threads_active: 2, repo: "acme/crew-console", git_connection_id: "g1", updated_at: ago(1),
     description: "在网页上指挥一组 AI 员工干活",
     context: "后端 FastAPI + asyncpg，前端 React + Vite（pnpm）。改完跑 ruff、mypy、pytest 和 vite build。提交信息用中文。",
   }),
@@ -119,7 +119,7 @@ export const threads = [
     lead_last: { text: "后端已合并进任务分支，网页卡片还差计划和子任务展示，预计再 1 小时。", at: ago(3) },
   }),
   thread(11, "项目菜单（置顶 / 归档 / 删除）", "review", {
-    branch: "thread/11-project-menu", updated_at: ago(20), merge_policy: "manual", pr_number: 41, pr_url: "https://github.com/acme/crew-console/pull/41", pr_state: "open",
+    branch: "thread/11-project-menu", updated_at: ago(20), pr_number: 41, pr_url: "https://github.com/acme/crew-console/pull/41", pr_state: "open",
     members: [emp("e11l", "lead-11", "lead", "lead", "组长", "claude", RC, look("#C8622A", "suit", "none"), st("idle", "")), emp("e11d", "dev-1", "member", "dev", "开发", "claude", RC, look("#4C7BD0", "tee", "none"), st("idle", "已完成")), emp("e11q", "qa-1", "member", "qa", "测试", "codex", CVP, look("#3F8F6B", "coat", "glasses"), st("idle", "已完成"))],
     summary: "全部完成，测试 248 项通过，PR #41 等你验收。",
     main_tasks: [step("m111", 1, "后端字段与接口", "done", 2, 2), step("m112", 2, "侧栏菜单", "done", 3, 3), step("m113", 3, "测试与 PR", "done", 1, 1)],

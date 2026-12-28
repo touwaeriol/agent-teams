@@ -1,8 +1,8 @@
 <script setup lang="ts" generic="T extends string">
-/** One choice out of a few, each a card with a radio mark, a name and what it means. */
+/** One choice out of a few, each a card with a radio mark, a name and what it means; none is marked for a value not among them. */
 import { cn } from "@/lib/utils";
 
-defineProps<{ options: readonly { value: T; label: string; hint: string }[]; value: T; label: string }>();
+defineProps<{ options: readonly { value: T; label: string; hint: string }[]; value: T | undefined; label: string }>();
 const emit = defineEmits<{ change: [value: T] }>();
 </script>
 

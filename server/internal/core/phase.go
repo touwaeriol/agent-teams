@@ -53,7 +53,7 @@ var workingStates = map[string]bool{"typing": true, "reading": true, "running": 
 
 var reviewNotes = map[string]msg.Text{
 	DeliverPR:     msg.T("等 PR 检查通过（通过后组长收尾，PR 留给人合并）"),
-	DeliverAuto:   msg.T("等 PR 检查通过，通过后平台自动合并"),
+	DeliverAuto:   msg.T("等 PR 检查通过，通过后由组长合并并收尾"),
 	DeliverManual: msg.T("等你验收"),
 	DeliverReport: msg.T("等组长写最终汇报并收尾"),
 }
@@ -111,6 +111,9 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		// thread, #103) — unless the lead has been down past WaitingGrace, then the user has to look.
 		if downPastGrace {
 			return ph("lead_down", "等你处理", downNote)
+		}
+		if v.Delivery.Value == DeliverAuto && v.PRState == "open" {
+			return ph("finishing", "进行中", msg.T("PR 可以合并了，等组长合并并收尾"))
 		}
 		return ph("finishing", "进行中", msg.T("工作已完成，等组长写最终汇报并收尾"))
 	}

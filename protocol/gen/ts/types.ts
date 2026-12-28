@@ -4137,7 +4137,7 @@ export interface Mail {
   created_at: string;
 }
 /**
- * Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you ("可以收尾": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.
+ * Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you ("可以收尾": checks passed or PR merged); a thread delivered as auto needs merge_pr first ("可以合并"). A thread that changed no repository (research, review, Q&A) needs no PR.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "FinishInput".
@@ -4147,6 +4147,10 @@ export interface FinishInput {
    * Your final report to the user: the conclusion, what was done, PRs / merges / deploys, test results, open issues and what the user needs to do. The platform shows it on the thread as your final report; after finish end the turn with one short closing line, do not repeat it.
    */
   summary: string;
+  /**
+   * Only for a thread delivered as auto whose PR the user asked not to merge now: end it with the PR left open (your final report says so).
+   */
+  leave_pr_open?: boolean;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -4634,6 +4638,13 @@ export interface MergeBranchInput {
   into?: string;
 }
 /**
+ * Merge every open pull request of this thread (one per repository) with the project's merge method. Only for a thread its workflow delivers as auto, in review, once the PR checks pass ("可以合并"); otherwise it is refused and says who merges. It does not end the thread: call finish afterwards. It may be called again after an error: what is merged stays merged.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MergePrInput".
+ */
+export interface MergePrInput {}
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "MessageAgentResult".
  */
@@ -4714,7 +4725,7 @@ export interface RepoPr {
   base?: string;
 }
 /**
- * Open one pull request per repository the thread changed (thread branch to that repository's base branch); the thread moves to review. Only for code changes: a thread that changed nothing ends with finish alone.
+ * Open one pull request per repository the thread changed (thread branch to that repository's base branch); the thread moves to review, and the result says how it is delivered (its workflow; pr when none is recorded) and who merges. Only for code changes: a thread that changed nothing ends with finish alone.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "OpenPrInput".
@@ -7875,7 +7886,7 @@ export interface UpdateMilestonesInput {
 export interface UpdatePlanInput {
   steps: PlanStep[];
   /**
-   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser. Omit to leave them as they are.
+   * The workflows (the names in "## Workflows") this thread works by, all of them: give it once you picked. They decide how the thread is delivered and who merges its PR (none recorded: the PR is left for a person to merge); the result says it. Once recorded they cannot be cleared, and other flows cannot make the delivery looser. Omit to leave them as they are.
    *
    * @maxItems 10
    */

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
@@ -36,7 +37,8 @@ const (
 	rejectEdge      = "reject"
 	branchEdge      = "branch"
 	defaultStepKind = "work"
-	defaultDelivery = "follow"
+	defaultDelivery = core.DeliverPR
+	legacyFollow    = "follow" // the project's default, gone since 01030: older clients still send it
 )
 
 // FlowStep kinds and edge kinds.
@@ -88,7 +90,7 @@ type Flow struct {
 	Description      string     `json:"description"`
 	Steps            []FlowStep `json:"steps"`
 	Edges            []FlowEdge `json:"edges"`
-	Delivery         string     `json:"delivery" enum:"follow,pr,auto,manual,report" doc:"The flow's last step (交付), carried out by the platform: how a thread that works by it ends. follow = the project's merge_policy; report = no pull request, the report is the result"`
+	Delivery         string     `json:"delivery" enum:"pr,auto,manual,report" doc:"The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -100,7 +102,7 @@ type FlowDraft struct {
 	Description      string     `json:"description,omitempty" maxLength:"2000"`
 	Steps            []FlowStep `json:"steps" maxItems:"30"`
 	Edges            []FlowEdge `json:"edges" required:"false" maxItems:"60"`
-	Delivery         string     `json:"delivery,omitempty" enum:"follow,pr,auto,manual,report" doc:"The last step (交付); not given = follow on create, unchanged on update"`
+	Delivery         string     `json:"delivery,omitempty" enum:"follow,pr,auto,manual,report" doc:"The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given"`
 	EnabledByDefault *bool      `json:"enabled_by_default,omitempty" doc:"Followed by projects that did not turn it off; not given = true on create, unchanged on update"`
 }
 
@@ -133,6 +135,9 @@ func IsProblem(err error) bool {
 func Normalize(d *FlowDraft) {
 	d.Name = strings.TrimSpace(d.Name)
 	d.Description = strings.TrimSpace(d.Description)
+	if d.Delivery == legacyFollow {
+		d.Delivery = ""
+	}
 	for i := range d.Steps {
 		s := &d.Steps[i]
 		s.ID, s.Name, s.Role = strings.TrimSpace(s.ID), strings.TrimSpace(s.Name), strings.TrimSpace(s.Role)

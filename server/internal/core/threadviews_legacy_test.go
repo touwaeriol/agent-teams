@@ -40,10 +40,9 @@ func legacyThreadCountsOf(ctx context.Context, q DB, t Thread) (ThreadCounts, er
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = $1),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = $1 AND status = 'done'),
 		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = $1 AND `+notImageDeliverable+`),
-		(SELECT merge_policy FROM at_projects WHERE id = $2),
 		(SELECT count(*) FROM at_notification_items i WHERE i.thread_id = $1 AND `+store.AIRequestOpen+`),
-		COALESCE((SELECT `+store.ThreadWaitingCount+` FROM at_threads t JOIN at_projects p ON p.id = t.project_id WHERE t.id = $1), 0)`, t.ID, t.ProjectID).
-		Scan(&c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy, &c.AIRequests, &threadWaits)
+		COALESCE((SELECT `+store.ThreadWaitingCount+` FROM at_threads t JOIN at_projects p ON p.id = t.project_id WHERE t.id = $1), 0)`, t.ID).
+		Scan(&c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.AIRequests, &threadWaits)
 	c.Waiting = c.QuestionsOpen + c.ApprovalsOpen + c.AIRequests + threadWaits
 	return c, err
 }
@@ -75,8 +74,8 @@ func (s *Store) legacyThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadV
 	if v.Counts, err = legacyThreadCountsOf(ctx, q, t); err != nil {
 		return v, err
 	}
-	v.Delivery = DeliveryOfThread(t, v.Counts.MergePolicy)
-	v.MergePolicy = legacyPolicy(v.Delivery, v.Counts.MergePolicy)
+	v.Delivery = DeliveryOfThread(t)
+	v.MergePolicy = legacyPolicy(v.Delivery)
 	if v.Repos, err = ThreadRepoViews(ctx, q, t.ID); err != nil {
 		return v, err
 	}

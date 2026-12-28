@@ -301,16 +301,17 @@ func TestThreadGoalSection(t *testing.T) {
 	}
 }
 
-// TestLeadGuideDelivery: the wrap-up goes by how the thread is delivered, not by the project alone,
-// and a report thread ends without a PR.
+// TestLeadGuideDelivery: the wrap-up goes by the recorded workflows only: who merges in each case, and a
+// report thread ends without a PR.
 func TestLeadGuideDelivery(t *testing.T) {
 	g := guide(core.Employee{Tier: "lead"}, &core.Thread{})
-	for _, want := range []string{"its recorded workflows' last step", "Delivered as a report, it needs no PR"} {
+	for _, want := range []string{"the last step of its recorded workflows, or pr when none is recorded", "you merge the PR yourself with merge_pr",
+		"leave_pr_open=true", "any other PR (or several), spawn a run", "Delivered as a report, it needs no PR"} {
 		if !strings.Contains(g, want) {
 			t.Errorf("lead guide lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"merge_policy", "the user's choice for it"} {
+	for _, gone := range []string{"merge_policy", "the user's choice for it", "else the project's setting", "the platform to merge it after the checks"} {
 		if strings.Contains(g, gone) {
 			t.Errorf("lead guide still says %q", gone)
 		}
