@@ -358,6 +358,7 @@
   "{title} 的菜单": "{title} 메뉴",
   "{toolsCount} 个": "{toolsCount}개",
   "{total} 个里程碑全部完成": "마일스톤 {total}개 모두 완료",
+  "{total} 个里程碑全部完成，还有 {active} 个任务没结束": "마일스톤 {total}개 모두 완료, 끝나지 않은 작업 {active}개",
   "{total} 个里程碑完成了 {done} 个，下一个是「{title}」": "마일스톤 {total}개 중 {done}개 완료, 다음은 “{title}”",
   "{total} 个里程碑完成了 {done} 个，正在做「{title}」": "마일스톤 {total}개 중 {done}개 완료, “{title}” 진행 중",
   "{total} 人": "{total}명",

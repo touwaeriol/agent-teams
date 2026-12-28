@@ -28,6 +28,12 @@ describe("homeLine", () => {
     expect(homeLine(milestones([done]), [], false)).toBe("1 个里程碑全部完成");
     expect(homeLine(milestones([done], "draft"), [], false)).toBe("统筹拆好了 1 个里程碑，等你确认后开工");
   });
+  it("does not say all is done while tasks go on; failed and archived ones have ended", () => {
+    const list = milestones([done]);
+    const ended = [thread(2, { status: "done" }), thread(3, { status: "failed" }), thread(4, { status: "archived" })];
+    expect(homeLine(list, [thread(1), ...ended], false)).toBe("1 个里程碑全部完成，还有 1 个任务没结束");
+    expect(homeLine(list, ended, false)).toBe("1 个里程碑全部完成");
+  });
   it("counts the tasks of a project without milestones, the done ones only when none is left out", () => {
     expect(homeLine(milestones(), [], true)).toBe("统筹正在按你的目标拆里程碑，拆好后请你确认");
     expect(homeLine(milestones(), [], false)).toBe("还没有任务");

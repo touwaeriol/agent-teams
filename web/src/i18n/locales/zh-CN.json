@@ -358,6 +358,7 @@
   "{title} 的菜单": "{title} 的菜单",
   "{toolsCount} 个": "{toolsCount} 个",
   "{total} 个里程碑全部完成": "{total} 个里程碑全部完成",
+  "{total} 个里程碑全部完成，还有 {active} 个任务没结束": "{total} 个里程碑全部完成，还有 {active} 个任务没结束",
   "{total} 个里程碑完成了 {done} 个，下一个是「{title}」": "{total} 个里程碑完成了 {done} 个，下一个是「{title}」",
   "{total} 个里程碑完成了 {done} 个，正在做「{title}」": "{total} 个里程碑完成了 {done} 个，正在做「{title}」",
   "{total} 人": "{total} 人",

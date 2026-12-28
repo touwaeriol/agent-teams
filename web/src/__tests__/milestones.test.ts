@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterTasks, doneToArchive, groupByMilestone, groupCount, taskTotals, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
+import { filterGroups, filterTasks, doneToArchive, groupByMilestone, groupCount, taskTotals, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
 import { groupThreads } from "@/lib/threadList";
 import { milestone, thread, waitingItem } from "./fixtures";
 import { serverPhase } from "./server/words.mjs";
@@ -65,6 +65,28 @@ describe("groups and filters", () => {
     expect(taskTotals({}, all)).toEqual({ all: 33, done: 32 });
     const groups = groupByMilestone([milestone("a", { tasks_total: 1 })], all.slice(0, 23), 33);
     expect(groups.map((g) => g.total)).toEqual([1, 32]);
+  });
+  it("keeps the tasks of no milestone last, however old or new they are", () => {
+    const at = (no: number, day: string, milestone_id?: string) => thread(no, { milestone_id, created_at: `2026-11-${day}T10:00:00Z`, updated_at: `2026-11-${day}T10:00:00Z` });
+    for (const [loose, own] of [["01", "20"], ["20", "01"]]) {
+      const threads = [at(1, loose), at(2, own, "a"), at(3, loose), at(4, own, "b")];
+      expect(groupByMilestone([milestone("a"), milestone("b")], threads).map((g) => g.milestone?.id ?? null)).toEqual(["a", "b", null]);
+    }
+  });
+  it("lists the groups the filter finds tasks in, and under 已完成 those with finished tasks left out", () => {
+    const groups = [
+      { milestone: milestone("doing"), threads: [thread(1)], total: 1 },
+      { milestone: milestone("done"), threads: [thread(2, { status: "done" })], total: 1 },
+      { milestone: milestone("cut"), threads: [], total: 3 },
+      { milestone: milestone("empty"), threads: [], total: 0 },
+      { milestone: null, threads: [thread(3, { status: "review" })], total: 1 },
+    ];
+    const ids = (f: TaskFilter) => filterGroups(groups, f).map((g) => g.milestone?.id ?? null);
+    expect(ids("all")).toEqual(["doing", "done", "cut", "empty", null]);
+    expect(ids("doing")).toEqual(["doing"]);
+    expect(ids("done")).toEqual(["done", "cut"]);
+    expect(ids("review")).toEqual([null]);
+    expect(ids("wait")).toEqual([]);
   });
   it("filters by state", () => {
     expect(filterTasks(list, "all")).toHaveLength(4);

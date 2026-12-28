@@ -358,6 +358,7 @@
   "{title} 的菜单": "Menu for {title}",
   "{toolsCount} 个": "{toolsCount}",
   "{total} 个里程碑全部完成": "All milestones done ({total})",
+  "{total} 个里程碑全部完成，还有 {active} 个任务没结束": "All milestones done ({total}), open tasks: {active}",
   "{total} 个里程碑完成了 {done} 个，下一个是「{title}」": "Milestones {done}/{total} done, next is “{title}”",
   "{total} 个里程碑完成了 {done} 个，正在做「{title}」": "Milestones {done}/{total} done, now on “{title}”",
   "{total} 人": "{total} in all",
