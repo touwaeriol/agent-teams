@@ -122,7 +122,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       <header class="flex flex-wrap items-start gap-3">
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”由平台执行，其余步骤给组长拆分工作时参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”决定怎么交付、由谁合并，其余步骤给组长拆分工作时参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>

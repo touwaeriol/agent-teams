@@ -213,7 +213,7 @@ describe("workflow page logic", () => {
       expect(addEdge([], next("a", DELIVERY_ID))).toEqual([]);
     });
 
-    it("is kept by drafts of saved flows and templates, and is follow for a blank one", () => {
+    it("is kept by drafts of saved flows and templates, and is pr for a blank one", () => {
       expect(blankDraft().delivery).toBe("pr");
       expect(draftOf({ id: "f", name: "f", description: "", steps: [], edges: [], delivery: "auto", enabled_by_default: true, created_at: "", updated_at: "" }).delivery).toBe("auto");
       expect(templateDraft({ key: "k", name: "n", description: "", steps: [], edges: [], delivery: "report", enabled_by_default: true }, true, []).delivery).toBe("report");

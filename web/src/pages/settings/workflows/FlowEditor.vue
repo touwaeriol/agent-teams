@@ -272,7 +272,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
             <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
             <span>{{ $t("组长拆分工作时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
-            <span>{{ $t("最后固定有一步“交付”，点它选任务做完后怎么交付；这一步由平台执行，不能删。") }}</span>
+            <span>{{ $t("最后固定有一步“交付”，点它选任务做完后怎么交付，由谁合并也看它；这一步不能删。") }}</span>
           </div>
         </el-popover>
         <div class="ml-auto hidden items-center gap-1 rounded-lg border bg-panel/90 px-2 py-1 text-[11px] backdrop-blur 2xl:flex" :aria-label="$t('步骤类型图例')">
