@@ -37,7 +37,7 @@ import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat 
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
 import { overviewPlace, overviewTabOf, useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
-import { isPanelView } from "./main/panelView";
+import { isPanelView, type PanelView } from "./main/panelView";
 import { useProjectUi, useProjectUiStore } from "@/stores/projectUi";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
@@ -125,7 +125,7 @@ const threadsPanel = computed(() => {
   return props.openNo !== null || (place.value === "panel" && Boolean(user.value) && leftOpen.value);
 });
 const preferredPanel = () => ui.value.panelView ?? "threads";
-const showThreads = () => setPanel(preferredPanel());
+const showThreads = (view: PanelView = preferredPanel()) => setPanel(view);
 const closeThreads = () => {
   update({ panelOpen: false });
   if (props.openNo) void router.push(`/projects/${pid.value}`);

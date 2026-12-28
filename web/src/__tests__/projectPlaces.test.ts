@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Switching projects, 首页 ↔ 统筹 and reloading bring a project's pages back as they were left, through the app's own
 // router, sidebar and board.
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { onlineManager, QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
@@ -10,6 +10,7 @@ import { createMemoryHistory, RouterView } from "vue-router";
 import type { ThreadStatus } from "@/api/views";
 import { resetRecentMemory } from "@/lib/recentNav";
 import { trackPane } from "@/lib/layout";
+import { panelKey } from "@/lib/panelWidth";
 import { makeRouter } from "@/router";
 import { projectUiKey } from "@/stores/projectUi";
 import { thread } from "./fixtures";
@@ -24,6 +25,8 @@ const status = { state: "idle", substate: "", bubble: "", bubble_kind: "", task_
 const employee = { id: "e0", name: "leader", tier: "coordinator", role: "coordinator", title: "项目统筹", runtime: "claude", node: { id: "n1", name: "rc", online: true }, look: null, status };
 const stone = (id: string, title: string, st: string) => ({ id, pos: 1, title, done_when: "", status: st, tasks_total: 1, tasks_done: 0, tasks_archived: 0, done_at: null, created_at: "", updated_at: "" });
 const milestones = { state: "ready", rev: "1", archived: 0, done: 0, items: [stone("m1", "阶段一", "doing"), stone("m2", "阶段二", "todo")] };
+/** The server cannot answer for tasks (503). */
+let broken = false;
 let tasks: Record<string, ReturnType<typeof thread>[]>;
 
 function answer(url: string): Response {
@@ -35,6 +38,7 @@ function answer(url: string): Response {
   const one = (t: unknown) => (t ? ok(t) : new Response(JSON.stringify({ error: { code: "not_found", message: "gone" } }), { status: 404, headers: { "Content-Type": "application/json" } }));
   if (pathname === "/api/me") return ok({ id: "u1", email: "a@b.c", display_name: "liu", role: "admin", active: true, max_nodes: null });
   if (pathname === "/api/projects") return ok([project("p1", "甲"), project("p2", "乙")]);
+  if (broken && (tid || rest.startsWith("threads"))) return new Response(JSON.stringify({ error: { code: "unavailable", message: "boom" } }), { status: 503, headers: { "Content-Type": "application/json" } });
   if (tid) return one(all.find((t) => t.id === tid));
   if (rest.startsWith("threads/")) return one(tasks[pid]?.find((t) => `threads/${t.no}` === rest));
   if (rest === "threads") return ok(tasks[pid]);
@@ -77,6 +81,12 @@ const press = async (el: Element | null | undefined) => {
   (el as HTMLElement).click();
   await settle();
 };
+/** Widens the panel by `dx`. */
+async function drag(dx: number) {
+  const handle = document.querySelector("[role=separator]")!;
+  for (const [type, clientX] of [["pointerdown", 1000], ["pointermove", 1000 - dx], ["pointerup", 1000 - dx]] as const) handle.dispatchEvent(new MouseEvent(type, { clientX, bubbles: true, cancelable: true }));
+  await settle();
+}
 const byText = (selector: string, text: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.textContent?.trim() === text);
 const sidebar = (name: string) => byText("[data-shell-nav] a span.truncate", name);
 const pageTab = (name: string) => byText("[data-project-tabs] [role=tab]", name);
@@ -89,6 +99,7 @@ const milestoneOpen = (id: string) => document.querySelector(`[data-milestone-id
 beforeAll(() => Promise.all([import("@/pages/ThreadRoute.vue"), import("@/pages/Overview.vue"), import("@/pages/ProjectsIndex.vue"), import("@/components/shell/ProjectShellRoute.vue")]), 60_000);
 beforeEach(() => {
   localStorage.clear();
+  broken = false;
   tasks = { p1: [thread(12, { id: "t12", project_id: "p1", title: "员工通信" })], p2: [thread(5, { id: "t5", project_id: "p2", title: "部署" })] };
   vi.stubGlobal("matchMedia", (q: string) => {
     const min = Number(/min-width:\s*(\d+)px/.exec(q)?.[1] ?? 0);
@@ -110,9 +121,7 @@ describe("coming back to a project", { timeout: 40_000 }, () => {
     await press(byText('[aria-label="任务视图"] [role=tab]', "里程碑"));
     await press(document.querySelector("[data-milestone-id=m2] [aria-expanded]"));
     await press(byText("[data-task-filters] button", "进行中 1"));
-    const handle = document.querySelector("[role=separator]")!;
-    for (const [type, clientX] of [["pointerdown", 1000], ["pointermove", 900], ["pointerup", 900]] as const) handle.dispatchEvent(new MouseEvent(type, { clientX, bubbles: true, cancelable: true }));
-    await settle();
+    await drag(100);
     const width = aside()!.style.width;
     expect(width).toBe("540px");
     await app.router.push("/projects/p1/threads/12/members");
@@ -123,6 +132,7 @@ describe("coming back to a project", { timeout: 40_000 }, () => {
     await press(pageTab("统筹"));
     expect(app.at()).toBe("/projects/p2");
     expect(panelTab()).toBe("全部任务");
+    expect(aside()!.style.width).toBe("440px"); // not A's
     await press(aside()!.querySelector('[aria-label="关闭"]'));
     expect(aside()).toBeNull();
 
@@ -201,6 +211,32 @@ describe("coming back to a project", { timeout: 40_000 }, () => {
     expect(app.at()).toBe("/projects/p1/threads/12");
     expect(aside()!.textContent).toContain("找不到任务 #12");
     expect(entry("p1").thread).toBeNull();
+  });
+
+  it.each(["a 503", "offline"])("%s is not a task that is gone: the address and the memory stay", async (why) => {
+    await load("/projects/p1/threads/12");
+    const app = await load("/projects/p2");
+    broken = why === "a 503";
+    onlineManager.setOnline(why !== "offline");
+    try {
+      await press(sidebar("甲"));
+      expect(app.at()).toBe("/projects/p1/threads/12");
+      expect(entry("p1").thread).toEqual({ no: 12, view: null });
+      expect(document.body.textContent).not.toContain("找不到任务");
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("the width from when all projects shared one leaves the chat usable, and dragging does not change it", async () => {
+    localStorage.setItem(panelKey("u1"), "760");
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, window.innerWidth - 256, 800));
+    await load("/projects/p1", 1100);
+    expect(aside()!.style.width).toBe(`${1100 - 256 - 360}px`);
+    expect(document.querySelector("[data-testid=coordinator-peek]")).toBeNull();
+    await drag(200); // the user's own choice may squeeze it
+    expect(document.querySelector("[data-testid=coordinator-peek]")).not.toBeNull();
+    expect(localStorage.getItem(panelKey("u1"))).toBe("760");
   });
 
   it("a phone comes back to the page, not to the task's own page", async () => {

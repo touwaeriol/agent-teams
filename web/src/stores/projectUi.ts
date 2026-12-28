@@ -11,7 +11,7 @@ import { homeOf, isSession } from "@/components/app/session/session";
 import { useIsWide } from "@/lib/media";
 import { readLocal, writeLocal } from "@/lib/persist";
 import * as recentNav from "@/lib/recentNav";
-import { chatPlace, lastPlace, parseProjectUi, visitOf, type ProjectUi } from "./projectUiState";
+import { changed, chatPlace, lastPlace, parseProjectUi, visitOf, type ProjectUi, type ProjectUiChange } from "./projectUiState";
 
 /** The signed-in user's id; undefined while it is not known: changes then stay in this page and are never stored. */
 type User = string | undefined;
@@ -21,13 +21,21 @@ export const useProjectUiStore = defineStore("projectUi", () => {
   /** This page's entries, over what storage holds: with storage blocked they last as long as the page. */
   const entries = shallowReactive(new Map<string, ProjectUi>());
 
+  /** Entries storage did not take (blocked, full): this page's copy is then the latest. */
+  const unsaved = new Set<string>();
+
   const of = (user: User, pid: string): ProjectUi => entries.get(projectUiKey(user, pid)) ?? parseProjectUi(user ? readLocal(projectUiKey(user, pid)) : null);
 
-  function update(user: User, pid: string, change: Partial<ProjectUi>): void {
+  /** Storage gets the change on top of what it holds now, which another window may have written; this page keeps showing its own. */
+  function update(user: User, pid: string, change: ProjectUiChange): void {
     const key = projectUiKey(user, pid);
-    const next = { ...of(user, pid), ...change };
-    entries.set(key, next);
-    if (user) writeLocal(key, JSON.stringify(next));
+    const own = of(user, pid);
+    entries.set(key, changed(own, change));
+    if (!user) return;
+    const next = JSON.stringify(changed(unsaved.has(key) ? own : parseProjectUi(readLocal(key)), change));
+    writeLocal(key, next);
+    if (readLocal(key) === next) unsaved.delete(key);
+    else unsaved.add(key);
   }
 
   function visit(user: User, path: string): void {
@@ -51,7 +59,7 @@ export function useProjectUi(pid: MaybeRefOrGetter<string>) {
   return {
     user,
     ui: computed(() => store.of(user.value, toValue(pid))),
-    update: (change: Partial<ProjectUi>) => store.update(user.value, toValue(pid), change),
+    update: (change: ProjectUiChange) => store.update(user.value, toValue(pid), change),
   };
 }
 

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { useColumnTab, type OverviewTab } from "@/lib/overviewTab";
-import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT, panelKey } from "@/lib/panelWidth";
+import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT } from "@/lib/panelWidth";
 import { trackPane } from "@/lib/layout";
 import Main from "@/pages/Main.vue";
 import { projectUiKey } from "@/stores/projectUi";
@@ -181,14 +181,14 @@ describe("Main thread panel", () => {
 
   it("never squeezes the chat into a strip on a phone, where the panel is hidden", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 400 });
-    window.localStorage.setItem(panelKey("u1"), "5000");
+    window.localStorage.setItem(projectUiKey("u1", "p1"), JSON.stringify({ panelWidth: 5000 }));
     const { w } = await mountMain("/projects/p1", null);
     expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
     expect(w.find("main [inert]").exists()).toBe(false);
     w.unmount();
   });
   it("a panel dragged to the widest leaves an inert strip that goes back to the chat with room for it", async () => {
-    window.localStorage.setItem(panelKey("u1"), "5000");
+    window.localStorage.setItem(projectUiKey("u1", "p1"), JSON.stringify({ panelWidth: 5000 }));
     const { w, router } = await mountMain("/projects/p1/threads/12", 12);
     // jsdom has no layout or ResizeObserver: the board falls back to the window width
     expect(aside().style.width).toBe(`${1440 - COORDINATOR_PEEK}px`);
@@ -199,7 +199,6 @@ describe("Main thread panel", () => {
     await peek.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/projects/p1");
-    expect(window.localStorage.getItem(panelKey("u1"))).toBe(String(1440 - COORDINATOR_COMPACT));
     expect(JSON.parse(window.localStorage.getItem(projectUiKey("u1", "p1"))!).panelWidth).toBe(1440 - COORDINATOR_COMPACT);
     expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
     w.unmount();
@@ -281,6 +280,21 @@ describe("Main remembers the task panel", () => {
     expect(panelTab()).toBe("里程碑");
     expect(stored()).toEqual({ open: true, view: "milestones" });
     third.w.unmount();
+  }, 20_000);
+
+  it.each([
+    ["里程碑 0/1", withMilestones, "里程碑"],
+    ["里程碑等你确认", [["/milestones", { ...milestones, state: "draft" }]] as [string, unknown][], "里程碑"],
+    ["任务 1", [], "全部任务"],
+  ])("the capsule 「%s」 opens what it names", async (label, overrides, shown) => {
+    remembered({ open: false, view: "threads" });
+    const { w } = await mountMain("/projects/p1", null, overrides);
+    const fab = document.querySelector("[data-milestone-fab]");
+    expect(fab?.textContent?.trim()).toBe(label);
+    await press(fab);
+    expect(panelTab()).toBe(shown);
+    expect(stored()).toEqual({ open: true, view: shown === "里程碑" ? "milestones" : "threads" });
+    w.unmount();
   }, 20_000);
 
   it("an address naming a tab wins and is remembered", async () => {

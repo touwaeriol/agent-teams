@@ -45,7 +45,7 @@ const ask = useAskForMilestones(() => props.pid);
 const { ui, update } = useProjectUi(() => props.pid);
 const listId = computed(() => (props.compact ? "panel" : "home"));
 const left = computed(() => ui.value.milestones[listId.value]);
-const leave = (change: Partial<MilestoneListUi>) => update({ milestones: { ...ui.value.milestones, [listId.value]: { ...left.value, ...change } } });
+const leave = (change: Partial<MilestoneListUi>) => update({ milestones: { [listId.value]: change } });
 const filter = computed<TaskFilter>({ get: () => left.value.filter, set: (f) => leave({ filter: f }) });
 const live = computed(() => liveThreads(props.threads));
 const archived = useArchivedThreads(() => props.pid, () => filter.value === "archived");
@@ -61,7 +61,7 @@ const groups = computed(() => groupByMilestone(list.value?.items ?? [], listed.v
 const single = computed<MilestoneGroup>(() => ({ milestone: null, threads: listed.value, total: total.value ?? listed.value.length }));
 const BY_STATE = "state";
 const isUnfolded = (key: string) => left.value.unfolded[key] ?? false;
-const setUnfolded = (key: string, on: boolean) => leave({ unfolded: { ...left.value.unfolded, [key]: on } });
+const setUnfolded = (key: string, on: boolean) => leave({ unfolded: { [key]: on } });
 const { threads: singleThreads, loading: singleLoading } = useWholeGroup(() => props.pid, single, () => list.value?.state === "none" && (filter.value === "done" || isUnfolded(BY_STATE)));
 const byState = computed(() =>
   groupThreads(filterTasks(singleThreads.value, filter.value)).map((g) => {
@@ -77,7 +77,7 @@ const waitingOn = computed(() => new Map(props.waiting.flatMap((w) => (w.thread_
 // What the user opened or closed; the others follow the milestone under way.
 const keyOf = (g: MilestoneGroup) => g.milestone?.id ?? "";
 const isExpanded = (g: MilestoneGroup) => left.value.expanded[keyOf(g)] ?? g.milestone?.status === "doing";
-const setExpanded = (g: MilestoneGroup, on: boolean) => leave({ expanded: { ...left.value.expanded, [keyOf(g)]: on } });
+const setExpanded = (g: MilestoneGroup, on: boolean) => leave({ expanded: { [keyOf(g)]: on } });
 
 const editorOpen = computed(() => list.value?.state === "draft" || (editing.value && ready.value));
 const startEdit = () => (props.compact ? emit("edit") : void (editing.value = true));

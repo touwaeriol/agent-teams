@@ -92,6 +92,37 @@ describe("the store", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
+  it("two windows on one project keep each other's changes; each goes on showing its own", () => {
+    const open = () => (setActivePinia(createPinia()), useProjectUiStore());
+    const [a, b] = [open(), open()];
+    a.visit("u1", "/projects/p1");
+    b.visit("u1", "/projects/p1");
+    b.update("u1", "p1", { panelOpen: false, milestones: { panel: { filter: "doing", expanded: { m1: true } } } });
+    a.visit("u1", "/projects/p1/threads/12");
+    a.update("u1", "p1", { milestones: { panel: { expanded: { m2: false } }, home: { unfolded: { m1: true } } } });
+    expect(a.of("u1", "p1").panelOpen).toBeUndefined();
+    expect(open().of("u1", "p1")).toEqual({
+      ...EMPTY,
+      page: "chat",
+      thread: { no: 12, view: null },
+      panelOpen: false,
+      milestones: { home: { ...LIST, unfolded: { m1: true } }, panel: { filter: "doing", expanded: { m1: true, m2: false }, unfolded: {} } },
+    });
+  });
+
+  it("when storage stops taking writes, this page's changes add up and are all stored once it does again", () => {
+    const store = useProjectUiStore();
+    store.update("u1", "p1", { panelWidth: 500 });
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    store.update("u1", "p1", { panelOpen: false });
+    full.mockRestore();
+    store.update("u1", "p1", { panelView: "milestones" });
+    setActivePinia(createPinia());
+    expect(useProjectUiStore().of("u1", "p1")).toEqual({ ...EMPTY, panelWidth: 500, panelOpen: false, panelView: "milestones" });
+  });
+
   it("works for the page when storage is blocked", () => {
     const blocked = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new Error("blocked");

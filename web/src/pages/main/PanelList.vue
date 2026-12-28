@@ -23,7 +23,7 @@ import { waitingItemsOf } from "@/lib/inbox";
 import { cardsByThread } from "@/lib/pending";
 import { useProjectUi } from "@/stores/projectUi";
 import { waitingIndex } from "./logic";
-import { milestoneSummary, PANEL_VIEWS, type PanelView } from "./panelView";
+import { defaultView, milestoneSummary, PANEL_VIEWS, type PanelView } from "./panelView";
 
 const props = withDefaults(
   defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean; selected?: number | null }>(),
@@ -52,11 +52,9 @@ function fold(id: string, value: boolean) {
   saveFolded(props.userId, folded.value);
 }
 
-/** Until a tab is picked: 全部任务 beside the chat; in the overview sheet 里程碑 once the project has them. */
-const defaultView = computed<PanelView>(() => (props.sheet && summary.value.total > 0 ? "milestones" : "threads"));
 // Searching or filtering switches to the full list, which it filters across all tasks.
 const mode = computed<PanelView>({
-  get: () => (view.value.searching || filtering.value ? "threads" : (ui.value.panelView ?? defaultView.value)),
+  get: () => (view.value.searching || filtering.value ? "threads" : (ui.value.panelView ?? defaultView(props.sheet, summary.value.state))),
   set: (v) => {
     if (v === "milestones") {
       view.value.searching = false;

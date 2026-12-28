@@ -24,4 +24,7 @@ export function milestoneSummary(
   return { state: "none", done: 0, total: 0 };
 }
 
+/** The tab until one is picked: 全部任务 beside the chat; in the overview sheet 里程碑 once the project has them. */
+export const defaultView = (sheet: boolean, state: MilestoneState = "none"): PanelView => (sheet && state !== "none" ? "milestones" : "threads");
+
 export const isPanelView = (v: unknown): v is PanelView => PANEL_VIEWS.some((x) => x.id === v);

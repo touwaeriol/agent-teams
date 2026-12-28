@@ -36,6 +36,21 @@ export interface ProjectUi {
   foldedSubs: number[];
 }
 
+/** Only what changes: other fields, other lists and other milestones stay as they are. */
+export type ProjectUiChange = Partial<Omit<ProjectUi, "milestones">> & { milestones?: Partial<Record<MilestoneListId, Partial<MilestoneListUi>>> };
+
+const changedList = (list: MilestoneListUi, change?: Partial<MilestoneListUi>): MilestoneListUi => ({
+  ...list,
+  ...change,
+  expanded: { ...list.expanded, ...change?.expanded },
+  unfolded: { ...list.unfolded, ...change?.unfolded },
+});
+export const changed = (ui: ProjectUi, { milestones, ...change }: ProjectUiChange): ProjectUi => ({
+  ...ui,
+  ...change,
+  milestones: { home: changedList(ui.milestones.home, milestones?.home), panel: changedList(ui.milestones.panel, milestones?.panel) },
+});
+
 type Json = Record<string, unknown>;
 const record = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
 const isNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -73,7 +88,7 @@ export function parseProjectUi(raw: string | null): ProjectUi {
 }
 
 /** What visiting `path` leaves to come back to; null for a page that is not kept. The coordinator's bare address has no task open; other pages keep the one it had. */
-export function visitOf(path: string): { pid: string; change: Partial<ProjectUi> } | null {
+export function visitOf(path: string): { pid: string; change: ProjectUiChange } | null {
   const [, pid, rest = ""] = /^\/projects\/([^/]+)(?:\/(.*?))?\/?$/.exec(path) ?? [];
   if (!pid || pid === "new") return null;
   if (!rest) return { pid, change: { page: "chat", thread: null } };
