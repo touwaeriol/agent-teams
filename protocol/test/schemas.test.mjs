@@ -39,7 +39,7 @@ const EXPECTED_TOOLS = {
   lead: [
     "update_plan", "reply_to", "review_permission", "broadcast", "send_message", "ask_user", "close_question",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
-    "open_pr", "finish", "publish_deliverable", "publish_file", "set_status", "tell_user", "notify_user",
+    "open_pr", "merge_pr", "finish", "publish_deliverable", "publish_file", "set_status", "tell_user", "notify_user",
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_deliverable",
     "read_attachment",
     "open_subthread", "close_subthread", "list_threads", "thread_status", "message_thread", "message_coordinator",

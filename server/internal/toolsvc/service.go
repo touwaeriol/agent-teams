@@ -125,7 +125,7 @@ func (s *Service) table() map[string]handler {
 
 		protocol.ToolReplyTo:   s.replyTo,
 		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage,
-		protocol.ToolOpenPr: s.openPR, protocol.ToolFinish: s.finish, protocol.ToolPublishDeliverable: s.publish,
+		protocol.ToolOpenPr: s.openPR, protocol.ToolMergePr: s.mergePR, protocol.ToolFinish: s.finish, protocol.ToolPublishDeliverable: s.publish,
 		protocol.ToolPushBranch: s.pushBranch,
 		protocol.ToolAskLead:    s.askLead, protocol.ToolReadMessages: s.readMessages, protocol.ToolListTeam: s.listTeam,
 

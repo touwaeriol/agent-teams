@@ -282,12 +282,12 @@ func Slug(title string) string {
 // and start / review / done / failed transitions record a project feed entry in the same transaction.
 func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string) (string, error) {
 	var row struct {
-		Prev, ProjectID, UserID, Title, Goal, Summary, MergePolicy, ProjectKind string
-		Flows                                                                   []byte
-		WasStarted                                                              bool
-		No                                                                      int
-		PRNumber                                                                *int
-		MergeError                                                              *string
+		Prev, ProjectID, UserID, Title, Goal, Summary, ProjectKind string
+		Flows                                                      []byte
+		WasStarted                                                 bool
+		No                                                         int
+		PRNumber                                                   *int
+		MergeError                                                 *string
 	}
 	err := store.QueryRow(ctx, tx, `UPDATE at_threads t SET status = $2, pause_reason = $3, updated_at = now(),
 		status_since = CASE WHEN old.status <> $2 THEN now() ELSE t.status_since END,
@@ -297,9 +297,9 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		FROM at_threads old JOIN at_projects p ON p.id = old.project_id
 		WHERE t.id = $1 AND old.id = t.id
 		RETURNING old.status, old.started_at IS NOT NULL, t.project_id, t.user_id, t.no, t.title, t.goal,
-			t.summary, t.pr_number, t.merge_error, t.flows, p.merge_policy, p.kind`, id, status, pauseReason).
+			t.summary, t.pr_number, t.merge_error, t.flows, p.kind`, id, status, pauseReason).
 		Scan(&row.Prev, &row.WasStarted, &row.ProjectID, &row.UserID, &row.No, &row.Title, &row.Goal,
-			&row.Summary, &row.PRNumber, &row.MergeError, &row.Flows, &row.MergePolicy, &row.ProjectKind)
+			&row.Summary, &row.PRNumber, &row.MergeError, &row.Flows, &row.ProjectKind)
 	if err != nil {
 		return "", MapErr(err)
 	}
@@ -325,7 +325,7 @@ func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string
 		feed = &NewFeed{Kind: FeedThreadDone, Words: titled(msg.T("#{no} {title} 已完成", "no", row.No, "title", row.Title)), Detail: feedExcerpt(row.Summary), URL: url}
 	case status == "failed" && row.Prev != "failed" && row.Prev != "archived":
 		feed = &NewFeed{Kind: FeedThreadFailed, Words: titled(msg.T("#{no} {title} 失败", "no", row.No, "title", row.Title)), Detail: feedExcerpt(row.Summary), URL: url}
-	case status == "review" && row.Prev != "review" && row.Prev != "archived" && AwaitsUser(cur, row.MergePolicy):
+	case status == "review" && row.Prev != "review" && row.Prev != "archived" && AwaitsUser(cur):
 		f := reviewFeed(row.ProjectID, row.No, row.Title, row.PRNumber, row.MergeError)
 		feed = &f
 	}
@@ -483,7 +483,6 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id AND status = 'done'),
 		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = th.id AND `+notImageDeliverable+`),
-		(SELECT merge_policy FROM at_projects WHERE id = th.project_id),
 		(SELECT count(*) FROM at_notification_items i WHERE i.thread_id = th.id AND `+store.AIRequestOpen+`),
 		COALESCE((SELECT `+store.ThreadWaitingCount+` FROM at_threads t JOIN at_projects p ON p.id = t.project_id WHERE t.id = th.id), 0)
 		FROM unnest($1::text[], $2::text[]) AS th(id, project_id)`, ids, pids)
@@ -496,7 +495,7 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		var x row
 		c := &x.c
 		return x, r.Scan(&x.id, &c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.RunsOpen,
-			&c.SchedulesOpen, &c.MergesOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy, &c.AIRequests, &x.threadWaits)
+			&c.SchedulesOpen, &c.MergesOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.AIRequests, &x.threadWaits)
 	})
 	out := make(map[string]ThreadCounts, len(got))
 	for _, x := range got {
@@ -509,8 +508,8 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 // AwaitsUser reports whether a thread in review waits on the user: an acceptance under manual
 // delivery (DeliveryOfThread), or a merge that failed. Under pr and auto it waits on its PRs'
 // checks only.
-func AwaitsUser(t Thread, policy string) bool {
-	return t.Status == "review" && (DeliveryOfThread(t, policy).Value == DeliverManual || t.MergeError != nil)
+func AwaitsUser(t Thread) bool {
+	return t.Status == "review" && (DeliveryOfThread(t).Value == DeliverManual || t.MergeError != nil)
 }
 
 // MainTaskViews lists the plan with per-step task counts.

@@ -27,7 +27,7 @@ type ProjectView struct {
 	SortOrder          int64           `json:"sort_order" doc:"The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does"`
 	WorkMode           string          `json:"work_mode" enum:"worktree,clone"`
 	AutoApprove        bool            `json:"auto_approve"`
-	MergePolicy        string          `json:"merge_policy" enum:"pr,auto,manual" doc:"How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts"`
+	MergePolicy        string          `json:"merge_policy" enum:"pr,auto,manual" deprecated:"true" doc:"Always pr, for older clients: how a thread is delivered is set by its workflow's last step (FlowView.delivery)"`
 	Delivery           Delivery        `json:"delivery"`
 	OfficeLayout       string          `json:"office_layout"`
 	Icon               string          `json:"icon" doc:"'' = initial on the default color; an emoji; or color:#RRGGBB"`
@@ -67,7 +67,7 @@ func (s *Server) projectView(p store.Project, defaults Delivery) ProjectView {
 func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 	return ProjectView{ID: p.ID, Name: p.Name, Description: p.Description, Context: p.Context, Repos: RepoRefs(p.Repos),
 		Pinned: p.Pinned, Archived: p.Archived, SortOrder: p.SortOrder,
-		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: p.MergePolicy,
+		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: "pr",
 		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorPick: p.CoordinatorPick,
 		LeadPick: p.LeadPick, AutoResume: p.AutoResume, AgentRunsPerThread: p.AgentRunsPerThread, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
 		Goal: p.Goal, Observer: p.Observer, Digest: p.Digest, RolesDisabled: nonNilStrings(p.RolesDisabled),
@@ -85,7 +85,7 @@ type ProjectInput struct {
 	Repos            []RepoRef      `json:"repos,omitempty" maxItems:"20"`
 	WorkMode         string         `json:"work_mode,omitempty" enum:"worktree,clone"`
 	AutoApprove      bool           `json:"auto_approve,omitempty"`
-	MergePolicy      string         `json:"merge_policy,omitempty" enum:"pr,auto,manual" doc:"Default pr"`
+	MergePolicy      string         `json:"merge_policy,omitempty" enum:"pr,auto,manual" deprecated:"true" doc:"Ignored (older clients send it): delivery is set in the workflows"`
 	Delivery         *DeliveryPatch `json:"delivery,omitempty"`
 	FirstMessage     string         `json:"first_message,omitempty" maxLength:"50000" doc:"Delivered to the project coordinator"`
 	CoordinatorPick  *PickInput     `json:"coordinator_pick,omitempty" doc:"The coordinator's agent, model and effort; agent omitted = the coordinator role's first enabled agent. Not in the role: 422"`
@@ -111,7 +111,7 @@ type ProjectUpdate struct {
 	Archived           *bool          `json:"archived,omitempty"`
 	WorkMode           *string        `json:"work_mode,omitempty" enum:"worktree,clone"`
 	AutoApprove        *bool          `json:"auto_approve,omitempty"`
-	MergePolicy        *string        `json:"merge_policy,omitempty" enum:"pr,auto,manual"`
+	MergePolicy        *string        `json:"merge_policy,omitempty" enum:"pr,auto,manual" deprecated:"true" doc:"Refused with 422 (older clients): delivery is set in the workflows"`
 	Delivery           *DeliveryPatch `json:"delivery,omitempty"`
 	OfficeLayout       *string        `json:"office_layout,omitempty" doc:"'' = global default"`
 	Icon               *string        `json:"icon,omitempty" maxLength:"32" doc:"'' = initial; an emoji; or color:#RRGGBB"`
@@ -256,8 +256,7 @@ func newProject(b ProjectInput, name string, repos []store.ProjectRepo, defaults
 		workMode = "worktree"
 	}
 	return store.NewProject{Name: name, Description: b.Description, Context: b.Context, Goal: strings.TrimSpace(b.Goal), Repos: repos,
-		WorkMode: workMode, AutoApprove: b.AutoApprove,
-		MergePolicy: b.MergePolicy, Delivery: raw}
+		WorkMode: workMode, AutoApprove: b.AutoApprove, Delivery: raw}
 }
 
 func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*projectOutput, error) {
@@ -302,7 +301,7 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 			return nil, err
 		}
 	}
-	s.hooks.ProjectUpdated(ctx, current, row)
+	s.hooks.ProjectUpdated(ctx, row.ID)
 	s.events.User(ctx, p.User.ID, "project", map[string]any{"project_id": row.ID, "op": "update"})
 	return &projectOutput{Body: s.projectView(row, s.deliveryDefault(ctx))}, nil
 }
@@ -317,6 +316,9 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	if b.Name != nil && strings.TrimSpace(*b.Name) == "" {
 		return nil, invalid([]FieldError{{Path: "name", Message: "请填写项目名称"}}, "请填写项目名称")
 	}
+	if b.MergePolicy != nil {
+		return nil, invalidField("merge_policy", msg.T("没有保存：交付方式改在流程图的最后一步设置，请在流程图里改，或更新客户端"))
+	}
 	renamed := b.Name != nil && strings.TrimSpace(*b.Name) != cur.Name
 	add(renamed, "name", strings.TrimSpace(deref(b.Name)))
 	add(renamed, "title_source", store.TitleManual)
@@ -328,7 +330,6 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	add(b.Pinned != nil, "pinned", deref(b.Pinned))
 	add(b.Archived != nil, "archived", deref(b.Archived))
 	add(b.WorkMode != nil, "work_mode", deref(b.WorkMode))
-	add(b.MergePolicy != nil, "merge_policy", deref(b.MergePolicy))
 	add(b.AutoResume != nil, "auto_resume", deref(b.AutoResume))
 	add(b.AgentRunsPerThread != nil, "agent_runs_per_thread", deref(b.AgentRunsPerThread))
 	chromeCh, err := chromeChanges(b)

@@ -163,6 +163,7 @@ const (
 	ToolMemoryRead         = "memory_read"
 	ToolMemoryWrite        = "memory_write"
 	ToolMergeBranch        = "merge_branch"
+	ToolMergePr            = "merge_pr"
 	ToolMessageAgent       = "message_agent"
 	ToolMessageCoordinator = "message_coordinator"
 	ToolMessageThread      = "message_thread"
@@ -273,6 +274,10 @@ var Tools = map[string]ToolMeta{
 	ToolMergeBranch: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(MergeBranchInput) }, NewResult: func() any { return new(MergeBranchResult) },
+	},
+	ToolMergePr: {
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
+		NewInput: func() any { return new(MergePRInput) }, NewResult: nil,
 	},
 	ToolMessageAgent: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",

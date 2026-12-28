@@ -54,7 +54,7 @@ func (e *Engine) Accept(ctx context.Context, userID, threadID string) (core.Thre
 		return t, err
 	}
 	audit(ctx, e.core, userID, "thread_accept", t.ID)
-	if e.howDelivered(ctx, e.core.Pool, t) == core.DeliverManual {
+	if deliveryOf(t) == core.DeliverManual {
 		e.Kick(ctx)
 	} else {
 		e.mergeInBackground(ctx, t.ID)
@@ -129,8 +129,7 @@ func (e *Engine) mergeInBackground(ctx context.Context, threadID string) {
 // leave the thread accepting and end the background merge; the merge loop picks accepting
 // threads up on its next tick and retries (merging once the checks pass). Every other error — a
 // 4xx, and also a GitHub 5xx or a network error — ends the attempt: pr_state back to "open"
-// with merge_error, and the user accepts again to retry. (Under auto the loop also keeps
-// merging an open PR of a thread in review once its checks pass.)
+// with merge_error, and the user accepts again to retry.
 func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
 	if err != nil {
@@ -144,7 +143,7 @@ func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 		return e.acceptFailed(ctx, t.ID, "读取 PR 状态失败", err)
 	}
 	if v != CIPass {
-		return e.mergeFailed(ctx, t.ID, checksText(v, failed, e.howDelivered(ctx, e.core.Pool, t) == core.DeliverManual))
+		return e.mergeFailed(ctx, t.ID, checksText(v, failed))
 	}
 	if t, err = core.ThreadByID(ctx, e.core.Pool, threadID); err != nil || t.PRState != "accepting" {
 		return ignoreMissing(err) // rejected while the checks were read
@@ -195,8 +194,8 @@ func (e *Engine) mergeFailed(ctx context.Context, threadID, reason string) error
 }
 
 // stillMerging re-reads the thread under its row lock right before a pull request is merged: it
-// must still be in review with the pr_state the merge started from and, when the user did not
-// accept it (want "open"), still be delivered as auto, else errStopped (a reject or a stricter
+// must still be in review with the pr_state the merge started from and, when the lead merges it
+// (want "open"), still be delivered as auto, else errStopped (a reject or a stricter
 // delivery in between stops the merge instead of racing it; one already sent to GitHub stands).
 func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
@@ -207,7 +206,7 @@ func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error 
 		if t.Status != "review" || t.PRState != want {
 			return errStopped
 		}
-		if want != "accepting" && e.howDelivered(ctx, tx, t) != core.DeliverAuto {
+		if want != "accepting" && deliveryOf(t) != core.DeliverAuto {
 			return errStopped
 		}
 		return nil
@@ -254,15 +253,11 @@ func mergeErrorText(label string, err error) string {
 	return label + "：" + hint + "。详情：" + msg
 }
 
-// checksText says why the checks keep the pull requests from merging. requireAcceptance picks
-// the wording for checks still running: without it an open PR merges by itself once they pass.
-func checksText(v Verdict, failed []core.CheckView, requireAcceptance bool) string {
+// checksText says why the checks keep the pull requests from merging.
+func checksText(v Verdict, failed []core.CheckView) string {
 	switch v {
 	case CIPending:
-		if requireAcceptance {
-			return "PR 的检查还没有全部通过（仍在运行），等检查完成后再点验收"
-		}
-		return "PR 的检查还没通过，通过后会自动合并；也可以稍后再点验收"
+		return "PR 的检查还没有全部通过（仍在运行），等检查完成后再合并"
 	case CIMissing:
 		return "PR 上没有出现项目要求的 CI 检查，无法合并"
 	}

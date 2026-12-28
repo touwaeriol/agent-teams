@@ -171,6 +171,7 @@ export interface ToolInputs {
   memory_read: T.MemoryReadInput;
   memory_write: T.MemoryWriteInput;
   merge_branch: T.MergeBranchInput;
+  merge_pr: T.MergePrInput;
   message_agent: T.MessageAgentInput;
   message_coordinator: T.MessageCoordinatorInput;
   message_thread: T.MessageThreadInput;
@@ -225,6 +226,7 @@ export interface ToolResults {
   memory_read: T.MemoryReadResult;
   memory_write: T.MemoryWriteResult;
   merge_branch: T.MergeBranchResult;
+  merge_pr: unknown;
   message_agent: T.MessageAgentResult;
   message_coordinator: unknown;
   message_thread: unknown;
@@ -322,8 +324,8 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     tiers: ["lead"],
     blocking: [],
     requires: null,
-    description: "Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.",
-    input_schema: {"description":"Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.","type":"object","required":["summary"],"additionalProperties":false,"properties":{"summary":{"description":"Your final report to the user: the conclusion, what was done, PRs / merges / deploys, test results, open issues and what the user needs to do. The platform shows it on the thread as your final report; after finish end the turn with one short closing line, do not repeat it.","type":"string","minLength":1}}},
+    description: "Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged); a thread delivered as auto needs merge_pr first (\"可以合并\"). A thread that changed no repository (research, review, Q&A) needs no PR.",
+    input_schema: {"description":"Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged); a thread delivered as auto needs merge_pr first (\"可以合并\"). A thread that changed no repository (research, review, Q&A) needs no PR.","type":"object","required":["summary"],"additionalProperties":false,"properties":{"summary":{"description":"Your final report to the user: the conclusion, what was done, PRs / merges / deploys, test results, open issues and what the user needs to do. The platform shows it on the thread as your final report; after finish end the turn with one short closing line, do not repeat it.","type":"string","minLength":1},"leave_pr_open":{"description":"Only for a thread delivered as auto whose PR the user asked not to merge now: end it with the PR left open (your final report says so).","type":"boolean"}}},
   },
   forward_to_thread: {
     tiers: ["coordinator"],
@@ -402,6 +404,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     description: "Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.",
     input_schema: {"description":"Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.","type":"object","required":["source"],"additionalProperties":false,"properties":{"source":{"type":"string","minLength":1,"maxLength":255,"description":"A run handle (a17) or a branch name."},"repo":{"type":"string","minLength":1,"maxLength":300,"description":"Only this repository; default: every repository the source pushed."},"into":{"type":"string","minLength":1,"maxLength":255,"description":"Default: the thread branch; or a collecting branch."}}},
   },
+  merge_pr: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Merge every open pull request of this thread (one per repository) with the project's merge method. Only for a thread its workflow delivers as auto, in review, once the PR checks pass (\"可以合并\"); otherwise it is refused and says who merges. It does not end the thread: call finish afterwards. It may be called again after an error: what is merged stays merged.",
+    input_schema: {"description":"Merge every open pull request of this thread (one per repository) with the project's merge method. Only for a thread its workflow delivers as auto, in review, once the PR checks pass (\"可以合并\"); otherwise it is refused and says who merges. It does not end the thread: call finish afterwards. It may be called again after an error: what is merged stays merged.","type":"object","additionalProperties":false,"properties":{}},
+  },
   message_agent: {
     tiers: ["lead"],
     blocking: [],
@@ -434,8 +443,8 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     tiers: ["lead"],
     blocking: [],
     requires: null,
-    description: "Open one pull request per repository the thread changed (thread branch to that repository's base branch); the thread moves to review. Only for code changes: a thread that changed nothing ends with finish alone.",
-    input_schema: {"description":"Open one pull request per repository the thread changed (thread branch to that repository's base branch); the thread moves to review. Only for code changes: a thread that changed nothing ends with finish alone.","type":"object","required":["title","body"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":256},"body":{"type":"string"},"repo":{"description":"Open only this repository's pull request (default: every changed repository without one).","type":"string","minLength":1,"maxLength":300},"base":{"description":"PR base branch for repo (or for the only repository to open); default the thread's base there.","type":"string","minLength":1,"maxLength":255}}},
+    description: "Open one pull request per repository the thread changed (thread branch to that repository's base branch); the thread moves to review, and the result says how it is delivered (its workflow; pr when none is recorded) and who merges. Only for code changes: a thread that changed nothing ends with finish alone.",
+    input_schema: {"description":"Open one pull request per repository the thread changed (thread branch to that repository's base branch); the thread moves to review, and the result says how it is delivered (its workflow; pr when none is recorded) and who merges. Only for code changes: a thread that changed nothing ends with finish alone.","type":"object","required":["title","body"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":256},"body":{"type":"string"},"repo":{"description":"Open only this repository's pull request (default: every changed repository without one).","type":"string","minLength":1,"maxLength":300},"base":{"description":"PR base branch for repo (or for the only repository to open); default the thread's base there.","type":"string","minLength":1,"maxLength":255}}},
   },
   open_subthread: {
     tiers: ["lead"],
@@ -610,7 +619,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     blocking: [],
     requires: null,
     description: "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
-    input_schema: {"description":"Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.","type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string","minLength":1},"status":{"type":"string","enum":["todo","doing","done"]}}}},"flows":{"description":"The workflows (the names in \"## Workflows\") this thread works by, all of them: give it once you picked. They decide how the thread is delivered. Once recorded they cannot be cleared, and other flows cannot make the delivery looser. Omit to leave them as they are.","type":"array","maxItems":10,"items":{"type":"string","minLength":1,"maxLength":40}}}},
+    input_schema: {"description":"Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.","type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string","minLength":1},"status":{"type":"string","enum":["todo","doing","done"]}}}},"flows":{"description":"The workflows (the names in \"## Workflows\") this thread works by, all of them: give it once you picked. They decide how the thread is delivered and who merges its PR (none recorded: the PR is left for a person to merge); the result says it. Once recorded they cannot be cleared, and other flows cannot make the delivery looser. Omit to leave them as they are.","type":"array","maxItems":10,"items":{"type":"string","minLength":1,"maxLength":40}}}},
   },
   wait_agents: {
     tiers: ["lead"],

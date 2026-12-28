@@ -240,7 +240,8 @@ func (e *Engine) recordPR(ctx context.Context, t core.Thread, repo string, pr gh
 		if err := core.SetThreadRepoPR(ctx, tx, t.ID, repo, pr.Number, pr.HTMLURL); err != nil {
 			return err
 		}
-		set := map[string]any{"pr_state": "open", "merge_error": nil}
+		// A new pull request: an end requested, or a reminder sent, before it no longer counts.
+		set := map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil, "finish_nudged_at": nil, "finish_escalated_at": nil}
 		if cur.PRNumber == nil {
 			set["pr_number"], set["pr_url"] = pr.Number, pr.HTMLURL
 		}
@@ -394,8 +395,8 @@ func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error 
 }
 
 // mergePRs merges every open pull request with the project's merge method, then records it
-// (Merged). want is the pr_state the merge started from ("accepting", or "open" for the automatic
-// merge of a thread delivered as auto): errStopped once the thread left it.
+// (Merged). want is the pr_state the merge started from ("accepting", or "open" for the lead's
+// merge_pr of a thread delivered as auto): errStopped once the thread left it.
 func (e *Engine) mergePRs(ctx context.Context, t core.Thread, want string) error {
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
@@ -453,8 +454,8 @@ func (e *Engine) mergedMeanwhile(ctx context.Context, repo ghops.Repo, tr core.T
 // Merged records that the thread's pull requests are merged (pr_state merged once none is open).
 // A merge the user accepted (pr_state accepting) is the user's explicit end: the thread ends
 // (requestEnd: after the lead's current turn, once its tasks and merge queue are clear). Any other
-// merge (delivered as auto, a person on GitHub) ends nothing: the lead is reminded to wrap up
-// (readyTx). Idempotent under the thread's row lock; a thread that has ended only gets pr_state.
+// merge (the lead's merge_pr, a person on GitHub) ends nothing: the lead is reminded to wrap up
+// (readyTx), also after a reminder to merge (auto). Idempotent under the thread's row lock; a thread that has ended only gets pr_state.
 func (e *Engine) Merged(ctx context.Context, threadID string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
@@ -473,6 +474,12 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 			if err := core.RecordPRMerged(ctx, tx, t); err != nil {
 				return err
 			}
+			if deliveryOf(t) == core.DeliverAuto {
+				if err := e.clearReady(ctx, tx, t); err != nil {
+					return err
+				}
+				t.FinishNudgedAt, t.FinishEscalatedAt = nil, nil
+			}
 		}
 		if err := watchMergedPRs(ctx, tx, t); err != nil {
 			return err
@@ -482,7 +489,7 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 			return err
 		}
 		if accepted {
-			if blocker, err := e.requestEnd(ctx, tx, t, false); err != nil || blocker == "" {
+			if blocker, err := e.requestEnd(ctx, tx, t, false, false); err != nil || blocker == "" {
 				return errors.Join(err, e.endIfIdleTx(ctx, tx, t.ID))
 			}
 		}
@@ -490,25 +497,16 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 	})
 }
 
-// howDelivered is the thread's core.DeliveryOfThread; manual when the project cannot be read, so
-// nothing finishes or merges without the user.
-func (e *Engine) howDelivered(ctx context.Context, q core.DB, t core.Thread) string {
-	p, err := e.orch.ProjectIn(ctx, q, t.ProjectID)
-	if err != nil {
-		return core.DeliverManual
-	}
-	return core.DeliveryOfThread(t, p.MergePolicy).Value
-}
+// deliveryOf is the value of the thread's core.DeliveryOfThread.
+func deliveryOf(t core.Thread) string { return core.DeliveryOfThread(t).Value }
 
 // ReportOnly reports a thread whose report is its result: changes on its thread branch stay there,
 // without a pull request.
-func (e *Engine) ReportOnly(ctx context.Context, q core.DB, t core.Thread) bool {
-	return e.howDelivered(ctx, q, t) == core.DeliverReport
-}
+func ReportOnly(t core.Thread) bool { return deliveryOf(t) == core.DeliverReport }
 
-// checksPassed reminds the lead of a thread delivered as pr whose pull requests passed their
-// checks that it can wrap up (the PRs stay open for a person to merge; Merged records it
-// later). It ends nothing.
+// checksPassed reminds the lead of a thread nobody accepts whose pull requests passed their
+// checks: delivered as pr it can wrap up (the PRs stay open for a person to merge; Merged records
+// it later), as auto it can merge them (merge_pr). It ends and merges nothing.
 func (e *Engine) checksPassed(ctx context.Context, threadID string) error {
 	return e.checkReady(ctx, threadID, true)
 }
@@ -538,11 +536,11 @@ func anyOpenPR(ctx context.Context, q core.DB, threadID string) (bool, error) {
 	return false, err
 }
 
-// prTick acts on PRs whose checks passed — merges accepted ones and those delivered as auto,
-// reminds the leads of those delivered as pr to wrap up (prStep) — and reports failures to the lead.
+// prTick acts on PRs whose checks passed — merges accepted ones, reminds the leads of those
+// delivered as pr or auto (prStep) — and reports failures to the lead.
 func (e *Engine) prTick(ctx context.Context) {
 	var ids []string
-	err := e.core.Pool.Gorm(ctx).Table("at_threads t").Joins("JOIN at_projects p ON p.id = t.project_id").
+	err := e.core.Pool.Gorm(ctx).Table("at_threads t").
 		Where(`t.status = 'review' AND t.pr_number IS NOT NULL
 			AND (t.pr_state = 'accepting' OR (t.pr_state = 'open' AND `+store.ThreadDelivery+` <> 'manual'))`).Pluck("t.id", &ids).Error
 	if err != nil {
@@ -573,7 +571,7 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	}
 	if err == nil && v == CIPass && t.PRState == "open" {
 		if waiting, err := e.questionsOpen(ctx, t); err != nil || waiting {
-			return err // the user still has to answer: finish or merge on a later tick
+			return err // the user still has to answer: remind the lead on a later tick
 		}
 	}
 	switch {
@@ -592,15 +590,14 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 }
 
 // passed carries out a thread whose pull requests passed their checks: only one the user accepted
-// or one delivered as auto is merged.
+// is merged, the lead of any other but manual is reminded.
 func (e *Engine) passed(ctx context.Context, t core.Thread) error {
-	how := e.howDelivered(ctx, e.core.Pool, t)
 	switch {
-	case t.PRState == "accepting" || (t.PRState == "open" && how == core.DeliverAuto):
+	case t.PRState == "accepting":
 		if err := e.mergePRs(ctx, t, t.PRState); !errors.Is(err, errStopped) {
 			return e.loopFailed(ctx, t, "合并失败", err)
 		}
-	case t.PRState == "open" && how == core.DeliverPR:
+	case t.PRState == "open" && deliveryOf(t) != core.DeliverManual:
 		return e.checksPassed(ctx, t.ID)
 	}
 	return nil
@@ -616,8 +613,7 @@ func (e *Engine) mergedOnGitHub(ctx context.Context, t core.Thread, skip bool) e
 }
 
 // questionsOpen reports whether question cards in the thread still wait on the user. A thread
-// whose PRs passed is then neither reported ready (pr) nor merged (auto) on its own while the
-// user still has to decide. An acceptance (pr_state accepting) is the user's own decision and
+// whose PRs passed is then not reported ready while the user still has to decide. An acceptance (pr_state accepting) is the user's own decision and
 // goes ahead.
 func (e *Engine) questionsOpen(ctx context.Context, t core.Thread) (bool, error) {
 	n, err := core.ThreadQuestionsWaiting(ctx, e.core.Pool, t.ID)
@@ -626,8 +622,8 @@ func (e *Engine) questionsOpen(ctx context.Context, t core.Thread) (bool, error)
 
 // loopFailed reports a merge-loop error the user has to act on (permission, conflict, not
 // mergeable) on an accepted thread (merge_error, back to open); others (rate limits, GitHub 5xx,
-// the network) are retried on the next tick. An open PR merged automatically (delivered as auto)
-// that fails is only logged and retried: there is no acceptance to report it on.
+// the network) are retried on the next tick. On a thread nobody accepted it is only logged and
+// retried: there is no acceptance to report it on.
 func (e *Engine) loopFailed(ctx context.Context, t core.Thread, label string, err error) error {
 	if err == nil || !permanent(err) {
 		return err
@@ -640,7 +636,7 @@ func (e *Engine) loopFailed(ctx context.Context, t core.Thread, label string, er
 // (on_missing = block) in review with merge_error saying so: the lead cannot fix a missing CI, so
 // the user decides (it counts as waiting for the user); nothing goes to the lead.
 func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
-	reason := checksText(CIMissing, nil, false)
+	reason := checksText(CIMissing, nil)
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
 		if err != nil || t.Status != "review" {
@@ -669,7 +665,7 @@ func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed 
 		if err != nil || t.Status != "review" { // archived or rejected while the checks were read
 			return ignoreMissing(err)
 		}
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(v, failed, true),
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(v, failed),
 			"done_pending_at": nil}); err != nil {
 			return err
 		}

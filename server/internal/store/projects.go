@@ -32,7 +32,6 @@ type Project struct {
 	SortOrder    int64
 	WorkMode     string
 	AutoApprove  bool
-	MergePolicy  string // pr | auto | manual (architecture.md §8.4)
 	Delivery     json.RawMessage
 	OfficeLayout string
 	Icon         string
@@ -81,7 +80,6 @@ type NewProject struct {
 	Repos                      []ProjectRepo
 	WorkMode                   string
 	AutoApprove                bool
-	MergePolicy                string // '' = pr
 	Delivery                   json.RawMessage
 	// CoordinatorPick / LeadPick: the agent choices (Project.CoordinatorPick, LeadPick).
 	CoordinatorPick, LeadPick AgentPick
@@ -94,14 +92,6 @@ type NewProject struct {
 	Attachments []string
 	// AttachmentTTL is their new retention (a use); 0 = 24 hours.
 	AttachmentTTL time.Duration
-}
-
-// mergePolicy is the policy a new project stores: pr unless one was chosen.
-func mergePolicy(p string) string {
-	if p == "" {
-		return "pr"
-	}
-	return p
 }
 
 // Project kinds (at_projects.kind).
@@ -169,8 +159,7 @@ const (
 	UserCardOpen = `q.status = 'open' AND q.audience = 'user' AND q.kind IN ('question', 'approval')
 		AND NOT EXISTS (SELECT 1 FROM at_tasks x WHERE x.conversation_id = q.conversation_id
 		  AND x.id = q.task_id AND x.status IN ('done', 'failed', 'cancelled'))`
-	// ReviewAwaitsUser is a thread in review that waits on the user (alias t = at_threads, p =
-	// its at_projects row): an acceptance under manual delivery (ThreadDelivery), or a merge that
+	// ReviewAwaitsUser is a thread in review that waits on the user (alias t = at_threads): an acceptance under manual delivery (ThreadDelivery), or a merge that
 	// failed (core.AwaitsUser).
 	ReviewAwaitsUser = `t.status = 'review' AND ((` + ThreadDelivery + `) = 'manual' OR t.merge_error IS NOT NULL)`
 	// AIRequestOpen is an unanswered notify_user request in a live conversation whose thread (if any)
@@ -250,7 +239,7 @@ var (
 var projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	COALESCE((SELECT json_agg(json_build_object('repo', r.repo, 'git_connection_id', r.git_connection_id, 'git_repo_id', r.git_repo_id, 'base_branch', r.base_branch)
 	  ORDER BY r.position, r.created_at) FROM at_project_repos r WHERE r.project_id = p.id), '[]'::json) AS repos,
-	p.created_at, p.updated_at, p.pinned, p.archived, p.sort_order, p.work_mode, p.auto_approve, p.merge_policy,
+	p.created_at, p.updated_at, p.pinned, p.archived, p.sort_order, p.work_mode, p.auto_approve,
 	p.delivery, p.office_layout, p.icon, p.coordinator_pick, p.lead_pick, p.auto_resume, p.workflows_enabled, p.workflows_disabled, p.kind,
 	p.title_source, p.agent_runs_per_thread, p.goal, p.observer, p.digest, p.roles_disabled, p.seen_at,
 	p.milestones_confirmed_at IS NOT NULL AS milestones_confirmed,
@@ -382,8 +371,7 @@ func (s *Store) CreateProject(ctx context.Context, userID string, n NewProject) 
 	err := s.Tx(ctx, func(tx *Store) error {
 		err := tx.g(ctx).Table("at_projects").Create(map[string]any{"id": id, "user_id": userID, "name": n.Name,
 			"description": n.Description, "context": n.Context, "work_mode": n.WorkMode, "auto_approve": n.AutoApprove,
-			"merge_policy": mergePolicy(n.MergePolicy), "delivery": delivery,
-			"coordinator_pick": n.CoordinatorPick, "lead_pick": n.LeadPick,
+			"delivery": delivery, "coordinator_pick": n.CoordinatorPick, "lead_pick": n.LeadPick,
 			"goal": n.Goal, "observer": projectKind(n.Kind) == KindProject, // on for new projects; existing ones kept it off (01010)
 			"kind": projectKind(n.Kind), "title_source": titleSource(n.TitleSource),
 			"sort_order": gorm.Expr("(SELECT COALESCE(MIN(sort_order), 1) - 1 FROM at_projects WHERE user_id = ?)", userID)}).Error
