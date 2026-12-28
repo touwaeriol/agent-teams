@@ -8,7 +8,7 @@ import { computed, nextTick, ref, watch, watchEffect } from "vue";
 import { MessagesSquare } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { useIdlePrefetch } from "@/api/prefetch";
-import { flattenMessages, useCoordinator, useMe, useMessages, useMilestones, useProject, useQuestions, useThreads } from "@/api/queries";
+import { flattenMessages, useCoordinator, useMe, useMessages, useProject, useQuestions, useThreads } from "@/api/queries";
 import type { ForwardView } from "@/api/views";
 import { fabCards, provideAnswered, useProjectWaitingItems } from "@/components/app/cards/waiting";
 import ForwardBar from "@/components/app/forward/ForwardBar.vue";
@@ -37,7 +37,7 @@ import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat 
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
 import { overviewPlace, overviewTabOf, useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
-import { milestoneSummary, panelView, setPanelView } from "./main/panelView";
+import { ANON, isPanelView, panelMemory, rememberPanel } from "./main/panelView";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
 import { useIsWide } from "@/lib/media";
@@ -61,13 +61,15 @@ const place = computed(() => overviewPlace(navMode.value, panelShown.value));
 const overviewSheet = computed(() => place.value === "sheet");
 const isActive = provideActive(() => props.active);
 watch(isActive, (on) => !on && flushDrafts());
+const me = useMe();
+const userId = () => me.data.value?.id ?? ANON;
 
 // Freeze pid, panel and sheet while hidden under ThreadPage so leaving ?sheet=threads for a thread only hides the overview sheet.
 const pid = ref(String(route.params.pid ?? ""));
 const panel = ref<Panel>(sidePanelOf(route.query.panel));
 const sheet = ref<OverviewTab | null>(overviewTabOf(route.query.sheet));
 watch(
-  [() => String(route.params.pid ?? ""), () => route.query.panel, () => route.query.sheet, isActive] as const,
+  [() => String(route.params.pid ?? ""), () => route.query.panel, () => route.query.sheet, isActive, userId, place] as const,
   ([nextPid, rawPanel, rawSheet, on]) => {
     const pidChanged = Boolean(nextPid) && nextPid !== pid.value;
     if (nextPid) pid.value = nextPid;
@@ -75,14 +77,14 @@ watch(
       panel.value = sidePanelOf(rawPanel);
       sheet.value = overviewTabOf(rawSheet);
     }
+    // An address naming a tab is a choice like any other; only beside the chat does it also open the panel.
+    if (on && isPanelView(panel.value)) rememberPanel(userId(), pid.value, { view: panel.value, ...(place.value === "panel" && { open: true }) });
   },
   { immediate: true, flush: "post" },
 );
 
 provideAnswered();
 const project = useProject(pid);
-const milestones = useMilestones(pid);
-const mSummary = computed(() => milestoneSummary(project.data.value, milestones.data.value));
 // A session has no coordinator board: its address is its own page.
 watch(
   () => project.data.value?.kind,
@@ -91,7 +93,6 @@ watch(
 );
 const coordinator = useCoordinator(pid);
 const threads = useThreads(pid);
-const me = useMe();
 const list = computed(() => threads.data.value ?? []);
 const schedules = ref(false);
 const setSheet = (t: OverviewTab) => void (sheet.value ? router.replace({ query: { sheet: t } }) : router.push({ query: { sheet: t } }));
@@ -111,21 +112,24 @@ watch(
   { immediate: true },
 );
 const setPanel = (p: Panel) => void router.replace({ query: p === "none" ? {} : { panel: p } });
-// The tasks panel is closed until asked for (the floating 里程碑 capsule, the header button, ?panel=milestones|threads)
-// and always shown while a task is open on desktop.
-const threadsPanel = computed(() => panel.value === "milestones" || panel.value === "threads" || (props.openNo !== null && panel.value !== "library"));
-watch(panel, (p) => (p === "milestones" || p === "threads") && setPanelView(pid.value, p), { immediate: true });
-const preferredPanel = () => panelView(pid.value, mSummary.value.state);
-const showThreads = () => (overviewSheet.value ? setSheet("threads") : setPanel(preferredPanel()));
-const toggleThreads = () => {
-  if (props.openNo) return void router.push(`/projects/${pid.value}`);
-  if (threadsPanel.value) setPanel("none");
-  else showThreads();
+// The tasks panel shows when the address names a tab or a task is open; beside the chat a bare address follows what the
+// user left it as (panelMemory: open until they close it).
+const remembered = computed(() => panelMemory(userId(), pid.value));
+const threadsPanel = computed(() => {
+  if (panel.value !== "none") return isPanelView(panel.value);
+  return props.openNo !== null || (place.value === "panel" && remembered.value.open);
+});
+const preferredPanel = () => remembered.value.view ?? "threads";
+const showThreads = () => setPanel(preferredPanel());
+const closeThreads = () => {
+  rememberPanel(userId(), pid.value, { open: false });
+  if (props.openNo) void router.push(`/projects/${pid.value}`);
+  else setPanel("none");
 };
+const toggleThreads = () => (threadsPanel.value ? closeThreads() : showThreads());
 // Panel width: one remembered width for the list and an open thread (opening or leaving a thread
 // keeps the panel's edge where it is), clamped to the board: the area right of the project
 // sidebar, measured live, less a strip of the coordinator chat.
-const userId = () => me.data.value?.id ?? "anon";
 const boardEl = ref<HTMLElement | null>(null);
 const board = useElementWidth(boardEl);
 const panelWidth = usePanelWidth(userId, board);
@@ -238,20 +242,21 @@ watchEffect(() => {
         :no="props.openNo"
         :view="props.view"
         :threads="list"
-        :user-id="me.data.value?.id ?? 'anon'"
+        :user-id="userId()"
         @view="setView"
         @back="router.push(`/projects/${pid}?panel=${preferredPanel()}`)"
-        @close="router.push(`/projects/${pid}`)"
+        @close="closeThreads"
       />
       <PanelList
         v-else
         :pid="pid"
         :threads="list"
         :loading="threads.isLoading.value"
-        :user-id="me.data.value?.id ?? 'anon'"
+        :user-id="userId()"
         :expanded="isWide"
         :active="isActive"
         @open="openThread"
+        @close="closeThreads"
         @expand="panelWidth.set(isWide ? PANEL_DEFAULT : PANEL_WIDE)"
       />
     </SidePanel>

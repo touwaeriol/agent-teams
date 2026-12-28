@@ -22,13 +22,13 @@ import { listFilterOf, listView } from "@/lib/threadListView";
 import { waitingItemsOf } from "@/lib/inbox";
 import { cardsByThread } from "@/lib/pending";
 import { waitingIndex } from "./logic";
-import { milestoneSummary, PANEL_VIEWS, panelView, setPanelView, type PanelView } from "./panelView";
+import { milestoneSummary, PANEL_VIEWS, panelMemory, rememberPanel, type PanelView } from "./panelView";
 
 const props = withDefaults(
   defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean; selected?: number | null }>(),
   { expanded: false, sheet: false, active: true, selected: null },
 );
-const emit = defineEmits<{ open: [no: number]; expand: []; library: [] }>();
+const emit = defineEmits<{ open: [no: number]; close: []; expand: []; library: [] }>();
 const router = useRouter();
 const project = useProject(() => props.pid);
 const milestones = useMilestones(() => props.pid);
@@ -50,16 +50,18 @@ function fold(id: string, value: boolean) {
   saveFolded(props.userId, folded.value);
 }
 
+/** Until a tab is picked: 全部任务 beside the chat; in the overview sheet 里程碑 once the project has them. */
+const defaultView = computed<PanelView>(() => (props.sheet && summary.value.total > 0 ? "milestones" : "threads"));
 // Searching or filtering switches to the full list, which it filters across all tasks.
 const mode = computed<PanelView>({
-  get: () => (view.value.searching || filtering.value ? "threads" : panelView(props.pid, summary.value.state)),
+  get: () => (view.value.searching || filtering.value ? "threads" : (panelMemory(props.userId, props.pid).view ?? defaultView.value)),
   set: (v) => {
     if (v === "milestones") {
       view.value.searching = false;
       view.value.q = "";
       clearFilter();
     }
-    setPanelView(props.pid, v);
+    rememberPanel(props.userId, props.pid, { view: v });
     if (!props.sheet) void router.replace({ query: { panel: v } });
   },
 });
@@ -74,7 +76,6 @@ function clearFilter() {
   view.value.withDeliverable = false;
 }
 const library = () => (props.sheet ? emit("library") : void router.replace({ query: { panel: "library" } }));
-const close = () => void router.push(`/projects/${props.pid}`);
 
 const scroller = ref<HTMLElement | null>(null);
 useScrollMemory(() => (props.pid ? `panel-list:${props.sheet ? "sheet" : "side"}:${props.pid}` : null), scroller, () => props.active);
@@ -125,7 +126,7 @@ watch(
       <Minimize2 v-if="expanded" :stroke-width="1.8" />
       <Maximize2 v-else :stroke-width="1.8" />
     </IconButton>
-    <IconButton :label="$t('关闭')" @click="close"><X :stroke-width="1.8" /></IconButton>
+    <IconButton :label="$t('关闭')" @click="emit('close')"><X :stroke-width="1.8" /></IconButton>
   </header>
   <div v-if="sheet" class="flex shrink-0 gap-2 px-5 pt-1" role="tablist" :aria-label="$t('任务视图')">
     <button

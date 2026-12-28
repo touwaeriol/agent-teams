@@ -1,7 +1,8 @@
 // Two views of the project's tasks in the right panel (and phone overview sheet): 里程碑 and 全部任务.
-import { reactive } from "vue";
+import { shallowReactive } from "vue";
 import type { MilestoneList, ProjectView } from "@/api/views";
 import { $t } from "@/i18n";
+import { readLocal, writeLocal } from "@/lib/persist";
 
 export type PanelView = "milestones" | "threads";
 export type MilestoneState = "none" | "draft" | "ready";
@@ -25,14 +26,41 @@ export function milestoneSummary(
   return { state: "none", done: 0, total: 0 };
 }
 
-const chosen = reactive<Record<string, PanelView>>({});
-
-/** Legacy projects without milestones start on 全部任务; projects with milestones start on 里程碑. */
-export const panelView = (pid: string, state: MilestoneState = "none"): PanelView =>
-  chosen[pid] ?? (state === "none" ? "threads" : "milestones");
-
-export const setPanelView = (pid: string, v: PanelView) => void (chosen[pid] = v);
-
-export function resetPanelViews() {
-  for (const k of Object.keys(chosen)) delete chosen[k];
+/** What is remembered of the panel beside the chat: whether it is open, and the tab picked in it (none picked: the caller's default). */
+export interface PanelMemory {
+  open: boolean;
+  view?: PanelView;
 }
+
+/** The user id while the signed-in user is not known yet: nothing opens by itself for it, and nothing is stored. */
+export const ANON = "anon";
+export const panelKeyOf = (userId: string, pid: string) => `at:task-panel:${userId}:${pid}`;
+export const isPanelView = (v: unknown): v is PanelView => PANEL_VIEWS.some((x) => x.id === v);
+
+/** This page's changes, over what storage holds (reactive: the board and the phone sheet show the same tab). */
+const memory = shallowReactive(new Map<string, PanelMemory>());
+
+function stored(key: string): Partial<PanelMemory> {
+  try {
+    const v = JSON.parse(readLocal(key) ?? "{}") as Record<string, unknown> | null;
+    return { ...(typeof v?.open === "boolean" && { open: v.open }), ...(isPanelView(v?.view) && { view: v.view }) };
+  } catch {
+    return {};
+  }
+}
+
+/** Open unless the user closed it. */
+export function panelMemory(userId: string, pid: string): PanelMemory {
+  const key = panelKeyOf(userId, pid);
+  return memory.get(key) ?? (userId === ANON ? { open: false } : { open: true, ...stored(key) });
+}
+
+export function rememberPanel(userId: string, pid: string, change: Partial<PanelMemory>): void {
+  const key = panelKeyOf(userId, pid);
+  const next = { ...panelMemory(userId, pid), ...change };
+  memory.set(key, next);
+  if (userId !== ANON) writeLocal(key, JSON.stringify(next));
+}
+
+/** Forgets the in-memory changes (tests: a fresh page that only has localStorage). */
+export const resetPanelMemory = () => memory.clear();
