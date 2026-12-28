@@ -60,7 +60,7 @@
 
 索引：`at_agent_runs_active (project_id, thread_id, created_at) WHERE status 未结束`（计数和排队顺序），`at_agent_runs_undelivered (thread_id) WHERE delivered_at IS NULL AND 终态`（补投）。
 
-项目设置（`at_projects`，和 pinned、merge_policy 一样是普通列）：`agent_runs_per_thread INT DEFAULT 8`（单讨论串同时占名额的 run 上限，超出的排队），`store.Project.AgentRunsPerThread` 已读出。没有子代理开关。没有项目级上限（#127 起删除编制）：并发只看讨论串上限和节点——每个 run 要有放得下的节点（节点 `max_active_sessions` 槽位、订阅额度），放不下就排队，节点槽位或额度恢复、节点设置修改、保存岗位时 Kick 排队的 run。
+项目设置（`at_projects`，和 pinned 一样是普通列）：`agent_runs_per_thread INT DEFAULT 8`（单讨论串同时占名额的 run 上限，超出的排队），`store.Project.AgentRunsPerThread` 已读出。没有子代理开关。没有项目级上限（#127 起删除编制）：并发只看讨论串上限和节点——每个 run 要有放得下的节点（节点 `max_active_sessions` 槽位、订阅额度），放不下就排队，节点槽位或额度恢复、节点设置修改、保存岗位时 Kick 排队的 run。
 
 状态机（`core.runMoves`，`SetAgentRunStatus` 校验，非法迁移或状态已变返回 `core.ErrConflict`）：
 

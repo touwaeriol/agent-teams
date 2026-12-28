@@ -380,9 +380,8 @@ func TestUnreadTotalIsTheInboxCount(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := strings.NewReplacer("$1", "'"+p.ID+"'", "$2", "'th_"+name+"'", "$3", "'"+f.user+"'", "$4", "'"+name+"-c'", "$5", "'msg:"+msgID+"'")
-		for _, q := range []string{`UPDATE at_projects SET merge_policy = 'manual' WHERE id = $1`,
-			`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ($2, $3, 't', $1, 'thread'), ($4, $3, 'c', $1, 'coordinator')`,
-			`INSERT INTO at_threads (id, project_id, user_id, no, title, status) VALUES ($2, $1, $3, 1, 't', 'review')`,
+		for _, q := range []string{`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ($2, $3, 't', $1, 'thread'), ($4, $3, 'c', $1, 'coordinator')`,
+			`INSERT INTO at_threads (id, project_id, user_id, no, title, status, flows) VALUES ($2, $1, $3, 1, 't', 'review', '[{"delivery": "manual"}]')`,
 			`INSERT INTO at_questions (conversation_id, id, project_id, thread_id, asker, audience, kind, text, status) VALUES
 				($4, 'q1', $1, NULL, 'lead', 'user', 'question', 'x', 'open'), ($4, 'q2', $1, NULL, 'lead', 'user', 'question', 'x', 'answered'),
 				($4, 'q3', $1, $2, 'lead', 'lead', 'question', 'x', 'open')`,

@@ -430,6 +430,14 @@ describe("events patch instead of refetching", () => {
     expect(ids(qc, keys.deliverables("p1", "", "", false))).toEqual(["dl_i:dl_i"]);
   });
 
+  it("a thread frame keeps the list's order: pinned first, then the highest number", () => {
+    const qc = new QueryClient();
+    const pinned = thread(2, { pinned_at: "2026-11-20T00:00:00Z" });
+    qc.setQueryData(keys.threads("p1"), [pinned, thread(4), thread(3), thread(1)]);
+    applyProjectEvent(qc, "p1", "thread", { thread: thread(1, { last_activity_at: "2026-12-01T00:00:00Z" }) });
+    applyProjectEvent(qc, "p1", "thread", { thread: thread(5) });
+    expect(qc.getQueryData<ThreadView[]>(keys.threads("p1"))?.map((t) => t.no)).toEqual([2, 5, 4, 3, 1]);
+  });
   it("a burst of thread and question frames refetches the waiting list once", () => {
     vi.useFakeTimers();
     const qc = client();

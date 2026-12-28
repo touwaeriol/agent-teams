@@ -28,3 +28,23 @@ func TestRenderParallelGuide(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderDelivery: the last step says how a thread by the flow is delivered and who merges.
+func TestRenderDelivery(t *testing.T) {
+	d := devTestReview()
+	Normalize(&d)
+	for delivery, want := range map[string]string{
+		"pr":     "pr: A person merges",
+		"auto":   "auto: You, the lead, merge: once the PR checks pass call merge_pr",
+		"manual": "manual: The user accepts the PR on the page; only then the platform merges it",
+		"report": "report: Your final report (finish) is the result, no PR is needed",
+	} {
+		text := Render(Flow{Name: d.Name, Steps: d.Steps, Edges: d.Edges, Delivery: delivery}, nil)
+		if !strings.Contains(text, "you can neither change nor skip it)\n   "+want) {
+			t.Errorf("%s: %q", delivery, text[strings.LastIndex(text, "\n6. "):])
+		}
+		if strings.Contains(text, "project is set up") {
+			t.Errorf("%s: still speaks of the project's setting", delivery)
+		}
+	}
+}

@@ -2483,6 +2483,11 @@
           "username": {
             "maxLength": 64,
             "type": "string"
+          },
+          "via_server_id": {
+            "description": "Connect through this server of mine (one hop: it must itself be connected to directly); host is then resolved and reached by it",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "required": [
@@ -3803,9 +3808,8 @@
             "type": "string"
           },
           "delivery": {
-            "description": "The flow's last step (交付), carried out by the platform: how a thread that works by it ends. follow = the project's merge_policy; report = no pull request, the report is the result",
+            "description": "The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result",
             "enum": [
-              "follow",
               "pr",
               "auto",
               "manual",
@@ -3866,7 +3870,7 @@
         "additionalProperties": false,
         "properties": {
           "delivery": {
-            "description": "The last step (交付); not given = follow on create, unchanged on update",
+            "description": "The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given",
             "enum": [
               "follow",
               "pr",
@@ -7543,7 +7547,8 @@
             "description": "What new threads' leads start on; omitted = auto"
           },
           "merge_policy": {
-            "description": "Default pr",
+            "deprecated": true,
+            "description": "Ignored (older clients send it): delivery is set in the workflows",
             "enum": [
               "pr",
               "auto",
@@ -7747,6 +7752,8 @@
             "description": "What new threads' leads start on (running threads keep theirs)"
           },
           "merge_policy": {
+            "deprecated": true,
+            "description": "Refused with 422 (older clients): delivery is set in the workflows",
             "enum": [
               "pr",
               "auto",
@@ -7955,7 +7962,8 @@
             "description": "The agent, model and effort new threads' leads start on (agent '' = auto: the lead role's enabled agents by load)"
           },
           "merge_policy": {
-            "description": "How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts",
+            "deprecated": true,
+            "description": "Always pr, for older clients: how a thread is delivered is set by its workflow's last step (FlowView.delivery)",
             "enum": [
               "pr",
               "auto",
@@ -10140,6 +10148,7 @@
         "additionalProperties": false,
         "properties": {
           "error": {
+            "description": "jump_failed: the server it connects through failed (message says how); the target was not reached",
             "enum": [
               "host_key_mismatch",
               "host_key_invalid",
@@ -10150,7 +10159,8 @@
               "timeout",
               "handshake_failed",
               "credential_unreadable",
-              "ssh_key_deleted"
+              "ssh_key_deleted",
+              "jump_failed"
             ],
             "type": "string"
           },
@@ -10276,6 +10286,13 @@
           },
           "username": {
             "type": "string"
+          },
+          "via_server_id": {
+            "description": "The server the console connects through (a jump server); null = directly",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10294,6 +10311,7 @@
           "updated_at",
           "projects",
           "roles",
+          "via_server_id",
           "key_missing"
         ],
         "type": "object"
@@ -11136,7 +11154,6 @@
         "properties": {
           "delivery": {
             "enum": [
-              "follow",
               "pr",
               "auto",
               "manual",
@@ -11394,15 +11411,15 @@
         "additionalProperties": false,
         "properties": {
           "source": {
-            "description": "flow = its workflows (the strictest of several); project = the project's merge_policy",
+            "description": "flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr",
             "enum": [
               "flow",
-              "project"
+              "none"
             ],
             "type": "string"
           },
           "value": {
-            "description": "report = no pull request, the report is the result; the others as merge_policy",
+            "description": "pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result",
             "enum": [
               "pr",
               "auto",
@@ -11531,7 +11548,7 @@
             ]
           },
           "merge_policy": {
-            "description": "Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report",
+            "description": "Deprecated, for clients that do not know delivery: delivery.value, or pr when that is report",
             "enum": [
               "pr",
               "auto",
@@ -11792,7 +11809,6 @@
         "properties": {
           "delivery": {
             "enum": [
-              "follow",
               "pr",
               "auto",
               "manual",
@@ -12099,7 +12115,7 @@
             ]
           },
           "merge_policy": {
-            "description": "Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report",
+            "description": "Deprecated, for clients that do not know delivery: delivery.value, or pr when that is report",
             "enum": [
               "pr",
               "auto",
@@ -12471,7 +12487,7 @@
         "properties": {
           "auth": {
             "$ref": "#/components/schemas/ServerAuth",
-            "description": "Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port or username changes"
+            "description": "Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port, via_server_id or username changes"
           },
           "host": {
             "maxLength": 253,
@@ -12488,6 +12504,11 @@
             "type": "integer"
           },
           "username": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "via_server_id": {
+            "description": "Connect through this server; '' = directly. Changing it is a change of address: the pinned host key is forgotten",
             "maxLength": 64,
             "type": "string"
           }
@@ -20581,12 +20602,12 @@
             }
           },
           {
-            "description": "connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test",
+            "description": "connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
-              "description": "connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test",
+              "description": "connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test",
               "maxLength": 32,
               "type": "string"
             }
@@ -22013,12 +22034,12 @@
             }
           },
           {
-            "description": "connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test",
+            "description": "connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
-              "description": "connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test",
+              "description": "connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test",
               "maxLength": 32,
               "type": "string"
             }

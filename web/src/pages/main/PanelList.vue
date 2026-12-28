@@ -21,18 +21,20 @@ import { threadShortcut } from "@/lib/shortcuts";
 import { listFilterOf, listView } from "@/lib/threadListView";
 import { waitingItemsOf } from "@/lib/inbox";
 import { cardsByThread } from "@/lib/pending";
+import { useProjectUi } from "@/stores/projectUi";
 import { waitingIndex } from "./logic";
-import { milestoneSummary, PANEL_VIEWS, panelView, setPanelView, type PanelView } from "./panelView";
+import { defaultView, milestoneSummary, PANEL_VIEWS, type PanelView } from "./panelView";
 
 const props = withDefaults(
   defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean; selected?: number | null }>(),
   { expanded: false, sheet: false, active: true, selected: null },
 );
-const emit = defineEmits<{ open: [no: number]; expand: []; library: [] }>();
+const emit = defineEmits<{ open: [no: number]; close: []; expand: []; library: [] }>();
 const router = useRouter();
 const project = useProject(() => props.pid);
 const milestones = useMilestones(() => props.pid);
 const summary = computed(() => milestoneSummary(project.data.value, milestones.data.value));
+const { ui, update } = useProjectUi(() => props.pid);
 const waiting = useWaiting(() => props.pid);
 const index = computed(() => waitingIndex(waiting.data.value?.questions));
 const cards = computed(() => cardsByThread(waiting.data.value?.questions));
@@ -52,14 +54,14 @@ function fold(id: string, value: boolean) {
 
 // Searching or filtering switches to the full list, which it filters across all tasks.
 const mode = computed<PanelView>({
-  get: () => (view.value.searching || filtering.value ? "threads" : panelView(props.pid, summary.value.state)),
+  get: () => (view.value.searching || filtering.value ? "threads" : (ui.value.panelView ?? defaultView(props.sheet, summary.value.state))),
   set: (v) => {
     if (v === "milestones") {
       view.value.searching = false;
       view.value.q = "";
       clearFilter();
     }
-    setPanelView(props.pid, v);
+    update({ panelView: v });
     if (!props.sheet) void router.replace({ query: { panel: v } });
   },
 });
@@ -74,7 +76,6 @@ function clearFilter() {
   view.value.withDeliverable = false;
 }
 const library = () => (props.sheet ? emit("library") : void router.replace({ query: { panel: "library" } }));
-const close = () => void router.push(`/projects/${props.pid}`);
 
 const scroller = ref<HTMLElement | null>(null);
 useScrollMemory(() => (props.pid ? `panel-list:${props.sheet ? "sheet" : "side"}:${props.pid}` : null), scroller, () => props.active);
@@ -125,7 +126,7 @@ watch(
       <Minimize2 v-if="expanded" :stroke-width="1.8" />
       <Maximize2 v-else :stroke-width="1.8" />
     </IconButton>
-    <IconButton :label="$t('关闭')" @click="close"><X :stroke-width="1.8" /></IconButton>
+    <IconButton :label="$t('关闭')" @click="emit('close')"><X :stroke-width="1.8" /></IconButton>
   </header>
   <div v-if="sheet" class="flex shrink-0 gap-2 px-5 pt-1" role="tablist" :aria-label="$t('任务视图')">
     <button
@@ -150,7 +151,7 @@ watch(
     <MilestoneList v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" :waiting="waitingItems" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
-      <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" @open="(no) => emit('open', no)" @fold="fold" />
+      <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" :folded-subs="ui.foldedSubs" @open="(no) => emit('open', no)" @fold="fold" @update:folded-subs="(foldedSubs) => update({ foldedSubs })" />
     </template>
   </div>
 </template>

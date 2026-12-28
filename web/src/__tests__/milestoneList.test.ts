@@ -46,6 +46,19 @@ describe("confirmed milestones", () => {
     expect(spy.mock.calls.some(([req]) => String(req instanceof Request ? req.url : req).includes("/api/projects/p1/threads?milestone_id=a"))).toBe(true);
   });
 
+  it("indents a milestone's tasks under its title, less in the compact list, and not the tasks by state", async () => {
+    serve({});
+    const inside = [thread(3, { milestone_id: "a" })];
+    const wide = await open(milestones([a]), inside);
+    expect(wide.w.get("[data-milestone-tasks]").classes()).toEqual(expect.arrayContaining(["pl-[26px]", "single:pl-4"]));
+    expect(wide.w.get("[data-milestone-tasks]").find("[data-task-row='3']").exists()).toBe(true);
+    const compact = await open(milestones([a]), inside, { compact: true });
+    expect(compact.w.get("[data-milestone-tasks]").classes()).toContain("pl-4");
+    const byState = await open(milestones(), inside);
+    expect(byState.w.find("[data-task-row='3']").exists()).toBe(true);
+    expect(byState.w.find("[data-milestone-tasks]").exists()).toBe(false);
+  });
+
   it("marks a milestone done", async () => {
     const calls = serve({ "PATCH /api/projects/p1/milestones/a": milestones([{ ...a, status: "done" }]) });
     const { w } = await open(milestones([a]));

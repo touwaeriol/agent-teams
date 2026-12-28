@@ -63,7 +63,7 @@ describe("SSH key labels", () => {
     expect(serversTab(["keys"])).toBe("servers");
   });
   it("gives a server card its key line", () => {
-    const base = { auth_kind: "private_key" as const, key_missing: false, key_fingerprint: "" };
+    const base = { auth_kind: "private_key" as const, key_missing: false, via_server_id: null, key_fingerprint: "" };
     expect(serverKeyLine({ ...base, ssh_key: { id: "sk_1", name: "deploy", kind: "ed25519", fingerprint: "SHA256:k" } })).toEqual({ name: "deploy", type: "ED25519", fingerprint: "SHA256:k" });
     expect(serverKeyLine({ ...base, key_missing: true })).toBeNull();
     expect(serverKeyLine({ ...base, key_fingerprint: "SHA256:old" })).toEqual({ name: "", type: "", fingerprint: "SHA256:old" });

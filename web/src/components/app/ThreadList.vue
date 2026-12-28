@@ -12,7 +12,7 @@ import { currentUserId } from "@/api/queries";
 import type { QuestionView, ThreadView } from "@/api/views";
 import SwipeRow from "@/components/common/SwipeRow.vue";
 import { markdownText } from "@/lib/markdown";
-import { forgetThread } from "@/lib/recentNav";
+import { forgetThread } from "@/stores/projectUi";
 import { filterThreads, groupThreads, isCompactGroup, NO_FILTER, rowLine, rowMark, rowNest, type Folded, type ListFilter, type ListGroupId } from "@/lib/threadList";
 import AcceptConfirm from "./AcceptConfirm.vue";
 import { pinThread, runStep, STEPS } from "./threadLifecycle";
@@ -38,12 +38,10 @@ const shown = computed(() => filterThreads(props.threads, props.filter, props.wa
 const groups = computed(() => groupThreads(shown.value, props.waitingByThread));
 /** While searching every group is open, so matches are not hidden. */
 const isFolded = (id: ListGroupId) => !props.filter.q.trim() && Boolean(props.folded[id]);
-/** Parents whose subthreads are folded (this page view only). */
-const foldedSubs = ref(new Set<number>());
+/** Parents whose subthreads are folded. */
+const foldedSubs = defineModel<number[]>("foldedSubs", { default: () => [] });
 function toggleSubs(no: number) {
-  const next = new Set(foldedSubs.value);
-  if (!next.delete(no)) next.add(no);
-  foldedSubs.value = next;
+  foldedSubs.value = foldedSubs.value.includes(no) ? foldedSubs.value.filter((n) => n !== no) : [...foldedSubs.value, no];
 }
 /** The lead writes Markdown; a card's line may hold a command, which stays as it is. */
 function lineOf(t: ThreadView): string {
@@ -104,7 +102,7 @@ function onSwipe(t: ThreadView, key: ThreadSwipeKey) {
       <template v-if="!isFolded(g.id)">
         <template v-for="t in g.items" :key="t.id">
           <SwipeRow
-            v-if="!(t.parent_no != null && rowNest(t, g.items).nested && foldedSubs.has(t.parent_no))"
+            v-if="!(t.parent_no != null && rowNest(t, g.items).nested && foldedSubs.includes(t.parent_no))"
             :class="['at-thread-swipe -mx-2', isCompactGroup(g.id) ? 'rounded-md' : 'rounded-lg']"
             :trailing="threadSwipeActions(t, waitingByThread)"
             @action="(k) => onSwipe(t, k as ThreadSwipeKey)"
@@ -117,7 +115,7 @@ function onSwipe(t: ThreadView, key: ThreadSwipeKey) {
               :menu="menus"
               :compact="isCompactGroup(g.id)"
               :nest="rowNest(t, g.items)"
-              :subs-folded="foldedSubs.has(t.no)"
+              :subs-folded="foldedSubs.includes(t.no)"
               :cards="cardsByThread?.get(t.no)"
               :selected="t.no === selected"
               @open="(no) => emit('open', no)"

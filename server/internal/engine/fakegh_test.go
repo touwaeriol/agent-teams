@@ -291,9 +291,10 @@ func (f *fakeGitHub) createPR(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.prs++
 	pr := &fakePR{number: 6 + f.prs, head: body.Head, base: body.Base}
+	head := f.refs[key(repo, body.Head)]
 	f.pulls[fmt.Sprintf("%s#%d", repo, pr.number)] = pr
 	f.mu.Unlock()
-	write(w, 201, map[string]any{"number": pr.number, "html_url": prURL(repo, pr.number), "state": "open"})
+	write(w, 201, map[string]any{"number": pr.number, "html_url": prURL(repo, pr.number), "state": "open", "head": map[string]string{"ref": pr.head, "sha": head}})
 }
 
 // openPR is the unmerged pull request from head into base.
@@ -375,6 +376,8 @@ func (f *fakeGitHub) mergePR(w http.ResponseWriter, r *http.Request) {
 		write(w, 404, map[string]string{"message": "Not Found"})
 		return
 	}
+	var body struct{ SHA string }
+	_ = json.NewDecoder(r.Body).Decode(&body)
 	f.mu.Lock()
 	delay := f.mergeDelay
 	f.mergesSent++
@@ -383,6 +386,11 @@ func (f *fakeGitHub) mergePR(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.mergeCalls++
 	status := f.mergeFail[repoOf(r)+"#"+r.PathValue("n")]
+	if status == 0 && body.SHA != f.refs[key(repoOf(r), pr.head)] {
+		f.mu.Unlock()
+		write(w, 409, map[string]string{"message": "Head branch was modified. Review and try the merge again."})
+		return
+	}
 	if status == 0 {
 		pr.merged, pr.mergedHead = true, f.refs[key(repoOf(r), pr.head)]
 	}

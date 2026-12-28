@@ -479,3 +479,126 @@ func TestInsertSettingIfAbsent(t *testing.T) {
 		t.Fatalf("again %v", err)
 	}
 }
+
+// TestServerVia: one hop, own servers only, a used jump server cannot go or get a jump of its own, and a
+// change of route drops the host key and wants an inline credential again.
+func TestServerVia(t *testing.T) {
+	ctx := context.Background()
+	f := newSSHFixture(t)
+	jump := f.server(t, f.user, "jump", "jump.example.com")
+	inner := f.server(t, f.user, "inner", "10.60.1.7")
+	third := f.server(t, f.user, "third", "10.60.1.8")
+	foreign := f.server(t, f.other, "foreign", "x.example.com")
+	seal := func(*store.Store, store.RemoteServer) (*store.ServerCredential, error) {
+		return &store.ServerCredential{Sealed: credvault.Sealed{Ciphertext: []byte{1}, Nonce: []byte{1}, WrappedDEK: []byte{1}, DEKNonce: []byte{1}, KEKID: "k"}}, nil
+	}
+	set := func(id, via string, seal store.SealFunc) (store.RemoteServer, error) {
+		srv, _, err := f.s.UpdateRemoteServer(ctx, f.user, id, store.RemoteServerPatch{Via: &via}, seal)
+		return srv, err
+	}
+	if _, err := f.s.SetRemoteServerHostKey(ctx, f.user, inner.ID, "key", "fp", []byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := set(inner.ID, jump.ID, nil); !errors.Is(err, store.ErrCredentialRequired) {
+		t.Fatalf("password kept on a new route: %v", err)
+	}
+	for what, via := range map[string]string{"itself": inner.ID, "another user's": foreign.ID, "unknown": "srv_nope"} {
+		if _, err := set(inner.ID, via, seal); !errors.Is(err, store.ErrJumpServer) {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	got, err := set(inner.ID, jump.ID, seal)
+	if err != nil || got.ViaServerID == nil || *got.ViaServerID != jump.ID || got.ViaName != "jump" || got.HostKey != "" || got.HostKeyConfirmedAt != nil {
+		t.Fatalf("set via: %+v %v", got, err)
+	}
+	if _, err := set(third.ID, inner.ID, seal); !errors.Is(err, store.ErrJumpServer) || !strings.Contains(err.Error(), "jump") {
+		t.Fatalf("second hop: %v", err)
+	}
+	if _, err := set(jump.ID, third.ID, seal); !errors.Is(err, store.ErrJumpServer) || !strings.Contains(err.Error(), "inner") {
+		t.Fatalf("a used jump server behind another: %v", err)
+	}
+	if _, err := f.s.DeleteRemoteServer(ctx, f.user, jump.ID); !errors.Is(err, store.ErrServerInUse) || !strings.Contains(err.Error(), "inner") {
+		t.Fatalf("deleted a used jump server: %v", err)
+	}
+	via := inner.ID
+	if _, err := f.s.CreateRemoteServer(ctx, store.RemoteServer{ID: store.NewID("srv"), UserID: f.user, Name: "fourth", Host: "h",
+		Port: 22, Username: "u", AuthKind: "password", ViaServerID: &via}, store.ServerCredential{}); !errors.Is(err, store.ErrJumpServer) {
+		t.Fatalf("created behind a second hop: %v", err)
+	}
+
+	// A pin made for the old route is not stored for the new one.
+	stale, err := f.s.RemoteServer(ctx, f.user, inner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.ViaServerID = nil
+	if pinned, err := f.s.PinRemoteServerHostKey(ctx, stale, "k", "fp", []byte{1}); err != nil || pinned {
+		t.Fatalf("stale pin: %v %v", pinned, err)
+	}
+	if pinned, err := f.s.PinRemoteServerHostKey(ctx, got, "k", "fp", []byte{1}); err != nil || !pinned {
+		t.Fatalf("pin: %v %v", pinned, err)
+	}
+	// The same route again changes nothing; back to direct forgets the key once more.
+	if got, err = set(inner.ID, jump.ID, nil); err != nil || got.HostKey != "k" {
+		t.Fatalf("same via: %+v %v", got, err)
+	}
+	if got, err = set(inner.ID, "", seal); err != nil || got.ViaServerID != nil || got.ViaName != "" || got.HostKey != "" {
+		t.Fatalf("direct: %+v %v", got, err)
+	}
+	if _, err := f.s.DeleteRemoteServer(ctx, f.user, jump.ID); err != nil {
+		t.Fatalf("delete an unused jump server: %v", err)
+	}
+}
+
+// TestServerViaConcurrent: two writes at once cannot build a chain (a → b → c) or a loop.
+func TestServerViaConcurrent(t *testing.T) {
+	ctx := context.Background()
+	f := newSSHFixture(t)
+	a, b, c := f.server(t, f.user, "a", "a.example.com"), f.server(t, f.user, "b", "b.example.com"), f.server(t, f.user, "c", "c.example.com")
+	seal := func(*store.Store, store.RemoteServer) (*store.ServerCredential, error) {
+		return &store.ServerCredential{Sealed: credvault.Sealed{Ciphertext: []byte{1}, Nonce: []byte{1}, WrappedDEK: []byte{1}, DEKNonce: []byte{1}, KEKID: "k"}}, nil
+	}
+	for i := range 10 {
+		exec(t, f.s, `UPDATE at_remote_servers SET via_server_id = NULL`)
+		next := c.ID
+		if i%2 == 1 {
+			next = a.ID // a loop
+		}
+		errs := make(chan error, 2)
+		for _, e := range [][2]string{{a.ID, b.ID}, {b.ID, next}} {
+			go func() {
+				_, _, err := f.s.UpdateRemoteServer(ctx, f.user, e[0], store.RemoteServerPatch{Via: &e[1]}, seal)
+				errs <- err
+			}()
+		}
+		e1, e2 := <-errs, <-errs
+		if (e1 == nil) == (e2 == nil) || !(errors.Is(e1, store.ErrJumpServer) || errors.Is(e2, store.ErrJumpServer)) {
+			t.Fatalf("round %d: %v / %v", i, e1, e2)
+		}
+	}
+}
+
+// TestDeleteKeyOfJumpServer: deleting the key a jump server logs in with also cuts the connections of
+// the servers behind it.
+func TestDeleteKeyOfJumpServer(t *testing.T) {
+	ctx := context.Background()
+	f := newSSHFixture(t)
+	jump, inner := f.server(t, f.user, "jump", "jump.example.com"), f.server(t, f.user, "inner", "10.60.1.7")
+	exec(t, f.s, `INSERT INTO at_ssh_keys (id, user_id, name, kind, fingerprint, public_key, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id)
+		VALUES ('sk_1', $1, 'k', 'ed25519', 'SHA256:x', 'p', 'c', 'n', 'w', 'd', 'kek')`, f.user)
+	exec(t, f.s, `UPDATE at_remote_servers SET auth_kind = 'private_key', cred_ciphertext = NULL, ssh_key_id = 'sk_1' WHERE id = $1`, jump.ID)
+	exec(t, f.s, `UPDATE at_remote_servers SET via_server_id = $1 WHERE id = $2`, jump.ID, inner.ID)
+	if err := f.s.AddProjectServer(ctx, f.user, f.project, inner.ID); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := f.s.InsertSSHCert(ctx, store.SSHCert{SessionID: "s", OpenGen: 1, NodeID: "n", ProjectID: f.project, Role: "sx-dev",
+		PubkeyFP: "fp", Principals: []string{"inner"}, ValidAfter: time.Now(), ValidBefore: time.Now().Add(time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := f.s.DeleteSSHKey(ctx, f.user, "sk_1")
+	if err != nil || len(gone.Servers) != 1 || gone.Servers[0].Name != "jump" || !slices.Equal(gone.Revoked, []int64{cert.Serial}) ||
+		!slices.Equal(gone.Projects, []string{f.project}) {
+		t.Fatalf("deleted %+v %v", gone, err)
+	}
+}

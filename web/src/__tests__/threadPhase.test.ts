@@ -158,14 +158,14 @@ describe("threadPhase (server ThreadView.phase display mapping)", () => {
   });
 
   it("the server's words come from its message, in the interface's language, and speak to the user", () => {
-    i18n.global.setLocaleMessage("en", { "{note}；还有 {work}没结束，结束后才会收尾": "{note}; {work} still open", "等 PR 检查通过，通过后平台自动合并": "Merges once checks pass", "{n} 个子代理": "{n} sub-agents", "等子代理完成（{n} 个在跑）": "Waiting for sub-agents ({n} running)" } as never);
+    i18n.global.setLocaleMessage("en", { "{note}；还有 {work}没结束，结束后才会收尾": "{note}; {work} still open", "等 PR 检查通过，通过后由组长合并并收尾": "Merges once checks pass", "{n} 个子代理": "{n} sub-agents", "等子代理完成（{n} 个在跑）": "Waiting for sub-agents ({n} running)" } as never);
     const before = i18n.global.locale.value;
     i18n.global.locale.value = "en";
     try {
       const t = thread(1, { phase: serverPhase("runs", { n: 3 }) });
       expect(threadPhase(t).note).toBe("Waiting for sub-agents (3 running)");
       expect(rowLine(t)).toBe("Waiting for sub-agents (3 running)");
-      const text = { key: "{note}；还有 {work}没结束，结束后才会收尾", params: { note: "x", work: "y" }, nested: { note: { key: "等 PR 检查通过，通过后平台自动合并" }, work: { key: "{n} 个子代理", params: { n: "2" } } } };
+      const text = { key: "{note}；还有 {work}没结束，结束后才会收尾", params: { note: "x", work: "y" }, nested: { note: { key: "等 PR 检查通过，通过后由组长合并并收尾" }, work: { key: "{n} 个子代理", params: { n: "2" } } } };
       expect(threadPhase(thread(1, { phase: { ...serverPhase("checks auto"), note_text: text } })).note).toBe("Merges once checks pass; 2 sub-agents still open");
     } finally {
       i18n.global.locale.value = before;

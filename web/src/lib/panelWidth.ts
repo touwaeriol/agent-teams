@@ -1,7 +1,7 @@
 // Width of the right-hand thread panel: one width for the thread list and an open thread, so
 // opening or leaving a thread never moves the panel's edge. Dragged by the user, clamped to the
-// board (the area right of the project sidebar, measured live) and remembered per user in
-// localStorage (which may be unavailable: private windows, blocked storage).
+// board (the area right of the project sidebar, measured live) and remembered per project
+// (stores/projectUi.ts).
 
 export const PANEL_DEFAULT = 440;
 export const PANEL_MIN = 340;
@@ -29,27 +29,15 @@ export function roomForChat(width: number, board: number): number {
   return clampWidth(Math.min(width, board - COORDINATOR_COMPACT), board);
 }
 
+/** Where one width used to be kept for all of a user's projects: only read, as the start for projects without their own. */
 export const panelKey = (userId: string) => `at:thread-panel-width:${userId}`;
-/** Where the separate open-thread width used to be kept; removed when the width is next saved. */
-const oldDetailKey = (userId: string) => `at:thread-detail-width:${userId}`;
-
-export function loadWidth(userId: string, storage: Pick<Storage, "getItem"> | undefined = globalStorage()): number {
+export function loadWidth(userId: string | undefined, storage: Pick<Storage, "getItem"> | undefined = globalStorage()): number {
   try {
-    const raw = storage?.getItem(panelKey(userId));
+    const raw = userId ? storage?.getItem(panelKey(userId)) : null;
     const n = raw ? Number(raw) : NaN;
     return Number.isFinite(n) && n > 0 ? n : PANEL_DEFAULT;
   } catch {
     return PANEL_DEFAULT;
-  }
-}
-
-export function saveWidth(userId: string, width: number, storage: Pick<Storage, "setItem" | "removeItem"> | undefined = globalStorage()): void {
-  try {
-    storage?.removeItem(oldDetailKey(userId));
-    if (width === PANEL_DEFAULT) storage?.removeItem(panelKey(userId));
-    else storage?.setItem(panelKey(userId), String(Math.round(width)));
-  } catch {
-    // storage blocked: the width just is not remembered
   }
 }
 

@@ -52,7 +52,7 @@ import PointMenu, { type MenuPoint } from "@/components/common/PointMenu.vue";
 import { useSubtreeActive } from "@/lib/active";
 import { askNotificationPermission } from "@/lib/reminders";
 import { useMountOnce } from "@/lib/mountOnce";
-import { forgetThread } from "@/lib/recentNav";
+import { forgetThread } from "@/stores/projectUi";
 import { keyLabel, threadShortcut } from "@/lib/shortcuts";
 import { reminderLabel, reminderPresets } from "@/lib/threadList";
 import { toast } from "@/lib/toast";

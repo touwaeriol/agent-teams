@@ -7,7 +7,7 @@ import { defineComponent, h, nextTick, ref } from "vue";
 import ResizeHandle from "@/components/app/ResizeHandle.vue";
 import { markdownTree, wrapTables } from "@/lib/markdown";
 import { usePanelWidth, type PanelWidth } from "@/components/app/usePanelWidth";
-import { COORDINATOR_PEEK, PANEL_DEFAULT, PANEL_MIN, clampWidth, dragWidth, loadWidth, panelKey, panelMax, roomForChat, saveWidth } from "@/lib/panelWidth";
+import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT, PANEL_MIN, clampWidth, dragWidth, loadWidth, panelKey, panelMax, roomForChat } from "@/lib/panelWidth";
 
 function memory(init: Record<string, string> = {}) {
   const data = new Map(Object.entries(init));
@@ -54,17 +54,12 @@ describe("panel width", () => {
     expect(roomForChat(1000, 600)).toBe(PANEL_MIN); // can't: the narrowest panel
   });
 
-  it("loads and saves per user; the default is stored as nothing; the old detail width is dropped", () => {
-    const s = memory({ "at:thread-detail-width:u1": "900" });
-    expect(loadWidth("u1", s)).toBe(PANEL_DEFAULT);
-    saveWidth("u1", 700, s);
-    expect(s.data.get(panelKey("u1"))).toBe("700");
+  it("reads what the user had when one width served every project", () => {
     expect(panelKey("u1")).toBe("at:thread-panel-width:u1");
-    expect(s.data.has("at:thread-detail-width:u1")).toBe(false);
+    const s = memory({ [panelKey("u1")]: "700" });
     expect(loadWidth("u1", s)).toBe(700);
     expect(loadWidth("u2", s)).toBe(PANEL_DEFAULT);
-    saveWidth("u1", PANEL_DEFAULT, s);
-    expect(s.data.has(panelKey("u1"))).toBe(false);
+    expect(loadWidth(undefined, s)).toBe(PANEL_DEFAULT);
   });
 
   it("ignores junk and blocked or missing storage", () => {
@@ -72,17 +67,15 @@ describe("panel width", () => {
     expect(loadWidth("u1", memory({ [panelKey("u1")]: "-3" }))).toBe(PANEL_DEFAULT);
     expect(loadWidth("u1", broken)).toBe(PANEL_DEFAULT);
     expect(loadWidth("u1", undefined)).toBe(PANEL_DEFAULT);
-    expect(() => saveWidth("u1", 700, broken)).not.toThrow();
-    expect(() => saveWidth("u1", 700, undefined)).not.toThrow();
   });
 });
 
 describe("usePanelWidth", () => {
-  function host(board: ReturnType<typeof ref<number>>, userId = ref("u1")) {
+  function host(board: ReturnType<typeof ref<number>>, userId = ref<string | undefined>("u1"), pid = ref("p1")) {
     let api!: PanelWidth;
     const C = defineComponent({
       setup() {
-        api = usePanelWidth(() => userId.value, board as never);
+        api = usePanelWidth(userId, pid, board as never);
         return () => h("div");
       },
     });
@@ -97,7 +90,6 @@ describe("usePanelWidth", () => {
     expect(w.width.value).toBe(PANEL_DEFAULT);
     w.set(900);
     expect(w.width.value).toBe(900);
-    expect(localStorage.getItem(panelKey("u1"))).toBe("900");
     w.set(10);
     expect(w.width.value).toBe(PANEL_MIN);
     w.set(900);
@@ -110,7 +102,6 @@ describe("usePanelWidth", () => {
     expect(w.width.value).toBe(900);
     w.reset();
     expect(w.width.value).toBe(PANEL_DEFAULT);
-    expect(localStorage.getItem(panelKey("u1"))).toBeNull();
     // a new mount picks up what was stored
     w.set(1000);
     expect(host(ref(1672)).width.value).toBe(1000);
@@ -119,12 +110,29 @@ describe("usePanelWidth", () => {
   it("follows the signed-in user once known", async () => {
     localStorage.clear();
     localStorage.setItem(panelKey("u2"), "600");
-    const user = ref("anon");
+    const user = ref<string | undefined>();
     const w = host(ref(1672), user);
     expect(w.width.value).toBe(PANEL_DEFAULT);
     user.value = "u2";
     await nextTick();
     expect(w.width.value).toBe(600);
+  });
+
+  it("is each project's own; the shared one is only the start, less what the chat needs", async () => {
+    localStorage.clear();
+    localStorage.setItem(panelKey("u1"), "760");
+    const pid = ref("p1");
+    const board = ref(1672);
+    const w = host(board, ref("u1"), pid);
+    expect(w.width.value).toBe(760);
+    w.set(900);
+    pid.value = "p2";
+    expect(w.width.value).toBe(760);
+    board.value = 844; // a 1100 window
+    expect(w.width.value).toBe(844 - COORDINATOR_COMPACT);
+    pid.value = "p1"; // dragged here: only the board limits it
+    expect(w.width.value).toBe(844 - COORDINATOR_PEEK);
+    expect(localStorage.getItem(panelKey("u1"))).toBe("760");
   });
 });
 

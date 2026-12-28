@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -96,6 +97,7 @@ func scan(r scanner) (Flow, error) {
 	if err := r.Scan(&w.ID, &w.Name, &w.Description, &steps, &edges, &w.Delivery, &w.EnabledByDefault, &w.CreatedAt, &w.UpdatedAt); err != nil {
 		return w, err
 	}
+	w.Delivery = core.KnownDelivery(w.Delivery) // follow, saved by an image from before 01030 after a rollback
 	if err := json.Unmarshal(steps, &w.Steps); err != nil {
 		return w, err
 	}

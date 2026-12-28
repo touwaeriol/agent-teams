@@ -26,6 +26,10 @@ export function tooOldText(status: number, fields: { path: string; message: stri
   return $t("服务端版本过旧，还不支持“{names}”。请先更新服务端，再试一次。", { names: [...new Set(names)].join("、") });
 }
 
+/** A write refused because the server does not know the field yet. */
+export const fieldUnknown = (e: unknown, field: string): boolean =>
+  e instanceof Error && ((e as { fields?: { path: string; message: string }[] }).fields ?? []).some((f) => f.message === UNKNOWN_FIELD && f.path.split(".").pop() === field);
+
 /** The server has no such address (public.go's fallback), unlike a project or thread that is not there. */
 export const addressMissing = (e: unknown): boolean => e instanceof Error && (e as { status?: number }).status === 404 && e.message === "Not Found";
 

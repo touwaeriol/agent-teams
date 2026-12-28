@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliverableView, EmployeeBrief } from "@/api/views";
+import type { DeliverableView, EmployeeBrief, ThreadView } from "@/api/views";
 import {
   deliverableCount,
   filterThreads,
@@ -38,7 +38,7 @@ describe("listGroupOf", () => {
     expect(listGroupOf(thread(1, { members: [member("typing")] }))).toBe("active");
     expect(listGroupOf(thread(1, { status: "queued" }))).toBe("active");
     expect(listGroupOf(thread(1, { members: [member("idle")], counts: counts({ tasks_open: 1 }) }))).toBe("active");
-    expect(listGroupOf(thread(1, { status: "review", delivery: { value: "pr", source: "project" } }))).toBe("active");
+    expect(listGroupOf(thread(1, { status: "review", delivery: { value: "pr", source: "flow" } }))).toBe("active");
     expect(listGroupOf(thread(1, { status: "review", delivery: { value: "auto", source: "flow" } }))).toBe("active");
     expect(listGroupOf(thread(1, { status: "review", delivery: { value: "auto", source: "flow" }, merge_error: "冲突" }))).toBe("waiting");
     expect(listGroupOf(thread(1, { status: "paused", members: [member("typing")] }))).toBe("idle");
@@ -59,10 +59,10 @@ describe("listGroupOf", () => {
 });
 
 describe("groupThreads", () => {
-  it("puts each thread in one group in a fixed order, hides empty groups, newest activity first", () => {
+  it("puts each thread in one group in a fixed order, hides empty groups, highest number first", () => {
     const groups = groupThreads([
-      thread(1, { status: "done", updated_at: "2026-11-01T00:00:00Z" }),
-      thread(2, { status: "done", updated_at: "2026-11-01T00:00:00Z", last_activity_at: "2026-11-03T00:00:00Z" }),
+      thread(1, { status: "done", last_activity_at: "2026-11-03T00:00:00Z" }),
+      thread(2, { status: "done", last_activity_at: "2026-11-01T00:00:00Z" }),
       thread(3, { status: "archived" }),
       thread(4, { status: "review" }),
       thread(5, { status: "paused" }),
@@ -73,6 +73,33 @@ describe("groupThreads", () => {
       ["done", "已完成", [2, 1]],
       ["archived", "已归档", [3]],
     ]);
+  });
+  const order = (threads: ThreadView[]) => Object.fromEntries(groupThreads(threads).map((g) => [g.id, g.items.map((t) => t.no)]));
+  const LATER = "2026-12-01T00:00:00Z";
+  it.each<[string, Partial<ThreadView>]>([
+    ["last_activity_at", { last_activity_at: LATER }],
+    ["updated_at", { updated_at: LATER }],
+    ["lead_last", { lead_last: { text: "x", at: LATER } }],
+  ])("a newer %s moves no thread, pinned or not", (_field, active) => {
+    const list = [
+      thread(1),
+      thread(2, { pinned_at: "2026-11-20T00:00:00Z" }),
+      thread(3),
+      thread(4, { pinned_at: "2026-11-19T00:00:00Z" }),
+      thread(5),
+    ];
+    for (const no of [0, 1, 2, 3, 4, 5]) {
+      expect(order(list.map((t) => (t.no === no ? { ...t, ...active } : t))), `#${no} active`).toEqual({ active: [2, 4, 5, 3, 1] });
+    }
+  });
+  it("a subthread stays under its parent whatever is active", () => {
+    expect(order([thread(1), thread(2), thread(3, { parent_no: 1, last_activity_at: LATER })])).toEqual({ active: [2, 1, 3] });
+  });
+  it("a status change moves that thread to its group and leaves the others in order", () => {
+    const at = (no: number) => `2026-11-1${no}T00:00:00Z`;
+    const list = [3, 1, 4, 2].map((no) => thread(no, { last_activity_at: at(5 - no) }));
+    expect(order(list)).toEqual({ active: [4, 3, 2, 1] });
+    expect(order(list.map((t) => (t.no === 3 ? thread(3, { status: "done", last_activity_at: LATER }) : t)))).toEqual({ active: [4, 2, 1], done: [3] });
   });
   it("row marks follow the group and failure", () => {
     expect(rowMark(thread(1, { status: "failed" }), "done")).toBe("failed");

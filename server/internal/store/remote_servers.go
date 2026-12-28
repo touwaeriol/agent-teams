@@ -25,11 +25,16 @@ import (
 // and those only return it sealed.
 
 var (
-	// ErrCredentialRequired: host, port, username or auth kind changed without a new credential
+	// ErrCredentialRequired: host, port, jump server, username or auth kind changed without a new credential
 	// (the old one is sealed for the old values and would no longer open).
-	ErrCredentialRequired = msg.Err("改了主机、端口、用户名或认证方式，必须重新填写凭证")
+	ErrCredentialRequired = msg.Err("改了主机、端口、连接方式、用户名或认证方式，必须重新填写凭证")
 	// ErrRoleNotGrantable: a role the user does not have cannot be granted a server.
 	ErrRoleNotGrantable = msg.Err("这个岗位不能使用远程服务器")
+	// ErrJumpServer: the server picked to connect through (via_server_id) cannot be one; the message
+	// says why.
+	ErrJumpServer = errors.New("jump server not usable")
+	// ErrServerInUse: other servers connect through it, so it cannot be deleted.
+	ErrServerInUse = errors.New("server in use")
 	// ErrNotGranted: the session may not use that server (not in the project, role not granted,
 	// session closed).
 	ErrNotGranted = errors.New("not granted")
@@ -62,6 +67,8 @@ type RemoteServer struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 	CredUpdatedAt      time.Time  `json:"cred_updated_at"`
 	SSHKeyID           *string    `json:"ssh_key_id"`
+	ViaServerID        *string    `json:"via_server_id"`                  // the jump server the console connects through; nil = directly
+	ViaName            string     `json:"-" gorm:"column:via_name;->"`    // its name ('' = directly)
 	CredInline         bool       `json:"-" gorm:"column:cred_inline;->"` // a credential sealed in the row (password, or a key not migrated yet)
 }
 
@@ -70,12 +77,20 @@ func (r RemoteServer) KeyMissing() bool {
 	return r.AuthKind == credvault.AuthPrivateKey && r.SSHKeyID == nil && !r.CredInline
 }
 
+func (r RemoteServer) via() string {
+	if r.ViaServerID == nil {
+		return ""
+	}
+	return *r.ViaServerID
+}
+
 // TableName maps RemoteServer to at_remote_servers.
 func (RemoteServer) TableName() string { return "at_remote_servers" }
 
 // remoteServerCols selects a RemoteServer from at_remote_servers r.
 const remoteServerCols = `r.id, r.user_id, r.name, r.host, r.port, r.username, r.auth_kind, r.has_passphrase, r.key_fingerprint,
 	r.host_key, r.host_key_fp, r.host_key_confirmed_at, r.created_at, r.updated_at, r.cred_updated_at, r.ssh_key_id,
+	r.via_server_id, COALESCE((SELECT v.name FROM at_remote_servers v WHERE v.id = r.via_server_id), '') AS via_name,
 	r.cred_ciphertext IS NOT NULL AS cred_inline`
 
 // ServerCredential is what a server logs in with: a key of the key list (KeyID) or a sealed
@@ -102,20 +117,76 @@ func (s *Store) servers(ctx context.Context) *gorm.DB {
 }
 
 // CreateRemoteServer stores a server with its credential. srv.ID must be set (NewID("srv")) because
-// the credential's AAD names it. A name the user already has is ErrConflict.
+// the credential's AAD names it. A name the user already has is ErrConflict; a ViaServerID that cannot
+// be a jump server ErrJumpServer.
 func (s *Store) CreateRemoteServer(ctx context.Context, srv RemoteServer, cred ServerCredential) (RemoteServer, error) {
 	if srv.ID == "" || srv.UserID == "" {
 		return RemoteServer{}, errors.New("remote server: id and user_id are required")
 	}
 	row := credColumns(cred)
 	for k, v := range map[string]any{"id": srv.ID, "user_id": srv.UserID, "name": srv.Name, "host": srv.Host,
-		"port": srv.Port, "username": srv.Username, "auth_kind": srv.AuthKind} {
+		"port": srv.Port, "username": srv.Username, "auth_kind": srv.AuthKind, "via_server_id": srv.ViaServerID} {
 		row[k] = v
 	}
-	if err := s.g(ctx).Table("at_remote_servers").Create(row).Error; err != nil {
-		return RemoteServer{}, mapErr(err)
+	var out RemoteServer
+	err := s.Tx(ctx, func(tx *Store) error {
+		if srv.ViaServerID != nil {
+			if err := tx.checkJump(ctx, srv.UserID, srv.ID, *srv.ViaServerID); err != nil {
+				return err
+			}
+		}
+		if err := tx.g(ctx).Table("at_remote_servers").Create(row).Error; err != nil {
+			return mapErr(err)
+		}
+		var err error
+		out, err = tx.RemoteServer(ctx, srv.UserID, srv.ID)
+		return err
+	})
+	return out, err
+}
+
+// lockJumps serializes what decides who connects through whom (setting via_server_id, deleting a
+// server) per user until the transaction ends, so two writes cannot build a chain together.
+func (s *Store) lockJumps(ctx context.Context, userID string) error {
+	_, err := Exec(ctx, s.db, `SELECT pg_advisory_xact_lock(hashtextextended('server_via:' || $1, 0))`, userID)
+	return err
+}
+
+// checkJump holds lockJumps and checks that the server id may connect through via: another server of
+// the same user that itself connects directly, while no server connects through id (one hop only).
+func (s *Store) checkJump(ctx context.Context, userID, id, via string) error {
+	if err := s.lockJumps(ctx, userID); err != nil {
+		return err
 	}
-	return s.RemoteServer(ctx, srv.UserID, srv.ID)
+	if via == id {
+		return msg.Wrap(ErrJumpServer, "服务器不能经由自己连接")
+	}
+	jump, err := s.RemoteServer(ctx, userID, via)
+	if errors.Is(err, ErrNotFound) {
+		return msg.Wrap(ErrJumpServer, "没有选中的那台跳板服务器")
+	}
+	if err != nil {
+		return err
+	}
+	if jump.ViaServerID != nil {
+		return msg.Wrap(ErrJumpServer, "{name} 自己也要经由 {via} 连接，不能再当跳板（只支持一跳）", "name", jump.Name, "via", jump.ViaName)
+	}
+	users, err := s.serversVia(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	if len(users) > 0 {
+		return msg.Wrap(ErrJumpServer, "这台服务器正被 {servers} 当作跳板，自己不能再经由别的服务器连接（只支持一跳）",
+			"servers", strings.Join(users, "、"))
+	}
+	return nil
+}
+
+// serversVia names the user's servers that connect through the server id.
+func (s *Store) serversVia(ctx context.Context, userID, id string) ([]string, error) {
+	var out []string
+	err := s.g(ctx).Table("at_remote_servers").Where("user_id = ? AND via_server_id = ?", userID, id).Order("name").Pluck("name", &out).Error
+	return out, err
 }
 
 // RemoteServers lists the user's servers by name.
@@ -238,6 +309,7 @@ type RemoteServerPatch struct {
 	Port     *int
 	Username *string
 	AuthKind *string
+	Via      *string // jump server id; "" = connect directly
 }
 
 // SealFunc seals a new credential for the server as it will be after the update (merged: the
@@ -248,9 +320,9 @@ type SealFunc func(tx *Store, merged RemoteServer) (*ServerCredential, error)
 
 // UpdateRemoteServer changes a server and, when seal returns a credential, replaces it. The row is
 // locked and seal runs inside the same transaction, so a concurrent update cannot leave a
-// credential sealed for values the row no longer has. A change of host, port, username or auth kind
-// without a new credential is ErrCredentialRequired; a change of host or port also drops the
-// confirmed host key. Renaming revokes the certificates that name the old name (returned, for the
+// credential sealed for values the row no longer has. A change of host, port, jump server, username or
+// auth kind without a new credential is ErrCredentialRequired; a change of host, port or jump server
+// (the same address may be another machine there) also drops the confirmed host key. Renaming revokes the certificates that name the old name (returned, for the
 // gateway to cut their connections) and renames it in the role templates. seal may be nil.
 func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p RemoteServerPatch, seal SealFunc) (RemoteServer, []int64, error) {
 	var (
@@ -258,6 +330,11 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 		revoked []int64
 	)
 	err := s.Tx(ctx, func(tx *Store) error {
+		if p.Via != nil { // before the row lock, in the order of DeleteRemoteServer
+			if err := tx.lockJumps(ctx, userID); err != nil {
+				return err
+			}
+		}
 		var cur RemoteServer
 		if err := tx.servers(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("r.id = ? AND r.user_id = ?", id, userID).Take(&cur).Error; err != nil {
@@ -265,7 +342,8 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 		}
 		merged := cur
 		row := map[string]any{"updated_at": gorm.Expr("now()")}
-		// bound: a value an inline credential's AAD names changed (a key of the key list names none)
+		// bound: an inline credential must be entered again (its AAD names host, port, username and
+		// kind; a new route is a new address too); a key of the key list is not tied to an address
 		bound, hostMoved := false, false
 		if p.Name != nil && *p.Name != cur.Name {
 			merged.Name, row["name"] = *p.Name, *p.Name
@@ -276,6 +354,17 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 		}
 		if p.Port != nil && *p.Port != cur.Port {
 			merged.Port, row["port"] = *p.Port, *p.Port
+			bound, hostMoved = cur.CredInline, true
+		}
+		if p.Via != nil && *p.Via != cur.via() {
+			merged.ViaServerID = nil
+			if *p.Via != "" {
+				if err := tx.checkJump(ctx, userID, id, *p.Via); err != nil {
+					return err
+				}
+				merged.ViaServerID = p.Via
+			}
+			row["via_server_id"] = merged.ViaServerID
 			bound, hostMoved = cur.CredInline, true
 		}
 		if p.Username != nil && *p.Username != cur.Username {
@@ -325,11 +414,12 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 }
 
 // PinRemoteServerHostKey stores the host key a test connection saw, only while the server still
-// has no host key and still points at host:port (a concurrent edit or another pin wins). pinned
-// reports whether this call stored it.
-func (s *Store) PinRemoteServerHostKey(ctx context.Context, userID, id, host string, port int, key, fp string, mac []byte) (bool, error) {
+// has no host key and still is what was dialled, srv: same host, port and jump server (a concurrent
+// edit or another pin wins). pinned reports whether this call stored it.
+func (s *Store) PinRemoteServerHostKey(ctx context.Context, srv RemoteServer, key, fp string, mac []byte) (bool, error) {
 	res := s.g(ctx).Table("at_remote_servers").
-		Where("id = ? AND user_id = ? AND host = ? AND port = ? AND host_key = ''", id, userID, host, port).
+		Where("id = ? AND user_id = ? AND host = ? AND port = ? AND host_key = ''", srv.ID, srv.UserID, srv.Host, srv.Port).
+		Where("via_server_id IS NOT DISTINCT FROM ?", srv.ViaServerID).
 		Updates(map[string]any{"host_key": key, "host_key_fp": fp, "host_key_mac": mac, "host_key_confirmed_at": gorm.Expr("now()"),
 			"updated_at": gorm.Expr("now()")})
 	return res.RowsAffected == 1, mapErr(res.Error)
@@ -351,13 +441,24 @@ func (s *Store) SetRemoteServerHostKey(ctx context.Context, userID, id, key, fp 
 
 // DeleteRemoteServer removes a server (and with it its project links and grants) and revokes the
 // certificates that name it; the revoked serials are returned. Role templates stop ticking it. Audit
-// rows stay.
+// rows stay. While other servers connect through it, it is ErrServerInUse.
 func (s *Store) DeleteRemoteServer(ctx context.Context, userID, id string) ([]int64, error) {
 	var revoked []int64
 	err := s.Tx(ctx, func(tx *Store) error {
+		if err := tx.lockJumps(ctx, userID); err != nil {
+			return err
+		}
 		cur, err := tx.RemoteServer(ctx, userID, id)
 		if err != nil {
 			return err
+		}
+		users, err := tx.serversVia(ctx, userID, id)
+		if err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return msg.Wrap(ErrServerInUse, "{name} 正被 {servers} 当作跳板：先把它们改成直接连接或换一台跳板，再删除",
+				"name", cur.Name, "servers", strings.Join(users, "、"))
 		}
 		if revoked, err = tx.RevokeServerCerts(ctx, userID, "", cur.Name, "server_removed"); err != nil {
 			return err
@@ -842,6 +943,7 @@ const (
 	SSHAuditExec            = "exec"
 	SSHAuditShell           = "shell"
 	SSHAuditSubsystem       = "subsystem"
+	SSHAuditForward         = "forward" // a direct-tcpip channel; command = host:port
 	SSHAuditDenied          = "denied"
 	SSHAuditAuthFail        = "auth_fail"
 	SSHAuditHostKeyMismatch = "host_key_mismatch"
@@ -907,9 +1009,9 @@ func (s *Store) InsertSSHAudit(ctx context.Context, a SSHAudit) (SSHAudit, error
 	return a, mapErr(err)
 }
 
-// FinishSSHAudit completes a row written when an exec, shell or subsystem started (so a console
-// crash still leaves the command in the audit): exit code, duration, bytes and detail.
-func (s *Store) FinishSSHAudit(ctx context.Context, id int64, exitCode *int, durationMS, bytesIn, bytesOut int64, detail map[string]any) error {
+// FinishSSHAudit completes a row written when an exec, shell, subsystem or forward started (so a console
+// crash still leaves the command in the audit): why it failed (forward), exit code, duration, bytes and detail.
+func (s *Store) FinishSSHAudit(ctx context.Context, id int64, reason string, exitCode *int, durationMS, bytesIn, bytesOut int64, detail map[string]any) error {
 	if detail == nil {
 		detail = map[string]any{}
 	}
@@ -918,7 +1020,7 @@ func (s *Store) FinishSSHAudit(ctx context.Context, id int64, exitCode *int, dur
 		return err
 	}
 	return Changed(s.g(ctx).Table("at_ssh_audit").Where("id = ?", id).Updates(map[string]any{
-		"exit_code": exitCode, "duration_ms": durationMS, "bytes_in": bytesIn, "bytes_out": bytesOut, "detail": raw}))
+		"reason": reason, "exit_code": exitCode, "duration_ms": durationMS, "bytes_in": bytesIn, "bytes_out": bytesOut, "detail": raw}))
 }
 
 // SSHAuditFilter selects audit rows of one user; empty fields do not filter.

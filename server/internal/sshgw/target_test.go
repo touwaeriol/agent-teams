@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/touwaeriol/agent-teams/server/internal/sshdial/sshtest"
 )
 
 // target is an in-process sshd standing in for the user's server: password login, exec (it echoes
@@ -32,6 +34,9 @@ type target struct {
 	sawAgent  atomic.Bool
 	sawX11    atomic.Bool
 	subsystem atomic.Value
+	forwards  atomic.Bool  // allow direct-tcpip
+	conns     atomic.Int32 // connections open now
+	open      map[net.Conn]struct{}
 }
 
 func newTarget(t *testing.T, password string) *target {
@@ -68,6 +73,15 @@ func (tg *target) ran() []string {
 	return append([]string(nil), tg.commands...)
 }
 
+// drop cuts every open connection, as a crashed machine or network would.
+func (tg *target) drop() {
+	tg.mu.Lock()
+	defer tg.mu.Unlock()
+	for nc := range tg.open {
+		_ = nc.Close()
+	}
+}
+
 func (tg *target) accept() {
 	for {
 		c, err := tg.ln.Accept()
@@ -79,6 +93,20 @@ func (tg *target) accept() {
 }
 
 func (tg *target) serve(nc net.Conn) {
+	tg.conns.Add(1)
+	defer tg.conns.Add(-1)
+	defer nc.Close()
+	tg.mu.Lock()
+	if tg.open == nil {
+		tg.open = map[net.Conn]struct{}{}
+	}
+	tg.open[nc] = struct{}{}
+	tg.mu.Unlock()
+	defer func() {
+		tg.mu.Lock()
+		delete(tg.open, nc)
+		tg.mu.Unlock()
+	}()
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(m ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			tg.logins.Add(1)
@@ -93,17 +121,16 @@ func (tg *target) serve(nc net.Conn) {
 			}
 			return nil, nil
 		},
-		KeyboardInteractiveCallback: func(m ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
-			if !tg.keyboard {
-				return nil, fmt.Errorf("denied")
-			}
+	}
+	if tg.keyboard {
+		cfg.KeyboardInteractiveCallback = func(m ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
 			ans, err := ch("", "", []string{"Password: "}, []bool{false})
 			tg.logins.Add(1)
 			if err != nil || len(ans) != 1 || ans[0] != tg.password || m.User() != "deploy" {
 				return nil, fmt.Errorf("denied")
 			}
 			return nil, nil
-		},
+		}
 	}
 	cfg.AddHostKey(tg.hostKey)
 	sc, chans, reqs, err := ssh.NewServerConn(nc, cfg)
@@ -113,6 +140,14 @@ func (tg *target) serve(nc net.Conn) {
 	defer sc.Close()
 	go ssh.DiscardRequests(reqs)
 	for nch := range chans {
+		if nch.ChannelType() == "direct-tcpip" {
+			if !tg.forwards.Load() {
+				_ = nch.Reject(ssh.Prohibited, "open failed")
+				continue
+			}
+			go sshtest.Forward(nch)
+			continue
+		}
 		if nch.ChannelType() != "session" {
 			_ = nch.Reject(ssh.UnknownChannelType, "no")
 			continue

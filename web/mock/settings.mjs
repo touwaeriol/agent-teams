@@ -21,7 +21,7 @@ const TEMPLATES = [
     edges: [...next("scope", "code", "report"), ...next("scope", "logs", "report")],
   },
   {
-    key: "security", name: "安全审计", description: "先确认目标归属和授权范围，再做非破坏性的安全检查。", delivery: "follow", enabled_by_default: false,
+    key: "security", name: "安全审计", description: "先确认目标归属和授权范围，再做非破坏性的安全检查。", delivery: "pr", enabled_by_default: false,
     steps: [step("targets", "work", 0, 0, "明确目标和归属"), step("scope", "approval", 1, 0, "等用户确认范围"), step("audit", "review", 2, 0, "代码与配置审计", "review"), step("report", "work", 3, 0, "审计报告", "lead")],
     edges: next("targets", "scope", "audit", "report"),
   },
@@ -34,7 +34,7 @@ const PUSH = { vapid_public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDz
 
 export function settingsRoutes({ json, fail, body, unread }) {
   let seq = 0;
-  const saved = (d) => ({ delivery: "follow", description: "", enabled_by_default: true, edges: [], created_at: ago(0), ...d, id: `wf_${++seq}`, updated_at: ago(0) });
+  const saved = (d) => ({ delivery: "pr", description: "", enabled_by_default: true, edges: [], created_at: ago(0), ...d, id: `wf_${++seq}`, updated_at: ago(0) });
   let flows = TEMPLATES.map(({ key: _, ...d }) => saved(d));
   let settings = {
     enabled: true,

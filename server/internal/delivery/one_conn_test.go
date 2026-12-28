@@ -33,7 +33,7 @@ func TestOneConnectionPerTransaction(t *testing.T) {
 	gh := &ghops.GitHub{Store: st}
 	e := New(cs, orchestrator.New(cs, st, nil, nil, gh, slog.Default()), gh, nil, nil, slog.Default())
 	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
-INSERT INTO at_projects (id, user_id, name, merge_policy) VALUES ('p1', 'u1', 'A', 'auto');
+INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'A');
 INSERT INTO at_git_connections (id, user_id, name, token_secret) VALUES ('gc1', 'u1', 'gh', 'x');
 INSERT INTO at_project_repos (project_id, repo, git_connection_id) VALUES ('p1', 'o/r', 'gc1')`); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ INSERT INTO at_project_repos (project_id, repo, git_connection_id) VALUES ('p1',
 		}
 	}
 	blocked := func(tx *core.Tx, th core.Thread) error {
-		b, err := e.endBlocker(ctx, tx, th, false)
+		b, err := e.endBlocker(ctx, tx, th, false, false)
 		if err == nil && b == "" {
 			err = errors.New("nothing blocks")
 		}
@@ -80,7 +80,7 @@ INSERT INTO at_project_repos (project_id, repo, git_connection_id) VALUES ('p1',
 		}
 		return err
 	})
-	if _, err := store.Exec(ctx, pool, `UPDATE at_threads SET status = 'review', pr_number = 7, pr_state = 'open' WHERE id = $1`, id); err != nil {
+	if _, err := store.Exec(ctx, pool, `UPDATE at_threads SET status = 'review', pr_number = 7, pr_state = 'open', flows = '[{"delivery": "auto"}]' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	if err := cs.InTx(ctx, func(tx *core.Tx) error {

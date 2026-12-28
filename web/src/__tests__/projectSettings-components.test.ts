@@ -213,7 +213,8 @@ describe("新建项目", () => {
     expect(w.text()).not.toContain("项目团队");
     expect(w.text()).not.toContain("项目指令");
     await w.get("[data-new-more]").trigger("click");
-    for (const t of ["项目默认的交付方式", "项目指令", "工作方式", "模型"]) expect(w.text()).toContain(t);
+    expect(w.text()).not.toContain("交付方式");
+    for (const t of ["项目指令", "工作方式", "模型"]) expect(w.text()).toContain(t);
   });
 
   it("keeps the draft of this user across leaving the page, and 清空 drops it", async () => {

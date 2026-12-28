@@ -23,7 +23,9 @@ func (e *Engine) resubmitTx(ctx context.Context, tx *core.Tx, t core.Thread, for
 	if err := e.prReadyIn(ctx, tx, t, force); err != nil {
 		return false, err
 	}
-	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil}); err != nil {
+	// The checks count anew, so a reminder sent before does not: the lead is reminded again once they pass.
+	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil,
+		"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
 		return false, err
 	}
 	if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
@@ -50,17 +52,17 @@ func (e *Engine) resubmit(ctx context.Context, threadID string, force bool) (boo
 	return done, err
 }
 
-// reviewWait says what a thread in review waits for by how it is delivered (and CI
+// ReviewWait says what a thread in review waits for by how it is delivered (and CI
 // mode: in the background nothing waits for the checks).
-func (e *Engine) reviewWait(ctx context.Context, q core.DB, t core.Thread) string {
+func (e *Engine) ReviewWait(ctx context.Context, q core.DB, t core.Thread) string {
 	when, after := "once the PR checks all pass", "once the checks pass"
 	if e.ciInBackground(ctx, q, t.ProjectID) {
 		when = "right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)"
 		after = "without waiting for GitHub CI"
 	}
-	switch e.howDelivered(ctx, q, t) {
+	switch deliveryOf(t) {
 	case core.DeliverAuto:
-		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: call finish with your final report as the summary"
+		return when + " you get a \"可以合并\" reminder: merge the PR yourself with merge_pr (the platform does not), then call finish with your final report as the summary"
 	case core.DeliverManual:
 		return "waiting for the user's acceptance on the page (after acceptance the platform merges " + after + ", and that merge ends the thread)"
 	}
@@ -95,10 +97,10 @@ func (e *Engine) FinishWithPR(ctx context.Context, tx *core.Tx, t core.Thread) (
 		return "", err
 	}
 	if resubmitted {
-		return "The thread is resubmitted for acceptance (review): " + e.reviewWait(ctx, tx, t) + ".", nil
+		return "The thread is resubmitted for acceptance (review): " + e.ReviewWait(ctx, tx, t) + ".", nil
 	}
 	if open, err := anyOpenPR(ctx, tx, t.ID); err != nil || t.Status != "review" || !open {
 		return "", err
 	}
-	return "The thread is in review: " + e.reviewWait(ctx, tx, t) + ".", nil
+	return "The thread is in review: " + e.ReviewWait(ctx, tx, t) + ".", nil
 }

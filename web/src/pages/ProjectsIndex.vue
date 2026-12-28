@@ -11,7 +11,6 @@ import { useProjects } from "@/api/queries";
 import MilestoneBar from "@/components/app/milestones/MilestoneBar.vue";
 import { projectProgress } from "@/components/app/milestones/milestones";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
-import { homeOf } from "@/components/app/session/session";
 import WaitingCount from "@/components/app/WaitingCount.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
@@ -24,11 +23,13 @@ import ProjectList from "@/components/app/projects/ProjectList.vue";
 import { usePlatform } from "@/lib/platform";
 import { cn, timeAgo } from "@/lib/utils";
 import { useNavMode } from "@/components/shell/nav";
+import { useProjectPlaces } from "@/stores/projectUi";
 import { projectGroups } from "./projects";
 
 const projects = useProjects();
 const q = ref("");
 const searching = ref(false);
+const places = useProjectPlaces();
 const prefetchOf = usePrefetchProjects();
 const mode = useNavMode();
 const android = usePlatform().platform === "android";
@@ -70,7 +71,7 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
               :key="p.id"
               :class="cn('group relative flex min-w-0 flex-col rounded-xl border bg-panel transition-colors hover:border-input hover:bg-raised/45', p.archived && 'opacity-60')"
             >
-              <RouterLink :to="homeOf(p)" class="flex min-w-0 flex-1 flex-col gap-2.5 px-4 py-3.5" data-testid="project-card" v-on="prefetchOf(p.id)">
+              <RouterLink :to="places.project(p)" class="flex min-w-0 flex-1 flex-col gap-2.5 px-4 py-3.5" data-testid="project-card" v-on="prefetchOf(p.id)">
                 <span class="flex min-w-0 items-center gap-3 pr-7">
                   <ProjectIcon :project="p" :size="32" />
                   <span class="min-w-0 flex-1 truncate text-[14px] font-semibold">{{ p.name }}</span>

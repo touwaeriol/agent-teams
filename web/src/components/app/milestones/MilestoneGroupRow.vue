@@ -4,7 +4,7 @@
 // (taskSelect.foldDone). On hover its mark is a checkbox for all its tasks, and a ⋯ shows (归档已完成的 N 个).
 import { $t } from "@/i18n";
 import { Archive, ChevronDown, CircleCheck, ListChecks, MoreHorizontal, RotateCcw } from "lucide-vue-next";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, watch } from "vue";
 import { milestones as milestoneActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
@@ -25,6 +25,8 @@ const props = defineProps<{ pid: string; id: string; group: MilestoneGroup; filt
 /** `pick`: all its tasks that the filter keeps (the list fetches the ones left out); `tidy`: archive its finished ones. */
 const emit = defineEmits<{ pick: [on: boolean]; tidy: []; showArchived: [] }>();
 const expanded = defineModel<boolean>("expanded", { required: true });
+/** All its finished tasks show, not only the latest few. */
+const unfolded = defineModel<boolean>("unfolded", { default: false });
 
 const list = useTaskList();
 const milestone = computed(() => props.group.milestone);
@@ -33,7 +35,6 @@ const archived = computed(() => props.filter === "archived");
 const { threads, whole, loading } = useWholeGroup(() => props.pid, () => props.group, () => (props.filter === "all" ? expanded.value : props.filter === "done"));
 const shown = computed(() => filterTasks(threads.value, props.filter));
 const open = computed(() => (props.filter === "all" ? expanded.value : shown.value.length > 0 || loading.value));
-const unfolded = ref(false);
 const folded = computed(() => (props.filter === "all" ? foldDone(shown.value, unfolded.value, props.group.total) : { rows: shown.value, hidden: 0 }));
 const foldable = computed(() => props.filter === "all" && (folded.value.hidden > 0 || shown.value.filter(isDone).length > DONE_SHOWN));
 watch([threads, folded, open], () => list.show(props.id, { all: threads.value, rows: open.value ? folded.value.rows : [] }), { immediate: true });
@@ -107,12 +108,13 @@ function run(command: string) {
         </template>
       </IconMenu>
     </div>
-    <div v-if="open" class="divide-y divide-border/50 border-t border-border/70 bg-background/45">
-      <p v-if="loading" class="px-4 py-2 text-xs text-muted-foreground">{{ $t("正在取更早的任务…") }}</p>
-      <p v-else-if="!shown.length && milestone?.tasks_archived" class="px-4 py-3 text-xs text-muted-foreground">
+    <!-- Indented to the milestone's title, less where the list is narrow. -->
+    <div v-if="open" data-milestone-tasks :class="cn('divide-y divide-border/50 border-t border-border/70 bg-background/45', compact ? 'pl-4' : 'pl-[26px] single:pl-4')">
+      <p v-if="loading" class="px-3.5 py-2 text-xs text-muted-foreground">{{ $t("正在取更早的任务…") }}</p>
+      <p v-else-if="!shown.length && milestone?.tasks_archived" class="px-3.5 py-3 text-xs text-muted-foreground">
         {{ $t("{n} 个任务都已完成并归档。", { n: milestone.tasks_archived }) }}<button type="button" class="font-medium text-info hover:underline" @click="emit('showArchived')">{{ $t("查看已归档") }}</button>
       </p>
-      <p v-else-if="!shown.length" class="px-4 py-3 text-xs text-muted-foreground">{{ $t("这个里程碑还没有拆出任务。") }}</p>
+      <p v-else-if="!shown.length" class="px-3.5 py-3 text-xs text-muted-foreground">{{ $t("这个里程碑还没有拆出任务。") }}</p>
       <TaskRow v-for="t in folded.rows" :key="t.id" :thread="t" :waiting="waiting.get(t.no)" :compact="compact" />
       <DoneFold v-if="foldable" v-model="unfolded" :hidden="folded.hidden" />
       <div v-if="milestone && filter === 'all'" class="flex justify-end px-3 py-1.5">

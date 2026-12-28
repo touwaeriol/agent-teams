@@ -3981,6 +3981,8 @@ export interface components {
              */
             port?: number;
             username: string;
+            /** @description Connect through this server of mine (one hop: it must itself be connected to directly); host is then resolved and reached by it */
+            via_server_id?: string;
         };
         Credentials: {
             email: string;
@@ -4381,10 +4383,10 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /**
-             * @description The flow's last step (交付), carried out by the platform: how a thread that works by it ends. follow = the project's merge_policy; report = no pull request, the report is the result
+             * @description The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result
              * @enum {string}
              */
-            delivery: "follow" | "pr" | "auto" | "manual" | "report";
+            delivery: "pr" | "auto" | "manual" | "report";
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
             /** @description Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled) */
@@ -4397,7 +4399,7 @@ export interface components {
         };
         FlowDraft: {
             /**
-             * @description The last step (交付); not given = follow on create, unchanged on update
+             * @description The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given
              * @enum {string}
              */
             delivery?: "follow" | "pr" | "auto" | "manual" | "report";
@@ -5562,7 +5564,8 @@ export interface components {
             /** @description What new threads' leads start on; omitted = auto */
             lead_pick?: components["schemas"]["PickInput"];
             /**
-             * @description Default pr
+             * @deprecated
+             * @description Ignored (older clients send it): delivery is set in the workflows
              * @enum {string}
              */
             merge_policy?: "pr" | "auto" | "manual";
@@ -5626,7 +5629,11 @@ export interface components {
             icon?: string;
             /** @description What new threads' leads start on (running threads keep theirs) */
             lead_pick?: components["schemas"]["PickInput"];
-            /** @enum {string} */
+            /**
+             * @deprecated
+             * @description Refused with 422 (older clients): delivery is set in the workflows
+             * @enum {string}
+             */
             merge_policy?: "pr" | "auto" | "manual";
             name?: string;
             observer?: boolean;
@@ -5707,7 +5714,8 @@ export interface components {
             /** @description The agent, model and effort new threads' leads start on (agent '' = auto: the lead role's enabled agents by load) */
             lead_pick: components["schemas"]["AgentPick"];
             /**
-             * @description How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts
+             * @deprecated
+             * @description Always pr, for older clients: how a thread is delivered is set by its workflow's last step (FlowView.delivery)
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";
@@ -6369,8 +6377,11 @@ export interface components {
             name: string;
         };
         ServerTestResult: {
-            /** @enum {string} */
-            error?: "host_key_mismatch" | "host_key_invalid" | "auth_failed" | "address_blocked" | "resolve_failed" | "connect_failed" | "timeout" | "handshake_failed" | "credential_unreadable" | "ssh_key_deleted";
+            /**
+             * @description jump_failed: the server it connects through failed (message says how); the target was not reached
+             * @enum {string}
+             */
+            error?: "host_key_mismatch" | "host_key_invalid" | "auth_failed" | "address_blocked" | "resolve_failed" | "connect_failed" | "timeout" | "handshake_failed" | "credential_unreadable" | "ssh_key_deleted" | "jump_failed";
             /** @description host_key_mismatch: the pinned fingerprint */
             expected_host_key_fp?: string;
             /** @description Fingerprint the target showed */
@@ -6417,6 +6428,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             username: string;
+            /** @description The server the console connects through (a jump server); null = directly */
+            via_server_id: string | null;
         };
         SessionBrief: {
             node: components["schemas"]["NodeRef"];
@@ -6663,7 +6676,7 @@ export interface components {
         };
         Template: {
             /** @enum {string} */
-            delivery: "follow" | "pr" | "auto" | "manual" | "report";
+            delivery: "pr" | "auto" | "manual" | "report";
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
             /** @description The suggested default; the user may change it when adding */
@@ -6755,12 +6768,12 @@ export interface components {
         };
         ThreadDelivery: {
             /**
-             * @description flow = its workflows (the strictest of several); project = the project's merge_policy
+             * @description flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr
              * @enum {string}
              */
-            source: "flow" | "project";
+            source: "flow" | "none";
             /**
-             * @description report = no pull request, the report is the result; the others as merge_policy
+             * @description pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result
              * @enum {string}
              */
             value: "pr" | "auto" | "manual" | "report";
@@ -6812,7 +6825,7 @@ export interface components {
             /** @description Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge */
             merge_error: string | null;
             /**
-             * @description Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report
+             * @description Deprecated, for clients that do not know delivery: delivery.value, or pr when that is report
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";
@@ -6901,7 +6914,7 @@ export interface components {
         };
         ThreadFlow: {
             /** @enum {string} */
-            delivery: "follow" | "pr" | "auto" | "manual" | "report";
+            delivery: "pr" | "auto" | "manual" | "report";
             id: string;
             name: string;
         };
@@ -7004,7 +7017,7 @@ export interface components {
             /** @description Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge */
             merge_error: string | null;
             /**
-             * @description Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report
+             * @description Deprecated, for clients that do not know delivery: delivery.value, or pr when that is report
              * @enum {string}
              */
             merge_policy: "pr" | "auto" | "manual";
@@ -7134,13 +7147,15 @@ export interface components {
             web_url?: string;
         };
         UpdateServerInputBody: {
-            /** @description Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port or username changes */
+            /** @description Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port, via_server_id or username changes */
             auth?: components["schemas"]["ServerAuth"];
             host?: string;
             name?: string;
             /** Format: int64 */
             port?: number;
             username?: string;
+            /** @description Connect through this server; '' = directly. Changing it is a change of address: the pinned host key is forgotten */
+            via_server_id?: string;
         };
         UpgradeInputBody: {
             /**
@@ -12380,7 +12395,7 @@ export interface operations {
             query?: {
                 server_id?: string;
                 thread_id?: string;
-                /** @description connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test */
+                /** @description connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test */
                 kind?: string;
                 /** @description Employee name (dev-1); user for the user's test connections */
                 employee?: string;
@@ -13389,7 +13404,7 @@ export interface operations {
     "server-audit": {
         parameters: {
             query?: {
-                /** @description connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test */
+                /** @description connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test */
                 kind?: string;
                 /** @description Employee name (dev-1); user for the user's test connections */
                 employee?: string;
