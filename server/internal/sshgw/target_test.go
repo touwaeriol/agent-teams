@@ -100,17 +100,16 @@ func (tg *target) serve(nc net.Conn) {
 			}
 			return nil, nil
 		},
-		KeyboardInteractiveCallback: func(m ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
-			if !tg.keyboard {
-				return nil, fmt.Errorf("denied")
-			}
+	}
+	if tg.keyboard {
+		cfg.KeyboardInteractiveCallback = func(m ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
 			ans, err := ch("", "", []string{"Password: "}, []bool{false})
 			tg.logins.Add(1)
 			if err != nil || len(ans) != 1 || ans[0] != tg.password || m.User() != "deploy" {
 				return nil, fmt.Errorf("denied")
 			}
 			return nil, nil
-		},
+		}
 	}
 	cfg.AddHostKey(tg.hostKey)
 	sc, chans, reqs, err := ssh.NewServerConn(nc, cfg)
