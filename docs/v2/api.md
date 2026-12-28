@@ -457,6 +457,7 @@ ServerView = {
   roles: ["dev"],                            // 勾了这台服务器的岗位模板
   ssh_key?: {id: "sk_…", name, kind: "ed25519"|"rsa"|"ecdsa", fingerprint},   // #163：private_key 用的密钥；密码、密钥已删、旧数据还没迁移时没有这个字段
   key_missing: false                         // #163：private_key 的密钥被删了，选另一把之前连不上
+  via_server_id: "srv_…"|null                // #180：经由哪台服务器（跳板）连接；null = 直接连接
 }
 ServerAuth = {kind: "password", password}
            | {kind: "private_key", key_id: "sk_…"}                     // #163：选密钥列表里的一把
@@ -466,11 +467,11 @@ ServerAuth = {kind: "password", password}
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/servers` | → `ServerView[]`（按名字排序） |
-| POST | `/api/servers` | `{name, host, port?: 22, username, auth: ServerAuth}` → 201 `ServerView` |
+| POST | `/api/servers` | `{name, host, port?: 22, username, via_server_id?, auth: ServerAuth}` → 201 `ServerView`。带 `via_server_id` 时 `host` 由跳板解析和连接，这里只检查格式 |
 | GET | `/api/servers/{id}` | → `ServerView` |
-| PATCH | `/api/servers/{id}` | `{name?, host?, port?, username?, auth?: ServerAuth}` → `ServerView`。改认证方式（`auth.kind`）时**必须**同时提交 `auth`；密码服务器（和还没迁移的旧私钥服务器）改 `host`、`port`、`username` 也必须，否则 422 `credential_required`；用密钥列表的服务器改这三项不用。只带 `auth` 就是替换凭证或另选密钥。改 `host`/`port` 会清掉已固定的主机公钥 |
-| DELETE | `/api/servers/{id}` | 204；从所有项目移除，吊销相关会话证书（网关断开现有连接），审计保留 |
-| POST | `/api/servers/{id}/test` | 主节点直接连一次目标 → `ServerTestResult`（见下） |
+| PATCH | `/api/servers/{id}` | `{name?, host?, port?, username?, via_server_id?, auth?: ServerAuth}` → `ServerView`。改认证方式（`auth.kind`）时**必须**同时提交 `auth`；密码服务器（和还没迁移的旧私钥服务器）改 `host`、`port`、`via_server_id`、`username` 也必须，否则 422 `credential_required`；用密钥列表的服务器改这几项不用。`via_server_id: ""` 改回直接连接（这时按直连重新校验 `host`）。只带 `auth` 就是替换凭证或另选密钥。改 `host`/`port`/`via_server_id` 会清掉已固定的主机公钥 |
+| DELETE | `/api/servers/{id}` | 204；从所有项目移除，吊销相关会话证书（网关断开现有连接），审计保留。别的服务器正经由它连接 → 409 `server_in_use`（`detail` 写明是哪些） |
+| POST | `/api/servers/{id}/test` | 主节点连一次目标（有跳板就经跳板）→ `ServerTestResult`（见下） |
 | POST | `/api/servers/{id}/host-key/reset` | 清掉已固定的主机公钥，下一次测试重新固定 → `ServerView` |
 | GET | `/api/servers/{id}/audit?kind=&employee=&cursor=&limit=` | 这台服务器的访问记录 → `SshAuditPage` |
 | GET | `/api/ssh-keys` | #163：SSH 密钥列表 → `SshKeyView[]`（按名字排序） |
@@ -481,7 +482,7 @@ ServerAuth = {kind: "password", password}
 | PUT | `/api/projects/{pid}/servers` | `{servers: [{server_id, roles: ["dev"]}]}` 整体替换本项目选用的服务器和授权 → `ProjectServersView` |
 | GET | `/api/projects/{pid}/server-audit?server_id=&thread_id=&kind=&employee=&cursor=&limit=` | 本项目所有服务器的访问记录 → `SshAuditPage` |
 
-**校验**（422，`code` 如下）：名字、用户名格式 → `validation`（`fields` 指出字段）；凭证不合法（密码为空、私钥解析不了、私钥有口令没填或填错）→ `validation`（`fields[0].path = "body.auth"`）；主机名解析不到 → `resolve_failed`；解析到回环、链路本地（含云元数据 169.254.169.254）、未指定、组播地址或主节点所在的内网 → `address_blocked`（管理员可在 `at_settings.ssh_allowed_private_cidrs = {"cidrs": ["10.0.0.0/8"]}` 放行）；同名 → 409 `server_name_taken`；`auth.key_id` 不是自己的密钥 → 422 `key_not_found`；`private_key` 认证既没 `key_id` 也没 `private_key` → `validation`（`body.auth.key_id`）。服务端没配 `AGENT_TEAMS_SECRET_KEYS` → 503 `no_secret_key`。
+**校验**（422，`code` 如下）：`via_server_id` 不能当跳板（不是自己的服务器、是它自己、它也有跳板，或本服务器正被别人当跳板）→ `jump_server_invalid`；名字、用户名格式 → `validation`（`fields` 指出字段）；凭证不合法（密码为空、私钥解析不了、私钥有口令没填或填错）→ `validation`（`fields[0].path = "body.auth"`）；主机名解析不到 → `resolve_failed`；解析到回环、链路本地（含云元数据 169.254.169.254）、未指定、组播地址或主节点所在的内网 → `address_blocked`（管理员可在 `at_settings.ssh_allowed_private_cidrs = {"cidrs": ["10.0.0.0/8"]}` 放行）；同名 → 409 `server_name_taken`；`auth.key_id` 不是自己的密钥 → 422 `key_not_found`；`private_key` 认证既没 `key_id` 也没 `private_key` → `validation`（`body.auth.key_id`）。服务端没配 `AGENT_TEAMS_SECRET_KEYS` → 503 `no_secret_key`。
 
 ```
 SshKeyView = {
@@ -503,7 +504,7 @@ SSH 密钥（#163）的错误：名字为空、私钥解析不了、有口令没
 ServerTestResult = {
   ok: true,                         // 主机公钥符合（或这次刚固定）且用保存的凭证登录成功
   error?: "host_key_mismatch"|"host_key_invalid"|"auth_failed"|"address_blocked"|"resolve_failed"
-        |"connect_failed"|"timeout"|"handshake_failed"|"credential_unreadable"|"ssh_key_deleted",
+        |"connect_failed"|"timeout"|"handshake_failed"|"credential_unreadable"|"ssh_key_deleted"|"jump_failed",
   message?: "认证失败：密码或私钥不对，或用户不存在",   // 给人看的说明
   host_key_fp?: "SHA256:…", host_key_type?: "ssh-ed25519",   // 目标这次出示的主机公钥
   host_key_pinned: true,            // 这次测试把它固定成了 host_key（第一次测试；认证失败也会固定）
@@ -516,6 +517,7 @@ ServerTestResult = {
 - 之后：主机公钥不符 → `host_key_mismatch`，**不发送凭证**；用户核实后点“重置主机密钥”（`POST …/host-key/reset`）再测试。`host_key_invalid` 表示库里的主机公钥校验码不对（被直接改过库），同样重置后再测。
 - `credential_unreadable`：保存的凭证解不开（主密钥变过，或主机等字段被绕过接口改过），请重新填写凭证。
 - `ssh_key_deleted`（#163）：这台服务器用的 SSH 密钥已删除，给它另选一把（网关对会话的连接也以同样原因拒绝，审计 `reason = ssh_key_deleted`）。
+- `jump_failed`（#180）：跳板那一段失败，没有连到目标；`message` 写明跳板 X 的问题（主机密钥未确认或不一致、登录失败、连不上、不允许转发…）。跳板要先单独测试成功，不会在这里首次信任。
 - 每次测试写一行访问记录（`kind: "test"`，`employee: "user"`）。
 
 ```
@@ -537,7 +539,7 @@ ProjectServersView = {
 SshAuditPage = {items: SshAuditView[], next_cursor: string|null}   // 新的在前；limit 默认 50，最多 200；cursor 不对 → 400 bad_cursor
 SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, employee, role, node_id,
                 server_id, server_name, cert_serial: number|null, conn_id,
-                kind: "connect"|"disconnect"|"exec"|"shell"|"subsystem"|"denied"|"auth_fail"|"host_key_mismatch"|"test",
+                kind: "connect"|"disconnect"|"exec"|"shell"|"subsystem"|"forward"|"denied"|"auth_fail"|"host_key_mismatch"|"test",
                 command,                 // 脱敏后，最多 8 KB
                 command_truncated, exit_code: number|null, duration_ms: number|null, bytes_in, bytes_out,
                 reason, detail: {}}

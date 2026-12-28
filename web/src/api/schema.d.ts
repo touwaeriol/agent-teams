@@ -3981,6 +3981,8 @@ export interface components {
              */
             port?: number;
             username: string;
+            /** @description Connect through this server of mine (one hop: it must itself be connected to directly); host is then resolved and reached by it */
+            via_server_id?: string;
         };
         Credentials: {
             email: string;
@@ -6369,8 +6371,11 @@ export interface components {
             name: string;
         };
         ServerTestResult: {
-            /** @enum {string} */
-            error?: "host_key_mismatch" | "host_key_invalid" | "auth_failed" | "address_blocked" | "resolve_failed" | "connect_failed" | "timeout" | "handshake_failed" | "credential_unreadable" | "ssh_key_deleted";
+            /**
+             * @description jump_failed: the server it connects through failed (message says how); the target was not reached
+             * @enum {string}
+             */
+            error?: "host_key_mismatch" | "host_key_invalid" | "auth_failed" | "address_blocked" | "resolve_failed" | "connect_failed" | "timeout" | "handshake_failed" | "credential_unreadable" | "ssh_key_deleted" | "jump_failed";
             /** @description host_key_mismatch: the pinned fingerprint */
             expected_host_key_fp?: string;
             /** @description Fingerprint the target showed */
@@ -6417,6 +6422,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             username: string;
+            /** @description The server the console connects through (a jump server); null = directly */
+            via_server_id: string | null;
         };
         SessionBrief: {
             node: components["schemas"]["NodeRef"];
@@ -7134,13 +7141,15 @@ export interface components {
             web_url?: string;
         };
         UpdateServerInputBody: {
-            /** @description Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port or username changes */
+            /** @description Replaces the credential (password) or picks another key (private_key); required when the auth kind changes, and for a password server (or an inline key not migrated yet) when host, port, via_server_id or username changes */
             auth?: components["schemas"]["ServerAuth"];
             host?: string;
             name?: string;
             /** Format: int64 */
             port?: number;
             username?: string;
+            /** @description Connect through this server; '' = directly. Changing it is a change of address: the pinned host key is forgotten */
+            via_server_id?: string;
         };
         UpgradeInputBody: {
             /**
@@ -12380,7 +12389,7 @@ export interface operations {
             query?: {
                 server_id?: string;
                 thread_id?: string;
-                /** @description connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test */
+                /** @description connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test */
                 kind?: string;
                 /** @description Employee name (dev-1); user for the user's test connections */
                 employee?: string;
@@ -13389,7 +13398,7 @@ export interface operations {
     "server-audit": {
         parameters: {
             query?: {
-                /** @description connect, disconnect, exec, shell, subsystem, denied, auth_fail, host_key_mismatch or test */
+                /** @description connect, disconnect, exec, shell, subsystem, forward, denied, auth_fail, host_key_mismatch or test */
                 kind?: string;
                 /** @description Employee name (dev-1); user for the user's test connections */
                 employee?: string;

@@ -200,7 +200,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 1010 {
+	if migrations.Latest() != 1020 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -4144,6 +4144,57 @@ func TestRedesignMigration(t *testing.T) {
 		assertNoTable(t, db, name)
 	}
 	if _, err := p.UpTo(ctx, 1010); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// TestServerViaMigration: 01020 adds the jump server (not itself, not deletable while used, gone with
+// its user) and the forward kind; Down keeps the access log and forgets the host keys of servers that
+// were reached through another one.
+func TestServerViaMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 1010); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x')`)
+	server := func(id, user string) string {
+		return fmt.Sprintf(`INSERT INTO at_remote_servers (id, user_id, name, host, username, auth_kind, host_key, host_key_fp)
+			VALUES ('%s', '%s', '%s', '10.0.0.1', 'u', 'private_key', 'k', 'fp')`, id, user, id)
+	}
+	for _, q := range []string{server("jump", "u1"), server("inner", "u1"), server("jump2", "u2"), server("inner2", "u2")} {
+		mustExec(t, db, q)
+	}
+	if _, err := p.UpTo(ctx, 1020); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `UPDATE at_remote_servers SET via_server_id = 'jump' WHERE id = 'inner'`)
+	mustExec(t, db, `UPDATE at_remote_servers SET via_server_id = 'jump2' WHERE id = 'inner2'`)
+	for what, q := range map[string]string{
+		"a server through itself":      `UPDATE at_remote_servers SET via_server_id = 'jump' WHERE id = 'jump'`,
+		"a jump server that is gone":   `UPDATE at_remote_servers SET via_server_id = 'nope' WHERE id = 'inner'`,
+		"deleting a used jump server":  `DELETE FROM at_remote_servers WHERE id = 'jump'`,
+		"an unknown kind of audit row": `INSERT INTO at_ssh_audit (user_id, kind) VALUES ('u1', 'nope')`,
+	} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("%s accepted", what)
+		}
+	}
+	mustExec(t, db, `INSERT INTO at_ssh_audit (user_id, kind, command) VALUES ('u1', 'forward', '10.0.0.1:22')`)
+	mustExec(t, db, `DELETE FROM at_users WHERE id = 'u2'`) // both rows cascade together
+	if _, err := p.DownTo(ctx, 1010); err != nil {
+		t.Fatal(err)
+	}
+	var servers, pinned, forwards int
+	if err := db.QueryRow(`SELECT count(*), count(*) FILTER (WHERE host_key <> ''), (SELECT count(*) FROM at_ssh_audit WHERE kind = 'forward')
+		FROM at_remote_servers`).Scan(&servers, &pinned, &forwards); err != nil || servers != 2 || pinned != 1 || forwards != 1 {
+		t.Fatalf("after down: %d servers, %d pinned, %d forwards, %v", servers, pinned, forwards, err)
+	}
+	if _, err := p.UpTo(ctx, 1020); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 }

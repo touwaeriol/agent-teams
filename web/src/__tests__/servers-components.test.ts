@@ -50,7 +50,7 @@ afterEach(() => {
 const prod: ServerView = {
   id: "srv_1", name: "prod", host: "203.0.113.10", port: 22, username: "deploy", auth_kind: "password", has_passphrase: false, key_fingerprint: "",
   host_key_fp: "SHA256:pinned", host_key_confirmed_at: "2026-11-01T00:00:00Z", cred_updated_at: "2026-11-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z",
-  updated_at: "2026-11-01T00:00:00Z", projects: [{ id: "p1", name: "agent team" }], roles: ["dev"], key_missing: false,
+  updated_at: "2026-11-01T00:00:00Z", projects: [{ id: "p1", name: "agent team" }], roles: ["dev"], key_missing: false, via_server_id: null,
 };
 
 function input(label: string): HTMLInputElement | HTMLTextAreaElement {
@@ -154,6 +154,25 @@ describe("ServerDialog", () => {
     await type("密码", "new");
     await submit();
     expect(await bodyOf(calls(spy, "PATCH", /srv_1$/)[1])).toEqual({ host: "198.51.100.1", auth: { kind: "password", password: "new" } });
+  });
+
+  it("connects through another server picked under 连接方式", async () => {
+    const jump: ServerView = { ...prod, id: "srv_9", name: "ec2pool" };
+    const spy = api([["GET", /\/api\/servers$/, [prod, jump]], ["POST", /\/api\/servers$/, prod], ["GET", /\/api\/ssh-keys$/, []]]);
+    mountWith(ServerDialog, { open: true, server: null });
+    await flushPromises();
+    expect(document.body.querySelector("[data-via-select]")?.textContent).toContain("直接连接");
+    await type("名称", "inner");
+    await type("主机", "10.60.1.7");
+    await type("用户", "ubuntu");
+    await chooseOption("经由 ec2pool");
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    await submit();
+    expect(shown.mock.contexts.map((e) => (e as Element).textContent)).toContain("请填写密码");
+    await type("密码", "pw");
+    await submit();
+    expect(await bodyOf(calls(spy, "POST", /\/api\/servers$/)[0])).toMatchObject({ name: "inner", host: "10.60.1.7", via_server_id: "srv_9" });
   });
 
   it("keeps a key server's key when the address changes, and asks for one when its key was deleted", async () => {

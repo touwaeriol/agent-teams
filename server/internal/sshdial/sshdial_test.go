@@ -3,10 +3,13 @@ package sshdial_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial"
@@ -131,5 +134,121 @@ func TestDial(t *testing.T) {
 	closed.Port = 1
 	if _, err := p.Dial(ctx, closed, 2*time.Second); !errors.Is(err, sshdial.ErrConnect) && !errors.Is(err, sshdial.ErrTimeout) {
 		t.Fatalf("closed port: %v", err)
+	}
+}
+
+// TestDialThroughJump: the target is reached only through its jump server, whose own address, host
+// key and login are checked first; the target's address is the jump server's business. Every failure
+// says which of the two it was, and nothing stays connected.
+func TestDialThroughJump(t *testing.T) {
+	ctx := context.Background()
+	userKey, keyPEM := sshtest.NewKey(t, "")
+	jump := sshtest.Start(t, "hop", "jump-pw", nil)
+	jump.Forwards.Store(true)
+	inner := sshtest.Start(t, "deploy", "", userKey.PublicKey())
+	pin := func(s *sshtest.Server) string {
+		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.HostKey())))
+	}
+	via := sshdial.Target{Name: "bastion", Host: jump.Host, Port: jump.Port, Username: "hop", AuthKind: credvault.AuthPassword,
+		Cred: credvault.Credential{Password: "jump-pw"}, HostKey: pin(jump)}
+	// "localhost" is blocked for the console and is not even resolved there (Resolver knows no name).
+	target := sshdial.Target{Name: "inner", Host: "localhost", Port: inner.Port, Username: "deploy", AuthKind: credvault.AuthPrivateKey,
+		Cred: credvault.Credential{PrivateKey: keyPEM}, Via: &via}
+	p := loopback(t)
+	p.Resolver = fakeResolver{}
+	idle := func(what string) {
+		t.Helper()
+		for i := 0; jump.Conns.Load() != 0 || inner.Conns.Load() != 0; i++ {
+			if i == 200 {
+				t.Fatalf("%s: %d jump and %d target connections left", what, jump.Conns.Load(), inner.Conns.Load())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	res, err := p.Dial(ctx, target, 5*time.Second) // the target's first test: its key is learned
+	if err != nil || res.Seen == nil || res.Seen.Line != pin(inner) {
+		t.Fatalf("dial %+v %v", res, err)
+	}
+	sess, err := res.Client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := sess.Output("true"); err != nil || string(out) != "ok\n" {
+		t.Fatalf("exec %q %v", out, err)
+	}
+	res.Client.Close()
+	idle("closed client")
+
+	jumpErr := func(what string, tg sshdial.Target, want error) {
+		t.Helper()
+		logins := inner.Logins.Load()
+		res, err := p.Dial(ctx, tg, 5*time.Second)
+		var je *sshdial.JumpError
+		if !errors.As(err, &je) || je.Name != "bastion" || !errors.Is(je.Err, want) || errors.Is(err, want) || res.Seen != nil {
+			t.Fatalf("%s: %v (seen %v)", what, err, res.Seen)
+		}
+		if inner.Logins.Load() != logins {
+			t.Fatalf("%s: logged in to the target", what)
+		}
+		idle(what)
+	}
+	with := func(change func(v *sshdial.Target)) sshdial.Target {
+		v, tg := via, target
+		change(&v)
+		tg.Via = &v
+		return tg
+	}
+	jumpErr("unconfirmed jump host key", with(func(v *sshdial.Target) { v.HostKey = "" }), sshdial.ErrHostKeyUnconfirmed)
+	logins := jump.Logins.Load()
+	jumpErr("changed jump host key", with(func(v *sshdial.Target) { v.HostKey = pin(inner) }), sshdial.ErrHostKeyMismatch)
+	jumpErr("wrong jump password", with(func(v *sshdial.Target) { v.Cred.Password = "no" }), sshdial.ErrAuth)
+	jumpErr("blocked jump address", with(func(v *sshdial.Target) { v.Host = "127.0.0.2" }), sshdial.ErrBlockedAddress)
+	jumpErr("jump server down", with(func(v *sshdial.Target) { v.Port = 1 }), sshdial.ErrConnect)
+	if jump.Logins.Load() != logins {
+		t.Fatal("logged in to a jump server that should have been refused")
+	}
+	if _, err := p.Dial(ctx, with(func(v *sshdial.Target) { v.Via = &target }), 5*time.Second); err == nil {
+		t.Fatal("two jumps accepted")
+	}
+	jump.Forwards.Store(false)
+	jumpErr("jump server without forwarding", target, sshdial.ErrForwardRefused)
+	jump.Forwards.Store(true)
+
+	// Failures of the target itself are the usual errors.
+	changed := target
+	changed.HostKey = pin(jump)
+	logins = inner.Logins.Load()
+	if res, err := p.Dial(ctx, changed, 5*time.Second); !errors.Is(err, sshdial.ErrHostKeyMismatch) || res.Seen == nil || inner.Logins.Load() != logins {
+		t.Fatalf("changed target host key: %v", err)
+	}
+	idle("changed target host key")
+	down := target
+	down.Port = 1
+	if _, err := p.Dial(ctx, down, 5*time.Second); !errors.Is(err, sshdial.ErrConnect) {
+		t.Fatalf("target down: %v", err)
+	}
+	bad := target
+	bad.Host = "-oProxyCommand=x"
+	if _, err := p.Dial(ctx, bad, 5*time.Second); !errors.Is(err, sshdial.ErrInvalidHost) {
+		t.Fatalf("invalid target host: %v", err)
+	}
+	// The one timeout covers both hops: a target that never speaks ends with the jump server closed too.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	mute := target
+	mute.Port = silent.Addr().(*net.TCPAddr).Port
+	if _, err := p.Dial(ctx, mute, 300*time.Millisecond); !errors.Is(err, sshdial.ErrTimeout) {
+		t.Fatalf("silent target: %v", err)
+	}
+	idle("silent target")
+	// Without the jump server the console refuses the same address.
+	direct := target
+	direct.Via, direct.Host = nil, "127.0.0.2"
+	if _, err := p.Dial(ctx, direct, 5*time.Second); !errors.Is(err, sshdial.ErrBlockedAddress) {
+		t.Fatalf("direct: %v", err)
 	}
 }

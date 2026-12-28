@@ -60,6 +60,10 @@ func ValidHost(host string) bool {
 	return hostName.MatchString(host)
 }
 
+func invalidHost(host string) error {
+	return msg.Wrap(ErrInvalidHost, "主机不合法：“{host}”", "host", host)
+}
+
 // Policy decides which addresses may be dialled.
 type Policy struct {
 	// Allowed are administrator-approved networks (SettingKey); an address inside one is allowed
@@ -157,7 +161,7 @@ func (p Policy) Blocked(a netip.Addr) string {
 // name must not mix public and internal addresses). The returned addresses are what to dial.
 func (p Policy) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	if !ValidHost(host) {
-		return nil, msg.Wrap(ErrInvalidHost, "主机不合法：“{host}”", "host", host)
+		return nil, invalidHost(host)
 	}
 	var addrs []netip.Addr
 	if a, err := netip.ParseAddr(host); err == nil {

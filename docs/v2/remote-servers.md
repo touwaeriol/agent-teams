@@ -14,9 +14,14 @@
 | 凭证轮换 | `pending`/`active` 两阶段、`rotate_after`、到期提醒 | 在设置里直接替换凭证（节点零操作，记 `cred_updated_at`）；两阶段轮换和到期提醒是**以后**（§11.5、§11.6） |
 | 协议 | 另有 `ssh.revoke` | 没有 `ssh.revoke`：控制台侧吊销 + 网关断开是唯一依据，节点靠 `ssh.servers_update` 跟上；`ssh.cert_response.error` 多一个 `rate_limited`（§12，`protocol.md` §8.1） |
 | 连接计数 | Valkey 共享 | 每个副本各自计数（§5.7） |
-| 审计 | 另有 `sftp_op`、shell 录屏 | 第一期只有 `connect/disconnect/exec/shell/subsystem/denied/auth_fail/host_key_mismatch/test`；sftp 逐操作审计和录屏是**以后**（§9.4） |
+| 审计 | 另有 `sftp_op`、shell 录屏 | 第一期只有 `connect/disconnect/exec/shell/subsystem/denied/auth_fail/host_key_mismatch/test`（#180 加了 `forward`）；sftp 逐操作审计和录屏是**以后**（§9.4） |
 
-**第一期不做**（以后再说）：首次连接人工批准卡片、端口转发、交互 shell 录屏、sftp 逐操作审计、测试连接多次失败后暂停、`sandbox` 级节点上的 Claude 会话注入 SSH（这类会话不给服务器）、PAT 连接收紧（员工会话仍直接拿 PAT，§10.3 第 1 条、Q8）、凭证两阶段轮换与到期提醒、`ssh_allowed_private_cidrs` 的管理界面（要放行内网段时由管理员直接写 `at_settings`）。
+**#180（2026-12-28）改了两处边界**，用户原话：「平台默认就支持这个功能，不要禁用了。方便后续处理」：
+
+- 网关默认允许 TCP 转发（`ssh -J` / `-W` / `-L`），§5.10。
+- 服务器可以“经由另一台服务器连接”（一跳跳板），员工仍然只用 `ssh <目标名>`，§5.9。
+
+**第一期不做**（以后再说）：首次连接人工批准卡片、交互 shell 录屏、sftp 逐操作审计、测试连接多次失败后暂停、`sandbox` 级节点上的 Claude 会话注入 SSH（这类会话不给服务器）、PAT 连接收紧（员工会话仍直接拿 PAT，§10.3 第 1 条、Q8）、凭证两阶段轮换与到期提醒、`ssh_allowed_private_cidrs` 的管理界面（要放行内网段时由管理员直接写 `at_settings`）。
 
 本文和 `architecture.md`（总体结构、§10 安全模型）、`protocol.md`（节点协议）、`data-model.md`（表结构）、`api.md`（网页接口）一起读。引用的现有代码位置都相对于仓库根，并已逐个打开核对过（附录 A）。
 
@@ -127,7 +132,7 @@
 | ValidPrincipals | 本项目里这个会话**此刻可用**的服务器名，例如 `["prod","staging"]` | 签发时按 §9.1 的规则（岗位授权，为空就拒签 `no_servers`）过滤 |
 | ValidAfter / ValidBefore | 签发时间 − 60 s / 签发时间 + 10 min | 60 s 容忍节点时钟偏差；有效期见 §4.4 |
 | critical options | **不用** `force-command`、`source-address` | `force-command` 由网关自己按通道类型决定，不需要证书来限；`source-address` 无意义：网关看到的连接来自本机 WebSocket 桥，不是节点 IP。网关遇到任何 critical option 都拒绝（防以后误签） |
-| extensions | `permit-pty`；第一期**不放** `permit-port-forwarding`、`permit-agent-forwarding`、`permit-X11-forwarding`、`permit-user-rc`；自定义扩展 `session@agent-teams.dev=<会话 id>`、`gen@agent-teams.dev=<open_gen>`、`node@agent-teams.dev=<节点 id>` | 端口转发即使以后开放，也只对 `allow_port_forward` 的服务器签（§5.2）。自定义扩展名按 OpenSSH 约定带 `@域名` |
+| extensions | `permit-pty`；第一期**不放** `permit-port-forwarding`、`permit-agent-forwarding`、`permit-X11-forwarding`、`permit-user-rc`；自定义扩展 `session@agent-teams.dev=<会话 id>`、`gen@agent-teams.dev=<open_gen>`、`node@agent-teams.dev=<节点 id>` | 扩展只有普通 sshd 才看；网关按自己的规则放行 TCP 转发（§5.10），不看也不需要 `permit-port-forwarding`。自定义扩展名按 OpenSSH 约定带 `@域名` |
 | SignatureKey | 会话 CA | |
 
 ### 4.4 有效期与续签
@@ -202,7 +207,7 @@
 | scp | 支持 | 现代 scp（OpenSSH 9.0+）默认走 sftp 子系统；`scp -O` 走 `exec scp -t/-f`，都是透传 |
 | sftp 子系统 | 支持 | 转发 `subsystem sftp`；第一期只透传并记字节数；解析 sftp 包记文件级操作是以后的事（§9.4） |
 | 其它子系统 | 拒绝 | 只放行 `sftp` |
-| 本地端口转发 `direct-tcpip`（`ssh -L`） | **不支持**（以后按服务器开关） | 风险：把目标服务器变成进入其内网的跳板（例如连目标机房里的数据库）。开了也只允许服务器配置里列出的 `目的主机:端口`（默认只 `127.0.0.1:*` 的指定端口），由**目标 sshd** 去连（网关在后段开 `direct-tcpip` channel），网关本身从不主动连这些地址；证书要带 `permit-port-forwarding` |
+| TCP 转发 `direct-tcpip`（`ssh -J` / `-W` / `-L`） | **默认支持，没有开关**（#180） | 由**目标 sshd** 去连，网关自己从不拨那个地址，见 §5.10 |
 | 远程转发 `tcpip-forward`（`ssh -R`） | 不支持 | 会让目标反向连进节点或网关，没有部署场景需要 |
 | agent 转发 | 不支持 | 会让目标服务器反过来用会话 agent 签名（等于把会话身份交给目标机上的任何人）；部署需要的 git 拉取请在目标机上用它自己的部署密钥，或在会话期间用 `server_git_access` 装一个临时令牌（§10.5） |
 | X11 | 不支持 | 无图形需求；X11 转发是公认的高风险面（目标可读写节点的显示） |
@@ -230,7 +235,7 @@
 
 ### 5.6 目标地址限制（防止网关被当跳板扫内网）
 
-- 后段只会连**服务器配置里的 host:port**，前段客户端无法指定任何地址（没有 `-J`/`direct-tcpip` 到任意地址的路径）。
+- 主节点只会拨**服务器配置里的 host:port**。会话用 `-J` / `-W` / `-L` 指定的地址由目标 sshd 去连（§5.10），主节点不解析也不拨；经跳板的目标同理（§5.9），下面的校验只对直接连接的服务器和跳板自己做。
 - 配置时校验 host：解析后的地址若是回环、链路本地（含云元数据 `169.254.169.254`）、主节点自身所在的私有网段（例如 compose 内网里 PG/Valkey 的地址）或未指定地址，拒绝保存，除非部署管理员在 `at_settings` 的 `ssh_allowed_private_cidrs` 里显式放行（自托管时目标确实可能在内网）。**每次拨号前再解析、再校验一次**，防 DNS 重绑定。
 - “测试连接”限速：每台服务器每分钟 10 次、每个用户每分钟 30 次；会话证书每会话每分钟最多签 20 张（`rate_limited`）；真实连接受 §5.7 的并发上限约束。“失败多次后暂停”是以后的事。
 
@@ -253,6 +258,29 @@
 - 现状是单副本起步、可横向扩展（`architecture.md` §3.1）。`/nodes/ssh` 是普通的 HTTP 升级请求，可以落在**任何副本**上：网关在本副本直接终结两段 SSH，不需要与持有该节点主连接的副本是同一个（这一点比方案 (a) 复用主连接好，§6）。
 - 共享的东西都在 PG / Valkey：CA 和网关 host key（PG，所有副本相同）、证书吊销（PG + `ssh:revoke` 广播）、审计（PG）。连接计数目前按副本（§5.7）。
 - 副本重启或滚动升级会断开其上的 SSH 连接（和普通 sshd 重启一样），部署脚本应可重入；网关在关闭前向所有 channel 写“平台重启，连接中断”并发 `exit-status 255`。
+
+### 5.9 经跳板连接（#180）
+
+目标在内网、主节点连不到时，给服务器选一台“跳板”（`at_remote_servers.via_server_id`）。凭证仍然只在主节点：网关先登录跳板，再让跳板连到目标，在这条连接里和目标做一次完整的 SSH 握手。跳板只看到密文。
+
+- **只有一跳**，规则在 `store`（`checkJump`，按用户加事务级 advisory lock，防并发绕过）：跳板必须是同一用户的另一台服务器，自己直接连接；正被别人当跳板的服务器不能再设跳板（422 `jump_server_invalid`）。正被使用的跳板不能删除（409 `server_in_use`，写明被谁使用）；外键是 NO ACTION，不会退回成直连内网地址。
+- **改连接方式等同于改地址**：清掉已固定的 host key；密码（和没迁移的行内私钥）要重填；密钥列表里的密钥不用重选。
+- **拨号只有一处**：`sshtarget.Of` 组装目标和跳板（开凭证、验 MAC），`sshdial.Policy.Dial` 拨号；网关、测试连接、`server_git_access` 共用。跳板按直连服务器的全部规则（地址策略、固定的 host key）登录；总超时覆盖两跳；目标连接关闭或任何一步失败，跳板连接一起关闭。
+- **目标地址归跳板**：主节点不解析、不套用自己的地址策略，只检查格式（`ValidHost`）。`127.0.0.1` 指跳板自己。
+- **host key**：跳板必须已确认且 MAC 有效，这里绝不首次信任；目标自己的第一次“测试连接”照常固定（固定时核对连接方式没有被同时改掉）。
+- **授权**：只看目标是否授权给岗位，不要求岗位也有跳板的授权。删除跳板所用的 SSH 密钥时，经它连接的服务器的会话证书也一起吊销。
+- **失败分得清**：跳板阶段的失败是 `sshdial.JumpError`，测试连接返回 `jump_failed`，文案写明“跳板 X”哪里有问题；审计 `reason` 是 `jump_*`（如 `jump_login_failed`、`jump_forward_refused`），`detail.jump` 是跳板名（`connect`、`test` 行也有）。跳板的密码和口令同样按值脱敏。
+
+### 5.10 TCP 转发（#180）
+
+`direct-tcpip` channel 默认放行，没有开关（`server/internal/sshgw/forward.go`）：
+
+- 检查和 session channel 一样：每连接 channel 上限、授权复查、后段登录。然后在后段用原样的参数开 `direct-tcpip`，由目标 sshd 解析和连接，受它的 `AllowTcpForwarding`、`PermitOpen` 约束。**网关自己绝不拨这个地址**，所以转发到不了主节点的内网。目标拒绝时，原因原样传回客户端。
+- 双向拷贝，支持半关闭；字节计入连接统计和空闲计时；吊销、空闲、超时会立即断开。
+- 每条转发一行审计 `forward`：`command` 是目的 `host:port`，另有双向字节数、时长；没连成的 `reason` 写原因。
+- 会话里没有内网机器的私钥（凭证不下发）。平台管理的内网机器请用 §5.9；`ssh -J` 适合员工自己有凭证的场合。
+- 仍然拒绝：`tcpip-forward`（`ssh -R`）、streamlocal（unix socket）、agent 转发、X11、其他 channel 类型。
+- 节点不用改：会话的 `ssh_config` 不妨碍 `-J` / `-W` / `-L`（`TestOpenSSHJump` 用真实 OpenSSH 客户端验证）。
 
 ## 6. 传输通道
 
@@ -543,8 +571,9 @@ sequenceDiagram
 | `exec` | 上面的身份字段 + **完整命令**（脱敏后，截断 8 KB，超出标 `command_truncated`）、退出码或信号、时长、字节数。**命令开始时就写一行**（`detail.state = "running"`），结束时补全退出码和时长；控制台中途崩溃也留得下命令。网页把 `state=running` 且没有退出码的行显示成“进行中 / 未结束”，被连接断开打断的显示时长、没有退出码 |
 | `shell` | 同上，命令为空，记 pty 类型和大小；有录屏时记录屏 id |
 | `subsystem` | `sftp` 和字节数（新版 `scp` 也走它） |
+| `forward` | 一条 TCP 转发：目的 `host:port`、双向字节数、时长；没连成时 `reason` 写原因（§5.10） |
 | `sftp_op`（以后） | 操作（open 读/写、close、remove、rename、mkdir、rmdir、setstat、symlink）、路径、读写字节数、结果；不记文件内容。读目录类（`readdir`、`stat`）只计数不逐条记，避免一次 `ls -R` 刷出上万行 |
-| `denied` | 被拒的请求（端口转发、agent 转发、未授权服务器、岗位不符）和原因。WebSocket 升级阶段就被拒的（会话头与节点不符、会话已结束等，HTTP 404）不写审计，只写服务端日志 |
+| `denied` | 被拒的请求（远程转发、agent 转发、未授权服务器、岗位不符）和原因。WebSocket 升级阶段就被拒的（会话头与节点不符、会话已结束等，HTTP 404）不写审计，只写服务端日志 |
 | `auth_fail` / `host_key_mismatch` | 前段证书校验失败的原因（例如 `ssh root@prod` 记 `user_must_be_server_name`）；后段 host key 不符（含新旧指纹） |
 | `test` | 用户在设置里点“测试连接”：`employee = user`，结果、耗时、指纹、是否这次固定的 |
 
@@ -679,12 +708,12 @@ sequenceDiagram
 
 | 表 | 内容 |
 | --- | --- |
-| `at_remote_servers` | 用户的服务器：`name`（会话里 `ssh <name>` 用的别名，`^[a-z0-9][a-z0-9-]{0,62}$`，同一用户内唯一）、`host`、`port`、`username`、`auth_kind`（`password` / `private_key`）；凭证密文直接在这一行（`cred_ciphertext`、`cred_nonce`、`wrapped_dek`、`dek_nonce`、`kek_id`），`has_passphrase`、`key_fingerprint`；已确认的 host key（`host_key`、`host_key_fp`、`host_key_mac`、`host_key_confirmed_at`）；`cred_updated_at` |
+| `at_remote_servers` | 用户的服务器：`name`（会话里 `ssh <name>` 用的别名，`^[a-z0-9][a-z0-9-]{0,62}$`，同一用户内唯一）、`host`、`port`、`username`、`auth_kind`（`password` / `private_key`）；凭证密文直接在这一行（`cred_ciphertext`、`cred_nonce`、`wrapped_dek`、`dek_nonce`、`kek_id`），`has_passphrase`、`key_fingerprint`；已确认的 host key（`host_key`、`host_key_fp`、`host_key_mac`、`host_key_confirmed_at`）；`cred_updated_at`；跳板 `via_server_id`（#180，迁移 01020，§5.9） |
 | `at_ssh_keys` | 用户的 SSH 私钥（#163，迁移 00990）：`name`（同一用户内唯一）、`kind`（`ed25519`/`rsa`/`ecdsa`）、`bits`、`fingerprint`（同一用户内唯一）、`public_key`、密封的无口令私钥（`cred_*`，`SSHKeyAAD`）、`has_passphrase`、`generated`。`at_remote_servers.ssh_key_id` 引用它（`ON DELETE SET NULL`） |
 | `at_project_servers` | 项目选用了哪些服务器。外键带 `user_id`，数据库层面保证项目和服务器属于同一个用户 |
 | `at_project_server_grants` | 每台选用的服务器授权给哪些岗位（`project_id, server_id, role`） |
 | `at_ssh_certs` | 签出的会话证书：serial、会话、`open_gen`、节点、项目、讨论串、员工、岗位、公钥指纹、principals、有效期、`revoked_at`、`revoke_reason` |
-| `at_ssh_audit` | 访问记录（§9.4），`kind` 取 `connect/disconnect/exec/shell/subsystem/denied/auth_fail/host_key_mismatch/test` |
+| `at_ssh_audit` | 访问记录（§9.4），`kind` 取 `connect/disconnect/exec/shell/subsystem/forward/denied/auth_fail/host_key_mismatch/test` |
 
 `at_settings` 新键：`ssh_session_ca`、`ssh_gateway_host_key`（私钥按 §11.1 密封）、`ssh_allowed_private_cidrs`（`{"cidrs": [...]}`，§5.6；目前没有管理界面）。
 
@@ -696,7 +725,7 @@ sequenceDiagram
 
 - `GET/POST /api/servers`、`GET/PATCH/DELETE /api/servers/{id}`：服务器属于当前用户，响应 `ServerView` 里没有任何明文或密文字段（`has_passphrase`、`key_fingerprint`、`host_key_fp` 这类只是元数据）。
 - `GET/POST /api/ssh-keys`、`PATCH/DELETE /api/ssh-keys/{id}`（#163）：SSH 密钥列表。上传 `{name, private_key, passphrase?}` 或生成 `{name, generate:true}`（只有生成的响应带一次 `private_key`）；`PATCH` 只改名；删除在用的密钥直接删，用它的服务器变成 `key_missing`，相关会话证书立即吊销并推 `ssh.servers_update`。服务器的 `auth` 用 `{kind:"private_key", key_id}` 选密钥；老客户端的 `{kind:"private_key", private_key, passphrase?}` 仍然接受，按指纹找到或新建密钥再选上。
-- `POST /api/servers/{id}/test`：用户发起的测试连接，总是 200，看 `ok` 和 `error`（`host_key_mismatch`、`host_key_invalid`、`auth_failed`、`address_blocked`、`resolve_failed`、`connect_failed`、`timeout`、`handshake_failed`、`credential_unreadable`、`ssh_key_deleted`）。§5.3 的 host key 固定只在这里发生。
+- `POST /api/servers/{id}/test`：用户发起的测试连接，总是 200，看 `ok` 和 `error`（`host_key_mismatch`、`host_key_invalid`、`auth_failed`、`address_blocked`、`resolve_failed`、`connect_failed`、`timeout`、`handshake_failed`、`credential_unreadable`、`ssh_key_deleted`、`jump_failed`）。§5.3 的 host key 固定只在这里发生。
 - `POST /api/servers/{id}/host-key/reset`：清掉已固定的 host key。
 - `GET/PUT /api/projects/{pid}/servers`：项目选用哪些服务器、各授权给哪些岗位；响应里的 `roles` 列出项目的全部岗位（`grantable` 恒为 `true`，`reason` 不再设置，#125）。
 - `GET /api/servers/{id}/audit`、`GET /api/projects/{pid}/server-audit`：访问记录，按 `kind`、`employee`（项目级还有 `server_id`、`thread_id`）筛选，游标翻页。
@@ -706,7 +735,7 @@ sequenceDiagram
 ### 11.4 网页
 
 - **设置 → 服务器**（`web/src/pages/settings/Servers.vue`）：每台一张卡片，显示名称、`用户@主机:端口`、认证方式（有没有口令）、私钥指纹、主机指纹（还没固定时标黄提示先测试连接）、凭证更新时间、用到它的项目；按钮有测试连接、编辑、访问记录、删除（要确认）。
-- 新增 / 编辑对话框：名称、主机、端口（默认 22）、用户、认证方式（密码 / SSH 私钥，私钥可填口令）。凭证**只写不回显**：编辑时凭证框写“已保存，留空不修改”；改了主机、端口、用户或认证方式就提示旧凭证作废、必须重填；只改口令不贴私钥会提示“要改口令需同时重新粘贴私钥”。
+- 新增 / 编辑对话框：名称、主机、端口（默认 22）、连接方式（直接连接，或经由一台可当跳板的服务器，#180；卡片显示“经由 X”）、用户、认证方式（密码 / SSH 私钥，私钥可填口令）。凭证**只写不回显**：编辑时凭证框写“已保存，留空不修改”；改了主机、端口、连接方式、用户或认证方式就提示旧凭证作废、必须重填；只改口令不贴私钥会提示“要改口令需同时重新粘贴私钥”。
 - 测试连接结果：醒目显示主机密钥类型和 SHA256 指纹，附可复制的 `ssh-keygen -lf …` 核对命令；第一次固定时注明“已固定”；指纹不符时同时显示已固定的和这次看到的指纹，提供“重置主机密钥”（二次确认）。
 - **项目设置 → 代码和环境 → 服务器**（`web/src/pages/projectSettings/ServersSection.vue`）：勾选项目用哪些服务器，再按岗位勾选（任何岗位都能勾）。本项目的访问记录（§9.4）在 用量和记录。
 - 截图：交付物“#38 服务器页与环境页截图”。
@@ -786,7 +815,7 @@ sequenceDiagram
 | **第一期** | 表与信封加密（§11.1、§11.2）；用户级服务器增删改与只写凭证（§11.3、§11.4）；测试连接与 host key 固定、重置；项目选用服务器与按岗位授权（§9.1）；会话 CA、网关 host key、`ssh.cert_*` 协议与签发；`/nodes/ssh` 传输；网关：证书认证、逐次校验、密码与私钥（含口令、keyboard-interactive 单问题）、exec、shell + pty、信号、scp、sftp 透传、host key 校验、目标地址校验（含 100.64.0.0/10）、连接数与超时、吊销广播与 30 秒复查、有界的断开通知；守护进程：会话 agent、`ssh-proxy` 与 `ssh.sock`、会话目录与 ssh_config、`ssh`/`scp`/`sftp` 包装、Claude 与 Codex 注入、各种结束方式的清理；审计 connect/disconnect/exec/shell/subsystem/denied/auth_fail/host_key_mismatch/test；网页设置页、环境页授权与访问记录；端到端与安全验证 | **已完成（#38）** |
 | 第一期并行：GitHub 收敛 | §10.3 的第 2、3、7、8 条（真实过期时间、`erase`、cred.request 不阻塞读循环、文档改正） | **已完成（#38 t2）** |
 | 以后 | 讨论串首次连接批准（§9.2）；到期提醒与两阶段轮换、平台生成密钥（§11.5、§11.6）；sftp 逐操作审计；测试连接多次失败后暂停；PAT 对员工默认关闭（Q8）；`ssh_allowed_private_cidrs` 管理界面；连接计数放进 Valkey；管理员页全平台审计视图 | 未开始 |
-| 以后：增强 | 交互 shell 录屏（asciicast 与查看器）、本地端口转发（按服务器开关 + 目的地白名单）、2FA 卡片转达、`sandbox` 节点支持（§8.3，含实测，同时修 GitHub 的同一问题） | 未开始 |
+| 以后：增强 | 交互 shell 录屏（asciicast 与查看器）、2FA 卡片转达、`sandbox` 节点支持（§8.3，含实测，同时修 GitHub 的同一问题） | 未开始 |
 | 以后：目标侧证书 | 目标 CA、每连接现签证书、`ca` 认证方式与配置向导（§11.8） | 未开始 |
 | 独立：隔离加强 | `agent_user` 落地（`architecture.md` §10.3）、socket 属组与对端 uid 校验，之后每会话账号或容器；做完才能消掉 §8.2 和验证文档里“同账号进程可借用”的残余风险 | 未开始 |
 
@@ -806,8 +835,8 @@ sequenceDiagram
 | **主节点被攻破** | 主密钥在环境变量、密文在库里，攻破主节点进程就能解开全部凭证——这是“集中保管”的固有代价；信封加密 + AAD 至少防住“只拿到数据库备份”（没有主密钥解不开）；第四期改目标侧证书后，库里不再有长期私钥 | 主节点进程被控制 = 全部目标服务器暴露。主节点自身的加固（最小暴露端口、及时升级、管理员账号保护）比任何节点侧措施都重要 |
 | **数据库被改写**（能写库、但拿不到主密钥） | 凭证 AAD 含用户、服务器 id、认证方式、host、port、username，改这些凭证即失效（§11.1）；host key 带 MAC，直接改库换 key 网关不认（`host_key_invalid`）；密文挪行在解密时失败 | 仍能做的事：改授权类数据（往 `at_project_server_grants` 插行），让本来没授权的岗位能用；删除或篡改审计行；把服务器停用造成部署中断。若攻击者还能劫持目标域名的解析，且该服务器的 host key 也被他通过网页正常流程固定过，才可能中间人——单靠写库做不到。这些需要靠数据库访问控制和备份来防，本设计不额外签名授权字段（代价大、收益有限） |
 | 证书被同 uid 进程偷用 | 私钥不可导出（只在守护进程内存）；签名要经 `agent.sock`，连网关要经 `ssh.sock`（每会话秘密）和节点令牌；证书 10 分钟、绑定节点与会话、会话结束即吊销 | 同账号进程在会话存活期内能借用（§8.2），需 §8.4 的隔离才能根除 |
-| 网关被当**跳板扫内网** | 后段只连配置里的 host:port；保存时和每次拨号前都校验地址（回环、链路本地、云元数据地址、100.64.0.0/10、主节点内网段默认禁止，§5.6）；不支持端口转发、agent 转发；测试连接限速 | 管理员放行内网段后，项目所有者可以配置内网机器——这是有意为之的能力 |
-| **端口转发滥用**（把目标当进入其内网的隧道） | 第一期不支持（`direct-tcpip` 等一律拒绝并记 `denied`）；以后要做也按服务器开关、目的地白名单、证书要带扩展、每条转发都审计 | 开了之后白名单内的目的地可被访问 |
+| 网关被当**跳板扫主节点内网** | 直接连接的服务器：保存时和每次拨号前都校验地址（回环、链路本地、云元数据地址、100.64.0.0/10、主节点内网段默认禁止，§5.6）。TCP 转发和经跳板的目标地址都由**远端的 sshd** 解析和连接，主节点从不拨它们（§5.9、§5.10）；测试连接限速 | 管理员放行内网段后，项目所有者可以配置内网机器——这是有意为之的能力 |
+| **端口转发滥用**（把目标当进入其内网的隧道） | #180 起默认放行 `direct-tcpip`（用户决定）：能到哪里由目标 sshd 的 `AllowTcpForwarding` / `PermitOpen` 和它的网络决定；每条转发记审计（目的地址、字节数、时长、失败原因），授权被取消、空闲或超时立即断开。`tcpip-forward`、streamlocal、agent、X11 仍一律拒绝并记 `denied` | 被授权用某台服务器的岗位，能连到这台服务器能连到的任何地址；它本来就能在上面执行命令，边界没有扩大。要收紧请在那台服务器的 sshd 上限制 |
 | **审计日志里出现秘密** | 命令行脱敏规则 + 按值替换服务器自己的密码和口令（§9.4）；不记 stdin/stdout 内容；录屏默认关、只录输出、只给项目所有者看 | AI 命令行里内联的其他秘密（例如 `curl -H 'X-Api-Key: …'`）不一定能识别；录屏里的输出无法全面脱敏 |
 | **密码登录下目标服务器回显** | 网关只在 SSH 认证阶段发送密码，从不把密码写进 channel 数据，所以目标不可能把它回显到会话里；keyboard-interactive 只回答单个不回显的问题，其他问题放弃（防目标伪装提示骗出密码）；`sudo` 再要密码时 AI 没有密码可填 | 若用户把同一个密码也当 `sudo` 密码，AI 无从得知，也就用不了 sudo；建议部署用户 `NOPASSWD` 只开必要命令 |
 | 目标被冒充（DNS 劫持、中间人） | host key 只在用户测试连接时固定，网页醒目显示指纹并给出核对命令；变化即拒绝，且不发送凭证（§5.3） | 用户第一次测试连接时没核对指纹 |
@@ -827,7 +856,7 @@ sequenceDiagram
 | Q3b | 只读会话（组长、审查员）能否用 | #125 起任何岗位都能授权（用户决定）；只读会话的 Bash 白名单里没有 `ssh` | 原来网页置灰、接口回 422、证书和网关都拒，已去掉（§9.1） |
 | Q4 | 交互式 shell 是否录屏 | **第一期不录**（以后） | exec 已有完整命令审计 |
 | Q5 | 主密钥方案 | **信封加密，KEK 从 `AGENT_TEAMS_SECRET_KEYS` 派生** | 已实现（§11.1，`server/internal/credvault`） |
-| Q6 | 端口转发是否第一期支持 | **不支持**（以后再按服务器开关） | 网关拒绝 `direct-tcpip`、`tcpip-forward` 并记 `denied` |
+| Q6 | 端口转发是否第一期支持 | 第一期不支持；**2026-12-28（#180）用户改为默认支持**，原话：「平台默认就支持这个功能，不要禁用了。方便后续处理」 | `direct-tcpip` 放行并逐条审计，没有开关；`tcpip-forward` 等仍拒绝并记 `denied`（§5.2、§5.10） |
 | Q7 | 会话证书有效期 | **10 分钟** | 剩余不到 3 分钟时续签；每会话每分钟最多签 20 张 |
 | Q8 | PAT 连接是否继续允许员工会话使用 | **暂不收紧**：员工会话仍直接拿 PAT（节点缓存 30 分钟），留待以后决定 | §10.3 第 1 条没动；验证文档里列为残余风险 |
 | Q9 | 会话目录和 ssh_config 文件方案是否可接受 | **可接受** | 只有服务器名和网关公钥，放在 `$XDG_RUNTIME_DIR/agent-teams-ssh/<会话>/`（没有时在数据目录下），0700，会话结束删除；端到端验证里搜不到任何秘密（§7.2） |
