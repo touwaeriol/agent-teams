@@ -85,9 +85,6 @@ func TestGatewayEndToEnd(t *testing.T) {
 		t.Fatal("agent forwarding accepted")
 	}
 	_ = sess.Close()
-	if _, err := client.Dial("tcp", "127.0.0.1:5432"); err == nil {
-		t.Fatal("port forwarding accepted")
-	}
 	// An exec whose command carries the server password is masked in the audit.
 	sess, _ = client.NewSession()
 	_, _ = sess.Output("echo " + targetPassword + " | sudo -S true")
@@ -119,7 +116,6 @@ func TestGatewayEndToEnd(t *testing.T) {
 	f.waitAudit(store.SSHAuditSubsystem, "sftp")
 	f.waitAudit(store.SSHAuditDenied, "subsystem:netconf")
 	f.waitAudit(store.SSHAuditDenied, "request:auth-agent-req@openssh.com")
-	f.waitAudit(store.SSHAuditDenied, "channel:direct-tcpip")
 	if len(f.audit(store.SSHAuditConnect)) != 1 {
 		t.Fatal("connect audit missing")
 	}

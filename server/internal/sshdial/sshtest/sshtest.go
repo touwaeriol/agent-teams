@@ -1,5 +1,5 @@
 // Package sshtest runs a minimal in-process SSH server for tests: password and/or public key
-// login, an "exec" channel that answers "ok", and a replaceable host key.
+// login, an "exec" channel that answers "ok", optional TCP forwarding and a replaceable host key.
 package sshtest
 
 import (
@@ -7,7 +7,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"io"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,6 +24,8 @@ type Server struct {
 	User     string
 	Password string        // "" = password login off
 	UserKey  ssh.PublicKey // nil = public key login off
+	Forwards atomic.Bool   // allow direct-tcpip (a jump server)
+	Conns    atomic.Int32  // connections open now
 	Logins   atomic.Int32  // accepted logins (counted when the credential is accepted, before the client's handshake returns)
 
 	mu      sync.Mutex
@@ -119,8 +123,49 @@ func (s *Server) serve() {
 	}
 }
 
+// Forward serves a direct-tcpip channel as sshd does: it connects to the asked address, passes each
+// direction's end on alone (half close), and refuses with ConnectionFailed when it cannot connect.
+func Forward(nc ssh.NewChannel) {
+	var m struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+	if err := ssh.Unmarshal(nc.ExtraData(), &m); err != nil {
+		_ = nc.Reject(ssh.ConnectionFailed, "bad request")
+		return
+	}
+	conn, err := net.Dial("tcp", net.JoinHostPort(m.Host, strconv.Itoa(int(m.Port))))
+	if err != nil {
+		_ = nc.Reject(ssh.ConnectionFailed, "Connection refused")
+		return
+	}
+	defer conn.Close()
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		return
+	}
+	defer ch.Close()
+	go func() {
+		ssh.DiscardRequests(reqs)
+		_ = conn.Close() // the channel is gone
+	}()
+	in := make(chan struct{})
+	go func() {
+		defer close(in)
+		_, _ = io.Copy(conn, ch)
+		_ = conn.(*net.TCPConn).CloseWrite()
+	}()
+	_, _ = io.Copy(ch, conn)
+	_ = ch.CloseWrite()
+	<-in
+}
+
 func (s *Server) handle(conn net.Conn) {
 	defer conn.Close()
+	s.Conns.Add(1)
+	defer s.Conns.Add(-1)
 	sc, chans, reqs, err := ssh.NewServerConn(conn, s.config())
 	if err != nil {
 		return
@@ -128,6 +173,14 @@ func (s *Server) handle(conn net.Conn) {
 	defer sc.Close()
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" && s.Forwards.Load() {
+			go Forward(nc)
+			continue
+		}
+		if nc.ChannelType() == "direct-tcpip" {
+			_ = nc.Reject(ssh.Prohibited, "open failed")
+			continue
+		}
 		if nc.ChannelType() != "session" {
 			_ = nc.Reject(ssh.UnknownChannelType, "no")
 			continue

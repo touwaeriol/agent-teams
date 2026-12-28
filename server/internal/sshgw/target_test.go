@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/touwaeriol/agent-teams/server/internal/sshdial/sshtest"
 )
 
 // target is an in-process sshd standing in for the user's server: password login, exec (it echoes
@@ -32,6 +34,8 @@ type target struct {
 	sawAgent  atomic.Bool
 	sawX11    atomic.Bool
 	subsystem atomic.Value
+	forwards  atomic.Bool  // allow direct-tcpip
+	conns     atomic.Int32 // connections open now
 }
 
 func newTarget(t *testing.T, password string) *target {
@@ -79,6 +83,9 @@ func (tg *target) accept() {
 }
 
 func (tg *target) serve(nc net.Conn) {
+	tg.conns.Add(1)
+	defer tg.conns.Add(-1)
+	defer nc.Close()
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(m ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			tg.logins.Add(1)
@@ -113,6 +120,14 @@ func (tg *target) serve(nc net.Conn) {
 	defer sc.Close()
 	go ssh.DiscardRequests(reqs)
 	for nch := range chans {
+		if nch.ChannelType() == "direct-tcpip" {
+			if !tg.forwards.Load() {
+				_ = nch.Reject(ssh.Prohibited, "open failed")
+				continue
+			}
+			go sshtest.Forward(nch)
+			continue
+		}
 		if nch.ChannelType() != "session" {
 			_ = nch.Reject(ssh.UnknownChannelType, "no")
 			continue

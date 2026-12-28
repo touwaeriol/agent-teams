@@ -45,13 +45,15 @@ type conn struct {
 	secrets []string // the server's password / passphrase, for redaction by value (under bmu)
 
 	in, out atomic.Int64 // bytes node → target, target → node
-	open    atomic.Int32 // session channels open now
+	open    atomic.Int32 // channels open now
 	last    atomic.Int64 // unix nanos of the last data either way
 
 	cmu      sync.Mutex
 	chans    map[*channel]struct{}
 	execs    int
 	lastCmd  string
+	forwards int
+	lastFwd  string // host:port of the last forward
 	lastExit *int
 	reason   string
 
@@ -104,7 +106,11 @@ func (c *conn) serve(ctx context.Context) {
 	c.serial, _ = strconv.ParseInt(sc.Permissions.Extensions["serial"], 10, 64)
 	c.g.track(c)
 	defer c.g.untrack(c)
-	c.g.audit(ctx, c.base(), store.SSHAuditConnect, "", nil)
+	var detail map[string]any
+	if c.server.ViaName != "" {
+		detail = map[string]any{"jump": c.server.ViaName}
+	}
+	c.g.audit(ctx, c.base(), store.SSHAuditConnect, "", detail)
 	go c.globalRequests(ctx, reqs)
 	go c.watch(ctx)
 	for nch := range chans {
@@ -243,6 +249,10 @@ func (c *conn) kill(reason string) {
 				wg.Add(1)
 				go func() { // a write blocks while the peer's window is 0; closing the transport ends it
 					defer wg.Done()
+					if ch.forward() { // raw bytes of another protocol: nothing to say in it
+						_ = ch.f.Close()
+						return
+					}
 					_, _ = fmt.Fprintf(ch.f.Stderr(), "agent-teams: %s，连接已断开\r\n", reason)
 					_, _ = ch.f.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{255}))
 					_ = ch.f.Close()
@@ -317,7 +327,8 @@ func (c *conn) keepalive(r requester, reason string) {
 	}
 }
 
-// globalRequests answers the front half's global requests: keepalives yes, forwarding no.
+// globalRequests answers the front half's global requests: keepalives yes, remote forwarding
+// (ssh -R: the target would reach into the node's network) no.
 func (c *conn) globalRequests(ctx context.Context, reqs <-chan *ssh.Request) {
 	for r := range reqs {
 		switch r.Type {
@@ -334,11 +345,23 @@ func (c *conn) globalRequests(ctx context.Context, reqs <-chan *ssh.Request) {
 	}
 }
 
-// channel handles one channel the session opens: only "session", only while the grant holds.
+// channel handles one channel the session opens: "session" or "direct-tcpip" (ssh -J / -W / -L), only
+// while the grant holds.
 func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
-	if nch.ChannelType() != "session" {
+	ch := &channel{started: c.g.now()}
+	switch nch.ChannelType() {
+	case "session":
+	case "direct-tcpip":
+		dest, err := forwardDest(nch.ExtraData())
+		if err != nil {
+			c.g.audit(ctx, c.base(), store.SSHAuditDenied, "bad_direct_tcpip", nil)
+			_ = nch.Reject(ssh.ConnectionFailed, "agent-teams: malformed direct-tcpip request")
+			return
+		}
+		ch.start("forward", dest)
+	default:
 		c.g.audit(ctx, c.base(), store.SSHAuditDenied, "channel:"+nch.ChannelType(), nil)
-		_ = nch.Reject(ssh.Prohibited, "agent-teams: only exec, shell and sftp are allowed (no port or agent forwarding)")
+		_ = nch.Reject(ssh.Prohibited, "agent-teams: only exec, shell, sftp and TCP forwarding to a host and port (ssh -J, -W, -L) are allowed")
 		return
 	}
 	if n := c.open.Add(1); int(n) > c.g.cfg.PerConnChans {
@@ -356,7 +379,14 @@ func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
 	}
 	b, err := c.backendClient(ctx)
 	if err != nil {
+		if ch.forward() {
+			c.forwardFailed(ctx, ch, err.Error())
+		}
 		_ = nch.Reject(ssh.ConnectionFailed, "agent-teams: "+err.Error())
+		return
+	}
+	if ch.forward() {
+		c.openForward(ctx, ch, nch, b)
 		return
 	}
 	bch, breqs, err := b.OpenChannel("session", nil)
@@ -369,7 +399,8 @@ func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
 		_ = bch.Close()
 		return
 	}
-	c.bridge(ctx, &channel{f: fch, started: c.g.now()}, freqs, bch, breqs)
+	ch.f = fch
+	c.bridge(ctx, ch, freqs, bch, breqs)
 }
 
 // backendClient returns the back half, dialing and logging in on first use (Gateway.dial).
@@ -416,18 +447,19 @@ func (g *Gateway) policy(ctx context.Context) sshdial.Policy {
 
 // ---- channels -------------------------------------------------------------------------------
 
-// channel is one bridged session channel.
+// channel is one bridged session or direct-tcpip channel.
 type channel struct {
 	f       ssh.Channel
 	started time.Time
 
 	mu      sync.Mutex
-	kind    string // exec, shell, subsystem ("" until one of them is asked for)
-	command string
+	kind    string // exec, shell, subsystem ("" until one of them is asked for), or forward from the start
+	command string // forward: host:port
 	pty     string
 	exit    *int
 	signal  string
-	auditID int64 // the row written when it started (0: none, write one at the end)
+	failure string // forward: why it did not open
+	auditID int64  // the row written when it started (0: none, write one at the end)
 	in, out atomic.Int64
 }
 
@@ -439,6 +471,12 @@ func (ch *channel) start(kind, command string) bool {
 	}
 	ch.kind, ch.command = kind, command
 	return true
+}
+
+func (ch *channel) forward() bool {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	return ch.kind == "forward"
 }
 
 func (c *conn) addChan(ch *channel) bool {
@@ -639,7 +677,8 @@ func (c *conn) fromNode(ctx context.Context, ch *channel, b ssh.Channel, r *ssh.
 	}
 }
 
-var auditKinds = map[string]string{"exec": store.SSHAuditExec, "shell": store.SSHAuditShell, "subsystem": store.SSHAuditSubsystem}
+var auditKinds = map[string]string{"exec": store.SSHAuditExec, "shell": store.SSHAuditShell, "subsystem": store.SSHAuditSubsystem,
+	"forward": store.SSHAuditForward}
 
 // auditStart writes the channel's audit row before the command reaches the target (a console crash
 // mid-command still leaves it in the audit); channelDone completes it.
@@ -662,7 +701,7 @@ func (c *conn) auditStart(ctx context.Context, ch *channel) {
 // channelDone completes (or writes) the audit row of what ran in the channel.
 func (c *conn) channelDone(ctx context.Context, ch *channel) {
 	ch.mu.Lock()
-	kind, command, pty, exit, signal, auditID := ch.kind, ch.command, ch.pty, ch.exit, ch.signal, ch.auditID
+	kind, command, pty, exit, signal, failure, auditID := ch.kind, ch.command, ch.pty, ch.exit, ch.signal, ch.failure, ch.auditID
 	ch.mu.Unlock()
 	if kind == "" {
 		return
@@ -681,7 +720,7 @@ func (c *conn) channelDone(ctx context.Context, ch *channel) {
 	finished := false
 	if auditID != 0 {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		err := c.g.store.FinishSSHAudit(fctx, auditID, exit, dur, a.BytesIn, a.BytesOut, detail)
+		err := c.g.store.FinishSSHAudit(fctx, auditID, failure, exit, dur, a.BytesIn, a.BytesOut, detail)
 		cancel()
 		if err != nil {
 			c.g.log.Warn("ssh audit finish", "id", auditID, "err", err)
@@ -689,9 +728,16 @@ func (c *conn) channelDone(ctx context.Context, ch *channel) {
 		finished = err == nil
 	}
 	if !finished {
-		c.g.audit(ctx, a, auditKinds[kind], "", detail)
+		c.g.audit(ctx, a, auditKinds[kind], failure, detail)
 	}
 	c.cmu.Lock()
+	defer c.cmu.Unlock()
+	if kind == "forward" {
+		if failure == "" {
+			c.forwards, c.lastFwd = c.forwards+1, a.Command
+		}
+		return
+	}
 	c.execs++
 	switch kind {
 	case "exec":
@@ -703,7 +749,6 @@ func (c *conn) channelDone(ctx context.Context, ch *channel) {
 		}
 	}
 	c.lastExit = exit
-	c.cmu.Unlock()
 }
 
 func (c *conn) secretsCopy() []string {
@@ -716,7 +761,7 @@ func (c *conn) secretsCopy() []string {
 func (c *conn) finish(ctx context.Context) {
 	dur := c.g.now().Sub(c.started).Milliseconds()
 	c.cmu.Lock()
-	reason, execs, last, exit := c.reason, c.execs, c.lastCmd, c.lastExit
+	reason, execs, last, exit, forwards, lastFwd := c.reason, c.execs, c.lastCmd, c.lastExit, c.forwards, c.lastFwd
 	c.cmu.Unlock()
 	if reason == "" {
 		reason = "closed"
@@ -738,6 +783,13 @@ func (c *conn) finish(ctx context.Context) {
 		}
 		if execs > 1 {
 			summary += fmt.Sprintf("，共 %d 个命令", execs)
+		}
+	}
+	if forwards > 0 {
+		payload["forwards"], payload["last_forward"] = forwards, shorten(lastFwd, 200)
+		summary += fmt.Sprintf("，经它转发到 %s", shorten(lastFwd, 200))
+		if forwards > 1 {
+			summary += fmt.Sprintf("（共 %d 条转发）", forwards)
 		}
 	}
 	if reason != "closed" {

@@ -29,10 +29,27 @@ var (
 	// ErrHandshake: the SSH handshake failed for another reason (not an SSH server, no common
 	// algorithm…).
 	ErrHandshake = errors.New("ssh handshake failed")
+	// ErrHostKeyUnconfirmed: a jump server without a pinned host key is never used (only the target's
+	// own first test connection may accept an unknown key).
+	ErrHostKeyUnconfirmed = errors.New("host key not confirmed")
+	// ErrForwardRefused: the jump server logged in but does not let this login open connections.
+	ErrForwardRefused = errors.New("forwarding refused")
 )
+
+// JumpError is a failure on the jump server's side of a dial (Target.Via): the target was not reached
+// and no credential of it was sent. It does not unwrap, so a check for the target's own errors
+// (errors.Is(err, ErrAuth)) never matches the jump server's.
+type JumpError struct {
+	Name string   // the jump server
+	Err  error    // what went wrong there: the errors above, or why it could not be used at all
+	Seen *HostKey // the host key it showed, if it got that far
+}
+
+func (e *JumpError) Error() string { return "jump server " + e.Name + ": " + e.Err.Error() }
 
 // Target is a server to log in to.
 type Target struct {
+	Name     string // shown when it is the jump server that failed
 	Host     string
 	Port     int
 	Username string
@@ -41,6 +58,10 @@ type Target struct {
 	// HostKey is the pinned host key (authorized_keys line); "" accepts whatever the target shows
 	// (the first test connection, which then pins it).
 	HostKey string
+	// Via is the jump server: logged in to first (its host key must be pinned), then asked to connect to
+	// Host:Port itself, which this side neither resolves nor checks against the address policy (the
+	// address is the jump server's to reach). nil dials directly. One hop: Via.Via must be nil.
+	Via *Target
 }
 
 // HostKey describes a host key a target showed.
@@ -58,7 +79,7 @@ func describe(k ssh.PublicKey) HostKey {
 type Result struct {
 	Client *ssh.Client // nil on failure; the caller closes it
 	Seen   *HostKey
-	Addr   netip.AddrPort // the address dialled
+	Addr   netip.AddrPort // the address dialled (not set through a jump server)
 }
 
 // HostKeyAlgorithms are the algorithms that make a target present a key of the pinned type.
@@ -106,18 +127,15 @@ func AuthMethods(kind string, c credvault.Credential) ([]ssh.AuthMethod, error) 
 	return nil, fmt.Errorf("%w：未知认证方式 %q", credvault.ErrInvalidCredential, kind)
 }
 
-// Dial resolves and checks the target's address (Policy.Resolve), connects to the resolved
-// address, verifies the host key against the pin (before any credential is sent) and logs in.
-// timeout bounds the whole dial and handshake.
+// Dial connects to the target (Policy.connect: directly, or through its jump server), verifies the host
+// key against the pin (before any credential is sent) and logs in. timeout bounds the whole dial and
+// handshake, the jump server's included. Closing the client closes the jump server's connection too.
 func (p Policy) Dial(ctx context.Context, t Target, timeout time.Duration) (Result, error) {
 	var res Result
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	addrs, err := p.Resolve(ctx, t.Host)
-	if err != nil {
-		return res, err
-	}
 	var pinned ssh.PublicKey
+	var err error
 	if t.HostKey != "" {
 		if pinned, err = ParseHostKey(t.HostKey); err != nil {
 			return res, fmt.Errorf("pinned host key: %w", err)
@@ -128,21 +146,16 @@ func (p Policy) Dial(ctx context.Context, t Target, timeout time.Duration) (Resu
 		return res, err
 	}
 	var conn net.Conn
-	var d net.Dialer
-	for _, a := range addrs {
-		res.Addr = netip.AddrPortFrom(a.Unmap(), uint16(t.Port))
-		if conn, err = d.DialContext(ctx, "tcp", res.Addr.String()); err == nil {
-			break
-		}
+	if t.Via != nil {
+		conn, err = p.connectVia(ctx, t, timeout)
+	} else {
+		conn, res.Addr, err = p.connect(ctx, t)
 	}
-	if conn == nil {
-		if ctx.Err() != nil {
-			return res, fmt.Errorf("%w：连接 %s:%d 超时", ErrTimeout, t.Host, t.Port)
-		}
-		return res, fmt.Errorf("%w：%v", ErrConnect, err)
+	if err != nil {
+		return res, err
 	}
 	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
+	_ = conn.SetDeadline(deadline) // a forwarded connection has none: closing it below bounds it
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
@@ -179,6 +192,71 @@ func (p Policy) Dial(ctx context.Context, t Target, timeout time.Duration) (Resu
 	res.Client = ssh.NewClient(c, chans, reqs)
 	return res, nil
 }
+
+// connect resolves and checks the target's address (Policy.Resolve) and connects to the resolved one.
+func (p Policy) connect(ctx context.Context, t Target) (net.Conn, netip.AddrPort, error) {
+	var addr netip.AddrPort
+	addrs, err := p.Resolve(ctx, t.Host)
+	if err != nil {
+		return nil, addr, err
+	}
+	var d net.Dialer
+	for _, a := range addrs {
+		addr = netip.AddrPortFrom(a.Unmap(), uint16(t.Port))
+		var conn net.Conn
+		if conn, err = d.DialContext(ctx, "tcp", addr.String()); err == nil {
+			return conn, addr, nil
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, addr, fmt.Errorf("%w：连接 %s:%d 超时", ErrTimeout, t.Host, t.Port)
+	}
+	return nil, addr, fmt.Errorf("%w：%v", ErrConnect, err)
+}
+
+// connectVia logs in to the target's jump server and has it connect to the target. Everything that
+// goes wrong before the jump server tried is a *JumpError.
+func (p Policy) connectVia(ctx context.Context, t Target, timeout time.Duration) (net.Conn, error) {
+	if !ValidHost(t.Host) {
+		return nil, invalidHost(t.Host)
+	}
+	jump := *t.Via
+	failed := func(err error, seen *HostKey) error { return &JumpError{Name: jump.Name, Err: err, Seen: seen} }
+	if jump.Via != nil {
+		return nil, failed(errors.New("only one jump server is supported"), nil)
+	}
+	if jump.HostKey == "" {
+		return nil, failed(ErrHostKeyUnconfirmed, nil)
+	}
+	res, err := p.Dial(ctx, jump, timeout)
+	if err != nil {
+		return nil, failed(err, res.Seen)
+	}
+	conn, err := res.Client.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, strconv.Itoa(t.Port)))
+	if err == nil {
+		return jumpedConn{conn, res.Client}, nil
+	}
+	_ = res.Client.Close()
+	var refused *ssh.OpenChannelError
+	switch {
+	case errors.As(err, &refused) && refused.Reason == ssh.ConnectionFailed:
+		return nil, fmt.Errorf("%w：%s", ErrConnect, refused.Message)
+	case errors.As(err, &refused):
+		return nil, failed(fmt.Errorf("%w：%s", ErrForwardRefused, refused.Message), res.Seen)
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("%w：经 %s 连接 %s:%d 超时", ErrTimeout, jump.Name, t.Host, t.Port)
+	}
+	return nil, failed(fmt.Errorf("%w：%v", ErrConnect, err), res.Seen)
+}
+
+// jumpedConn is a connection the jump server forwards; closing it logs out of the jump server, which
+// also ends reads a silent jump server would leave hanging.
+type jumpedConn struct {
+	net.Conn
+	jump *ssh.Client
+}
+
+func (c jumpedConn) Close() error { return c.jump.Close() }
 
 func isTimeout(err error) bool {
 	var ne net.Error
