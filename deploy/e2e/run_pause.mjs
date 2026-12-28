@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerApprovals, gitShow, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
+import { MANUAL_FLOWS, answerApprovals, checkManual, gitShow, installDaemon, login, manualProject, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
 import { SSE, check, readEnv, sleep, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -38,6 +38,7 @@ const ROLES = [
 ];
 
 const BRIEF = [
+  `Step 0 — call update_plan with steps [{"title":"pause","status":"doing"}] and flows ${MANUAL_FLOWS}, then go on in the same turn.`,
   "Step 1 — call spawn_agent once: agent \"dev\", title \"slow\", instruction: Run the Bash command `python3 -c 'import time; time.sleep(90)'` in the " +
     "foreground (never run_in_background, never a Monitor; set the Bash timeout to 200000 ms) and wait for it to return. " +
     `After it, create pause.txt at the repository root containing exactly: ${CONTENT}. Use the Write tool, git add and git ` +
@@ -54,8 +55,8 @@ async function setup(c) {
   state.nodeId = node.node.id;
   state.nodeToken = node.token;
   const conn = await c.post("/api/git/connections", { name: `local-pause-${Date.now() % 100000}`, token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", { name: `pause e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
-    merge_policy: "manual", repos: [{ repo: REPO, git_connection_id: conn.id }] });
+  const project = await manualProject(c, { name: `pause e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
+    repos: [{ repo: REPO, git_connection_id: conn.id }] });
   state.projectId = project.id;
   check(true, `project ${project.id}, node ${node.node.id}, model ${model}`);
   save();
@@ -146,6 +147,7 @@ async function drive(c) {
   check(held(tid, run.id) === 0, "the held message was released after the resume");
   await waitFor("lead merges the run", async () => (await runOf(c, tid)).merged, { timeoutMs: 600_000, everyMs: 5000 });
   const t = await c.get(`/api/threads/${tid}`);
+  await checkManual(c, tid);
   check(gitShow(gitRoot, REPO, t.branch, "pause.txt")?.trim() === CONTENT, `pause.txt merged into ${t.branch}`);
   check(deliveries(tid, run.id) === 1, "its result reached the lead exactly once");
   await c.patch(`/api/threads/${tid}`, { status: "archived" });

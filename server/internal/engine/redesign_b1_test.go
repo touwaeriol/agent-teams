@@ -36,8 +36,8 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 
 	// Create a muted second project and an archived third project under the same user.
 	var mutedProj, archivedProj httpapi.ProjectView
-	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "muted-proj", "merge_policy": "manual"}, &mutedProj)
-	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "archived-proj", "merge_policy": "manual"}, &archivedProj)
+	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "muted-proj"}, &mutedProj)
+	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "archived-proj"}, &archivedProj)
 
 	var nSettings orchapi.NotificationSettings
 	tm.b.must(200, "GET", "/api/me/notifications", nil, &nSettings)
@@ -59,6 +59,9 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	tm.b.must(201, "POST", "/api/projects/"+mutedProj.ID+"/threads", map[string]any{"title": "muted-review", "brief": "b"}, &mutedThread)
 	tm.inTx(t, func(tx *core.Tx) error {
 		if err := core.ReplaceMilestones(w.ctx, tx, mutedProj.ID, []core.MilestoneDraft{{Title: "M-muted"}}); err != nil {
+			return err
+		}
+		if err := core.UpdateThread(w.ctx, tx, mutedThread.ID, map[string]any{"flows": flowsJSON("manual")}); err != nil {
 			return err
 		}
 		_, err := core.SetThreadStatus(w.ctx, tx, mutedThread.ID, "review", "")
@@ -127,8 +130,8 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 		if err := core.UpdateThread(w.ctx, tx, tAccept.ID, map[string]any{"merge_error": "需要人工解决冲突"}); err != nil {
 			return err
 		}
-		// tFlowAccept: project merge_policy is pr, but its workflow requires manual acceptance
-		if err := core.SetThreadFlows(w.ctx, tx, tFlowAccept, []core.ThreadFlow{{ID: "wf_m", Name: "需验收", Delivery: "manual"}}, "pr"); err != nil {
+		// tFlowAccept: its workflow requires manual acceptance
+		if err := core.SetThreadFlows(w.ctx, tx, tFlowAccept, []core.ThreadFlow{{ID: "wf_m", Name: "需验收", Delivery: "manual"}}); err != nil {
 			return err
 		}
 		if _, err := core.SetThreadStatus(w.ctx, tx, tFlowAccept.ID, "review", ""); err != nil {
@@ -315,7 +318,7 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	}
 
 	// Reply to both conversations (clears 2 ai_requests), confirm milestones (clears 1), clear reminder (clears 1),
-	// turn tFlowAccept's flow to auto (clears 1 in main => 11 - 5 = 6), and turn the manual mutedProj to pr (clears 1 in muted => 2 - 1 = 1).
+	// turn tFlowAccept's flow to auto (clears 1 in main => 11 - 5 = 6), and turn mutedProj's thread to pr (clears 1 in muted => 2 - 1 = 1).
 	tm.b.must(202, "POST", "/api/conversations/"+coordConv+"/messages", map[string]any{"content": "预算确认通过"}, nil)
 	tm.b.must(202, "POST", "/api/conversations/"+tm.thread.ID+"/messages", map[string]any{"content": "今晚十点上线"}, nil)
 	var ms core.MilestoneList
@@ -332,7 +335,9 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 		patchedFlow.Phase.ID != "checks" || patchedFlow.Phase.Group != "active" {
 		t.Fatalf("patchedFlow = %+v", patchedFlow)
 	}
-	tm.b.must(200, "PATCH", "/api/projects/"+mutedProj.ID, map[string]any{"merge_policy": "pr"}, nil)
+	tm.inTx(t, func(tx *core.Tx) error {
+		return core.UpdateThread(w.ctx, tx, mutedThread.ID, map[string]any{"flows": flowsJSON("pr")})
+	})
 	w.e.Notify.Sync(w.ctx, tm.projectID)
 	w.e.Notify.Sync(w.ctx, mutedProj.ID)
 
@@ -632,14 +637,13 @@ func TestEndToEndChangesAndFeed(t *testing.T) {
 	}
 }
 
-// TestConcurrentSetStatusNoDeadlock flips 6 threads of the same manual-acceptance project between
+// TestConcurrentSetStatusNoDeadlock flips 6 threads of the same project, delivered as manual, between
 // review and running via real Orch.SetStatus transactions concurrently (each review transition writes
 // at_feed and delivers a status report to the coordinator under LockProject), and also stresses
 // concurrent deliverable publishes in the same project, asserting 0 database deadlocks (40P01).
 func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Timers.Interval = time.Hour })
 	tm := teamIn(t, w)
-	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"merge_policy": "manual"}, nil)
 
 	const workers = 6
 	const flipsPerWorker = 50 // 6 * 50 = 300 concurrent real Orch.SetStatus flips
@@ -656,6 +660,9 @@ func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 	// Put all 6 threads in running so flips alternate review <-> running cleanly.
 	tm.inTx(t, func(tx *core.Tx) error {
 		for _, id := range threadIDs {
+			if err := core.UpdateThread(w.ctx, tx, id, map[string]any{"flows": flowsJSON("manual")}); err != nil {
+				return err
+			}
 			if _, err := core.SetThreadStatus(w.ctx, tx, id, "running", ""); err != nil {
 				return err
 			}
@@ -738,10 +745,10 @@ func TestConcurrentSetStatusNoDeadlock(t *testing.T) {
 }
 
 // TestManualFlowInReviewRecordsReviewFeed verifies that when a thread is already in review under a
-// non-manual project policy (pr), recording a stricter manual workflow via update_plan(flows)
+// pr delivery, recording a stricter manual workflow via update_plan(flows)
 // records a thread_review feed entry once.
 func TestManualFlowInReviewRecordsReviewFeed(t *testing.T) {
-	tm := startTeam(t) // project merge_policy defaults to "pr"
+	tm := startTeam(t)
 
 	tm.b.must(201, "POST", "/api/workflows", map[string]any{
 		"name": "需人工验收", "description": "交付要人工确认",

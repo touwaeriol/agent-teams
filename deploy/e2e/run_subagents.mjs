@@ -16,7 +16,7 @@
 import { execFileSync } from "node:child_process";
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerApprovals, gitShow, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
+import { MANUAL_FLOWS, answerApprovals, checkManual, gitShow, installDaemon, login, manualProject, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
 import { SSE, check, readEnv, sleep, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -49,6 +49,7 @@ const fileRun = (name) => `Create ${name}.txt at the repository root containing 
   "and a one-line summary. No other files.";
 
 const BRIEF = [
+  `Step 0 — call update_plan with steps [{"title":"two files","status":"doing"}] and flows ${MANUAL_FLOWS}, then go on in the same turn.`,
   "Step 1 — in ONE turn, call spawn_agent three times. The agent argument is ALWAYS the role \"dev\" (alpha, beta and waiter are titles, never agents):",
   `  (a) agent "dev", title "alpha", instruction: ${fileRun("alpha")}`,
   `  (b) agent "dev", title "beta", instruction: ${fileRun("beta")}`,
@@ -68,8 +69,8 @@ async function setup(c) {
   state.nodeId = node.node.id;
   state.nodeToken = node.token;
   const conn = await c.post("/api/git/connections", { name: `local-subagents-${Date.now() % 100000}`, token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", { name: `subagents e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
-    merge_policy: "manual", repos: [{ repo: REPO, git_connection_id: conn.id }] });
+  const project = await manualProject(c, { name: `subagents e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
+    repos: [{ repo: REPO, git_connection_id: conn.id }] });
   state.projectId = project.id;
   check(true, `project ${project.id}, node ${node.node.id}, model ${model}`);
   save();
@@ -220,6 +221,7 @@ async function drive(c) {
     const v = await c.get(`/api/threads/${tid}`);
     console.log(`  #${v.no} ${v.status}`);
     if (v.status === "review" && !accepted) {
+      await checkManual(c, tid);
       await c.post(`/api/threads/${tid}/accept`, {});
       accepted = true;
       console.log(`  accepted #${v.no}`);

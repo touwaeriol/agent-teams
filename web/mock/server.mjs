@@ -469,7 +469,7 @@ const routes = [
   }],
   ["POST", /^\/api\/projects$/, async (req, res) => {
     const b = await body(req);
-    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, goal: b.goal ?? "", context: b.context ?? "", merge_policy: b.merge_policy ?? "pr", repos: b.repos ?? [], observer: true, digest: true, roles_disabled: [], coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
+    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, goal: b.goal ?? "", context: b.context ?? "", repos: b.repos ?? [], observer: true, digest: true, roles_disabled: [], coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     if (p.goal) homeView.split(p.id);
     json(res, 201, homeView.projectOut(p));

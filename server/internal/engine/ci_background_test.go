@@ -101,13 +101,19 @@ func TestBlockingModesHaveNoBackgroundSection(t *testing.T) {
 	}
 }
 
-// TestBackgroundPRNotBlocked: under merge_policy auto a pull request whose checks fail is merged
-// all the same; the merge commit's failing CI reaches the coordinator once.
+// TestBackgroundPRNotBlocked: delivered as auto, a pull request whose checks fail is merged by the
+// lead all the same; the merge commit's failing CI reaches the coordinator once.
 func TestBackgroundPRNotBlocked(t *testing.T) {
-	c := newAcceptCase(t, "auto", "review")
+	c := newAcceptCase(t, "auto", "running")
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
 	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": backgroundCI}, nil)
 	merge := "sha-pr-" + itoa(c.pr) + "-merge"
 	c.set(func(gh *fakeGitHub) { gh.checks["sha-thread"], gh.checks[merge] = red, red })
+	c.update(t, map[string]any{"status": "review"})
+	if note := lead.expectSend("可以合并"); !strings.Contains(note.Text, "CI 在后台兜底") {
+		t.Fatalf("reminder %q", note.Text)
+	}
+	lead.mustCall("merge_pr", map[string]any{})
 	v := c.waitFor(t, "merged despite red checks", func(v core.ThreadView) bool { return v.PRState == "merged" })
 	if mergeError(v) != "" {
 		t.Fatalf("merge_error %q", mergeError(v))
@@ -132,7 +138,7 @@ func TestBackgroundPRNotBlocked(t *testing.T) {
 	}
 }
 
-// TestBackgroundChecksDoNotHoldEnd: under merge_policy pr checks that keep running do not hold
+// TestBackgroundChecksDoNotHoldEnd: delivered as pr, checks that keep running do not hold
 // the wrap-up: the lead is reminded that it can wrap up (saying CI runs in the background), the
 // platform ends nothing by itself, and the PR is not merged.
 func TestBackgroundChecksDoNotHoldEnd(t *testing.T) {

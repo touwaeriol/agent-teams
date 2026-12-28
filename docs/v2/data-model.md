@@ -248,7 +248,7 @@ CREATE UNIQUE INDEX at_roles_one_lead  ON at_roles (user_id, COALESCE(project_id
 ALTER TABLE at_projects
   ADD COLUMN IF NOT EXISTS work_mode TEXT NOT NULL DEFAULT 'worktree',      -- worktree | clone
   ADD COLUMN IF NOT EXISTS auto_approve BOOLEAN NOT NULL DEFAULT FALSE,     -- 新讨论串默认“全部放行”
-  ADD COLUMN IF NOT EXISTS require_acceptance BOOLEAN NOT NULL DEFAULT TRUE,  -- 00250 起删除，见 merge_policy
+  ADD COLUMN IF NOT EXISTS require_acceptance BOOLEAN NOT NULL DEFAULT TRUE,  -- 00250 起删除
   ADD COLUMN IF NOT EXISTS thread_seq INT NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS event_seq BIGINT NOT NULL DEFAULT 0,             -- 项目事件序号：at_events 与 at_status_events 共用（architecture.md §11.1）
   ADD COLUMN IF NOT EXISTS delivery JSONB NOT NULL DEFAULT '{}',
@@ -257,8 +257,7 @@ ALTER TABLE at_projects
     --  "merge_method":"squash","approval_timeout_s":null,
     --  "notify_on_ask":true,            -- “成员提问时通知我”：false 时提问 / 审批只记为 suppressed，不推送
     --  "lead_review_timeout_s":120}     -- 组长判断时限
-    -- 讨论串开出 PR 后怎么收尾看 merge_policy（00250，architecture.md §8.4）：
-    --   pr（默认）PR 的 check 通过即 done，PR 留给人合并；auto check 通过后按 merge_method 自动合并；manual 等用户验收
+    -- merge_policy（00250，项目默认的交付方式）：01030 起不读不写，列留着给 2.2.3 回滚用；交付方式在流程图里设（at_workflows.delivery）
   ADD COLUMN IF NOT EXISTS office_layout TEXT NOT NULL DEFAULT '';          -- '' = 全局默认；否则布局 id
 
 ALTER TABLE at_projects                                                     -- 00090
@@ -349,7 +348,9 @@ CREATE TABLE at_thread_repos (       -- 讨论串在每个仓库的状态（0007
   pr_number      INT,
   pr_url         TEXT,
   pr_state       TEXT NOT NULL DEFAULT '',        -- '' | open | accepting | merged | closed
-  pr_opened_at   TIMESTAMPTZ,                     -- 00190：开 PR 的时间，CI 只看这之后的 check；空时退回 updated_at
+  pr_opened_at   TIMESTAMPTZ,                     -- 00190：开 PR 的时间
+  pr_head_sha    TEXT,                            -- 01030：平台最近看到的 PR head 提交
+  pr_head_seen_at TIMESTAMPTZ,                    -- 01030：第一次看到这个 head 的时间，它的 check 从这时起等（architecture.md §8.4）
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (thread_id, repo)
@@ -1192,6 +1193,8 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 `00670_project_sort_order.sql`（#88）：项目列表改成固定顺序，只有用户拖动才变：加 `at_projects.sort_order BIGINT NOT NULL DEFAULT 0`，回填为每个用户内按 `created_at DESC, id` 依次 0、1、2…（最新创建的在最前）。列表排序 `pinned DESC, sort_order, created_at DESC, id`，不再用 `updated_at`。Down 删列。
 
 `01010_redesign.sql`（#175）：项目目标和里程碑、任务的目标 / 流程 / 交付方式、`at_feed`、观察员的检查和发现、通知的摘要和补发。每张表和列的含义、保留期见 [redesign.md](redesign.md) §1。
+
+`01030_flow_delivery.sql`（#183）：交付方式只在流程图里设。`at_workflows.delivery = 'follow'` 改成该用户未归档项目里最严的 `merge_policy`（没有项目为 `pr`），列默认改为 `pr`；`at_threads.flows` 快照里的 `follow` 改成所属项目的 `merge_policy`。`at_projects.merge_policy` 停用但保留，CHECK 里也保留 `follow`，都是为了能只换镜像回滚到 2.2.3。`at_thread_repos` 加 `pr_head_sha`、`pr_head_seen_at`（可空，旧镜像不碰）。Down 退列默认、删这两列，不还原 `follow`。升级和回滚的检查见 [redesign.md](redesign.md) §5。
 
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 

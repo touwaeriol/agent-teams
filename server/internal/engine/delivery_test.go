@@ -98,12 +98,13 @@ func TestDeliveryEndToEnd(t *testing.T) {
 	var conn struct{ ID string }
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
 	var project struct{ ID string }
-	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "merge_policy": "manual", "repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
 	n := w.connect(node.Token, nodetest.Options{Features: runFeatures})
 	events := b.stream("/api/projects/"+project.ID+"/events?topics=thread,deliverable,ci", "")
 
 	var thread core.ThreadView
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Login", "brief": "登录页"}, &thread)
+	recordFlows(t, w, thread.ID, "manual")
 	if thread.Branch != "thread/1-login" {
 		t.Fatalf("branch %s", thread.Branch)
 	}

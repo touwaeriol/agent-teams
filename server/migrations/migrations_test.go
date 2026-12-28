@@ -200,7 +200,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 1020 {
+	if migrations.Latest() != 1030 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -4195,6 +4195,98 @@ func TestServerViaMigration(t *testing.T) {
 		t.Fatalf("after down: %d servers, %d pinned, %d forwards, %v", servers, pinned, forwards, err)
 	}
 	if _, err := p.UpTo(ctx, 1020); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// TestFlowDeliveryMigration: 01030 gives a workflow that followed the project the strictest policy of
+// its user's unarchived projects (pr without one) and a thread's recorded flows their own project's,
+// leaving everything else; what the previous image writes stays valid, and Down keeps the values.
+func TestFlowDeliveryMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 1010); err != nil {
+		t.Fatal(err)
+	}
+	projects := 0
+	user := func(id string, policies ...string) { // policy[:archived|:session]
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_users (id, email, password_hash) VALUES ('%s', '%s@example.com', 'x')`, id, id))
+		for _, p := range policies {
+			projects++
+			policy, mark, _ := strings.Cut(p, ":")
+			kind := map[bool]string{true: "session", false: "project"}[mark == "session"]
+			mustExec(t, db, fmt.Sprintf(`INSERT INTO at_projects (id, user_id, name, delivery, merge_policy, kind, archived)
+				VALUES ('p%d', '%s', 'p%d', '{}', '%s', '%s', %v)`, projects, id, projects, policy, kind, mark == "archived"))
+		}
+		for _, d := range []string{"follow", "auto", "report"} {
+			mustExec(t, db, fmt.Sprintf(`INSERT INTO at_workflows (id, user_id, name, steps, edges, delivery) VALUES ('%s_%s', '%s', '%s', '[]', '[]', '%s')`, id, d, id, d, d))
+		}
+	}
+	user("one", "auto")                                     // p1
+	user("several", "auto", "manual", "pr")                 // p2 p3 p4
+	user("loose", "auto", "pr", "auto")                     // p5 p6 p7
+	user("none")                                            //
+	user("hidden", "auto", "manual:archived", "pr:session") // p8 p9 p10
+	thread := func(id, project, status, flows string) {
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('%s', 'several', 't', '%s', 'thread')`, id, project))
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_threads (id, project_id, user_id, no, title, status, flows, updated_at) VALUES ('%s', '%s', 'several', %s, 't', '%s', '%s', '2026-01-01')`,
+			id, project, strings.TrimPrefix(id, "th"), status, flows))
+	}
+	thread("th1", "p2", "running", `[{"id": "w1", "name": "z", "delivery": "report"}, {"id": "w2", "name": "a", "delivery": "follow", "later": 1}, {"id": "w3", "name": "b", "delivery": "manual"}]`)
+	thread("th2", "p3", "done", `[{"id": "w2", "name": "a", "delivery": "follow"}]`)
+	thread("th3", "p9", "running", `[{"id": "w2", "name": "a", "delivery": "follow"}]`)
+	thread("th4", "p2", "running", `[]`)
+	if _, err := p.UpTo(ctx, 1030); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		for q, want := range map[string]string{
+			`SELECT string_agg(id || ':' || delivery, ' ' ORDER BY id) FROM at_workflows WHERE name = 'follow'`:                                                                                  "hidden_follow:auto loose_follow:pr none_follow:pr one_follow:auto several_follow:manual",
+			`SELECT string_agg(DISTINCT name || ':' || delivery, ' ') FROM at_workflows WHERE name <> 'follow'`:                                                                                  "auto:auto report:report",
+			`SELECT string_agg(f->>'name' || ':' || (f->>'delivery') || COALESCE(f->>'later', ''), ' ' ORDER BY t.id, n) FROM at_threads t, jsonb_array_elements(flows) WITH ORDINALITY x(f, n)`: "z:report a:auto1 b:manual a:manual a:manual",
+			`SELECT flows::text FROM at_threads WHERE id = 'th4'`:                                                                                                                                "[]",
+			`SELECT count(*)::text FROM at_threads WHERE updated_at <> '2026-01-01'`:                                                                                                             "0",
+			`SELECT string_agg(merge_policy, ' ' ORDER BY id) FROM at_projects WHERE id < 'p5' AND id <> 'p10'`:                                                                                  "auto auto manual pr",
+		} {
+			var got string
+			if err := db.QueryRow(q).Scan(&got); err != nil || got != want {
+				t.Fatalf("%s: %s = %q %v, want %q", when, q, got, err, want)
+			}
+		}
+	}
+	check("up")
+	// The previous image writes the rows without the head columns.
+	mustExec(t, db, `INSERT INTO at_thread_repos (thread_id, repo, pr_number) VALUES ('th1', 'o/r', 1)`)
+	var unseen bool
+	if err := db.QueryRow(`SELECT pr_head_sha IS NULL AND pr_head_seen_at IS NULL FROM at_thread_repos`).Scan(&unseen); err != nil || !unseen {
+		t.Fatalf("head columns: %v %v", unseen, err)
+	}
+	add := func(id, cols, vals string) string {
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_workflows (id, user_id, name, steps, edges%s) VALUES ('%s', 'one', '%s', '[]', '[]'%s)`, cols, id, id, vals))
+		var got string
+		if err := db.QueryRow(`SELECT delivery FROM at_workflows WHERE id = $1`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, fmt.Sprintf(`DELETE FROM at_workflows WHERE id = '%s'`, id))
+		return got
+	}
+	if got := add("new", "", ""); got != "pr" {
+		t.Fatalf("default %q", got)
+	}
+	add("rolled_back", ", delivery", ", 'follow'") // as the previous image writes it
+	if _, err := p.DownTo(ctx, 1010); err != nil {
+		t.Fatal(err)
+	}
+	check("down")
+	if got := add("old", "", ""); got != "follow" {
+		t.Fatalf("default after down %q", got)
+	}
+	if _, err := p.UpTo(ctx, 1030); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 }

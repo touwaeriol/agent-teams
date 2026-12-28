@@ -258,15 +258,15 @@ merge_branch（run 分支 → 讨论串分支；#119 前是合并队列）在通
 | 快进讨论串分支 | `PATCH /git/refs` | `git push <上游> <sha>:refs/heads/thread/<no>-<slug>`，带 `--force-with-lease=<旧 sha>`；上游已变（别人推了）→ 回到试合并，最多 3 次，和 422 非快进同样处理 |
 | 清理 | 删 `mq/*` | 删临时 worktree（没有 mq 分支推上游） |
 
-讨论串完成后（`architecture.md` §8.4 的 `merge_policy`）：
+讨论串完成后（按流程的交付方式，`architecture.md` §8.4；单独仓库一列是设想，现状见文末“交付”）：
 
-| 项目设置 | GitHub 仓库 | 单独仓库 |
+| 交付方式 | GitHub 仓库 | 单独仓库 |
 | --- | --- | --- |
-| `pr`“提交 PR 即完成”（默认） | 开 PR，check 过了就 done | **“推送讨论串分支即完成”**：讨论串分支已在上游，组长 `finish` 后讨论串 done。讨论串页显示分支名，`web_url` 识别得出时给“在 GitLab 上比较 / 创建合并请求”链接（例如 GitLab `…/-/merge_requests/new?merge_request[source_branch]=…`），用户自己去开 MR |
-| `auto`“自动合并” | check 过了合并 PR | 平台把讨论串分支合并进基准分支（按 `merge_method`：squash / merge；rebase 第一期按 merge 处理），推上游；基准分支被保护推不上去 → `merge_error` 写明“上游拒绝推送到 main（受保护分支？）”，算“等你处理” |
-| `manual`“我来验收” | 验收卡片 → 合并 PR | 同样的验收卡片，但**改动在平台里看**：提交列表、`git diff --stat`、每个文件的 diff（主节点在镜像里算，新接口 `GET /api/threads/{tid}/repos/{repo}/diff`）；accept → 平台合并（同 `auto`）；reject → 照旧回给组长 |
+| `pr`“开出 PR 就算完成”（没登记流程也是） | 开 PR，check 过了就 done | **“推送讨论串分支即完成”**：讨论串分支已在上游，组长 `finish` 后讨论串 done。讨论串页显示分支名，`web_url` 识别得出时给“在 GitLab 上比较 / 创建合并请求”链接（例如 GitLab `…/-/merge_requests/new?merge_request[source_branch]=…`），用户自己去开 MR |
+| `auto`“组长合并” | check 过了组长用 `merge_pr` 合并 PR | 平台把讨论串分支合并进基准分支（按 `merge_method`：squash / merge；rebase 第一期按 merge 处理），推上游；基准分支被保护推不上去 → `merge_error` 写明“上游拒绝推送到 main（受保护分支？）”，算“等你处理” |
+| `manual`“等我验收” | 验收卡片 → 合并 PR | 同样的验收卡片，但**改动在平台里看**：提交列表、`git diff --stat`、每个文件的 diff（主节点在镜像里算，新接口 `GET /api/threads/{tid}/repos/{repo}/diff`）；accept → 平台合并（同 `auto`）；reject → 照旧回给组长 |
 
-`open_pr` 工具在单独仓库上：不报错，回“这个仓库没有 PR，讨论串分支 thread/12-x 已推送到上游；按项目设置，完成后（推送即完成 / 平台合并 / 等用户验收）”，并把讨论串推进到和开 PR 后相同的 `review` 状态，后面的流程不变。`at_thread_repos.pr_*` 在单独仓库上保持空，新增 `delivered_sha`（推送 / 合并时的讨论串 head）和 `merged_sha`。
+`open_pr` 工具在单独仓库上：不报错，回“这个仓库没有 PR，讨论串分支 thread/12-x 已推送到上游；按交付方式，完成后（推送即完成 / 组长合并 / 等用户验收）”，并把讨论串推进到和开 PR 后相同的 `review` 状态，后面的流程不变。`at_thread_repos.pr_*` 在单独仓库上保持空，新增 `delivered_sha`（推送 / 合并时的讨论串 head）和 `merged_sha`。
 
 **人工在上游合并的检测**（代替 webhook）：合并循环每 2 分钟对处于 `review` 的单独仓库同步一次镜像，基准分支已包含讨论串分支 head（`merge-base --is-ancestor`）就记为已合并并按 `endThread` 收尾。
 
@@ -344,7 +344,7 @@ merge_branch（run 分支 → 讨论串分支；#119 前是合并队列）在通
   2. 显示名称（可选）；
   3. 认证方式：HTTPS 令牌 / SSH 私钥 / 公开仓库（只读）；地址是 `git@` 时默认 SSH；
   4. 凭据：下拉框（同主机已有的 + “新建凭据”），下面一条黄色警告说明凭据会交给节点和 AI 会话（§5.2 “界面提示”，“替换凭据”对话框也有）；新建时 HTTPS 填用户名（预填）、令牌、可选到期日，SSH 选“平台生成密钥对（推荐）”或“粘贴私钥”，生成后显示公钥和“去 GitLab 添加部署密钥（勾选写权限）”的链接；
-  5. 底部能力说明（Callout）：“单独添加的仓库没有 PR 和 CI：讨论串完成后推送分支，或由平台合并。要用 PR 和 CI，请用 GitHub App 连接。”
+  5. 底部能力说明（Callout）：“单独添加的仓库没有 PR 和 CI：任务的改动留在任务分支上，完成即交付，合并由你在仓库平台上做。要用 PR 和 CI，请用 GitHub App 连接。”
   6. 按钮：“测试连接”（不保存）、“添加”。测试结果面板：认证通过 / 失败原因、读写权限、默认分支、SSH 主机密钥类型和指纹（第一次连接时固定，附核对命令）。
 - **项目设置 → 仓库**、**新建项目**：§7 的分组下拉框和能力标签。
 - **讨论串验收卡片**（单独仓库、`manual`）：提交数、改动统计、“查看改动”展开 diff，按钮同现在。
@@ -371,7 +371,7 @@ merge_branch（run 分支 → 讨论串分支；#119 前是合并队列）在通
 
 - **节点直连上游**（§5，2026-11-20 用户改定，取代最初的中转）：`delivery/cred.go` 的 `upstreamCredential` 按会话 / 作业下发上游令牌或私钥（30 分钟有效）；节点 `cred/helper.ts`（HTTPS 主机的凭证助手）、`cred/gitssh.ts`（git-ssh 包装 + 一次性 agent）、`git/jobs.ts`（作业的 askpass / git-ssh）。SSH 仓库必须先在设置里测试连接、固定主机密钥，否则不下发私钥。
 - **主节点镜像**：`server/internal/gitrelay`，只给 merge_branch 和讨论串分支用。`GIT_MIRROR_DIR`（compose 命名卷 `git-mirrors`，镜像里默认 `/var/lib/agent-teams/git-mirrors`）；没配置时独立仓库的合并会失败。合并用 `merge-tree --write-tree` + `commit-tree`，冲突照常回到组长。
-- **交付**：独立仓库没有 PR / CI / 验收合并。`open_pr` 告诉组长直接 `finish`；`finish` 把讨论串分支当前的提交记为 `delivered_sha`，讨论串结束在分支上，用户自己去托管平台合并。合并队列的 CI 一律按“没有 CI”处理。§8 的 `merge_policy` 三档降级和验收 diff 接口留到后面。
+- **交付**：独立仓库没有 PR / CI / 验收合并。`open_pr` 告诉组长直接 `finish`；`finish` 把讨论串分支当前的提交记为 `delivered_sha`，讨论串结束在分支上，用户自己去托管平台合并。合并队列的 CI 一律按“没有 CI”处理。§8 的交付方式降级和验收 diff 接口留到后面。
 - **节点要升级**：`git.prepare` / `git.push` 的 `remote_url`、`session.open` 的 `git_hosts`、`cred.response` 的 `ssh_key` 都是新字段，节点要升级到这个版本才能用独立仓库；GitHub 仓库不受影响。SSH 仓库要求节点装有 OpenSSH 客户端（节点镜像里有）。
 - **还没做**：PAT 连接转换、令牌到期提醒、镜像配额界面（第二期）；GitLab/Gitea 的 MR 与流水线（第三期）；独立仓库的“CI 配置 PR”。
 

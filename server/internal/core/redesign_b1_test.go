@@ -132,17 +132,17 @@ func TestWaitingItemsAllKindsAndPhase(t *testing.T) {
 		t.Fatalf("missing card kinds: %+v", items)
 	}
 
-	// 3. Acceptance: manual review (by flow or project) waits, pr/auto review without
+	// 3. Acceptance: manual review waits, pr/auto review without
 	// error does not, pr review with merge_error does.
 	tFlowReview := w.thread("flow-manual-review")
 	w.tx(func(tx *Tx) error {
-		if err := SetThreadFlows(w.ctx, tx, tFlowReview, flowsOf("manual"), "pr"); err != nil {
+		if err := SetThreadFlows(w.ctx, tx, tFlowReview, flowsOf("manual")); err != nil {
 			return err
 		}
 		_, err := SetThreadStatus(w.ctx, tx, tFlowReview.ID, "review", "")
 		return err
 	})
-	if items := checkInvariant("review under manual flow in pr project"); !slices.ContainsFunc(items, func(it WaitingItem) bool {
+	if items := checkInvariant("review under a manual flow"); !slices.ContainsFunc(items, func(it WaitingItem) bool {
 		return deref(it.ThreadID) == tFlowReview.ID && it.Kind == WaitAcceptance
 	}) {
 		t.Fatalf("manual flow review should wait on user: %+v", items)
@@ -536,7 +536,7 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 	w.tx(func(tx *Tx) error {
 		return UpdateThread(w.ctx, tx, th.ID, map[string]any{"pr_state": "open", "merge_error": nil})
 	})
-	// Project merge_policy is pr: entering review without merge_error does not record thread_review;
+	// Delivered as pr: entering review without merge_error does not record thread_review;
 	// hitting a merge_error that stays in review records thread_review once; merging records pr_merged once.
 	w.tx(func(tx *Tx) error {
 		_, err := SetThreadStatus(w.ctx, tx, th.ID, "review", "")
@@ -598,23 +598,21 @@ func TestFeedSameTxDedupeAndBatchPlan(t *testing.T) {
 }
 
 // TestFlowDeliveryReviewAndFeed checks that core.AwaitsUser, ReviewsAwaitingUser,
-// SetThreadStatus and SetThreadFlows all follow DeliveryOfThread rather than the project's
-// merge_policy alone, and that ThreadView.MergePolicy says the same to older clients.
+// SetThreadStatus and SetThreadFlows all follow DeliveryOfThread, and that ThreadView.MergePolicy says the same to older clients.
 func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 	w := newStaffWorld(t)
 
-	// Project p1 has merge_policy = 'pr'.
 	// 1. Thread with a manual flow entering review awaits the user and records thread_review.
 	tFlow := w.thread("flow-manual")
 	w.tx(func(tx *Tx) error {
-		if err := SetThreadFlows(w.ctx, tx, tFlow, flowsOf("auto", "manual"), "pr"); err != nil {
+		if err := SetThreadFlows(w.ctx, tx, tFlow, flowsOf("auto", "manual")); err != nil {
 			return err
 		}
 		_, err := SetThreadStatus(w.ctx, tx, tFlow.ID, "review", "")
 		return err
 	})
 	curFlow, err := ThreadByID(w.ctx, w.s.Pool, tFlow.ID)
-	if err != nil || !AwaitsUser(curFlow, "pr") {
+	if err != nil || !AwaitsUser(curFlow) {
 		t.Fatalf("manual flow thread should await user: %+v %v", curFlow, err)
 	}
 	vFlow, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curFlow)
@@ -634,31 +632,30 @@ func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return SetThreadFlows(w.ctx, tx, cur, flowsOf("manual"), "pr")
+		return SetThreadFlows(w.ctx, tx, cur, flowsOf("manual"))
 	})
 	revs, err := ReviewsAwaitingUser(w.ctx, w.s.Pool, "p1")
 	if err != nil || len(revs) != 2 {
 		t.Fatalf("ReviewsAwaitingUser = %+v %v", revs, err)
 	}
 
-	// 3. Switch project to manual, but give a third thread an auto flow: entering review must NOT await user or record thread_review.
-	w.exec(`UPDATE at_projects SET merge_policy = 'manual' WHERE id = 'p1'`)
+	// 3. An auto flow: entering review must NOT await user or record thread_review.
 	tAuto := w.thread("flow-auto")
 	w.tx(func(tx *Tx) error {
-		if err := SetThreadFlows(w.ctx, tx, tAuto, flowsOf("auto"), "manual"); err != nil {
+		if err := SetThreadFlows(w.ctx, tx, tAuto, flowsOf("auto")); err != nil {
 			return err
 		}
 		_, err := SetThreadStatus(w.ctx, tx, tAuto.ID, "review", "")
 		return err
 	})
 	curAuto, err := ThreadByID(w.ctx, w.s.Pool, tAuto.ID)
-	if err != nil || AwaitsUser(curAuto, "manual") {
-		t.Fatalf("auto thread in manual project must not await user: %+v %v", curAuto, err)
+	if err != nil || AwaitsUser(curAuto) {
+		t.Fatalf("auto thread must not await user: %+v %v", curAuto, err)
 	}
 	vAuto, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curAuto)
 	if err != nil || vAuto.MergePolicy != "auto" || vAuto.Delivery != (ThreadDelivery{Value: "auto", Source: "flow"}) ||
 		vAuto.Phase.ID != "checks" || vAuto.Phase.Group != "active" || vAuto.Counts.Waiting != 0 ||
-		!strings.Contains(vAuto.Phase.Note, "平台自动合并") {
+		!strings.Contains(vAuto.Phase.Note, "由组长合并") {
 		t.Fatalf("vAuto = %+v (err=%v)", vAuto, err)
 	}
 
@@ -673,7 +670,7 @@ func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 // entry) without waiting on at_users, and both emit their user feed events once committed.
 func TestAddFeedDoesNotLockUserAcrossProjects(t *testing.T) {
 	w := newStaffWorld(t)
-	w.exec(`INSERT INTO at_projects (id, user_id, name, merge_policy) VALUES ('p2', 'u1', 'B', 'pr')`)
+	w.exec(`INSERT INTO at_projects (id, user_id, name) VALUES ('p2', 'u1', 'B')`)
 	tA := w.thread("proj-a-thread")
 	var tB Thread
 	w.tx(func(tx *Tx) error {

@@ -23,16 +23,16 @@ type acceptCase struct {
 	events *sse
 }
 
-// newAcceptCase: policy is the project's merge_policy, status the thread's ("review" for open PRs
-// the platform is acting on). Under auto the merge loop also merges the open PRs of a thread in
-// review by itself, as in production: the tests below run Accept's background merge next to it.
-func newAcceptCase(t *testing.T, policy, status string) *acceptCase {
+// newAcceptCase: the thread recorded a flow delivered as delivery; status is the thread's ("review"
+// for open PRs the platform is acting on). The merge loop runs next to Accept's background merge, as
+// in production.
+func newAcceptCase(t *testing.T, delivery, status string) *acceptCase {
 	t.Helper()
-	return newAcceptCaseWith(t, policy, status, nil)
+	return newAcceptCaseWith(t, delivery, status, nil)
 }
 
 // newAcceptCaseWith is newAcceptCase on an engine tune adjusts before it starts.
-func newAcceptCaseWith(t *testing.T, policy, status string, tune func(*engine.Engine)) *acceptCase {
+func newAcceptCaseWith(t *testing.T, delivery, status string, tune func(*engine.Engine)) *acceptCase {
 	t.Helper()
 	gh, ghSrv := newFakeGitHub(t)
 	w := newWorldWith(t, ghSrv, tune)
@@ -44,7 +44,7 @@ func newAcceptCaseWith(t *testing.T, policy, status string, tune func(*engine.En
 	var conn struct{ ID string }
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
 	var project struct{ ID string }
-	b.must(201, "POST", "/api/projects", map[string]any{"name": "acc", "merge_policy": policy,
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "acc",
 		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
 	c := &acceptCase{w: w, gh: gh, n: n, b: b}
 	c.events = b.stream("/api/projects/"+project.ID+"/events?topics=thread", "")
@@ -60,12 +60,32 @@ func newAcceptCaseWith(t *testing.T, policy, status string, tune func(*engine.En
 			return err
 		}
 		return core.UpdateThread(w.ctx, tx, c.thread.ID, map[string]any{"status": status, "pr_number": c.pr, "pr_url": url,
-			"pr_state": "open", "summary": "验收完成"}) // the lead called finish: nothing waits on it
+			"pr_state": "open", "flows": flowsJSON(delivery), "summary": "验收完成"}) // the lead called finish: nothing waits on it
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// flowsJSON is at_threads.flows with one flow per delivery, named after it.
+func flowsJSON(deliveries ...string) string {
+	fs := []core.ThreadFlow{}
+	for _, d := range deliveries {
+		fs = append(fs, core.ThreadFlow{ID: "wf_" + d, Name: d, Delivery: d})
+	}
+	raw, _ := json.Marshal(fs)
+	return string(raw)
+}
+
+// recordFlows writes the thread's recorded flows directly, one per delivery.
+func recordFlows(t *testing.T, w *world, threadID string, deliveries ...string) {
+	t.Helper()
+	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+		return core.UpdateThread(w.ctx, tx, threadID, map[string]any{"flows": flowsJSON(deliveries...)})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (c *acceptCase) view(t *testing.T) core.ThreadView {
@@ -123,10 +143,9 @@ func mergeError(v core.ThreadView) string {
 	return *v.MergeError
 }
 
-// TestAcceptAsync: under merge_policy auto, accept answers at once with pr_state accepting and
+// TestAcceptAsync: delivered as auto, accept answers at once with pr_state accepting and
 // checks and merges in the background (a slow GitHub no longer holds the request). The merge
-// loop, which auto-merges open PRs of threads in review, runs next to it and repeated clicks
-// arrive while it merges: the PR is still merged exactly once.
+// loop runs next to it and repeated clicks arrive while it merges: the PR is still merged exactly once.
 func TestAcceptAsync(t *testing.T) {
 	c := newAcceptCase(t, "auto", "review")
 	const latency = time.Second // accept must not wait for GitHub: it answers within one request's latency even on a loaded runner
@@ -195,7 +214,7 @@ func TestAcceptMergeFails(t *testing.T) {
 
 	c.set(func(gh *fakeGitHub) {
 		delete(gh.mergeFail, key)
-		gh.latency = 300 * time.Millisecond // the loop's own auto-merge needs ≥ 0.9 s: accept comes first
+		gh.latency = 300 * time.Millisecond // the merge takes a while: the answer shows accepting
 	})
 	v, _ = c.accept(t)
 	if v.PRState != "accepting" || v.MergeError != nil {
@@ -219,7 +238,7 @@ func TestAcceptRebaseFails(t *testing.T) {
 	}
 }
 
-// TestAcceptChecksPending: checks still running are reported (no 409); the PR merges by itself later.
+// TestAcceptChecksPending: checks still running are reported (no 409); nothing merges the PR later by itself.
 func TestAcceptChecksPending(t *testing.T) {
 	c := newAcceptCase(t, "auto", "review")
 	c.set(func(gh *fakeGitHub) {
@@ -227,7 +246,7 @@ func TestAcceptChecksPending(t *testing.T) {
 	})
 	c.accept(t)
 	v := c.waitFor(t, "pending reported", func(v core.ThreadView) bool { return v.PRState == "open" })
-	if !strings.Contains(mergeError(v), "通过后会自动合并") || c.mergeCalls() != 0 {
+	if !strings.Contains(mergeError(v), "等检查完成后再合并") || c.mergeCalls() != 0 {
 		t.Fatalf("pending: %q", mergeError(v))
 	}
 }
@@ -297,7 +316,7 @@ func TestAcceptTimeout(t *testing.T) {
 	}
 }
 
-// TestAcceptLoopMergeFails: under merge_policy manual the merge loop merges; a merge GitHub
+// TestAcceptLoopMergeFails: delivered as manual the merge loop merges; a merge GitHub
 // refuses (403) is reported on the thread (open + merge_error) instead of retried silently, and
 // rejecting clears it.
 func TestAcceptLoopMergeFails(t *testing.T) {
@@ -323,7 +342,7 @@ func TestAcceptLoopMergeFails(t *testing.T) {
 	}
 }
 
-// TestAcceptLoopChecksFail: under merge_policy manual failed checks reach the user too.
+// TestAcceptLoopChecksFail: delivered as manual failed checks reach the user too.
 func TestAcceptLoopChecksFail(t *testing.T) {
 	c := newAcceptCase(t, "manual", "review")
 	c.set(func(gh *fakeGitHub) {
@@ -336,11 +355,11 @@ func TestAcceptLoopChecksFail(t *testing.T) {
 	}
 }
 
-// TestMergePolicyPR: under merge_policy pr (the default) a thread in review waits on nobody: once
+// TestDeliveredAsPR: delivered as pr a thread in review waits on nobody: once
 // its PR's checks pass its lead is reminded to wrap up (finish_ready_at) with the PR left open and
 // unmerged; nothing ends the thread by itself (#103), and a person merging the PR on GitHub only
 // records pr_state merged.
-func TestMergePolicyPR(t *testing.T) {
+func TestDeliveredAsPR(t *testing.T) {
 	c := newAcceptCase(t, "pr", "review")
 	if v := c.view(t); v.MergePolicy != "pr" {
 		t.Fatalf("merge_policy %q", v.MergePolicy)
@@ -359,11 +378,11 @@ func TestMergePolicyPR(t *testing.T) {
 	}
 }
 
-// TestMergePolicyWaitsForQuestions: a thread whose PR passed its checks is neither reported ready
-// (pr) nor merged (auto) while a question card waits on the user; once it is answered the merge
-// loop goes on as usual (ready, and merged under auto; the thread itself does not end).
-func TestMergePolicyWaitsForQuestions(t *testing.T) {
-	for policy, merges := range map[string]int{"pr": 0, "auto": 1} {
+// TestReadyWaitsForQuestions: a thread whose PR passed its checks is not reported ready while a
+// question card waits on the user; once it is answered it is (the thread itself does not end, and
+// nothing is merged).
+func TestReadyWaitsForQuestions(t *testing.T) {
+	for _, policy := range []string{"pr", "auto"} {
 		t.Run(policy, func(t *testing.T) {
 			c := newAcceptCase(t, policy, "running")
 			var q core.Question
@@ -392,16 +411,16 @@ func TestMergePolicyWaitsForQuestions(t *testing.T) {
 			if v := c.waitFor(t, "ready once answered", func(v core.ThreadView) bool { return v.FinishReadyAt != nil }); v.Status != "review" {
 				t.Fatalf("%s: status %s", policy, v.Status)
 			}
-			if c.mergeCalls() != merges {
+			if c.mergeCalls() != 0 {
 				t.Fatalf("%s: merges %d", policy, c.mergeCalls())
 			}
 		})
 	}
 }
 
-// TestMergePolicyPRChecksPending: while the checks run, a pr thread stays in review without
+// TestReviewChecksPending: while the checks run, a pr thread stays in review without
 // waiting on the user; manual counts the acceptance as waiting.
-func TestMergePolicyPRChecksPending(t *testing.T) {
+func TestReviewChecksPending(t *testing.T) {
 	for policy, waiting := range map[string]int{"pr": 0, "auto": 0, "manual": 1} {
 		t.Run(policy, func(t *testing.T) {
 			c := newAcceptCase(t, policy, "running")

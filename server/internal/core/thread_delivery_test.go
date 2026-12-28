@@ -16,40 +16,54 @@ func flowsOf(ds ...string) []ThreadFlow {
 }
 
 type deliveryCase struct {
-	name   string
-	t      Thread
-	policy string
-	want   ThreadDelivery
+	name string
+	t    Thread
+	want ThreadDelivery
 }
 
 func deliveryCases() []deliveryCase {
 	pr := 7
 	return []deliveryCase{
-		{"nothing set", Thread{}, "auto", ThreadDelivery{"auto", "project"}},
-		{"one flow", Thread{Flows: flowsOf("auto")}, "manual", ThreadDelivery{"auto", "flow"}},
-		{"strictest of several", Thread{Flows: flowsOf("auto", "manual", "pr")}, "auto", ThreadDelivery{"manual", "flow"}},
-		{"report with a code flow", Thread{Flows: flowsOf("report", "auto")}, "pr", ThreadDelivery{"auto", "flow"}},
-		{"all report", Thread{Flows: flowsOf("report", "report")}, "pr", ThreadDelivery{"report", "flow"}},
-		{"follow is the project's", Thread{Flows: flowsOf("follow")}, "pr", ThreadDelivery{"pr", "project"}},
-		{"follow counts with the project's policy", Thread{Flows: flowsOf("follow", "auto")}, "manual", ThreadDelivery{"manual", "project"}},
-		{"report then a PR", Thread{Flows: flowsOf("report"), PRNumber: &pr}, "manual", ThreadDelivery{"manual", "project"}},
-		{"a flow delivery it does not know", Thread{Flows: flowsOf("auto", "later")}, "auto", ThreadDelivery{"manual", "flow"}},
+		{"no flow", Thread{}, ThreadDelivery{"pr", "none"}},
+		{"no flow, a PR", Thread{PRNumber: &pr}, ThreadDelivery{"pr", "none"}},
+		{"one flow", Thread{Flows: flowsOf("auto")}, ThreadDelivery{"auto", "flow"}},
+		{"strictest of several", Thread{Flows: flowsOf("auto", "manual", "pr")}, ThreadDelivery{"manual", "flow"}},
+		{"pr over auto", Thread{Flows: flowsOf("auto", "pr")}, ThreadDelivery{"pr", "flow"}},
+		{"report with a code flow", Thread{Flows: flowsOf("report", "auto")}, ThreadDelivery{"auto", "flow"}},
+		{"all report", Thread{Flows: flowsOf("report", "report")}, ThreadDelivery{"report", "flow"}},
+		{"report then a PR", Thread{Flows: flowsOf("report"), PRNumber: &pr}, ThreadDelivery{"pr", "flow"}},
+		{"a flow delivery it does not know", Thread{Flows: flowsOf("auto", "later")}, ThreadDelivery{"manual", "flow"}},
+		{"follow, recorded by an older image after a rollback", Thread{Flows: flowsOf("follow")}, ThreadDelivery{"manual", "flow"}},
 	}
 }
 
-// TestDeliveryOfThread: the strictest of the thread's flows (report only when every flow says so), else the project; a pull request opened under report goes by the
-// project; what cannot be read or is unknown is manual.
+// TestDeliveryOfThread: the strictest of the thread's flows (report only when every flow says so),
+// else pr; a pull request opened under report is pr; what is unknown is manual.
 func TestDeliveryOfThread(t *testing.T) {
-	unread := deliveryCase{"project not readable", Thread{Flows: flowsOf("follow", "auto")}, "", ThreadDelivery{"manual", "project"}}
-	for _, c := range append(deliveryCases(), unread) {
-		if got := DeliveryOfThread(c.t, c.policy); got != c.want {
+	for _, c := range deliveryCases() {
+		if got := DeliveryOfThread(c.t); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
 }
 
+// TestDeliveredAs names the flow that decides, for the lead.
+func TestDeliveredAs(t *testing.T) {
+	pr := 7
+	for want, th := range map[string]Thread{
+		"pr (no workflow is recorded)":                                  {},
+		`manual (by workflow "manual")`:                                 {Flows: flowsOf("auto", "manual", "pr")},
+		`report (by workflow "report")`:                                 {Flows: flowsOf("report")},
+		`pr (workflow "report" delivers a report, but a PR was opened)`: {Flows: flowsOf("report"), PRNumber: &pr},
+	} {
+		if got := DeliveredAs(th); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 // TestThreadDeliverySQL: store.ThreadDelivery answers as DeliveryOfThread, for its cases and every
-// combination of up to two flows, the project's policy and a pull request.
+// combination of up to two flows and a pull request.
 func TestThreadDeliverySQL(t *testing.T) {
 	w := newStaffWorld(t)
 	pr := 7
@@ -63,19 +77,16 @@ func TestThreadDeliverySQL(t *testing.T) {
 		}
 	}
 	for _, flows := range lists {
-		for _, policy := range []string{"pr", "auto", "manual"} {
-			for _, number := range []*int{nil, &pr} {
-				cases = append(cases, deliveryCase{t: Thread{Flows: flows, PRNumber: number}, policy: policy})
-			}
+		for _, number := range []*int{nil, &pr} {
+			cases = append(cases, deliveryCase{t: Thread{Flows: flows, PRNumber: number}})
 		}
 	}
 	for _, c := range cases {
 		var got string
-		err := store.QueryRow(w.ctx, w.s.Pool, `SELECT `+store.ThreadDelivery+` FROM
-			(SELECT $1::jsonb AS flows, $2::int AS pr_number) t, (SELECT $3::text AS merge_policy) p`,
-			string(jsonOf(c.t.Flows)), c.t.PRNumber, c.policy).Scan(&got)
-		if want := DeliveryOfThread(c.t, c.policy).Value; err != nil || got != want {
-			t.Errorf("%s %+v policy %s: SQL %q (%v), Go %q", c.name, c.t, c.policy, got, err, want)
+		err := store.QueryRow(w.ctx, w.s.Pool, `SELECT `+store.ThreadDelivery+` FROM (SELECT $1::jsonb AS flows, $2::int AS pr_number) t`,
+			string(jsonOf(c.t.Flows)), c.t.PRNumber).Scan(&got)
+		if want := DeliveryOfThread(c.t).Value; err != nil || got != want {
+			t.Errorf("%s %+v: SQL %q (%v), Go %q", c.name, c.t, got, err, want)
 		}
 	}
 }
@@ -88,26 +99,24 @@ func TestSetThreadFlowsNeverLoosens(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		from     Thread
-		policy   string
 		to       []string
 		loosened bool
 	}{
-		{"the first ones", Thread{}, "manual", []string{"auto"}, false},
-		{"the first ones with a PR open", Thread{PRNumber: &pr}, "manual", []string{"auto"}, true},
-		{"stricter with a PR open", Thread{PRNumber: &pr}, "auto", []string{"manual"}, false},
-		{"none, none before", Thread{PRNumber: &pr}, "auto", nil, false},
-		{"stricter", Thread{Flows: flowsOf("auto")}, "auto", []string{"auto", "manual"}, false},
-		{"the same", Thread{Flows: flowsOf("pr")}, "manual", []string{"pr"}, false},
-		{"looser", Thread{Flows: flowsOf("manual")}, "auto", []string{"auto"}, true},
-		{"one dropped", Thread{Flows: flowsOf("manual", "auto")}, "auto", []string{"auto"}, true},
-		{"follow replaced", Thread{Flows: flowsOf("follow")}, "manual", []string{"auto"}, true},
-		{"report, whose PR would go by a manual project", Thread{Flows: flowsOf("report")}, "manual", []string{"auto"}, true},
-		{"report to code", Thread{Flows: flowsOf("report")}, "auto", []string{"pr"}, false},
-		{"cleared", Thread{Flows: flowsOf("manual")}, "manual", nil, true},
+		{"the first ones", Thread{}, []string{"auto"}, false},
+		{"the first ones with a PR open", Thread{PRNumber: &pr}, []string{"auto"}, true},
+		{"stricter with a PR open", Thread{PRNumber: &pr}, []string{"manual"}, false},
+		{"none, none before", Thread{PRNumber: &pr}, nil, false},
+		{"stricter", Thread{Flows: flowsOf("auto")}, []string{"auto", "manual"}, false},
+		{"the same", Thread{Flows: flowsOf("pr")}, []string{"pr"}, false},
+		{"looser", Thread{Flows: flowsOf("manual")}, []string{"auto"}, true},
+		{"one dropped", Thread{Flows: flowsOf("manual", "auto")}, []string{"auto"}, true},
+		{"report, whose PR would be pr", Thread{Flows: flowsOf("report")}, []string{"auto"}, true},
+		{"report to code", Thread{Flows: flowsOf("report")}, []string{"pr"}, false},
+		{"cleared", Thread{Flows: flowsOf("manual")}, nil, true},
 	} {
 		th := w.thread(c.name)
 		th.Flows, th.PRNumber = c.from.Flows, c.from.PRNumber
-		err := w.s.InTx(w.ctx, func(tx *Tx) error { return SetThreadFlows(w.ctx, tx, th, flowsOf(c.to...), c.policy) })
+		err := w.s.InTx(w.ctx, func(tx *Tx) error { return SetThreadFlows(w.ctx, tx, th, flowsOf(c.to...)) })
 		if (err != nil) != c.loosened || (c.loosened && !errors.Is(err, ErrDeliveryLoosened)) {
 			t.Errorf("%s: %v", c.name, err)
 		}
@@ -119,22 +128,15 @@ func TestSetThreadFlowsNeverLoosens(t *testing.T) {
 }
 
 // TestLegacyMergePolicy: merge_policy, which older clients judge an acceptance by, is how the
-// thread is delivered; report, which they do not know, reads as the project's.
+// thread is delivered; report, which they do not know, reads as pr. The project's own is not read.
 func TestLegacyMergePolicy(t *testing.T) {
 	w := newStaffWorld(t)
-	for _, c := range []struct{ project, flow, want string }{
-		{"auto", "", "auto"},
-		{"auto", "manual", "manual"},
-		{"pr", "manual", "manual"},
-		{"manual", "auto", "auto"},
-		{"manual", "report", "manual"},
-		{"pr", "report", "pr"},
-	} {
-		w.exec(`UPDATE at_projects SET merge_policy = $1 WHERE id = 'p1'`, c.project)
+	w.exec(`UPDATE at_projects SET merge_policy = 'manual' WHERE id = 'p1'`)
+	for flow, want := range map[string]string{"": "pr", "pr": "pr", "auto": "auto", "manual": "manual", "report": "pr"} {
 		th := w.thread("legacy")
 		flows := []ThreadFlow{}
-		if c.flow != "" {
-			flows = flowsOf(c.flow)
+		if flow != "" {
+			flows = flowsOf(flow)
 		}
 		w.exec(`UPDATE at_threads SET status = 'review', flows = $2::jsonb WHERE id = $1`, th.ID, string(jsonOf(flows)))
 		th, err := ThreadByID(w.ctx, w.s.Pool, th.ID)
@@ -142,8 +144,8 @@ func TestLegacyMergePolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		v, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, th)
-		if err != nil || v.MergePolicy != c.want {
-			t.Errorf("%+v: merge_policy %q %v", c, v.MergePolicy, err)
+		if err != nil || v.MergePolicy != want {
+			t.Errorf("%q: merge_policy %q %v", flow, v.MergePolicy, err)
 		}
 	}
 }

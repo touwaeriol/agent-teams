@@ -38,7 +38,7 @@ describe("listGroupOf", () => {
     expect(listGroupOf(thread(1, { members: [member("typing")] }))).toBe("active");
     expect(listGroupOf(thread(1, { status: "queued" }))).toBe("active");
     expect(listGroupOf(thread(1, { members: [member("idle")], counts: counts({ tasks_open: 1 }) }))).toBe("active");
-    expect(listGroupOf(thread(1, { status: "review", delivery: { value: "pr", source: "project" } }))).toBe("active");
+    expect(listGroupOf(thread(1, { status: "review", delivery: { value: "pr", source: "flow" } }))).toBe("active");
     expect(listGroupOf(thread(1, { status: "review", delivery: { value: "auto", source: "flow" } }))).toBe("active");
     expect(listGroupOf(thread(1, { status: "review", delivery: { value: "auto", source: "flow" }, merge_error: "冲突" }))).toBe("waiting");
     expect(listGroupOf(thread(1, { status: "paused", members: [member("typing")] }))).toBe("idle");

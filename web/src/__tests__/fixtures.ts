@@ -26,7 +26,7 @@ function defaultPhase(t: ThreadView): NonNullable<ThreadView["phase"]> {
 }
 
 export function thread(no: number, patch: Partial<ThreadView> = {}): ThreadView {
-  const delivery = patch.delivery ?? { value: patch.merge_policy ?? "manual", source: "project" };
+  const delivery = patch.delivery ?? { value: patch.merge_policy ?? "manual", source: "flow" };
   const base: ThreadView = {
     id: `t${no}`, project_id: "p1", no, title: `T${no}`, brief: "brief", status: "running", queue_position: null, pause_reason: "", branch: `thread/${no}`,
     base_branch: "main", pr_number: null, pr_url: null, pr_state: null, merge_error: null, merge_policy: "manual", delivery, summary: "", auto_approve: false, opened_by: "coordinator", members: [], main_tasks: [],

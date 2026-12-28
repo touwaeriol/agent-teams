@@ -5,6 +5,7 @@ import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projects, workflows } from "@/api/actions";
 import { keys } from "@/api/queries";
+import { deliveryLabel } from "@/lib/delivery";
 import { resetDraftMemory } from "@/lib/persist";
 import { toast } from "@/lib/toast";
 import NewProject from "@/pages/NewProject.vue";
@@ -18,6 +19,7 @@ const BODIES: [route: RegExp, properties: string[]][] = [
   [/^POST \/api\/projects$/, ["auto_approve", "context", "coordinator_agent", "coordinator_model", "coordinator_pick", "delivery", "description", "first_message", "lead_pick", "merge_policy", "name", "repos", "thread_codex_model", "thread_model", "work_mode"]],
   [/^PATCH \/api\/projects\/[^/]+$/, ["agent_runs_per_thread", "archived", "auto_approve", "auto_resume", "context", "coordinator_model", "coordinator_pick", "delivery", "description", "icon", "lead_pick", "merge_policy", "name", "office_layout", "pinned", "repos", "thread_codex_model", "thread_effort", "thread_model", "work_mode", "workflows_disabled", "workflows_enabled"]],
   [/^POST \/api\/workflows$/, FLOW],
+  [/^POST \/api\/workflows\/batch$/, FLOW],
   [/^PUT \/api\/workflows\/[^/]+$/, FLOW],
 ];
 const GETS: Record<string, unknown> = { "/api/me": { id: "u1" }, "/api/projects": [], "/api/nodes": [], "/api/roles": { roles: [] } };
@@ -41,7 +43,8 @@ function oldServer(gets: Record<string, unknown> = {}) {
     const body = (await req.clone().json()) as Record<string, unknown>;
     const one = BODIES.find(([route]) => route.test(`${req.method} ${path}`));
     if (!one) return answer(404, { status: 404, code: "not_found", detail: "Not Found" });
-    const extra = Object.keys(body).find((k) => !one[1].includes(k));
+    const batch = body.workflows as object[] | undefined;
+    const extra = batch ? batch.flatMap((f, i) => Object.keys(f).filter((k) => !one[1].includes(k)).map((k) => `workflows[${i}].${k}`))[0] : Object.keys(body).find((k) => !one[1].includes(k));
     if (extra) return unknownField(extra);
     taken.push(body);
     return answer(200, { id: "x9", ...body });
@@ -88,10 +91,14 @@ describe("新建项目 on an old server", () => {
 });
 
 describe("writes on an old server", () => {
-  it("creates a flow that follows the project, and refuses another delivery in words", async () => {
+  it("creates a flow with the default delivery, and refuses another delivery in words", async () => {
     oldServer();
     await workflows.create(blankDraft());
+    await workflows.createAll([blankDraft(), blankDraft()]);
+    expect(taken).toHaveLength(2);
     expect(taken[0]).not.toHaveProperty("delivery");
+    expect((taken[1]!.workflows as object[]).every((f) => !("delivery" in f))).toBe(true);
+    await expect(workflows.createAll([blankDraft(), { ...blankDraft(), delivery: "auto" }])).rejects.toThrow("还不支持“交付方式”");
     await expect(workflows.create({ ...blankDraft(), delivery: "report" })).rejects.toThrow("服务端版本过旧，还不支持“交付方式”");
   });
 
@@ -99,6 +106,25 @@ describe("writes on an old server", () => {
     oldServer();
     await expect(projects.update("p1", { observer: true })).rejects.toThrow("还不支持“项目观察员”");
     await expect(projects.update("p1", { name: "新名字" })).resolves.toMatchObject({ name: "新名字" });
+  });
+});
+
+describe("flows on a 2.2 server, which takes a missing delivery for the project's default", () => {
+  it("says pr when creating them", async () => {
+    const sent: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      sent.push((await (input as Request).clone().json()) as Record<string, unknown>);
+      return answer(201, { id: "x9" });
+    });
+    await workflows.create(blankDraft());
+    await workflows.createAll([blankDraft()]);
+    expect(sent).toMatchObject([{ delivery: "pr" }, { workflows: [{ delivery: "pr" }] }]);
+  });
+
+  it("names what follow means there, also for a server that sends none", () => {
+    expect(deliveryLabel("follow")).toBe("跟随项目默认");
+    expect(deliveryLabel(undefined)).toBe("跟随项目默认");
+    expect(deliveryLabel("pr")).toBe("开出 PR 就算完成");
   });
 });
 

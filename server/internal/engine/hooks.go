@@ -122,19 +122,8 @@ func (h *Hooks) RolesSaved(ctx context.Context, userID string) error {
 	return nil
 }
 
-// ProjectUpdated starts queued sub-agent runs a raised agent_runs_per_thread lets through, and has
-// a new merge_policy reach the threads that follow it now: what waits on the user (and its
-// notifications) and the merge loop.
-func (h *Hooks) ProjectUpdated(ctx context.Context, was, now store.Project) {
-	h.e.Runs.Kick(ctx, now.ID)
-	if was.MergePolicy == now.MergePolicy {
-		return
-	}
-	if err := h.e.Core.MergePolicyChanged(ctx, now.ID, was.MergePolicy, now.MergePolicy); err != nil {
-		h.e.log.Warn("merge policy changed", "project_id", now.ID, "err", err)
-	}
-	h.e.Delivery.Kick(ctx)
-}
+// ProjectUpdated starts queued sub-agent runs a raised agent_runs_per_thread lets through.
+func (h *Hooks) ProjectUpdated(ctx context.Context, projectID string) { h.e.Runs.Kick(ctx, projectID) }
 
 // GitHubEvent forwards verified webhooks to delivery.
 func (h *Hooks) GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error {

@@ -3,93 +3,107 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// How a thread is delivered: at_projects.merge_policy has the first three; a flow may also say
-// follow (the project's) and report (the report is the result, no pull request).
+// How a thread is delivered, as the last step of its workflows says: report is the result itself,
+// without a pull request.
 const (
 	DeliverPR     = "pr"
-	DeliverAuto   = "auto"
+	DeliverAuto   = "auto" // the lead merges (merge_pr); named when the platform did
 	DeliverManual = "manual"
 	DeliverReport = "report"
-	DeliverFollow = "follow"
 )
 
 // Where a thread's delivery comes from.
 const (
-	DeliveryFromFlow    = "flow"
-	DeliveryFromProject = "project"
+	DeliveryFromFlow = "flow"
+	DeliveryFromNone = "none"
 )
+
+// DeliveryHow tells a lead who merges and how the thread ends, for each delivery.
+var DeliveryHow = map[string]string{
+	DeliverPR:     "A person merges: once the PR checks pass you wrap up with finish, and the PR stays open for a person to merge on GitHub. Do not merge it.",
+	DeliverAuto:   "You, the lead, merge: once the PR checks pass call merge_pr, then wrap up with finish. The platform only reminds you, it does not merge by itself.",
+	DeliverManual: "The user accepts the PR on the page; only then the platform merges it, which ends the thread. Do not merge it.",
+	DeliverReport: "Your final report (finish) is the result, no PR is needed: changes on the thread branch stay there, so name the branch and what is on it in the report. A PR opened anyway is delivered as pr.",
+}
 
 // ThreadFlow is a workflow a thread's lead works by, as it was when the lead recorded it: later
 // edits of the workflow do not change how a running thread ends.
 type ThreadFlow struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	Delivery string `json:"delivery" enum:"follow,pr,auto,manual,report"`
+	Delivery string `json:"delivery" enum:"pr,auto,manual,report"`
 }
 
 // ThreadDelivery is how a thread ends and what decided it.
 type ThreadDelivery struct {
-	Value  string `json:"value" enum:"pr,auto,manual,report" doc:"report = no pull request, the report is the result; the others as merge_policy"`
-	Source string `json:"source" enum:"flow,project" doc:"flow = its workflows (the strictest of several); project = the project's merge_policy"`
+	Value  string `json:"value" enum:"pr,auto,manual,report" doc:"pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result"`
+	Source string `json:"source" enum:"flow,none" doc:"flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr"`
 }
 
 // strictness orders the deliveries of several flows: report only counts when every flow says so.
 var strictness = []string{DeliverReport, DeliverAuto, DeliverPR, DeliverManual}
 
-// ErrDeliveryLoosened: recording other flows would deliver the thread with less say for the user.
-var ErrDeliveryLoosened = errors.New("the flows would loosen how the thread is delivered")
+// strict is v's place in strictness; one the platform does not know is manual: when in doubt the user decides.
+func strict(v string) int { return slices.Index(strictness, KnownDelivery(v)) }
 
-// known is v, or manual for a value the platform does not know: when in doubt the user decides.
-func known(v string) string {
+// KnownDelivery is v, or manual for a value the platform does not know.
+func KnownDelivery(v string) string {
 	if slices.Contains(strictness, v) {
 		return v
 	}
 	return DeliverManual
 }
 
-func stricter(a, b string) bool { return slices.Index(strictness, a) > slices.Index(strictness, b) }
+// ErrDeliveryLoosened: recording other flows would deliver the thread with less say for the user.
+var ErrDeliveryLoosened = errors.New("the flows would loosen how the thread is delivered")
 
-// DeliveryOfThread is the one rule for how a thread is delivered: the strictest of its flows, else the
-// project's policy. A pull request opened under report goes by the project. A project that cannot
-// be read has the policy ”, which is manual. SQL: store.ThreadDelivery.
-func DeliveryOfThread(t Thread, policy string) ThreadDelivery {
-	policy = known(policy)
-	d := flowsDelivery(t.Flows, policy)
-	if d.Value == DeliverReport && t.PRNumber != nil {
-		return ThreadDelivery{Value: policy, Source: DeliveryFromProject}
+// decidingFlow is the strictest of the flows, the first of equals (false: there is none).
+func decidingFlow(flows []ThreadFlow) (ThreadFlow, bool) {
+	if len(flows) == 0 {
+		return ThreadFlow{}, false
 	}
-	return d
+	return slices.MaxFunc(flows, func(a, b ThreadFlow) int { return strict(a.Delivery) - strict(b.Delivery) }), true
 }
 
-func flowsDelivery(flows []ThreadFlow, policy string) ThreadDelivery {
-	best := ThreadDelivery{Source: DeliveryFromProject}
-	for _, f := range flows {
-		d := ThreadDelivery{Value: known(f.Delivery), Source: DeliveryFromFlow}
-		if f.Delivery == DeliverFollow {
-			d = ThreadDelivery{Value: policy, Source: DeliveryFromProject}
-		}
-		if stricter(d.Value, best.Value) {
-			best = d
-		}
+// DeliveryOfThread is the one rule for how a thread is delivered: the strictest of its flows, pr
+// without one, and pr for a pull request opened under report. SQL: store.ThreadDelivery.
+func DeliveryOfThread(t Thread) ThreadDelivery {
+	f, ok := decidingFlow(t.Flows)
+	switch {
+	case !ok:
+		return ThreadDelivery{Value: DeliverPR, Source: DeliveryFromNone}
+	case f.Delivery == DeliverReport && t.PRNumber != nil:
+		return ThreadDelivery{Value: DeliverPR, Source: DeliveryFromFlow}
 	}
-	if best.Value == "" {
-		best.Value = policy
+	return ThreadDelivery{Value: KnownDelivery(f.Delivery), Source: DeliveryFromFlow}
+}
+
+// DeliveredAs names the thread's delivery and the workflow it comes from, for its lead.
+func DeliveredAs(t Thread) string {
+	v := DeliveryOfThread(t).Value
+	f, ok := decidingFlow(t.Flows)
+	switch {
+	case !ok:
+		return v + " (no workflow is recorded)"
+	case f.Delivery == DeliverReport && v != DeliverReport:
+		return fmt.Sprintf("%s (workflow %q delivers a report, but a PR was opened)", v, f.Name)
 	}
-	return best
+	return fmt.Sprintf("%s (by workflow %q)", v, f.Name)
 }
 
 // SetThreadFlows records the workflows the lead of the thread (locked) works by. Once some are
 // recorded, or a pull request is open, others may only keep the delivery or make it stricter
 // (ErrDeliveryLoosened): a lead must not get around the user's acceptance by naming another flow.
 // Clearing them is refused too: the next ones would pass as the first.
-func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow, policy string) error {
+func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow) error {
 	recorded := len(t.Flows) > 0
-	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows, policy)) {
+	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows)) {
 		return ErrDeliveryLoosened
 	}
 	if err := UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))}); err != nil {
@@ -97,39 +111,12 @@ func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow, p
 	}
 	cur := t
 	cur.Flows = orEmpty(flows)
-	return recordReviewOnDeliveryChange(ctx, tx, t, policy, cur, policy)
+	return recordReviewOnDeliveryChange(ctx, tx, t, cur)
 }
 
-// MergePolicyChanged shows a project's new merge_policy on the going threads that follow it: their
-// views are sent again, and those that now wait for the user's acceptance get their feed entry.
-// Threads delivered by their flows are left alone. One transaction per
-// thread, which locks the thread before the project as the merge loop does; what waits on the user
-// is notified whatever failed.
-func (s *Store) MergePolicyChanged(ctx context.Context, projectID, was, now string) error {
-	ts, err := Threads(ctx, s.Pool, projectID, []string{"queued", "running", "waiting", "review", "paused"})
-	errs := []error{err}
-	for _, t := range ts {
-		if DeliveryOfThread(t, was).Value != DeliveryOfThread(t, now).Value {
-			errs = append(errs, s.InTx(ctx, func(tx *Tx) error { return showPolicyChange(ctx, tx, t.ID, was, now) }))
-		}
-	}
-	errs = append(errs, s.InTx(ctx, func(tx *Tx) error { tx.NotifyProjectWaiting(projectID); return nil }))
-	return errors.Join(errs...)
-}
-
-func showPolicyChange(ctx context.Context, tx *Tx, threadID, was, now string) error {
-	t, err := LockThread(ctx, tx, threadID)
-	if err != nil {
-		return err
-	}
-	if err := recordReviewOnDeliveryChange(ctx, tx, t, was, t, now); err != nil {
-		return err
-	}
-	return tx.EmitThread(ctx, t.ID)
-}
-
-func recordReviewOnDeliveryChange(ctx context.Context, tx *Tx, old Thread, oldPolicy string, cur Thread, curPolicy string) error {
-	if cur.Solo() || AwaitsUser(old, oldPolicy) || !AwaitsUser(cur, curPolicy) {
+// recordReviewOnDeliveryChange adds the feed entry of a thread that now waits for the user's acceptance.
+func recordReviewOnDeliveryChange(ctx context.Context, tx *Tx, old, cur Thread) error {
+	if cur.Solo() || AwaitsUser(old) || !AwaitsUser(cur) {
 		return nil
 	}
 	var kind string
@@ -141,13 +128,13 @@ func recordReviewOnDeliveryChange(ctx context.Context, tx *Tx, old Thread, oldPo
 	return AddFeed(ctx, tx, f)
 }
 
-// loosens compares the flows as the thread is and with a pull request, under which report goes by the project.
-func loosens(t Thread, flows []ThreadFlow, policy string) bool {
+// loosens compares the flows as the thread is and with a pull request, under which report is pr.
+func loosens(t Thread, flows []ThreadFlow) bool {
 	opened := t
 	opened.PRNumber = new(int)
 	return slices.ContainsFunc([]Thread{t, opened}, func(old Thread) bool {
 		next := old
 		next.Flows = flows
-		return stricter(DeliveryOfThread(old, policy).Value, DeliveryOfThread(next, policy).Value)
+		return strict(DeliveryOfThread(old).Value) > strict(DeliveryOfThread(next).Value)
 	})
 }

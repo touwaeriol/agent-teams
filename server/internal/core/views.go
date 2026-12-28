@@ -75,8 +75,6 @@ type ThreadCounts struct {
 	MainTotal     int `json:"main_total"`
 	MainDone      int `json:"main_done"`
 	Deliverables  int `json:"deliverables" doc:"Deliverables the thread published"`
-	// MergePolicy is the project's (pr | auto | manual), read with the counts for ThreadView.MergePolicy and DeliveryOfThread.
-	MergePolicy string `json:"-"`
 	// AIRequests counts unanswered notify_user requests in the thread, read with the counts for PhaseOf.
 	AIRequests int `json:"-"`
 }
@@ -104,7 +102,7 @@ type ThreadView struct {
 	PRURL         *string          `json:"pr_url"`
 	PRState       string           `json:"pr_state"`
 	MergeError    *string          `json:"merge_error" doc:"Why accepting could not merge the PRs (checks, conflict, permission); null when none. Cleared on accept, reject and merge"`
-	MergePolicy   string           `json:"merge_policy" enum:"pr,auto,manual" doc:"Deprecated, for clients that do not know delivery: delivery.value, or the project's merge_policy when that is report"`
+	MergePolicy   string           `json:"merge_policy" enum:"pr,auto,manual" doc:"Deprecated, for clients that do not know delivery: delivery.value, or pr when that is report"`
 	Summary       string           `json:"summary"`
 	AutoApprove   bool             `json:"auto_approve"`
 	OpenedBy      string           `json:"opened_by" doc:"coordinator | user | lead (a subthread opened with open_subthread)"`
