@@ -297,7 +297,7 @@ describe("The flow editor's delivery box", () => {
   const edges = [{ from: "a", to: "b", kind: "next" as const }];
 
   it("is the only box of an empty flow, and moves behind the first step", async () => {
-    const { model, boxes, last, into, press } = await editor({ name: "空", steps: [], edges: [] });
+    const { model, boxes, last, into, press } = await editor({ name: "空", delivery: "pr", steps: [], edges: [] });
     expect(boxes()).toHaveLength(1);
     expect(last()).toMatchObject({ draggable: false, connectable: false, data: { delivery: "开出 PR 就算完成" } });
     await press("添加步骤");

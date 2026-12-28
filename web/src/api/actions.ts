@@ -2,6 +2,7 @@
 // Pages wrap them with `useAction` (mutations.ts) for toasts and cache refresh.
 import { client, unwrap } from "./client";
 import { DEFAULT_DELIVERY } from "@/lib/delivery";
+import { fieldUnknown } from "@/lib/oldServer";
 import { attachmentsField } from "@/lib/images";
 import type { SwitchBody } from "@/lib/modelSwitch";
 import type { components } from "./schema";
@@ -219,14 +220,23 @@ export const mcpServers = {
   remove: (id: string) => unwrap(client.DELETE("/api/mcp-servers/{id}", { params: { path: { id } } })),
 };
 
-/** A new flow without the default delivery (what leaving it out means): a server from before the field refuses it. */
-const newFlow = ({ delivery, ...flow }: FlowDraft): FlowDraft => (delivery && delivery !== DEFAULT_DELIVERY ? { ...flow, delivery } : flow);
+/** Creates flows with their delivery said (a 2.2 server takes none for "follow the project"). A server from before the
+ * field refuses it: the default one is then left out, any other stays refused. */
+async function createFlows<T>(drafts: FlowDraft[], send: (flows: FlowDraft[]) => Promise<T>): Promise<T> {
+  const flows = drafts.map((d) => ({ ...d, delivery: d.delivery ?? DEFAULT_DELIVERY }));
+  try {
+    return await send(flows);
+  } catch (e) {
+    if (!fieldUnknown(e, "delivery") || flows.some((f) => f.delivery !== DEFAULT_DELIVERY)) throw e;
+    return send(flows.map(({ delivery: _, ...flow }) => flow));
+  }
+}
 
 /** Workflows (流程图): a lead follows its project's flow as a reference. */
 export const workflows = {
-  create: (draft: FlowDraft) => unwrap(client.POST("/api/workflows", { body: newFlow(draft) })),
+  create: (draft: FlowDraft) => createFlows([draft], ([flow]) => unwrap(client.POST("/api/workflows", { body: flow! }))),
   /** All or none (one transaction). */
-  createAll: (drafts: FlowDraft[]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows: drafts.map(newFlow) } })),
+  createAll: (drafts: FlowDraft[]) => createFlows(drafts, (flows) => unwrap(client.POST("/api/workflows/batch", { body: { workflows: flows } }))),
   update: (id: string, body: FlowDraft) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
   remove: (id: string) => unwrap(client.DELETE("/api/workflows/{id}", { params: { path: { id } } })),
 };

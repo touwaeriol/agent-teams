@@ -22,5 +22,5 @@ const LOOK: Record<FlowDelivery, Omit<DeliveryChoice, "value">> = {
 /** Everything a flow's last step can say. */
 export const FLOW_DELIVERIES: DeliveryChoice[] = (["pr", "auto", "manual", "report"] as const).map((value) => ({ value, ...LOOK[value] }));
 
-/** The name of a choice; an older server may send none, or one that is gone (follow). */
-export const deliveryLabel = (d: FlowDelivery | undefined): string => (LOOK[d ?? DEFAULT_DELIVERY] ?? LOOK[DEFAULT_DELIVERY]).label;
+/** The name of a choice. A 2.2 server may send follow, an older one none: there the project's own setting decides. */
+export const deliveryLabel = (d: FlowDelivery | "follow" | undefined): string => (d && d !== "follow" ? LOOK[d].label : $t("跟随项目默认"));
