@@ -127,6 +127,35 @@ func TestMergePRWaitsForAnswers(t *testing.T) {
 	}
 }
 
+// TestQuestionWhileMerging: a card opened while merge_pr reads the checks stops the lead's merge; the
+// user's own acceptance goes ahead whatever is asked.
+func TestQuestionWhileMerging(t *testing.T) {
+	c, lead := newMergeCase(t)
+	reading, asked := make(chan struct{}), make(chan struct{})
+	c.once(isChecks("sha-thread"), func() { close(reading); <-asked })
+	call := lead.startCall("merge_pr", "{}")
+	<-reading
+	lead.mustCall("ask_user", map[string]any{"question": "现在合并吗？", "options": []string{"合并", "先不合并"}})
+	close(asked)
+	if res := lead.result(call); res.Ok || !strings.Contains(text(res), "a question card") || c.mergesSent() != 0 {
+		t.Fatalf("ok %v %q merges %d", res.Ok, text(res), c.mergesSent())
+	}
+	c.accept(t)
+	c.waitFor(t, "merged for the user", func(v core.ThreadView) bool { return v.PRState == "merged" })
+}
+
+// TestResubmitRemindsAgain: a rejected PR resubmitted before the platform looked at the thread again is
+// reminded of anew once its checks pass.
+func TestResubmitRemindsAgain(t *testing.T) {
+	c, lead := newMergeCase(t)
+	c.update(t, map[string]any{"status": "running", "finish_nudged_at": time.Now().Add(-time.Hour), "finish_escalated_at": time.Now()})
+	lead.mustCall("open_pr", map[string]any{"title": "改", "body": "改好了"})
+	lead.expectSend("[Thread #1 · 可以合并]")
+	if row := c.row(t); row.FinishNudgedAt == nil || time.Since(*row.FinishNudgedAt) > time.Minute || row.FinishEscalatedAt != nil {
+		t.Fatalf("nudged %v escalated %v", row.FinishNudgedAt, row.FinishEscalatedAt)
+	}
+}
+
 // TestMergePRIgnoresChecks: a project that does not wait for its CI lets the lead merge at once.
 func TestMergePRIgnoresChecks(t *testing.T) {
 	for _, mode := range []string{"background", "off"} {
@@ -236,6 +265,16 @@ func TestFinishLeavingPROpen(t *testing.T) {
 		v := c.waitFor(t, "done", func(v core.ThreadView) bool { return v.Status == "done" })
 		if v.PRState != "open" || c.mergesSent() != 0 {
 			t.Fatalf("%q merges %d", v.PRState, c.mergesSent())
+		}
+	})
+	t.Run("merged on GitHub before finish", func(t *testing.T) {
+		c, lead := newMergeCase(t)
+		c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true }) // its webhook is late
+		if got := text(lead.mustCall("finish", leave)); !strings.Contains(got, "The end conditions hold") {
+			t.Fatalf("finish %q", got)
+		}
+		if r := finalReports(t, c.w); len(r) != 1 || r[0] != "做完了" {
+			t.Fatalf("final report %q", r)
 		}
 	})
 	for delivery, want := range map[string]string{"pr": "The end conditions hold", "manual": "waiting for the user's acceptance"} {

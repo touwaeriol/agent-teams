@@ -280,8 +280,8 @@ func (e *Engine) checksNow(ctx context.Context, threadID string) (passed, read b
 	if err != nil || t.Status != "review" || t.PRState != "open" || deliveryOf(t) == core.DeliverManual {
 		return false, false
 	}
-	v, _, err := e.prCheck(ctx, t)
-	return v == CIPass, err == nil
+	checks, err := e.prCheck(ctx, t)
+	return checks.verdict == CIPass, err == nil
 }
 
 // readyTick looks at the threads whose end conditions may hold without their lead having ended

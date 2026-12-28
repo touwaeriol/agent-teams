@@ -26,6 +26,9 @@ const (
 // errStopped: the thread left the state a merge was started for (rejected, merged elsewhere).
 var errStopped = errors.New("merge stopped: thread no longer accepting")
 
+// errAsked: a question card waits for the user, whose answer may be not to merge (the lead's merge only).
+var errAsked = errors.New("merge stopped: a question waits for the user")
+
 // Accept starts the merge of the thread's pull requests and returns at once, without calling
 // GitHub. It returns the thread as loaded before the change (callers reload it for the view) and:
 //   - core.ErrNotFound when the thread is not the user's;
@@ -126,8 +129,9 @@ func (e *Engine) mergeInBackground(ctx context.Context, threadID string) {
 // acceptNow merges right away when every check passed; anything else is recorded on the thread.
 //
 // Error handling (delivered as pr or auto): GitHub rate limits (429, a 403 saying "rate limit")
-// leave the thread accepting and end the background merge; the merge loop picks accepting
-// threads up on its next tick and retries (merging once the checks pass). Every other error — a
+// leave the thread accepting and end the background merge, and so do commits pushed after the checks were
+// read (errHeadMoved); the merge loop picks accepting threads up on its next tick and retries (merging
+// once the checks pass). Every other error — a
 // 4xx, and also a GitHub 5xx or a network error — ends the attempt: pr_state back to "open"
 // with merge_error, and the user accepts again to retry.
 func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
@@ -138,18 +142,18 @@ func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 	if t.PRState != "accepting" {
 		return nil // rejected (or merged by a webhook) meanwhile
 	}
-	v, failed, err := e.prCheck(ctx, t)
+	checks, err := e.prCheck(ctx, t)
 	if err != nil {
 		return e.acceptFailed(ctx, t.ID, "读取 PR 状态失败", err)
 	}
-	if v != CIPass {
-		return e.mergeFailed(ctx, t.ID, checksText(v, failed))
+	if checks.verdict != CIPass {
+		return e.mergeFailed(ctx, t.ID, checksText(checks))
 	}
 	if t, err = core.ThreadByID(ctx, e.core.Pool, threadID); err != nil || t.PRState != "accepting" {
 		return ignoreMissing(err) // rejected while the checks were read
 	}
-	err = e.mergePRs(ctx, t, "accepting")
-	if errors.Is(err, errStopped) {
+	err = e.mergePRs(ctx, t, checks.heads, "accepting")
+	if errors.Is(err, errStopped) || errors.Is(err, errHeadMoved) {
 		return nil
 	}
 	return e.acceptFailed(ctx, t.ID, "合并失败", err)
@@ -195,8 +199,9 @@ func (e *Engine) mergeFailed(ctx context.Context, threadID, reason string) error
 
 // stillMerging re-reads the thread under its row lock right before a pull request is merged: it
 // must still be in review with the pr_state the merge started from and, when the lead merges it
-// (want "open"), still be delivered as auto, else errStopped (a reject or a stricter
-// delivery in between stops the merge instead of racing it; one already sent to GitHub stands).
+// (want "open"), still be delivered as auto, else errStopped, with no question card open, else errAsked (a
+// reject, a stricter delivery or a question in between stops the merge instead of racing it; one already
+// sent to GitHub stands).
 func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
@@ -206,10 +211,16 @@ func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error 
 		if t.Status != "review" || t.PRState != want {
 			return errStopped
 		}
-		if want != "accepting" && deliveryOf(t) != core.DeliverAuto {
+		if want == "accepting" {
+			return nil
+		}
+		if deliveryOf(t) != core.DeliverAuto {
 			return errStopped
 		}
-		return nil
+		if n, err := core.ThreadQuestionsWaiting(ctx, tx, t.ID); err != nil || n == 0 {
+			return err
+		}
+		return errAsked
 	})
 }
 
@@ -254,15 +265,15 @@ func mergeErrorText(label string, err error) string {
 }
 
 // checksText says why the checks keep the pull requests from merging.
-func checksText(v Verdict, failed []core.CheckView) string {
-	switch v {
+func checksText(c prChecks) string {
+	switch c.verdict {
 	case CIPending:
 		return "PR 的检查还没有全部通过（仍在运行），等检查完成后再合并"
 	case CIMissing:
 		return "PR 上没有出现项目要求的 CI 检查，无法合并"
 	}
-	parts := make([]string, 0, len(failed))
-	for _, c := range failed {
+	parts := make([]string, 0, len(c.failed))
+	for _, c := range c.failed {
 		s := c.Name + "：" + orDefault(c.Conclusion, c.Status)
 		if c.Summary != "" {
 			s += "（" + c.Summary + "）"

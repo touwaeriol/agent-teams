@@ -242,9 +242,6 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 		note += answer + " "
 	}
 	leave := in.LeavePROpen != nil && *in.LeavePROpen && end == finishWithPR && t.PRState == "open" && core.DeliveryOfThread(t).Value == core.DeliverAuto
-	if leave {
-		summary += "\n\n（平台）PR 未合并，按要求留着。"
-	}
 	// After the commit, in its own transaction: the end waits for this turn (the lead's final
 	// reply after finish is recorded first), so the tool result always goes out.
 	return Result{Later: func(ctx context.Context) Result { return s.requestEnd(ctx, c.emp(), t.ID, summary, note, leave) }}, nil
@@ -258,6 +255,16 @@ func (s *Service) requestEnd(ctx context.Context, lead core.Employee, threadID, 
 	blocker, err := s.deliv.FinishCalled(ctx, threadID, leavePROpen)
 	if err != nil {
 		return failure(err)
+	}
+	if blocker == "" && leavePROpen {
+		// Read again: FinishCalled may have found the PR merged on GitHub meanwhile.
+		t, err := core.ThreadByID(ctx, s.core.Pool, threadID)
+		if err != nil {
+			return failure(err)
+		}
+		if t.PRState == "open" {
+			summary += "\n\n（平台）PR 未合并，按要求留着。"
+		}
 	}
 	if blocker == "" || delivery.WaitsForUser(blocker) {
 		if err := s.core.InTx(ctx, func(tx *core.Tx) error { return s.orch.RecordFinalReport(ctx, tx, lead, summary) }); err != nil {

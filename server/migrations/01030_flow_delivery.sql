@@ -21,6 +21,13 @@ UPDATE at_threads t SET flows = (
   FROM at_projects p
   WHERE p.id = t.project_id AND t.flows @> '[{"delivery": "follow"}]';
 
+-- The head commit of a pull request the platform saw last, and since when: a new commit's checks are waited
+-- for from its own appearance, not from the pull request's opening. NULL = none seen yet. The previous image ignores both.
+ALTER TABLE at_thread_repos
+  ADD COLUMN pr_head_sha     TEXT,
+  ADD COLUMN pr_head_seen_at TIMESTAMPTZ;
+
 -- +goose Down
+ALTER TABLE at_thread_repos DROP COLUMN pr_head_sha, DROP COLUMN pr_head_seen_at;
 -- Which values were follow is not kept: they stay as they are, and every one is valid before this migration.
 ALTER TABLE at_workflows ALTER COLUMN delivery SET DEFAULT 'follow';

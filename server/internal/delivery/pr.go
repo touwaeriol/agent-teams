@@ -240,6 +240,9 @@ func (e *Engine) recordPR(ctx context.Context, t core.Thread, repo string, pr gh
 		if err := core.SetThreadRepoPR(ctx, tx, t.ID, repo, pr.Number, pr.HTMLURL); err != nil {
 			return err
 		}
+		if err := e.sawHead(ctx, tx, core.ThreadRepo{ThreadID: t.ID, Repo: repo}, pr.Head.SHA); err != nil {
+			return err
+		}
 		// A new pull request: an end requested, or a reminder sent, before it no longer counts.
 		set := map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil, "finish_nudged_at": nil, "finish_escalated_at": nil}
 		if cur.PRNumber == nil {
@@ -327,26 +330,34 @@ func (e *Engine) Reject(ctx context.Context, userID, threadID, reason string) (c
 	return core.ThreadByID(ctx, e.core.Pool, t.ID)
 }
 
+// prChecks is what the CI rules say about a thread's open pull requests.
+type prChecks struct {
+	verdict Verdict
+	failed  []core.CheckView
+	heads   map[string]string // repository → the head commit judged: the only one that may be merged (mergePRs)
+}
+
 // prCheck evaluates the CI rules on every open pull request of the thread: pass when all pass,
 // fail (with every failed check, named by repository) when one fails, else pending.
-func (e *Engine) prCheck(ctx context.Context, t core.Thread) (Verdict, []core.CheckView, error) {
+func (e *Engine) prCheck(ctx context.Context, t core.Thread) (prChecks, error) {
+	out := prChecks{verdict: CIPass, heads: map[string]string{}}
 	prs, repos, err := e.openPRs(ctx, t)
 	if err != nil {
-		return CIPending, nil, err
+		return prChecks{}, err
 	}
-	verdict, failed := CIPass, []core.CheckView{}
 	for i, tr := range prs {
-		v, f, err := e.prCheckOne(ctx, t, repos[i], tr)
+		sha, v, failed, err := e.prCheckOne(ctx, t, repos[i], tr)
 		if err != nil {
-			return CIPending, nil, err
+			return prChecks{}, err
 		}
-		verdict = worse(verdict, v)
-		for _, c := range f {
+		out.heads[tr.Repo] = sha
+		out.verdict = worse(out.verdict, v)
+		for _, c := range failed {
 			c.Name = tr.Repo + " · " + c.Name
-			failed = append(failed, c)
+			out.failed = append(out.failed, c)
 		}
 	}
-	return verdict, failed, nil
+	return out, nil
 }
 
 // worse combines two verdicts: fail/missing beat pending, pending beats pass.
@@ -358,24 +369,37 @@ func worse(a, b Verdict) Verdict {
 	return a
 }
 
-func (e *Engine) prCheckOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo) (Verdict, []core.CheckView, error) {
+// prCheckOne evaluates one pull request and returns the head commit it judged. The checks of a head are
+// waited for since it was first seen: new commits start the wait again.
+func (e *Engine) prCheckOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo) (string, Verdict, []core.CheckView, error) {
 	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
 	if err != nil {
-		return CIPending, nil, err
+		return "", CIPending, nil, err
 	}
 	if pr.Merged {
-		return CIPass, nil, e.recordMerged(ctx, t.ID, tr.Repo)
+		return "", CIPass, nil, e.recordMerged(ctx, t.ID, tr.Repo)
 	}
-	since := tr.UpdatedAt
-	if tr.PROpenedAt != nil {
-		since = *tr.PROpenedAt
+	since, err := core.SeePRHead(ctx, e.core.Pool, tr, pr.Head.SHA, e.now())
+	if err != nil {
+		return "", CIPending, nil, err
 	}
 	v, failed, err := e.ciVerdict(ctx, t, repo, pr.Head.SHA, nil, since)
 	if err == nil && v == CIPass && pr.Mergeable != nil && !*pr.Mergeable {
-		return CIFail, []core.CheckView{{Name: "mergeable", Status: "completed", Conclusion: "conflict",
-			Summary: "PR 与基准分支有冲突"}}, nil
+		v, failed = CIFail, []core.CheckView{{Name: "mergeable", Status: "completed", Conclusion: "conflict",
+			Summary: "PR 与基准分支有冲突"}}
 	}
-	return v, failed, err
+	return pr.Head.SHA, v, failed, err
+}
+
+// sawHead records a head commit learned outside the checks (the pull request's opening, a push webhook),
+// so the wait for its checks does not only start with the first check read (a thread that waits for the
+// user's acceptance has none).
+func (e *Engine) sawHead(ctx context.Context, q core.DB, tr core.ThreadRepo, sha string) error {
+	if sha == "" {
+		return nil
+	}
+	_, err := core.SeePRHead(ctx, q, tr, sha, e.now())
+	return err
 }
 
 // recordMerged records a pull request found merged on GitHub (a person merged it; the webhook
@@ -395,9 +419,10 @@ func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error 
 }
 
 // mergePRs merges every open pull request with the project's merge method, then records it
-// (Merged). want is the pr_state the merge started from ("accepting", or "open" for the lead's
+// (Merged). heads are the commits prCheck judged, the only ones merged: errHeadMoved when a pull request
+// has another head by now. want is the pr_state the merge started from ("accepting", or "open" for the lead's
 // merge_pr of a thread delivered as auto): errStopped once the thread left it.
-func (e *Engine) mergePRs(ctx context.Context, t core.Thread, want string) error {
+func (e *Engine) mergePRs(ctx context.Context, t core.Thread, heads map[string]string, want string) error {
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
 		return err
@@ -407,23 +432,32 @@ func (e *Engine) mergePRs(ctx context.Context, t core.Thread, want string) error
 		return err
 	}
 	for i, tr := range prs {
-		if err := e.mergeOne(ctx, t, repos[i], tr, orDefault(d.MergeMethod, "squash"), want); err != nil {
+		if err := e.mergeOne(ctx, t, repos[i], tr, heads[tr.Repo], orDefault(d.MergeMethod, "squash"), want); err != nil {
 			return err
 		}
 	}
 	return e.Merged(ctx, t.ID)
 }
 
-func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo, method, want string) error {
+// errHeadMoved: commits were pushed to a pull request after its checks were read; they are checked first.
+var errHeadMoved = errors.New("PR 的分支在检查之后有了新提交")
+
+func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo, sha, method, want string) error {
 	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
 	if err != nil {
 		return fmt.Errorf("%s#%d：%w", tr.Repo, *tr.PRNumber, err)
 	}
 	if !pr.Merged {
+		if pr.Head.SHA != sha {
+			return fmt.Errorf("%s#%d：%w", tr.Repo, *tr.PRNumber, errHeadMoved)
+		}
 		if err := e.stillMerging(ctx, t.ID, want); err != nil {
 			return err
 		}
-		if err := e.gh.MergePR(ctx, repo, *tr.PRNumber, method, pr.Head.SHA); err != nil && !e.mergedMeanwhile(ctx, repo, tr) {
+		if err := e.gh.MergePR(ctx, repo, *tr.PRNumber, method, sha); err != nil && !e.mergedMeanwhile(ctx, repo, tr) {
+			if e.headMoved(ctx, repo, tr, sha, err) {
+				err = errHeadMoved
+			}
 			return fmt.Errorf("%s#%d：%w%s", tr.Repo, *tr.PRNumber, err, rebaseHint(method, err))
 		}
 	}
@@ -449,6 +483,18 @@ func rebaseHint(method string, err error) string {
 func (e *Engine) mergedMeanwhile(ctx context.Context, repo ghops.Repo, tr core.ThreadRepo) bool {
 	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
 	return err == nil && pr.Merged
+}
+
+// headMoved reports a merge GitHub refused because sha is not the pull request's head any more.
+func (e *Engine) headMoved(ctx context.Context, repo ghops.Repo, tr core.ThreadRepo, sha string, refused error) bool {
+	if ghops.Status(refused) != 409 {
+		return false
+	}
+	if strings.Contains(refused.Error(), "Head branch was modified") {
+		return true
+	}
+	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
+	return err == nil && pr.Head.SHA != sha
 }
 
 // Merged records that the thread's pull requests are merged (pr_state merged once none is open).
@@ -562,7 +608,8 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	if err != nil {
 		return err
 	}
-	v, failed, err := e.prCheck(ctx, t)
+	checks, err := e.prCheck(ctx, t)
+	v := checks.verdict
 	if err == nil && v == CIPass {
 		open, err := anyOpenPR(ctx, e.core.Pool, t.ID)
 		if err != nil || !open {
@@ -578,11 +625,11 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	case err != nil:
 		return e.loopFailed(ctx, t, "读取 PR 状态失败", err)
 	case v == CIPass:
-		return e.passed(ctx, t)
+		return e.passed(ctx, t, checks.heads)
 	case v == CIMissing:
 		return e.ciMissing(ctx, t.ID)
 	case v == CIFail:
-		return e.prFailed(ctx, t, v, failed)
+		return e.prFailed(ctx, t, checks)
 	case v == CIPending && t.PRState == "open":
 		return e.checksNoLongerPass(ctx, t)
 	}
@@ -590,11 +637,12 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 }
 
 // passed carries out a thread whose pull requests passed their checks: only one the user accepted
-// is merged, the lead of any other but manual is reminded.
-func (e *Engine) passed(ctx context.Context, t core.Thread) error {
+// is merged (with commits pushed meanwhile it stays accepted: the next tick reads their checks), the lead
+// of any other but manual is reminded.
+func (e *Engine) passed(ctx context.Context, t core.Thread, heads map[string]string) error {
 	switch {
 	case t.PRState == "accepting":
-		if err := e.mergePRs(ctx, t, t.PRState); !errors.Is(err, errStopped) {
+		if err := e.mergePRs(ctx, t, heads, t.PRState); !errors.Is(err, errStopped) && !errors.Is(err, errHeadMoved) {
 			return e.loopFailed(ctx, t, "合并失败", err)
 		}
 	case t.PRState == "open" && deliveryOf(t) != core.DeliverManual:
@@ -636,7 +684,7 @@ func (e *Engine) loopFailed(ctx context.Context, t core.Thread, label string, er
 // (on_missing = block) in review with merge_error saying so: the lead cannot fix a missing CI, so
 // the user decides (it counts as waiting for the user); nothing goes to the lead.
 func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
-	reason := checksText(CIMissing, nil)
+	reason := checksText(prChecks{verdict: CIMissing})
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
 		if err != nil || t.Status != "review" {
@@ -659,20 +707,20 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 	})
 }
 
-func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed []core.CheckView) error {
+func (e *Engine) prFailed(ctx context.Context, t core.Thread, checks prChecks) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, t.ID)
 		if err != nil || t.Status != "review" { // archived or rejected while the checks were read
 			return ignoreMissing(err)
 		}
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(v, failed),
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(checks),
 			"done_pending_at": nil}); err != nil {
 			return err
 		}
 		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
 			return err
 		}
-		if err := e.orch.NotifyLead(ctx, tx, t, ciFailedText(t, "PR 的检查没有通过，请安排修复", failed)); err != nil {
+		if err := e.orch.NotifyLead(ctx, tx, t, ciFailedText(t, "PR 的检查没有通过，请安排修复", checks.failed)); err != nil {
 			return err
 		}
 		return e.orch.SetStatus(ctx, tx, t, "running", "")
@@ -701,7 +749,8 @@ func deref(p *string) string {
 	return *p
 }
 
-// GitHubEvent reacts to verified webhooks: check results wake the loop, a merged PR is recorded (Merged).
+// GitHubEvent reacts to verified webhooks: check results wake the loop, a push to a PR (its new head) and
+// a merged PR (Merged) are recorded.
 func (e *Engine) GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error {
 	switch event {
 	case "check_run", "check_suite", "status":
@@ -718,14 +767,20 @@ func (e *Engine) pullRequestEvent(ctx context.Context, payload json.RawMessage) 
 		PullRequest struct {
 			HTMLURL string `json:"html_url"`
 			Merged  bool   `json:"merged"`
+			Head    struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
 		} `json:"pull_request"`
 	}
-	if err := json.Unmarshal(payload, &ev); err != nil || ev.Action != "closed" {
+	if err := json.Unmarshal(payload, &ev); err != nil || (ev.Action != "closed" && ev.Action != "synchronize") {
 		return err
 	}
 	tr, err := core.ThreadRepoByPR(ctx, e.core.Pool, ev.PullRequest.HTMLURL)
 	if err != nil {
 		return ignoreMissing(err)
+	}
+	if ev.Action == "synchronize" {
+		return e.sawHead(ctx, e.core.Pool, tr, ev.PullRequest.Head.SHA)
 	}
 	state := map[bool]string{true: "merged", false: "closed"}[ev.PullRequest.Merged]
 	err = e.core.InTx(ctx, func(tx *core.Tx) error {

@@ -23,7 +23,9 @@ func (e *Engine) resubmitTx(ctx context.Context, tx *core.Tx, t core.Thread, for
 	if err := e.prReadyIn(ctx, tx, t, force); err != nil {
 		return false, err
 	}
-	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil}); err != nil {
+	// The checks count anew, so a reminder sent before does not: the lead is reminded again once they pass.
+	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil,
+		"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
 		return false, err
 	}
 	if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {

@@ -4209,6 +4209,12 @@ func TestFlowDeliveryMigration(t *testing.T) {
 		}
 	}
 	check("up")
+	// The previous image writes the rows without the head columns.
+	mustExec(t, db, `INSERT INTO at_thread_repos (thread_id, repo, pr_number) VALUES ('th1', 'o/r', 1)`)
+	var unseen bool
+	if err := db.QueryRow(`SELECT pr_head_sha IS NULL AND pr_head_seen_at IS NULL FROM at_thread_repos`).Scan(&unseen); err != nil || !unseen {
+		t.Fatalf("head columns: %v %v", unseen, err)
+	}
 	add := func(id, cols, vals string) string {
 		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_workflows (id, user_id, name, steps, edges%s) VALUES ('%s', 'one', '%s', '[]', '[]'%s)`, cols, id, id, vals))
 		var got string

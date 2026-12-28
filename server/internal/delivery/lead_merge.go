@@ -22,17 +22,24 @@ func (e *Engine) MergeByLead(ctx context.Context, threadID string) (string, erro
 	if said, err := leadMergeSettled(t); err != nil || said != "" {
 		return said, err
 	}
-	v, failed, err := e.prCheck(ctx, t)
+	checks, err := e.prCheck(ctx, t)
 	if err != nil {
 		return "", errors.New(mergeErrorText("读取 PR 状态失败", err))
 	}
-	if v != CIPass {
-		return "", errors.New(checksText(v, failed))
+	if checks.verdict != CIPass {
+		return "", errors.New(checksText(checks))
 	}
-	err = e.mergePRs(ctx, t, "open")
+	err = e.mergePRs(ctx, t, checks.heads, "open")
 	switch {
 	case errors.Is(err, errStopped):
 		return e.leadMergeStopped(ctx, t.ID)
+	case errors.Is(err, errAsked):
+		return "", errors.New("a question card opened meanwhile still waits for the user, whose answer may change the merge" + e.mergeProgress(ctx, t.ID) + ". Wait for the answer, act on it, then call merge_pr")
+	case errors.Is(err, errHeadMoved):
+		if err := e.checksNoLongerPass(ctx, t); err != nil { // reminds again once the new commits pass
+			e.log.Warn("merge_pr", "thread_id", t.ID, "err", err)
+		}
+		return "", errors.New("没有合并：" + err.Error() + "，要按新提交重新看检查" + e.mergeProgress(ctx, t.ID) + "。通过后平台会再提醒「可以合并」，也可以稍后再次调用 merge_pr，已合并的不会重复合并。")
 	case err != nil:
 		return "", errors.New(mergeErrorText("合并失败", err) + e.mergeProgress(ctx, t.ID) + "。解决后再次调用 merge_pr，已合并的不会重复合并。")
 	}
