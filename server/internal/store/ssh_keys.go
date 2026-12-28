@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -187,7 +188,8 @@ func (s *Store) RenameSSHKey(ctx context.Context, userID, id, name string) (SSHK
 }
 
 // DeletedSSHKey is what deleting a key removed and cut: the servers that used it, the projects
-// using those servers and the certificates naming them that were revoked.
+// using those servers (or servers reached through them) and the certificates naming either that
+// were revoked.
 type DeletedSSHKey struct {
 	Name, Fingerprint string
 	Servers           []ServerRef
@@ -196,8 +198,8 @@ type DeletedSSHKey struct {
 }
 
 // DeleteSSHKey removes one of the user's keys. The servers that used it keep no key and cannot
-// connect until another is picked (ON DELETE SET NULL); the live certificates naming them are
-// revoked so their open connections end now.
+// connect until another is picked (ON DELETE SET NULL); the live certificates naming them, or a server
+// reached through them, are revoked so their open connections end now.
 func (s *Store) DeleteSSHKey(ctx context.Context, userID, id string) (DeletedSSHKey, error) {
 	var out DeletedSSHKey
 	err := s.Tx(ctx, func(tx *Store) error {
@@ -218,11 +220,20 @@ func (s *Store) DeleteSSHKey(ctx context.Context, userID, id string) (DeletedSSH
 		for i, srv := range out.Servers {
 			ids[i] = srv.ID
 		}
+		cut := slices.Clone(out.Servers)
+		var reached []ServerRef
+		if err := tx.g(ctx).Table("at_remote_servers").Select("id, name").Where("user_id = ? AND via_server_id IN ?", userID, ids).
+			Order("name").Find(&reached).Error; err != nil {
+			return err
+		}
+		for _, srv := range reached {
+			cut, ids = append(cut, srv), append(ids, srv.ID)
+		}
 		if err := tx.g(ctx).Table("at_project_servers").Distinct("project_id").Where("user_id = ? AND server_id IN ?", userID, ids).
 			Order("project_id").Pluck("project_id", &out.Projects).Error; err != nil {
 			return err
 		}
-		for _, srv := range out.Servers {
+		for _, srv := range cut {
 			revoked, err := tx.RevokeServerCerts(ctx, userID, "", srv.Name, "key_deleted")
 			if err != nil {
 				return err

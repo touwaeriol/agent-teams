@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
-/** One server: name, user@host:port, auth (its SSH key, or a warning when that key was deleted), pinned host key, password age, projects, the role templates that may reach it; 测试连接 / 编辑 / 访问记录 / 删除. */
+/** One server: name, user@host:port (via: the jump server's name), auth (its SSH key, or a warning when that key was deleted), pinned host key, password age, projects, the role templates that may reach it; 测试连接 / 编辑 / 访问记录 / 删除. */
 import { KeyRound, Lock } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -20,7 +20,7 @@ import { serverKeyLine } from "@/lib/sshKeys";
 import { timeAgo } from "@/lib/utils";
 import ServerAudit from "./ServerAudit.vue";
 
-const props = defineProps<{ server: ServerView }>();
+const props = defineProps<{ server: ServerView; via?: string }>();
 const emit = defineEmits<{ edit: [] }>();
 const result = ref<ServerTestResult | null>(null);
 const showAudit = ref(false);
@@ -54,6 +54,7 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
       <span class="flex min-w-0 flex-wrap items-center gap-2.5">
         <span class="font-mono text-[17px] font-semibold">{{ server.name }}</span>
         <span class="font-mono text-[13px] text-muted-foreground">{{ endpoint(server) }}</span>
+        <span v-if="via" class="text-[13px] text-muted-foreground" data-via>{{ $t("经由 {name}", { name: via }) }}</span>
       </span>
       <span class="flex flex-wrap gap-2 [&>.el-button]:!ml-0">
         <el-button size="small" :disabled="test.isPending.value" @click="test.mutate()"><Spinner v-if="test.isPending.value" /> {{ $t("测试连接") }}</el-button>

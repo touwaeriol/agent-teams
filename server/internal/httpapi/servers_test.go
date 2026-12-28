@@ -517,3 +517,96 @@ func TestServerRoles(t *testing.T) {
 		t.Fatalf("other apply %+v", res)
 	}
 }
+
+// TestServerThroughJump: the API of via_server_id, and a test connection that goes through the jump
+// server, pins only the target's key and tells the jump server's problems apart.
+func TestServerThroughJump(t *testing.T) {
+	h := newHarness(t)
+	c, me := h.signUp("a@example.com")
+	other, _ := h.signUp("b@example.com")
+	if err := h.db.SaveSetting(context.Background(), sshdial.SettingKey, sshdial.AllowedSetting{CIDRs: []string{"127.0.0.1/32"}}); err != nil {
+		t.Fatal(err)
+	}
+	hop := sshtest.Start(t, "deploy", "hop-pw-1", nil)
+	hop.Forwards.Store(true)
+	inner := sshtest.Start(t, "deploy", "inner-pw-2", nil)
+	var jump, srv, foreign ServerView
+	c.must(201, "POST", "/api/servers", passwordServer("hop", hop.Host, hop.Port, "hop-pw-1"), &jump)
+	other.must(201, "POST", "/api/servers", passwordServer("foreign", "203.0.113.12", 22, "x"), &foreign)
+	if jump.ViaServerID != nil {
+		t.Fatalf("direct by default: %+v", jump)
+	}
+	// "localhost" is blocked for the console itself; behind the hop it is the hop's.
+	body := passwordServer("inner", "localhost", inner.Port, "inner-pw-2")
+	if r := c.do("POST", "/api/servers", body); r.Status != 422 || r.apiError(t).Code != "address_blocked" {
+		t.Fatalf("direct localhost = %d %s", r.Status, r.Body)
+	}
+	body["via_server_id"] = foreign.ID
+	if r := c.do("POST", "/api/servers", body); r.Status != 422 || r.apiError(t).Code != "jump_server_invalid" {
+		t.Fatalf("another user's jump server = %d %s", r.Status, r.Body)
+	}
+	body["via_server_id"], body["host"] = jump.ID, "-oProxyCommand=x"
+	if r := c.do("POST", "/api/servers", body); r.Status != 422 || r.apiError(t).Code != "validation" {
+		t.Fatalf("bad host behind a jump server = %d %s", r.Status, r.Body)
+	}
+	body["host"] = "localhost"
+	c.must(201, "POST", "/api/servers", body, &srv)
+	if srv.ViaServerID == nil || *srv.ViaServerID != jump.ID {
+		t.Fatalf("created %+v", srv)
+	}
+
+	test := func(id string) ServerTestResult {
+		t.Helper()
+		var res ServerTestResult
+		r := c.must(200, "POST", "/api/servers/"+id+"/test", nil, &res)
+		noSecrets(t, r, "hop-pw-1", "inner-pw-2")
+		return res
+	}
+	// The hop is never trusted on first use here.
+	if res := test(srv.ID); res.Error != "jump_failed" || !strings.Contains(res.Message, "hop") || res.HostKeyFP != "" || hop.Logins.Load() != 0 {
+		t.Fatalf("unconfirmed hop %+v", res)
+	}
+	if res := test(jump.ID); !res.OK {
+		t.Fatalf("hop %+v", res)
+	}
+	if res := test(srv.ID); !res.OK || !res.HostKeyPinned || res.HostKeyFP != ssh.FingerprintSHA256(inner.HostKey()) {
+		t.Fatalf("through the hop %+v", res)
+	}
+	// A database failure while loading the hop is an internal error, not a problem of the credential.
+	sec, err := h.db.RemoteServerSecret(context.Background(), me.ID, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if res, err := h.server.runServerTest(gone, me.ID, sec); err == nil || res.Error != "" {
+		t.Fatalf("database failure: %+v %v", res, err)
+	}
+	hop.RotateHostKey(t)
+	if res := test(srv.ID); res.Error != "jump_failed" || res.HostKeyFP != "" || res.ExpectedHostFP != "" {
+		t.Fatalf("changed hop %+v", res)
+	}
+	var page SshAuditPage
+	c.must(200, "GET", "/api/servers/"+srv.ID+"/audit?kind=test", nil, &page)
+	if len(page.Items) != 3 || page.Items[0].Reason != "jump_failed" || page.Items[0].Detail["jump"] != "hop" {
+		t.Fatalf("audit %+v", page.Items)
+	}
+
+	if r := c.do("DELETE", "/api/servers/"+jump.ID, nil); r.Status != 409 || r.apiError(t).Code != "server_in_use" || !strings.Contains(string(r.Body), "inner") {
+		t.Fatalf("delete a used jump server = %d %s", r.Status, r.Body)
+	}
+	// Directly again: the address policy applies to the unchanged host, and the password is needed.
+	path := "/api/servers/" + srv.ID
+	if r := c.do("PATCH", path, map[string]any{"via_server_id": ""}); r.Status != 422 || r.apiError(t).Code != "address_blocked" {
+		t.Fatalf("direct to localhost = %d %s", r.Status, r.Body)
+	}
+	if r := c.do("PATCH", path, map[string]any{"via_server_id": "", "host": "203.0.113.9"}); r.Status != 422 || r.apiError(t).Code != "credential_required" {
+		t.Fatalf("without the password = %d %s", r.Status, r.Body)
+	}
+	c.must(200, "PATCH", path, map[string]any{"via_server_id": "", "host": "203.0.113.9",
+		"auth": map[string]any{"kind": "password", "password": "z"}}, &srv)
+	if srv.ViaServerID != nil || srv.HostKeyFP != "" {
+		t.Fatalf("direct %+v", srv)
+	}
+	c.must(204, "DELETE", "/api/servers/"+jump.ID, nil, nil)
+}

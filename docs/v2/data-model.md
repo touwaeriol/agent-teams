@@ -952,6 +952,7 @@ CREATE TABLE at_remote_servers (            -- 用户的服务器
   dek_nonce             BYTEA,
   kek_id                TEXT,               -- 哪把 KEK 包的（派生 KEK 的 sha256 前 8 字节，hex）
   ssh_key_id            TEXT REFERENCES at_ssh_keys(id) ON DELETE SET NULL,  -- 00990（#163）：private_key 用的密钥；删了密钥就是 NULL（key_missing，连不上）
+  via_server_id         TEXT REFERENCES at_remote_servers(id) CHECK (via_server_id <> id),  -- 01020（#180）：跳板，NULL = 直接连接；NO ACTION：正被使用的跳板删不掉
   has_passphrase        BOOLEAN NOT NULL DEFAULT FALSE,
   key_fingerprint       TEXT NOT NULL DEFAULT '',   -- 私钥对应公钥的 SHA256:…（显示用）
   host_key              TEXT NOT NULL DEFAULT '',   -- 用户确认过的目标 host key（authorized_keys 一行），'' = 未确认
@@ -1010,14 +1011,14 @@ CREATE TABLE at_ssh_audit (                 -- 网关审计，一行一个事件
   project_id, thread_id, session_id, employee_id, employee（名字快照）, role, node_id,
   server_id, server_name（名字快照）TEXT NOT NULL DEFAULT '',   -- 不设外键：项目、服务器、会话删了审计还在
   cert_serial BIGINT, conn_id TEXT NOT NULL DEFAULT '',          -- 同一连接的多行共用 conn_id
-  kind TEXT NOT NULL CHECK (kind IN ('connect','disconnect','exec','shell','subsystem','denied','auth_fail','host_key_mismatch','test')),
+  kind TEXT NOT NULL CHECK (kind IN ('connect','disconnect','exec','shell','subsystem','forward','denied','auth_fail','host_key_mismatch','test')),
   command TEXT NOT NULL DEFAULT '', command_truncated BOOLEAN NOT NULL DEFAULT FALSE,   -- 脱敏后，最多 8 KB
   exit_code INT, duration_ms BIGINT, bytes_in BIGINT NOT NULL DEFAULT 0, bytes_out BIGINT NOT NULL DEFAULT 0,
   reason TEXT NOT NULL DEFAULT '', detail JSONB NOT NULL DEFAULT '{}'
 );  -- 索引：(project_id, created_at DESC)、(server_id, created_at DESC)、(user_id, created_at DESC)、(created_at)
 ```
 
-- **凭证**（`server/internal/credvault`，remote-servers.md §11.1 方案 B）：每条凭证一把随机 32 字节 DEK，AES-256-GCM 加密明文；DEK 再用 KEK 以 AES-256-GCM 包裹。KEK = `HKDF-SHA256(AGENT_TEAMS_SECRET_KEYS 的每一把, info="agent-teams/remote-cred-kek/v1")`，第一把加密、全部可解。AAD = `credvault.ServerAAD(user_id, id, auth_kind, host, port, username)`（各字段带长度前缀），所以密文挪到别的行、或这几项被改过（哪怕直接改库）就解不开；改这几项必须同时重新录入凭证（`store.UpdateRemoteServer` 不带新凭证时返回 `ErrCredentialRequired`），改 host 或 port 还会清掉已确认的 host key。没有接口能读回明文，只能替换。`atctl admin reseal` 只重新包裹 DEK（`credvault.Vault.Rewrap`，密文不动），并用新 KEK 重算 host key MAC。
+- **凭证**（`server/internal/credvault`，remote-servers.md §11.1 方案 B）：每条凭证一把随机 32 字节 DEK，AES-256-GCM 加密明文；DEK 再用 KEK 以 AES-256-GCM 包裹。KEK = `HKDF-SHA256(AGENT_TEAMS_SECRET_KEYS 的每一把, info="agent-teams/remote-cred-kek/v1")`，第一把加密、全部可解。AAD = `credvault.ServerAAD(user_id, id, auth_kind, host, port, username)`（各字段带长度前缀），所以密文挪到别的行、或这几项被改过（哪怕直接改库）就解不开；改这几项必须同时重新录入凭证（`store.UpdateRemoteServer` 不带新凭证时返回 `ErrCredentialRequired`），改 host、port 或跳板（`via_server_id`）还会清掉已确认的 host key；跳板不进 AAD，但改它同样要求重填行内凭证。跳板只有一跳、必须是同一用户的服务器，规则在 `store.checkJump`（remote-servers.md §5.9）。没有接口能读回明文，只能替换。`atctl admin reseal` 只重新包裹 DEK（`credvault.Vault.Rewrap`，密文不动），并用新 KEK 重算 host key MAC。
 - **网关自己的密钥**：`at_settings.ssh_session_ca`（会话 CA，给会话签用户证书）和 `at_settings.ssh_gateway_host_key`（网关 host key），值是 `credvault.SealedKey = {id, public_key, fingerprint, sealed, created_at}`，私钥（OpenSSH PEM）按同一方案密封，AAD = `credvault.SettingAAD(键名)`。第一次用到时 `credvault.EnsureKey` 自动生成（Ed25519，`INSERT … ON CONFLICT DO NOTHING`，多副本并发也只留一把），reseal 一并重新包裹。
 - **授权**：任何岗位都能被授权（#125 起；之前统筹、组长、只读岗位不能）——`store.GrantableRoles` 只拒绝项目里（岗位副本，没有就用模板）不存在的岗位；查授权时（`store.SessionServers`、`store.SessionServerGrant`）只看会话是否结束和岗位的授权，关闭或崩溃的会话一律没有。只读会话的 Bash 白名单里没有 `ssh`，只用平台工具的会话没有 Bash。授权按岗位名，换了名字的岗位要重新授权。
 - **吊销**：服务器删除或改名、从项目移除、岗位授权取消时，store 在同一事务里把相关证书标 `revoked_at` 并返回序列号（网关据此断开连接）；会话关闭、`open_gen` 前进由会话生命周期调 `RevokeSessionCerts` / `RevokeOldGenCerts`。
@@ -1155,6 +1156,8 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 `00360_node_runtimes.sql`：`at_node_runtimes`（§2.2，节点 CLI 状态）和 `at_session_holds`（§2.7，暂存的会话）；Down 删两张表。
 
 `00990_ssh_keys.sql`（#163）：`at_ssh_keys`；`at_remote_servers` 加 `ssh_key_id`（`ON DELETE SET NULL`）、行内凭证列改为可空、加 CHECK（密码服务器必须有行内凭证且没有密钥）。旧服务器的私钥由后台任务 `ssh-key-migration` 迁进 `at_ssh_keys`（Go 代码，要主密钥）。Down 在还有只靠密钥的服务器时会失败（NOT NULL），只能在迁移任务跑之前用，之后要靠部署前的备份恢复：迁移任务跑过之后不能只回滚镜像（旧二进制对已迁移服务器报 `credential_unreadable`）。
+
+`01020_server_via.sql`（#180）：`at_remote_servers` 加 `via_server_id`（跳板，remote-servers.md §5.9）和索引；`at_ssh_audit.kind` 加 `forward`。只加不改，旧镜像能在这个结构上运行，但会忽略跳板、直接连目标地址。Down 清掉有跳板的服务器的 host key 再删列；已有的 `forward` 行保留（约束 `NOT VALID`）。
 
 `01000_agent_run_transcripts.sql`（#165）：删除 `at_agent_run_entries`（#141 起存的子代理对话条目，用户决定直接删，不迁移）；`at_agent_runs` 加 `transcript_key`、`transcript_expires_at`（对话归档的对象和保留期，§2.16）和部分索引 `at_agent_runs_transcript_expiry`。存量 run 两列为空，详情从指令、消息、活动和结果拼对话。Down 删两列和索引、按 00910 的结构重建空的 `at_agent_run_entries`（数据回不来）。
 
