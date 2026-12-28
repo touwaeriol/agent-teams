@@ -17,7 +17,7 @@ import { computed, nextTick, ref, useId, watch } from "vue";
 import type { FlowDelivery, FlowDraft, FlowEdge, FlowStep, RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import RadioCards from "@/components/common/RadioCards.vue";
-import { deliveryLabel, flowDeliveries, type MergePolicy } from "@/lib/delivery";
+import { DEFAULT_DELIVERY, FLOW_DELIVERIES, deliveryLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import {
   BOX_KINDS,
@@ -53,12 +53,10 @@ const props = withDefaults(
     modelValue: FlowDraft;
     roles: RoleChoice[];
     team?: RoleView[];
-    /** The default delivery of the project the editor was opened from. */
-    projectDefault?: MergePolicy;
     /** Open with the delivery selected. */
     openDelivery?: boolean;
   }>(),
-  { team: () => [], projectDefault: undefined },
+  { team: () => [] },
 );
 const emit = defineEmits<{ "update:modelValue": [d: FlowDraft]; delivery: [v: FlowDelivery] }>();
 
@@ -327,10 +325,10 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             <el-radio-button v-for="k in BOX_KINDS" :key="k.value" :value="k.value" :disabled="k.value !== 'delivery'">{{ k.label }}</el-radio-button>
           </el-radio-group>
         </Field>
-        <p class="rounded-lg border border-teal-500/30 bg-teal-500/[0.06] px-3 py-2 text-xs leading-5">{{ $t("这一步由平台执行，组长不能跳过；其他步骤仍是给组长的参考。") }}</p>
+        <p class="rounded-lg border border-teal-500/30 bg-teal-500/[0.06] px-3 py-2 text-xs leading-5">{{ $t("任务按这一步交付，组长不能改也不能跳过；其他步骤仍是给组长的参考。") }}</p>
         <div class="flex flex-col gap-1.5">
           <span class="text-[13px] font-medium">{{ $t("交付方式") }}</span>
-          <RadioCards :options="flowDeliveries(projectDefault)" :value="modelValue.delivery ?? 'follow'" :label="$t('交付方式')" @change="(v) => emit('delivery', v)" />
+          <RadioCards :options="FLOW_DELIVERIES" :value="modelValue.delivery ?? DEFAULT_DELIVERY" :label="$t('交付方式')" @change="(v) => emit('delivery', v)" />
         </div>
       </template>
 

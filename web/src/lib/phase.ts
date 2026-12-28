@@ -136,7 +136,7 @@ export const awaitsAcceptance = (t: ReviewInput): boolean =>
 
 export const REVIEW_LINE: Record<ThreadDelivery["value"], string> = {
   pr: $t("等检查通过"),
-  auto: $t("检查通过后自动合并"),
+  auto: $t("检查通过后由组长合并"),
   manual: ACCEPTANCE_LABEL,
   report: $t("交报告"),
 };

@@ -56,7 +56,7 @@ export type FlowDelivery = S["Flow"]["delivery"];
 export type FlowView = Omit<S["Flow"], "delivery"> & { delivery?: FlowDelivery };
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
-export type FlowDraft = S["FlowDraft"];
+export type FlowDraft = Omit<S["FlowDraft"], "delivery"> & { delivery?: FlowDelivery };
 export type StepMulti = S["StepMulti"];
 export type FlowTemplate = Omit<S["Template"], "delivery"> & { delivery?: FlowDelivery };
 export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null };
@@ -187,7 +187,7 @@ export interface ThreadView {
   pr_state: string | null;
   /** Why the last accept failed to merge (Chinese, for the user); null once accepted again, rejected or merged. */
   merge_error: S["ThreadView"]["merge_error"];
-  /** Deprecated, for older clients that do not read `delivery`: `delivery.value` (or the project's `merge_policy` when `delivery.value` is `report`). Read `delivery.value` instead. */
+  /** Deprecated, for older clients that do not read `delivery`: `delivery.value` (or `pr` when `delivery.value` is `report`). Read `delivery.value` instead. */
   merge_policy: S["ThreadView"]["merge_policy"];
   /** Repositories the thread set a base for, branched or opened a PR in. */
   repos?: ThreadRepoView[];

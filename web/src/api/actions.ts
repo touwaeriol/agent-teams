@@ -1,10 +1,11 @@
 // Every write the web app makes, as plain async functions over the client.
 // Pages wrap them with `useAction` (mutations.ts) for toasts and cache refresh.
 import { client, unwrap } from "./client";
+import { DEFAULT_DELIVERY } from "@/lib/delivery";
 import { attachmentsField } from "@/lib/images";
 import type { SwitchBody } from "@/lib/modelSwitch";
 import type { components } from "./schema";
-import type { AdminSettings, AskChoice, BatchAction, GitCredentialView, GitRepoView, GitTestResult, Milestone, MilestoneInput, MilestoneList, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
+import type { AdminSettings, AskChoice, BatchAction, FlowDraft, GitCredentialView, GitRepoView, GitTestResult, Milestone, MilestoneInput, MilestoneList, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, SshKeyCreated, SshKeyView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -219,14 +220,14 @@ export const mcpServers = {
 };
 
 /** A new flow without the default delivery (what leaving it out means): a server from before the field refuses it. */
-const newFlow = ({ delivery, ...flow }: S["FlowDraft"]): S["FlowDraft"] => (delivery && delivery !== "follow" ? { ...flow, delivery } : flow);
+const newFlow = ({ delivery, ...flow }: FlowDraft): FlowDraft => (delivery && delivery !== DEFAULT_DELIVERY ? { ...flow, delivery } : flow);
 
 /** Workflows (流程图): a lead follows its project's flow as a reference. */
 export const workflows = {
-  create: (draft: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body: newFlow(draft) })),
+  create: (draft: FlowDraft) => unwrap(client.POST("/api/workflows", { body: newFlow(draft) })),
   /** All or none (one transaction). */
-  createAll: (drafts: S["FlowDraft"][]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows: drafts.map(newFlow) } })),
-  update: (id: string, body: S["FlowDraft"]) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
+  createAll: (drafts: FlowDraft[]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows: drafts.map(newFlow) } })),
+  update: (id: string, body: FlowDraft) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
   remove: (id: string) => unwrap(client.DELETE("/api/workflows/{id}", { params: { path: { id } } })),
 };
 

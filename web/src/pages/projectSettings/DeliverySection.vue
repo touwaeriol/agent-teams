@@ -1,14 +1,12 @@
 <script setup lang="ts">
 // 流程和交付: the flows this project's leads follow (a switch each, the chart drawn small with its delivery step, 改流程图
-// opens the editor and comes back here), the project's default delivery, GitHub CI, the merge method and branches.
+// opens the editor and comes back here), GitHub CI, the merge method and branches.
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useRoles, useWorkflows } from "@/api/queries";
 import type { FlowView, ProjectView } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
-import RadioCards from "@/components/common/RadioCards.vue";
 import { $t } from "@/i18n";
-import { MERGE_POLICIES } from "@/lib/delivery";
 import { settingsPath } from "@/lib/projectSettings";
 import { cn } from "@/lib/utils";
 import FlowCard from "@/pages/settings/workflows/FlowCard.vue";
@@ -67,20 +65,12 @@ const MERGE = [
         <FlowCard :flow="f" :roles="choices" bare :notes="false" :class="!checked.includes(f.id) && 'opacity-55'" />
       </div>
       <span class="text-xs text-muted-foreground">{{
-        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务按下面的“项目默认”交付。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，按下面的“项目默认”交付。")
+        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，PR 留给人合并。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，PR 留给人合并。")
       }}</span>
     </div>
     <p v-else class="rounded-xl border border-dashed px-4 py-5 text-center text-[13px] text-muted-foreground">{{ $t("还没有工作流程，点右上角“管理全部流程”新建一个。") }}</p>
 
     <Divider />
-    <div class="flex flex-col gap-2 py-2">
-      <div class="flex flex-col gap-0.5">
-        <span class="font-medium">{{ $t("项目默认") }}</span>
-        <span class="text-[13px] leading-5 text-muted-foreground">{{ $t("没选流程，或流程图最后一步是“跟随项目默认”时，按这里的方式交付。检查没过都会交回员工修。") }}</span>
-      </div>
-      <RadioCards class="grid-cols-[repeat(auto-fit,minmax(180px,1fr))]" :options="MERGE_POLICIES" :value="project.merge_policy" :label="$t('项目默认的交付方式')" @change="(merge_policy) => update.mutate({ merge_policy })" />
-    </div>
-
     <Row
       :title="$t('GitHub CI')"
       :desc="$t('等 CI 通过：合并队列和 PR 都等检查全绿。后台兜底：不等 CI，失败时通知组长（任务结束后通知统筹）。不看 CI：完全不读检查。')"

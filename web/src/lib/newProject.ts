@@ -4,14 +4,12 @@ import type { ProjectView } from "@/api/views";
 import { reposPayload, type RepoRef } from "@/components/app/repo/repo";
 import { $t } from "@/i18n";
 import { AUTO_PICK, type AgentPick } from "./agentPick";
-import type { MergePolicy } from "./delivery";
 
 export interface NewProjectForm {
   goal: string;
   name: string;
   repos: RepoRef[];
   context: string;
-  merge_policy: MergePolicy;
   work_mode: ProjectView["work_mode"];
   coordinator_pick: AgentPick;
   lead_pick: AgentPick;
@@ -22,7 +20,6 @@ export const emptyForm = (): NewProjectForm => ({
   name: "",
   repos: [],
   context: "",
-  merge_policy: "pr",
   work_mode: "worktree",
   coordinator_pick: { ...AUTO_PICK },
   lead_pick: { ...AUTO_PICK },
@@ -53,7 +50,6 @@ export function projectInput(f: NewProjectForm): components["schemas"]["ProjectI
     // Without a goal the field is left out: a server from before it refuses the field, even empty.
     ...(goal ? { goal, first_message: $t("{goal}\n\n这是这个项目的目标，请先按它拆里程碑，拆好给我确认。", { goal }) } : {}),
     context: f.context,
-    merge_policy: f.merge_policy,
     work_mode: f.work_mode,
     repos: reposPayload(f.repos),
     coordinator_pick: f.coordinator_pick,

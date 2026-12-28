@@ -88,7 +88,7 @@ describe("新建项目 on an old server", () => {
 });
 
 describe("writes on an old server", () => {
-  it("creates a flow that follows the project, and refuses another delivery in words", async () => {
+  it("creates a flow with the default delivery, and refuses another delivery in words", async () => {
     oldServer();
     await workflows.create(blankDraft());
     expect(taken[0]).not.toHaveProperty("delivery");
