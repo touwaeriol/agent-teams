@@ -14,6 +14,8 @@ import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import { groupThreads } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
+import { useProjectUi } from "@/stores/projectUi";
+import type { MilestoneListUi } from "@/stores/projectUiState";
 import { filterTasks, groupByMilestone, isDone, liveThreads, taskTotals, type MilestoneGroup, type TaskFilter } from "./milestones";
 import DoneFold from "./DoneFold.vue";
 import MilestoneEditor from "./MilestoneEditor.vue";
@@ -39,7 +41,12 @@ const list = computed(() => query.data.value);
 const splitting = useSplitting(() => props.pid, () => props.threads);
 const ask = useAskForMilestones(() => props.pid);
 
-const filter = ref<TaskFilter>("all");
+// How the user left the list; the home's and the panel's are kept apart.
+const { ui, update } = useProjectUi(() => props.pid);
+const listId = computed(() => (props.compact ? "panel" : "home"));
+const left = computed(() => ui.value.milestones[listId.value]);
+const leave = (change: Partial<MilestoneListUi>) => update({ milestones: { [listId.value]: change } });
+const filter = computed<TaskFilter>({ get: () => left.value.filter, set: (f) => leave({ filter: f }) });
 const live = computed(() => liveThreads(props.threads));
 const archived = useArchivedThreads(() => props.pid, () => filter.value === "archived");
 /** The tasks listed now: the archived ones only under their filter, which asks for them. */
@@ -52,12 +59,14 @@ const groups = computed(() => groupByMilestone(list.value?.items ?? [], listed.v
 
 // Without milestones: one group of every task, shown by state, its finished ones folded like a milestone's.
 const single = computed<MilestoneGroup>(() => ({ milestone: null, threads: listed.value, total: total.value ?? listed.value.length }));
-const unfolded = ref(false);
-const { threads: singleThreads, loading: singleLoading } = useWholeGroup(() => props.pid, single, () => list.value?.state === "none" && (filter.value === "done" || unfolded.value));
+const BY_STATE = "state";
+const isUnfolded = (key: string) => left.value.unfolded[key] ?? false;
+const setUnfolded = (key: string, on: boolean) => leave({ unfolded: { [key]: on } });
+const { threads: singleThreads, loading: singleLoading } = useWholeGroup(() => props.pid, single, () => list.value?.state === "none" && (filter.value === "done" || isUnfolded(BY_STATE)));
 const byState = computed(() =>
   groupThreads(filterTasks(singleThreads.value, filter.value)).map((g) => {
     if (g.id !== "done") return { ...g, count: g.items.length, hidden: 0 };
-    const { rows, hidden } = foldDone(g.items, unfolded.value || filter.value === "done", totals.value.done);
+    const { rows, hidden } = foldDone(g.items, isUnfolded(BY_STATE) || filter.value === "done", totals.value.done);
     return { ...g, items: rows, count: totals.value.done, hidden };
   }),
 );
@@ -66,14 +75,9 @@ const foldable = (g: { id: string; items: ThreadView[]; hidden: number }) => fil
 const waitingOn = computed(() => new Map(props.waiting.flatMap((w) => (w.thread_no == null ? [] : [[w.thread_no, w] as const])).reverse()));
 
 // What the user opened or closed; the others follow the milestone under way.
-const toggled = ref(new Map<string, boolean>());
-watch(() => props.pid, () => {
-  toggled.value = new Map();
-  unfolded.value = false;
-});
 const keyOf = (g: MilestoneGroup) => g.milestone?.id ?? "";
-const isExpanded = (g: MilestoneGroup) => toggled.value.get(keyOf(g)) ?? g.milestone?.status === "doing";
-const setExpanded = (g: MilestoneGroup, on: boolean) => (toggled.value = new Map(toggled.value).set(keyOf(g), on));
+const isExpanded = (g: MilestoneGroup) => left.value.expanded[keyOf(g)] ?? g.milestone?.status === "doing";
+const setExpanded = (g: MilestoneGroup, on: boolean) => leave({ expanded: { [keyOf(g)]: on } });
 
 const editorOpen = computed(() => list.value?.state === "draft" || (editing.value && ready.value));
 const startEdit = () => (props.compact ? emit("edit") : void (editing.value = true));
@@ -82,7 +86,6 @@ const startEdit = () => (props.compact ? emit("edit") : void (editing.value = tr
 const root = ref<HTMLElement | null>(null);
 const tasksOf = useFetchGroup(() => props.pid);
 const reach = <T,>(tasks: Promise<T>) => tasks.catch((e: unknown) => (toast.error(errorText(e)), null));
-const BY_STATE = "state";
 const tasks = provideTaskList({
   pid: () => props.pid,
   threads: () => listed.value,
@@ -152,7 +155,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
     </div>
 
     <div v-if="ready" class="divide-y overflow-hidden rounded-xl border bg-panel">
-      <MilestoneGroupRow v-for="g in groups" :key="keyOf(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
+      <MilestoneGroupRow v-for="g in groups" :key="keyOf(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" :unfolded="isUnfolded(keyOf(g))" @update:unfolded="(on) => setUnfolded(keyOf(g), on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
     </div>
     <p v-else-if="!totals.all && filter === 'all'" :class="EMPTY">{{ $t("这里还没有任务。直接跟统筹说要做什么就行。") }}</p>
     <Loading v-else-if="!byState.length && (singleLoading || archived.isLoading.value)" />
@@ -162,7 +165,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
         <h3 class="bg-raised/45 px-3.5 py-1.5 text-xs font-medium text-muted-foreground">{{ g.label }} · {{ g.count }}</h3>
         <div class="divide-y divide-border/60">
           <TaskRow v-for="t in g.items" :key="t.id" :thread="t" :waiting="waitingOn.get(t.no)" :compact="compact" />
-          <DoneFold v-if="foldable(g)" v-model="unfolded" :hidden="g.hidden" />
+          <DoneFold v-if="foldable(g)" :model-value="isUnfolded(BY_STATE)" :hidden="g.hidden" @update:model-value="(on) => setUnfolded(BY_STATE, on)" />
         </div>
       </div>
     </div>

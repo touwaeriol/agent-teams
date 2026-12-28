@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import { PANEL_DEFAULT, clampWidth, loadWidth, panelMax, saveWidth } from "@/lib/panelWidth";
+import { useProjectUiStore } from "@/stores/projectUi";
+import { PANEL_DEFAULT, clampWidth, loadWidth, panelMax, roomForChat } from "@/lib/panelWidth";
 
 const viewport = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
 
@@ -14,19 +15,19 @@ export interface PanelWidth {
 }
 
 /**
- * The thread panel's width for a user, the same with the list or a thread open. The remembered
+ * The thread panel's width in a project, the same with the list or a thread open. The remembered
  * width is re-clamped as the board changes (a narrower window squeezes it, a wider one gives it
- * back) and stored per user.
+ * back). A project whose panel was never dragged has the default, or what the user had when one width served
+ * every project, less what the chat needs.
  */
-export function usePanelWidth(userId: () => string, board: Ref<number>): PanelWidth {
-  const pref = ref(loadWidth(userId()));
-  watch(userId, (id) => (pref.value = loadWidth(id)));
-  const width = computed(() => clampWidth(pref.value, board.value));
+export function usePanelWidth(user: Ref<string | undefined>, pid: Ref<string>, board: Ref<number>): PanelWidth {
+  const store = useProjectUiStore();
+  const width = computed(() => {
+    const own = store.of(user.value, pid.value).panelWidth;
+    return own === undefined ? roomForChat(loadWidth(user.value), board.value) : clampWidth(own, board.value);
+  });
   const max = computed(() => panelMax(board.value));
-  const set = (w: number) => {
-    pref.value = clampWidth(w, board.value);
-    saveWidth(userId(), pref.value);
-  };
+  const set = (w: number) => store.update(user.value, pid.value, { panelWidth: clampWidth(w, board.value) });
   return { width, max, set, reset: () => set(PANEL_DEFAULT) };
 }
 

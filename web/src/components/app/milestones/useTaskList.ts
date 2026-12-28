@@ -18,7 +18,7 @@ import { useSubtreeActive } from "@/lib/active";
 import { haptic } from "@/lib/haptics";
 import { routeMissing } from "@/lib/oldServer";
 import { pushOverlay } from "@/lib/overlay";
-import { forgetThread } from "@/lib/recentNav";
+import { forgetThread } from "@/stores/projectUi";
 import { inTextField } from "@/lib/shortcuts";
 import { toast, type ToastAction } from "@/lib/toast";
 import { clickMeans, extendTo, NOTHING, setMany, stepFrom, taskKey, toggleOne, type Selection, type TaskKey } from "./taskSelect";

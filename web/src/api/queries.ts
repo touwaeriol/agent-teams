@@ -6,7 +6,7 @@ import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { batchById } from "@/lib/batch";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { apiUrl } from "@/lib/runtimeOrigin";
-import { client, list, unwrap } from "./client";
+import { ApiError, client, list, unwrap } from "./client";
 import type {
   AdminSettings,
   DeliverableView,
@@ -233,8 +233,11 @@ export function useThreadByNo(pid: Arg, no: Arg<number>) {
     { enabled: () => has(pid)() && isThreadNo(toValue(no)) && !listed.value, staleTime: Infinity },
   );
   const full = useThread(() => listed.value?.id ?? byNo.data.value);
+  const thread = computed<ThreadView | undefined>(() => full.data.value ?? listed.value);
   return {
-    thread: computed<ThreadView | undefined>(() => full.data.value ?? listed.value),
+    thread,
+    /** The server said there is no such thread; not that it could not be asked (offline, a 5xx). */
+    missing: computed(() => !thread.value && [byNo.error.value, full.error.value].some((e) => e instanceof ApiError && e.status === 404)),
     isLoading: computed(
       () => isThreadNo(toValue(no)) && !full.data.value && !listed.value && (threads.isLoading.value || byNo.isLoading.value || full.isLoading.value),
     ),
