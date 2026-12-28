@@ -26,9 +26,9 @@ export function milestoneSummary(
   return { state: "none", done: 0, total: 0 };
 }
 
-/** What is remembered of the panel beside the chat: whether it is open, and the tab picked in it (none picked: the caller's default). */
+/** What the user left the panel beside the chat as: open or closed, and the tab picked in it (each absent until chosen: the caller's default). */
 export interface PanelMemory {
-  open: boolean;
+  open?: boolean;
   view?: PanelView;
 }
 
@@ -40,7 +40,7 @@ export const isPanelView = (v: unknown): v is PanelView => PANEL_VIEWS.some((x) 
 /** This page's changes, over what storage holds (reactive: the board and the phone sheet show the same tab). */
 const memory = shallowReactive(new Map<string, PanelMemory>());
 
-function stored(key: string): Partial<PanelMemory> {
+function stored(key: string): PanelMemory {
   try {
     const v = JSON.parse(readLocal(key) ?? "{}") as Record<string, unknown> | null;
     return { ...(typeof v?.open === "boolean" && { open: v.open }), ...(isPanelView(v?.view) && { view: v.view }) };
@@ -49,13 +49,12 @@ function stored(key: string): Partial<PanelMemory> {
   }
 }
 
-/** Open unless the user closed it. */
 export function panelMemory(userId: string, pid: string): PanelMemory {
   const key = panelKeyOf(userId, pid);
-  return memory.get(key) ?? (userId === ANON ? { open: false } : { open: true, ...stored(key) });
+  return memory.get(key) ?? (userId === ANON ? { open: false } : stored(key));
 }
 
-export function rememberPanel(userId: string, pid: string, change: Partial<PanelMemory>): void {
+export function rememberPanel(userId: string, pid: string, change: PanelMemory): void {
   const key = panelKeyOf(userId, pid);
   const next = { ...panelMemory(userId, pid), ...change };
   memory.set(key, next);

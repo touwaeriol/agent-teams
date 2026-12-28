@@ -9,8 +9,8 @@ beforeEach(() => {
 });
 
 describe("panel memory", () => {
-  it("is open with no tab picked until something is remembered", () => {
-    expect(panelMemory("u1", "p1")).toEqual({ open: true });
+  it("is empty until something is remembered", () => {
+    expect(panelMemory("u1", "p1")).toEqual({});
   });
 
   it("keeps open and tab apart, across a reload", () => {
@@ -24,13 +24,13 @@ describe("panel memory", () => {
 
   it("is separate for each user and project", () => {
     rememberPanel("u1", "p1", { open: false, view: "milestones" });
-    expect(panelMemory("u2", "p1")).toEqual({ open: true });
-    expect(panelMemory("u1", "p2")).toEqual({ open: true });
+    expect(panelMemory("u2", "p1")).toEqual({});
+    expect(panelMemory("u1", "p2")).toEqual({});
   });
 
   it.each(["{", "null", "3", "[]", '"x"', '{"open":"no","view":"library"}'])("reads junk (%s) as the default", (raw) => {
     window.localStorage.setItem(panelKeyOf("u1", "p1"), raw);
-    expect(panelMemory("u1", "p1")).toEqual({ open: true });
+    expect(panelMemory("u1", "p1")).toEqual({});
   });
 
   it("keeps the good half of a half-broken entry", () => {
@@ -49,7 +49,7 @@ describe("panel memory", () => {
     const blocked = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new Error("blocked");
     });
-    expect(panelMemory("u1", "p1")).toEqual({ open: true });
+    expect(panelMemory("u1", "p1")).toEqual({});
     rememberPanel("u1", "p1", { open: false });
     expect(panelMemory("u1", "p1")).toEqual({ open: false });
     blocked.mockRestore();

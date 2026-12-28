@@ -112,12 +112,15 @@ watch(
   { immediate: true },
 );
 const setPanel = (p: Panel) => void router.replace({ query: p === "none" ? {} : { panel: p } });
+/** The area right of the project sidebar, measured live. */
+const boardEl = ref<HTMLElement | null>(null);
+const board = useElementWidth(boardEl);
 // The tasks panel shows when the address names a tab or a task is open; beside the chat a bare address follows what the
-// user left it as (panelMemory: open until they close it).
+// user left it as (panelMemory), and until they choose it is open where its default width leaves the chat usable.
 const remembered = computed(() => panelMemory(userId(), pid.value));
 const threadsPanel = computed(() => {
   if (panel.value !== "none") return isPanelView(panel.value);
-  return props.openNo !== null || (place.value === "panel" && remembered.value.open);
+  return props.openNo !== null || (place.value === "panel" && (remembered.value.open ?? board.value - PANEL_DEFAULT >= COORDINATOR_COMPACT));
 });
 const preferredPanel = () => remembered.value.view ?? "threads";
 const showThreads = () => setPanel(preferredPanel());
@@ -128,10 +131,8 @@ const closeThreads = () => {
 };
 const toggleThreads = () => (threadsPanel.value ? closeThreads() : showThreads());
 // Panel width: one remembered width for the list and an open thread (opening or leaving a thread
-// keeps the panel's edge where it is), clamped to the board: the area right of the project
-// sidebar, measured live, less a strip of the coordinator chat.
-const boardEl = ref<HTMLElement | null>(null);
-const board = useElementWidth(boardEl);
+// keeps the panel's edge where it is), clamped to the board
+// less a strip of the coordinator chat.
 const panelWidth = usePanelWidth(userId, board);
 /** The coordinator chat is squeezed to a strip: clip it at its own width and make it a way back. */
 const peek = computed(() => panelShown.value && threadsPanel.value && board.value - panelWidth.width.value < COORDINATOR_COMPACT);

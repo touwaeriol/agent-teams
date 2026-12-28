@@ -319,6 +319,47 @@ describe("Main remembers the task panel", () => {
     w.unmount();
   }, 20_000);
 
+  describe("where the default width would squeeze the chat into the strip", () => {
+    const SIDEBAR = 256; // as in the browser: 1024 leaves a 768 board, 1056 one of 800
+    const resize = async (width: number) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      window.dispatchEvent(new Event("resize"));
+      await settle();
+    };
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, window.innerWidth - SIDEBAR, 800));
+    });
+
+    it("1024: starts closed without recording it, and opens once the window is 1056", async () => {
+      await resize(1024);
+      const { w } = await mountMain("/projects/p1", null);
+      expect(aside()).toBeNull();
+      expect(w.find("[data-milestone-fab]").exists()).toBe(true);
+      expect(stored()).toBeNull();
+      await resize(1056);
+      expect(panelTab()).toBe("全部任务");
+      expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
+      expect(stored()).toBeNull();
+      w.unmount();
+    }, 20_000);
+
+    it("1056: starts open, beside a usable chat", async () => {
+      await resize(1056);
+      const { w } = await mountMain("/projects/p1", null);
+      expect(panelTab()).toBe("全部任务");
+      expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
+      w.unmount();
+    }, 20_000);
+
+    it.each([[1024, true], [1056, false]])("%i: what the user left it as wins (open: %s)", async (width, open) => {
+      remembered({ open });
+      await resize(width);
+      const { w } = await mountMain("/projects/p1", null);
+      expect(aside() !== null).toBe(open);
+      w.unmount();
+    }, 20_000);
+  });
+
   it("waits for the user before opening, and stores nothing under another name", async () => {
     let signIn = (_: unknown) => {};
     const me = new Promise((resolve) => (signIn = resolve));
