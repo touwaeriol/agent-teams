@@ -1,5 +1,4 @@
 // Two views of the project's tasks in the right panel (and phone overview sheet): 里程碑 and 全部任务.
-import { reactive } from "vue";
 import type { MilestoneList, ProjectView } from "@/api/views";
 import { $t } from "@/i18n";
 
@@ -25,14 +24,7 @@ export function milestoneSummary(
   return { state: "none", done: 0, total: 0 };
 }
 
-const chosen = reactive<Record<string, PanelView>>({});
+/** The tab until one is picked: 全部任务 beside the chat; in the overview sheet 里程碑 once the project has them. */
+export const defaultView = (sheet: boolean, state: MilestoneState = "none"): PanelView => (sheet && state !== "none" ? "milestones" : "threads");
 
-/** Legacy projects without milestones start on 全部任务; projects with milestones start on 里程碑. */
-export const panelView = (pid: string, state: MilestoneState = "none"): PanelView =>
-  chosen[pid] ?? (state === "none" ? "threads" : "milestones");
-
-export const setPanelView = (pid: string, v: PanelView) => void (chosen[pid] = v);
-
-export function resetPanelViews() {
-  for (const k of Object.keys(chosen)) delete chosen[k];
-}
+export const isPanelView = (v: unknown): v is PanelView => PANEL_VIEWS.some((x) => x.id === v);

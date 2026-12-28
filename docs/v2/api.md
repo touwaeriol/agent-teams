@@ -605,7 +605,7 @@ v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/
 | `/login` | Login |
 | `/projects` → 最近项目 | — |
 | `/projects/new` | NewProject |
-| `/projects/:pid` | Main（统筹对话 + 讨论串面板；`?panel=library` 右侧换成资料库，`?panel=none` 收起右侧；`?msg=<id>` 滚动到统筹对话里的这条消息并短暂高亮，讨论串里转发消息下的“已从项目对话转发 N 条消息”就链到这里）。统筹对话里自己的消息悬停出现“转发到讨论串”，点了进入多选（再点别的消息加选，输入框换成“已选 N 条 · 转发到讨论串 · 取消”，Esc 取消），“转发到讨论串”打开选择框（搜索、按讨论串列表分组、已归档的不能选、最上面“新建讨论串”带标题）。顶栏：项目图标和名字（切换项目）、资料库、讨论串面板开关、办公室、“…”菜单（项目首页 / 定时任务 / 设置） |
+| `/projects/:pid` | Main（统筹对话 + 讨论串面板；`?panel=library` 右侧换成资料库，`?panel=threads`、`?panel=milestones` 打开对应标签；不带参数时，宽屏右侧按这个用户在这个项目里上次留下的展开/收起和标签显示，没记录就展开「全部任务」，见 redesign.md §2；`?msg=<id>` 滚动到统筹对话里的这条消息并短暂高亮，讨论串里转发消息下的“已从项目对话转发 N 条消息”就链到这里）。统筹对话里自己的消息悬停出现“转发到讨论串”，点了进入多选（再点别的消息加选，输入框换成“已选 N 条 · 转发到讨论串 · 取消”，Esc 取消），“转发到讨论串”打开选择框（搜索、按讨论串列表分组、已归档的不能选、最上面“新建讨论串”带标题）。顶栏：项目图标和名字（切换项目）、资料库、讨论串面板开关、办公室、“…”菜单（项目首页 / 定时任务 / 设置） |
 | `/projects/:pid/overview` | Overview |
 | `/projects/:pid/threads/:no` · `/projects/:pid/threads/:no/:tab` | 宽屏（≥1024 px）：Main，右侧面板打开这个讨论串，`tab` = `progress`（默认，可省）· `tasks` · `deliverables` · `members`；窄屏：Thread / MobileThread。旧链接 `/projects/:pid?thread=N` 跳到这里 |
 | `/projects/:pid/threads/:no/full` | Thread（全屏，主要任务 / 子代理 / 和组长的对话 / 交付） |

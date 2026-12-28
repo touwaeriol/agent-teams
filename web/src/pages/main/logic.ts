@@ -12,8 +12,8 @@ export function waitingIndex(questions: QuestionView[] | undefined): Map<number,
 }
 
 /**
- * What the right-hand side shows: tasks by milestone (`milestones`) or full list (`threads`), the library, or nothing
- * (`none`, the default so coordinator chat gets the full page until the user opens the floating 里程碑 capsule or a task).
+ * What the address (?panel=) names for the right-hand side: tasks by milestone (`milestones`) or full list (`threads`),
+ * the library, or nothing (`none`: beside the chat the panel is then as the user left it, see stores/projectUi.ts).
  */
 export type SidePanel = "milestones" | "threads" | "library" | "none";
 

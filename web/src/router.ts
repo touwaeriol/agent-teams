@@ -12,6 +12,7 @@ import { mainScroll } from "@/lib/mainScroll";
 import { rememberVisit } from "@/lib/recentNav";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
+import { useProjectUiStore } from "@/stores/projectUi";
 import type { UserView } from "@/api/views";
 
 // The project board (Main, with a thread or the settings over it): one component for all its addresses, so moving
@@ -135,6 +136,7 @@ export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHi
     if (failure) return;
     lastProject.value = nextLastProject(lastProject.value, to.path);
     rememberVisit(currentUserId(qc), to.path);
+    useProjectUiStore().visit(currentUserId(qc), to.path);
   });
   // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
   // (once; if that page fails the same way, ask the user to refresh).
