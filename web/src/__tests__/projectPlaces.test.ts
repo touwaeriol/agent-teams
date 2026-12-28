@@ -7,6 +7,7 @@ import ElementPlus from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, RouterView } from "vue-router";
+import type { ThreadStatus } from "@/api/views";
 import { resetRecentMemory } from "@/lib/recentNav";
 import { trackPane } from "@/lib/layout";
 import { makeRouter } from "@/router";
@@ -142,6 +143,30 @@ describe("coming back to a project", { timeout: 40_000 }, () => {
     expect(document.querySelector("[data-task-filters] [aria-pressed=true]")?.textContent?.trim()).toBe("进行中 1");
     await press(byText("[data-task-filters] button", "全部 1"));
     expect([milestoneOpen("m1"), milestoneOpen("m2")]).toEqual(["true", "true"]);
+  });
+
+  it("opening on 全部任务 leaves the groups folded as they were: 已归档 by default, then as the user folds them", async () => {
+    const t = (no: number, status: ThreadStatus) => thread(no, { id: `t${no}`, project_id: "p1", title: `任务${no}`, status });
+    tasks.p1 = [t(12, "running"), t(11, "done"), t(10, "archived")];
+    const group = (id: string) => aside()!.querySelector(`[data-group=${id}] > button`);
+    const folds = () => ["active", "done", "archived"].map((id) => group(id)?.getAttribute("aria-expanded"));
+    await load("/projects/p1");
+    expect(panelTab()).toBe("全部任务");
+    expect(folds()).toEqual(["true", "true", "false"]);
+    expect(aside()!.textContent).not.toContain("任务10");
+
+    await press(group("done"));
+    await press(group("archived"));
+    const changed = ["true", "false", "true"];
+    expect(folds()).toEqual(changed);
+    await press(pageTab("首页"));
+    await press(pageTab("统筹"));
+    expect(folds()).toEqual(changed);
+    await press(sidebar("乙"));
+    await press(sidebar("甲"));
+    expect(folds()).toEqual(changed);
+    await load("/projects/p1");
+    expect(folds()).toEqual(changed);
   });
 
   it("首页 → 统筹 comes back with the task; the bare chat stays bare", async () => {
