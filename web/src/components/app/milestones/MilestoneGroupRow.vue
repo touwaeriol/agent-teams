@@ -107,12 +107,13 @@ function run(command: string) {
         </template>
       </IconMenu>
     </div>
-    <div v-if="open" class="divide-y divide-border/50 border-t border-border/70 bg-background/45">
-      <p v-if="loading" class="px-4 py-2 text-xs text-muted-foreground">{{ $t("正在取更早的任务…") }}</p>
-      <p v-else-if="!shown.length && milestone?.tasks_archived" class="px-4 py-3 text-xs text-muted-foreground">
+    <!-- Indented to the milestone's title, less where the list is narrow. -->
+    <div v-if="open" data-milestone-tasks :class="cn('divide-y divide-border/50 border-t border-border/70 bg-background/45', compact ? 'pl-4' : 'pl-[26px] single:pl-4')">
+      <p v-if="loading" class="px-3.5 py-2 text-xs text-muted-foreground">{{ $t("正在取更早的任务…") }}</p>
+      <p v-else-if="!shown.length && milestone?.tasks_archived" class="px-3.5 py-3 text-xs text-muted-foreground">
         {{ $t("{n} 个任务都已完成并归档。", { n: milestone.tasks_archived }) }}<button type="button" class="font-medium text-info hover:underline" @click="emit('showArchived')">{{ $t("查看已归档") }}</button>
       </p>
-      <p v-else-if="!shown.length" class="px-4 py-3 text-xs text-muted-foreground">{{ $t("这个里程碑还没有拆出任务。") }}</p>
+      <p v-else-if="!shown.length" class="px-3.5 py-3 text-xs text-muted-foreground">{{ $t("这个里程碑还没有拆出任务。") }}</p>
       <TaskRow v-for="t in folded.rows" :key="t.id" :thread="t" :waiting="waiting.get(t.no)" :compact="compact" />
       <DoneFold v-if="foldable" v-model="unfolded" :hidden="folded.hidden" />
       <div v-if="milestone && filter === 'all'" class="flex justify-end px-3 py-1.5">

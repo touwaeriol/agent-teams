@@ -66,6 +66,13 @@ describe("groups and filters", () => {
     const groups = groupByMilestone([milestone("a", { tasks_total: 1 })], all.slice(0, 23), 33);
     expect(groups.map((g) => g.total)).toEqual([1, 32]);
   });
+  it("keeps the tasks of no milestone last, however old or new they are", () => {
+    const at = (no: number, day: string, milestone_id?: string) => thread(no, { milestone_id, created_at: `2026-11-${day}T10:00:00Z`, updated_at: `2026-11-${day}T10:00:00Z` });
+    for (const [loose, own] of [["01", "20"], ["20", "01"]]) {
+      const threads = [at(1, loose), at(2, own, "a"), at(3, loose), at(4, own, "b")];
+      expect(groupByMilestone([milestone("a"), milestone("b")], threads).map((g) => g.milestone?.id ?? null)).toEqual(["a", "b", null]);
+    }
+  });
   it("filters by state", () => {
     expect(filterTasks(list, "all")).toHaveLength(4);
     expect(filterTasks(list, "review").map((t) => t.no)).toEqual([4]);
