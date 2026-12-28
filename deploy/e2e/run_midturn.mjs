@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { answerApprovals, gitShow, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon, threadRuns } from "./harness.mjs";
+import { MANUAL_FLOWS, answerApprovals, checkManual, gitShow, installDaemon, login, manualProject, nodeOnline, record, roleBody, sql, startDaemon, threadRuns } from "./harness.mjs";
 import { SSE, check, readEnv, sleep, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -53,7 +53,7 @@ const RUN_INSTRUCTION = `Create ${FILE} inside the repository directory (local__
 
 const BRIEF = [
   "Execute ALL steps below in a SINGLE turn without ending your turn early:",
-  "1. Call tell_user with a one-line receipt and call update_plan with one step: [{\"title\":\"midturn\",\"status\":\"doing\"}].",
+  `1. Call tell_user with a one-line receipt and call update_plan with one step: [{"title":"midturn","status":"doing"}] and flows ${MANUAL_FLOWS}.`,
   `2. Call spawn_agent once with agent "dev", title "fast" and instruction: ${RUN_INSTRUCTION}`,
   "3. IMMEDIATELY in this SAME turn (do NOT end your turn after spawn_agent!), run this foreground shell command " +
     "(never run_in_background, never Monitor; set timeout to 120000 ms if the tool takes a timeout) and wait for it to return: " +
@@ -133,10 +133,9 @@ async function setup(c) {
   state.nodeToken = node.token;
   await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody({ ...r, node_ids: [node.node.id] }, i, model)) });
   const conn = await c.post("/api/git/connections", { name: `local-${tag}-${Date.now() % 100000}`, token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", {
+  const project = await manualProject(c, {
     name: `${tag} e2e ${Date.now() % 100000}`,
     delivery: { ci: { mode: "off" } },
-    merge_policy: "manual",
     repos: [{ repo: REPO, git_connection_id: conn.id }],
   });
   state.projectId = project.id;
@@ -252,6 +251,7 @@ async function drive(c) {
   }
 
   // Wrap up: accept PR so the thread closes cleanly and leaves no open sessions.
+  await checkManual(c, tid);
   await c.post(`/api/threads/${tid}/accept`, {});
   await waitFor("thread done", async () => {
     const v = await c.get(`/api/threads/${tid}`);
