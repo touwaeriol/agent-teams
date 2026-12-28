@@ -49,6 +49,15 @@ describe("foldDone", () => {
     expect(hidden).toBe(3);
     expect(foldDone(tasks, true)).toMatchObject({ hidden: 0, rows: { length: 10 } });
   });
+  it("keeps the pinned done ones first, newest pin first, even past the fold", () => {
+    const done = (no: number, pinned_at: string | null = null) => thread(no, { status: "done", finished_at: `2026-12-0${no}T00:00:00Z`, pinned_at });
+    const tasks = [done(1, "2026-12-20T00:00:00Z"), done(2, "2026-12-21T00:00:00Z"), ...[3, 4, 5, 6, 7].map((no) => done(no))];
+    expect(foldDone(tasks, false).rows.map((t) => t.no)).toEqual([2, 1, 7, 6, 5]);
+  });
+  it("activity does not move a done task that has not ended (a session's between turns)", () => {
+    const tasks = [1, 2, 3].map((no) => thread(no, { status: "done", finished_at: null, created_at: `2026-12-0${no}T00:00:00Z`, updated_at: `2026-12-1${9 - no}T00:00:00Z` }));
+    expect(foldDone(tasks, false).rows.map((t) => t.no)).toEqual([3, 2, 1]);
+  });
 });
 
 describe("keys and clicks", () => {

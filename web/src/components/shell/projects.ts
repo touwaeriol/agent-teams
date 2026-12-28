@@ -2,7 +2,7 @@ import { $t } from "@/i18n";
 import type { ProjectView, ThreadView } from "@/api/views";
 import { isSession } from "@/components/app/session/session";
 import type { RecentThread } from "@/lib/recentNav";
-import { filterThreads, lastActivity, NO_FILTER } from "@/lib/threadList";
+import { filterThreads, NO_FILTER } from "@/lib/threadList";
 
 export const SIDEBAR_RECENT_THREADS = 10;
 const EMPTY_VISITED: ReadonlyMap<string, number> = new Map();
@@ -157,7 +157,7 @@ function searchCachedThreads(
   threadsOf: (pid: string) => ThreadView[] | undefined,
 ): SidebarThreadItem[] {
   const recentMap = new Map(recents.map((r) => [`${r.pid}:${r.no}`, r.at]));
-  const hits: { item: SidebarThreadItem; visitAt: number; actAt: number }[] = [];
+  const hits: { item: SidebarThreadItem; visitAt: number }[] = [];
   for (const pid of pids) {
     const cached = threadsOf(pid);
     if (!cached?.length) continue;
@@ -165,11 +165,10 @@ function searchCachedThreads(
       hits.push({
         item: { pid, no: t.no, projectName: nameOf(pid), thread: t },
         visitAt: recentMap.get(`${pid}:${t.no}`) ?? 0,
-        actAt: Date.parse(lastActivity(t)) || 0,
       });
     }
   }
-  hits.sort((a, b) => b.visitAt - a.visitAt || b.actAt - a.actAt || b.item.no - a.item.no);
+  hits.sort((a, b) => b.visitAt - a.visitAt || b.item.no - a.item.no);
   return hits.slice(0, SIDEBAR_RECENT_THREADS).map((h) => h.item);
 }
 
@@ -191,7 +190,7 @@ function recentSidebarThreads(
   }
   if (out.length > 0) return out;
   for (const pid of pids) {
-    const active = liveThreads(threadsOf(pid)).sort((a, b) => (Date.parse(lastActivity(b)) || 0) - (Date.parse(lastActivity(a)) || 0) || b.no - a.no);
+    const active = liveThreads(threadsOf(pid)).sort((a, b) => b.no - a.no);
     for (const t of active) {
       out.push({ pid, no: t.no, projectName: nameOf(pid), thread: t });
       if (out.length >= SIDEBAR_RECENT_THREADS) return out;

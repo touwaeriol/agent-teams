@@ -145,6 +145,15 @@ describe("sidebarThreads & targetProjectId", () => {
     expect(warm.some((x) => x.pid === "archP")).toBe(false);
   });
 
+  it("cold start and search list the highest number first, visited ones ahead in a search, whatever is active", () => {
+    const list = [1, 3, 2].map((no) => thread(no, { title: `登录 ${no}`, last_activity_at: `2026-11-2${9 - no}T00:00:00Z` }));
+    const nos = (q: string, recents: { pid: string; no: number; at: number }[] = []) =>
+      sidebarThreads({ projects: [proj("p1")], q, recents, fallbackPid: "p1", threadsOf: () => list }).map((t) => t.no);
+    expect(nos("")).toEqual([3, 2, 1]);
+    expect(nos("登录")).toEqual([3, 2, 1]);
+    expect(nos("登录", [{ pid: "p1", no: 2, at: 5 }])).toEqual([2, 3, 1]);
+  });
+
   it("picks current, lastProject, or most recently visited non-session project", () => {
     const list = [proj("p1"), proj("p2"), proj("s1", { kind: "session" })];
     rememberVisit("u1", "/projects/p2");
