@@ -94,7 +94,7 @@ func TestProjectWaitingSignal(t *testing.T) {
 		tm.b.must(200, "POST", "/api/threads/"+tm.thread.ID+"/complete", map[string]string{}, nil)
 	})
 
-	// The project's merge_policy is pr: a thread in review waits on its checks, not on the user.
+	// Delivered as pr: a thread in review waits on its checks, not on the user.
 	setStatus := func(status string) func() {
 		return func() {
 			tm.inTx(t, func(tx *core.Tx) error {

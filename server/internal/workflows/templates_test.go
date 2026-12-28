@@ -21,14 +21,15 @@ func TestTemplates(t *testing.T) {
 		key   string
 		steps int
 		on    bool
-	}{{"feature", 8, true}, {"bugfix", 10, true}, {"research", 7, true}, {"security", 11, false}}
+		ends  string
+	}{{"feature", 8, true, "pr"}, {"bugfix", 10, true, "pr"}, {"research", 7, true, "report"}, {"security", 11, false, "pr"}}
 	list := Templates()
 	if len(list) != len(want) {
 		t.Fatalf("%d templates", len(list))
 	}
 	for i, tpl := range list {
 		w := want[i]
-		if tpl.Key != w.key || len(tpl.Steps) != w.steps || tpl.EnabledByDefault != w.on {
+		if tpl.Key != w.key || len(tpl.Steps) != w.steps || tpl.EnabledByDefault != w.on || tpl.Delivery != w.ends {
 			t.Fatalf("template %d = %s, %d steps, on %v; want %+v", i, tpl.Key, len(tpl.Steps), tpl.EnabledByDefault, w)
 		}
 		d := tpl.Draft()

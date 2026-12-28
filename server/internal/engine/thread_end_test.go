@@ -20,7 +20,7 @@ import (
 // checks, merges, finished tasks and time only remind the lead ("可以收尾") and, when it stays
 // idle, tell the coordinator once.
 
-// endCase is an acceptCase (merge_policy pr, one open PR whose checks pass) whose lead session
+// endCase is an acceptCase (delivered as pr, one open PR whose checks pass) whose lead session
 // is live on the fake node; the thread is still running until review() moves it on.
 func newEndCase(t *testing.T, summary string) (*acceptCase, *fakeAgent) {
 	t.Helper()
@@ -191,7 +191,7 @@ func (c *acceptCase) status(t *testing.T) func() string {
 	return func() string { return c.row(t).Status }
 }
 
-// TestChecksPassedOnlyRemind: checks passing (merge_policy pr) do not end the thread, however long
+// TestChecksPassedOnlyRemind: checks passing (delivered as pr) do not end the thread, however long
 // it waits: the lead is reminded once (finish_ready_at, phase finishing); idle past FinishEscalate
 // the coordinator is told once; the lead's finish then ends it after that turn.
 func TestChecksPassedOnlyRemind(t *testing.T) {
@@ -294,21 +294,6 @@ func TestMergedWaitsForMergeQueue(t *testing.T) {
 	}
 	c.reminded(t, 1)
 	c.stays(t, "review", time.Second)
-}
-
-// TestAutoMergeOnlyReminds: the platform merging the PR itself (merge_policy auto) records the
-// merge and reminds the lead; it does not end the thread.
-func TestAutoMergeOnlyReminds(t *testing.T) {
-	c := newAcceptCase(t, "auto", "running")
-	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
-	c.update(t, map[string]any{"summary": ""})
-	c.checks("success")
-	c.update(t, map[string]any{"status": "review"})
-	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
-	lead.expectSend("（平台）[Thread #1 · 可以收尾] 任务的结束条件已经满足（PR 已合并")
-	c.stays(t, "review", 1500*time.Millisecond)
-	c.reminded(t, 1)
-	finishInTurn(t, lead, "合并了", "最终汇报：合并了", c.status(t))
 }
 
 // TestFinishThenFinalReply: finish on a thread without changes keeps the turn going: the final

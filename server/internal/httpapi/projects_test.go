@@ -56,6 +56,18 @@ func TestProjectsCRUD(t *testing.T) {
 	if r := c.do("GET", "/api/projects/"+p.ID, nil); r.Status != 404 {
 		t.Fatalf("deleted = %d", r.Status)
 	}
+	// Older clients (2.2.3 and before): a new project's merge_policy is ignored; changing it is refused as a whole.
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "Gamma", "merge_policy": "auto"}, &p)
+	if p.MergePolicy != "pr" {
+		t.Fatalf("merge_policy %q", p.MergePolicy)
+	}
+	if r := c.do("PATCH", "/api/projects/"+p.ID, map[string]any{"merge_policy": "manual", "name": "Delta"}); r.Status != 422 || !strings.Contains(string(r.Body), "流程图的最后一步") {
+		t.Fatalf("patched merge_policy = %d %s", r.Status, r.Body)
+	}
+	c.must(200, "GET", "/api/projects/"+p.ID, nil, &p)
+	if p.Name != "Gamma" || p.MergePolicy != "pr" {
+		t.Fatalf("a refused request changed %+v", p)
+	}
 	if !h.events.has("user:") {
 		t.Fatal("no project events published")
 	}

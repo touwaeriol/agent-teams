@@ -196,12 +196,12 @@ func TestSystemNotifications(t *testing.T) {
 		t.Fatalf("reply dismiss %+v", d)
 	}
 
-	// The acceptance under merge_policy manual: notified on entering review, withdrawn on leaving.
-	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_projects SET merge_policy = 'manual' WHERE id = $1`, tm.projectID); err != nil {
-		t.Fatal(err)
-	}
+	// The acceptance, delivered as manual: notified on entering review, withdrawn on leaving.
 	seen = len(tm.notes(t))
 	tm.inTx(t, func(tx *core.Tx) error {
+		if err := core.UpdateThread(tm.w.ctx, tx, tm.thread.ID, map[string]any{"flows": flowsJSON("manual")}); err != nil {
+			return err
+		}
 		_, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", "")
 		return err
 	})
