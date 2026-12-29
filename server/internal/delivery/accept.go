@@ -129,8 +129,8 @@ func (e *Engine) mergeInBackground(ctx context.Context, threadID string) {
 // acceptNow merges right away when every check passed; anything else is recorded on the thread.
 //
 // Error handling (delivered as pr or auto): GitHub rate limits (429, a 403 saying "rate limit")
-// leave the thread accepting and end the background merge, and so do commits pushed after the checks were
-// read (errHeadMoved); the merge loop picks accepting threads up on its next tick and retries (merging
+// leave the thread accepting and end the background merge, and so do checks that have to be
+// read again (checkAgain); the merge loop picks accepting threads up on its next tick and retries (merging
 // once the checks pass). Every other error — a
 // 4xx, and also a GitHub 5xx or a network error — ends the attempt: pr_state back to "open"
 // with merge_error, and the user accepts again to retry.
@@ -152,8 +152,8 @@ func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 	if t, err = core.ThreadByID(ctx, e.core.Pool, threadID); err != nil || t.PRState != "accepting" {
 		return ignoreMissing(err) // rejected while the checks were read
 	}
-	err = e.mergePRs(ctx, t, checks.heads, "accepting")
-	if errors.Is(err, errStopped) || errors.Is(err, errHeadMoved) {
+	err = e.mergePRs(ctx, t, checks, "accepting")
+	if errors.Is(err, errStopped) || checkAgain(err) {
 		return nil
 	}
 	return e.acceptFailed(ctx, t.ID, "合并失败", err)
@@ -198,11 +198,12 @@ func (e *Engine) mergeFailed(ctx context.Context, threadID, reason string) error
 }
 
 // stillMerging re-reads the thread under its row lock right before a pull request is merged: it
-// must still be in review with the pr_state the merge started from and, when the lead merges it
+// must still be in review with the pr_state the merge started from, else errStopped, and not wait for CI more
+// than under mode, which its checks were judged by, else errCITightened; and when the lead merges it
 // (want "open"), still be delivered as auto, else errStopped, with no question card open, else errAsked (a
 // reject, a stricter delivery or a question in between stops the merge instead of racing it; one already
 // sent to GitHub stands).
-func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error {
+func (e *Engine) stillMerging(ctx context.Context, threadID, mode, want string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
 		if err != nil {
@@ -211,11 +212,14 @@ func (e *Engine) stillMerging(ctx context.Context, threadID, want string) error 
 		if t.Status != "review" || t.PRState != want {
 			return errStopped
 		}
+		if want == "open" && deliveryOf(t) != core.DeliverAuto {
+			return errStopped
+		}
+		if core.CITightened(mode, t) {
+			return errCITightened
+		}
 		if want == "accepting" {
 			return nil
-		}
-		if deliveryOf(t) != core.DeliverAuto {
-			return errStopped
 		}
 		if n, err := core.ThreadQuestionsWaiting(ctx, tx, t.ID); err != nil || n == 0 {
 			return err

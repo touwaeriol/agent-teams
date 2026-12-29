@@ -10,7 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 )
 
-// CI in the background (ci.mode = background): merges and pull requests do not wait for the
+// CI in the background (core.CIModeBackground): merges and pull requests do not wait for the
 // checks. The commits they leave are watched instead (at_ci_watch): the merge loop reads their
 // checks on its own tick (webhooks kick it), records them like any CI run, and once they conclude
 // stops watching; a failure is told once per commit — to the lead while the thread goes, to the
@@ -47,11 +47,10 @@ func watchCI(ctx context.Context, tx *core.Tx, t core.Thread, repo, sha, kind st
 		WHERE thread_id = ? AND repo = ? AND kind = 'branch' AND id < ? AND settled_at IS NULL`, t.ID, repo, id).Error
 }
 
-// watchInBackground is watchCI for a project whose CI runs in the background (nothing otherwise).
+// watchInBackground is watchCI for a thread whose CI runs in the background (nothing otherwise).
 func watchInBackground(ctx context.Context, tx *core.Tx, t core.Thread, repo, sha, kind string, pr *int) error {
-	d, err := core.DeliveryOf(ctx, tx, t.ProjectID)
-	if err != nil || !d.CIInBackground() {
-		return err
+	if ciOf(t) != core.CIModeBackground {
+		return nil
 	}
 	return watchCI(ctx, tx, t, repo, sha, kind, pr)
 }
@@ -97,10 +96,10 @@ func (e *Engine) watchStep(ctx context.Context, w ciWatch) error {
 	if err != nil {
 		return err
 	}
-	rules, waited := e.effectiveCIRules(d), e.now().Sub(w.CreatedAt)
+	rules, waited := e.effectiveCIRules(d, t), e.now().Sub(w.CreatedAt)
 	repo, err := e.repoIn(ctx, t.ProjectID, w.Repo)
 	if err != nil || !rules.Reads() {
-		return errors.Join(err, e.settle(ctx, w)) // the repository is gone, or CI was turned off
+		return errors.Join(err, e.settle(ctx, w)) // the repository is gone, or the thread records a workflow with CI off
 	}
 	if w.SHA == "" {
 		return e.findMergeCommit(ctx, repo, w, waited >= rules.Timeout)

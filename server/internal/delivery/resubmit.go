@@ -52,14 +52,16 @@ func (e *Engine) resubmit(ctx context.Context, threadID string, force bool) (boo
 	return done, err
 }
 
-// ReviewWait says what a thread in review waits for by how it is delivered (and CI
-// mode: in the background nothing waits for the checks).
-func (e *Engine) ReviewWait(ctx context.Context, q core.DB, t core.Thread) string {
-	when, after := "once the PR checks all pass", "once the checks pass"
-	if e.ciInBackground(ctx, q, t.ProjectID) {
-		when = "right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)"
-		after = "without waiting for GitHub CI"
-	}
+// reviewWhen is when a thread in review gets its reminder, and when an accepted PR is merged, by CI mode.
+var reviewWhen = map[string]struct{ remind, merge string }{
+	core.CIModeChecks:     {"once the PR checks all pass", "once the checks pass"},
+	core.CIModeBackground: {"right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)", "without waiting for GitHub CI"},
+	core.CIModeOff:        {"right away (the platform does not read GitHub CI)", "without reading GitHub CI"},
+}
+
+// ReviewWait says what a thread in review waits for by how it is delivered and treats GitHub CI.
+func ReviewWait(t core.Thread) string {
+	when, after := reviewWhen[ciOf(t)].remind, reviewWhen[ciOf(t)].merge
 	switch deliveryOf(t) {
 	case core.DeliverAuto:
 		return when + " you get a \"可以合并\" reminder: merge the PR yourself with merge_pr (the platform does not), then call finish with your final report as the summary"
@@ -69,19 +71,12 @@ func (e *Engine) ReviewWait(ctx context.Context, q core.DB, t core.Thread) strin
 	return when + " you get a \"可以收尾\" reminder: call finish with your final report as the summary (the PR is left for a person to merge on GitHub)"
 }
 
-// ciInBackground reports a project whose CI runs in the background (false when unreadable).
-func (e *Engine) ciInBackground(ctx context.Context, q core.DB, projectID string) bool {
-	d, err := core.DeliveryOf(ctx, q, projectID)
-	return err == nil && d.CIInBackground()
-}
-
-// checksWhy is why open pull requests count as ready in the reminders: their checks passed, or
-// (CI in the background) nothing waits for them.
-func checksWhy(background bool) string {
-	if background {
-		return "PR 已开好，CI 在后台兜底，不挡合并"
-	}
-	return "PR 检查已通过"
+// checksWhy is why open pull requests count as ready in the reminders, by CI mode: their checks passed, or
+// nothing waits for them.
+var checksWhy = map[string]string{
+	core.CIModeChecks:     "PR 检查已通过",
+	core.CIModeBackground: "PR 已开好，CI 在后台兜底，不挡合并",
+	core.CIModeOff:        "PR 已开好，这个任务不看 GitHub CI",
 }
 
 // FinishWithPR runs inside finish for a thread that has pull requests: a thread back in running
@@ -97,10 +92,10 @@ func (e *Engine) FinishWithPR(ctx context.Context, tx *core.Tx, t core.Thread) (
 		return "", err
 	}
 	if resubmitted {
-		return "The thread is resubmitted for acceptance (review): " + e.ReviewWait(ctx, tx, t) + ".", nil
+		return "The thread is resubmitted for acceptance (review): " + ReviewWait(t) + ".", nil
 	}
 	if open, err := anyOpenPR(ctx, tx, t.ID); err != nil || t.Status != "review" || !open {
 		return "", err
 	}
-	return "The thread is in review: " + e.ReviewWait(ctx, tx, t) + ".", nil
+	return "The thread is in review: " + ReviewWait(t) + ".", nil
 }

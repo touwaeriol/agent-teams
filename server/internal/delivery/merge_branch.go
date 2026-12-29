@@ -43,10 +43,6 @@ type mergeRepo struct {
 // MergeBranch merges src (runs outside any transaction: GitHub is called).
 func (e *Engine) MergeBranch(ctx context.Context, t core.Thread, src MergeSource) (protocol.MergeBranchResult, error) {
 	into := cmp.Or(src.Into, t.Branch)
-	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
-	if err != nil {
-		return protocol.MergeBranchResult{}, err
-	}
 	handle, parts, err := e.startBranchMerge(ctx, t, src, into)
 	if err != nil {
 		return protocol.MergeBranchResult{}, err
@@ -55,10 +51,37 @@ func (e *Engine) MergeBranch(ctx context.Context, t core.Thread, src MergeSource
 		res = e.withMerged(ctx, t, handle, res)
 		return res, e.settleRows(ctx, parts, string(res.Status), deref(res.Error))
 	}
-	if d.Gates.MergeQueue && d.CI.Mode == core.CIModeChecks {
-		return e.awaitCI(ctx, t, handle, parts)
+	if res, held, err := e.hold(ctx, t, handle, parts); held {
+		return res, err
 	}
 	return e.promoteAll(ctx, t, src, into, handle, parts)
+}
+
+// hold leaves the trial heads to CI when the thread's merges wait for it; held=false is to go on and promote.
+func (e *Engine) hold(ctx context.Context, t core.Thread, handle string, parts []*mergeRepo) (res protocol.MergeBranchResult, held bool, err error) {
+	if !slices.ContainsFunc(parts, func(p *mergeRepo) bool { return p.trial != "" }) {
+		return res, false, nil // the targets hold it all already
+	}
+	gated, err := e.gated(ctx, t)
+	if err != nil {
+		e.dropTrials(ctx, parts)
+		return res, true, errors.Join(err, e.settleRows(ctx, parts, "failed", err.Error()))
+	}
+	if gated {
+		res, err = e.awaitCI(ctx, t, handle, parts)
+	}
+	return res, gated, err
+}
+
+// gated reports whether the thread's merges wait for CI now: by the flows it has recorded by this moment
+// (the trial merge took a while), unless the project turned the gate off.
+func (e *Engine) gated(ctx context.Context, t core.Thread) (bool, error) {
+	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
+	if err != nil || !d.Gates.MergeQueue {
+		return false, err
+	}
+	t, err = core.ThreadByID(ctx, e.core.Pool, t.ID)
+	return err == nil && RulesOf(d, t).Blocking(), err
 }
 
 // mergeRetries is how often a merge is trial-merged again on a target that moved meanwhile
@@ -242,6 +265,9 @@ func (e *Engine) promoteAll(ctx context.Context, t core.Thread, src MergeSource,
 			res.Repos = heads
 			return res, e.settleRows(ctx, rest, string(res.Status), deref(res.Error))
 		}
+		if res, held, err := e.hold(ctx, t, handle, rest); held {
+			return res, err
+		}
 		more, err2 := e.promote(ctx, t, src, into, rest)
 		maps.Copy(heads, more)
 		err = err2
@@ -351,6 +377,9 @@ func (e *Engine) mergedRow(ctx context.Context, t core.Thread, p *mergeRepo, int
 		err := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", p.row).Updates(map[string]any{"status": "merged",
 			"head_sha": sha, "base_sha": p.head, "error": "", "updated_at": e.now().UTC()}).Error
 		if err != nil || into != t.Branch || p.trial == "" {
+			return err
+		}
+		if t, err = core.ThreadByID(ctx, tx, t.ID); err != nil { // its flows may have changed since the merge began
 			return err
 		}
 		return watchInBackground(ctx, tx, t, p.repo.Slug, sha, watchBranch, nil)

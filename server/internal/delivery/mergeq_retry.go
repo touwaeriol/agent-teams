@@ -34,8 +34,8 @@ func (e *Engine) pushTimeout() time.Duration {
 	return DefaultPushTimeout
 }
 
-func (e *Engine) effectiveCIRules(d core.Delivery) CIRules {
-	r := RulesOf(d)
+func (e *Engine) effectiveCIRules(d core.Delivery, t core.Thread) CIRules {
+	r := RulesOf(d, t)
 	if r.Timeout <= 0 {
 		r.Timeout = e.ciTimeout()
 	}

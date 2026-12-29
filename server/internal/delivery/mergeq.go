@@ -95,26 +95,26 @@ func lostMergesNote(ctx context.Context, tx *core.Tx, t core.Thread, repo string
 		"缺了的改动用 merge_branch 从还在的分支再合并一次，分支已经删了的只能起子代理重新做。", strings.Join(branches, "、")), nil
 }
 
-// ciGate is the CI verdict on a trial head under the project's effective rules (returned too:
+// ciGate is the CI verdict on a trial head under the thread's effective rules (returned too:
 // the caller times out by them).
 func (e *Engine) ciGate(ctx context.Context, t core.Thread, repo ghops.Repo, sha string, queueID *string, waited time.Duration) (Verdict, []core.CheckView, CIRules, error) {
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
 		return CIPending, nil, CIRules{}, err
 	}
-	rules := e.effectiveCIRules(d)
+	rules := e.effectiveCIRules(d, t)
 	v, failed, err := e.ciVerdictWith(ctx, t, repo, rules, sha, queueID, waited)
 	return v, failed, rules, err
 }
 
-// ciVerdict reads the checks of sha, records them and evaluates the project's CI rules.
+// ciVerdict reads the checks of sha, records them and evaluates the thread's CI rules.
 // Without checks:read the gate degrades to off and the thread is told once.
 func (e *Engine) ciVerdict(ctx context.Context, t core.Thread, repo ghops.Repo, sha string, queueID *string, since time.Time) (Verdict, []core.CheckView, error) {
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
 		return CIPending, nil, err
 	}
-	return e.ciVerdictWith(ctx, t, repo, RulesOf(d), sha, queueID, e.now().Sub(since))
+	return e.ciVerdictWith(ctx, t, repo, RulesOf(d, t), sha, queueID, e.now().Sub(since))
 }
 
 func (e *Engine) ciVerdictWith(ctx context.Context, t core.Thread, repo ghops.Repo, rules CIRules, sha string, queueID *string,

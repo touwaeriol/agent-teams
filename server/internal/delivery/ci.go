@@ -18,7 +18,7 @@ const (
 	CIMissing // no check appeared in time and on_missing = block
 )
 
-// CIRules are the project's CI settings (§8.3).
+// CIRules are how a thread treats its checks (Mode, core.ThreadDelivery) and how its project reads them (§8.3).
 type CIRules struct {
 	Mode          string
 	Required      []string
@@ -27,9 +27,9 @@ type CIRules struct {
 	OnMissing     string
 }
 
-// RulesOf extracts CI rules from delivery settings.
-func RulesOf(d core.Delivery) CIRules {
-	return CIRules{Mode: d.CI.Mode, Required: d.CI.Required, AppearTimeout: time.Duration(d.CI.AppearTimeoutS) * time.Second,
+// RulesOf is the CI rules of a thread under its project's delivery settings.
+func RulesOf(d core.Delivery, t core.Thread) CIRules {
+	return CIRules{Mode: ciOf(t), Required: d.CI.Required, AppearTimeout: time.Duration(d.CI.AppearTimeoutS) * time.Second,
 		Timeout: time.Duration(d.CI.TimeoutS) * time.Second, OnMissing: d.CI.OnMissing}
 }
 

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 )
 
-// Delivery is the project's delivery flow (data-model.md at_projects.delivery) with defaults applied.
+// Delivery is the project's delivery settings (data-model.md at_projects.delivery) with defaults applied.
+// CI is how its checks are read; whether a thread waits for them is ThreadDelivery.CI (the stored ci.mode is
+// not read any more).
 type Delivery struct {
 	Gates struct {
 		Review     bool `json:"review"`
@@ -13,7 +15,6 @@ type Delivery struct {
 		MergeQueue bool `json:"merge_queue"`
 	} `json:"gates"`
 	CI struct {
-		Mode           string   `json:"mode"`
 		Required       []string `json:"required"`
 		AppearTimeoutS int      `json:"appear_timeout_s"`
 		TimeoutS       int      `json:"timeout_s"`
@@ -25,17 +26,6 @@ type Delivery struct {
 	LeadReviewTimeoutS int    `json:"lead_review_timeout_s"`
 }
 
-// CI modes (Delivery.CI.Mode): checks waits for the checks before a merge or an end, off never
-// reads them, background reads them without waiting and reports failures.
-const (
-	CIModeChecks     = "checks"
-	CIModeOff        = "off"
-	CIModeBackground = "background"
-)
-
-// CIInBackground reports a project whose merges and pull requests do not wait for GitHub CI.
-func (d Delivery) CIInBackground() bool { return d.CI.Mode == CIModeBackground }
-
 // DefaultLeadReviewSecs is the lead's default time to decide a permission request.
 const DefaultLeadReviewSecs = 120
 
@@ -43,7 +33,7 @@ const DefaultLeadReviewSecs = 120
 func builtinDelivery() Delivery {
 	var d Delivery
 	d.Gates.Review, d.Gates.MergeQueue = true, true
-	d.CI.Mode, d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = CIModeChecks, []string{}, 300, 3600, "pass"
+	d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = []string{}, 300, 3600, "pass"
 	d.MergeMethod, d.NotifyOnAsk = "squash", true
 	d.LeadReviewTimeoutS = DefaultLeadReviewSecs
 	return d

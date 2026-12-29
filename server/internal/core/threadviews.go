@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,7 +49,7 @@ func baseView(t Thread) ThreadView {
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
 		PinnedAt: t.PinnedAt, RemindAt: t.RemindAt, RemindedAt: t.RemindedAt, FinishReadyAt: t.FinishNudgedAt,
 		StallNudgedAt: t.StallNudgedAt, StalledAt: t.StalledAt, LastActivityAt: t.UpdatedAt, Solo: t.Solo(),
-		Goal: t.GoalOrTitle(), MilestoneID: t.MilestoneID, Flows: orEmpty(t.Flows), StatusSince: *cmp.Or(t.StatusSince, t.FinishedAt, &t.UpdatedAt)}
+		Goal: t.GoalOrTitle(), MilestoneID: t.MilestoneID, Flows: flowsView(t.Flows), StatusSince: *cmp.Or(t.StatusSince, t.FinishedAt, &t.UpdatedAt)}
 }
 
 // viewBatch fills vs[i] (the view of ts[i]) one kind of data at a time.
@@ -117,6 +118,15 @@ func (b viewBatch) counts() error {
 		b.vs[i].MergePolicy = legacyPolicy(b.vs[i].Delivery)
 	}
 	return err
+}
+
+// flowsView is the recorded flows for a client; one recorded by 2.2.4 has no ci, which counts as checks.
+func flowsView(flows []ThreadFlow) []ThreadFlow {
+	out := orEmpty(slices.Clone(flows))
+	for i := range out {
+		out[i].CI = ciModes.known(out[i].CI)
+	}
+	return out
 }
 
 // legacyPolicy is ThreadView.merge_policy: clients from before delivery judge by it whether the
