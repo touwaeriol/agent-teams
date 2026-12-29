@@ -334,13 +334,14 @@ func (e *Engine) Reject(ctx context.Context, userID, threadID, reason string) (c
 type prChecks struct {
 	verdict Verdict
 	failed  []core.CheckView
+	mode    string            // the CI mode judged under: a stricter one recorded since judges anew (errCITightened)
 	heads   map[string]string // repository → the head commit judged: the only one that may be merged (mergePRs)
 }
 
 // prCheck evaluates the CI rules on every open pull request of the thread: pass when all pass,
 // fail (with every failed check, named by repository) when one fails, else pending.
 func (e *Engine) prCheck(ctx context.Context, t core.Thread) (prChecks, error) {
-	out := prChecks{verdict: CIPass, heads: map[string]string{}}
+	out := prChecks{verdict: CIPass, mode: ciOf(t), heads: map[string]string{}}
 	prs, repos, err := e.openPRs(ctx, t)
 	if err != nil {
 		return prChecks{}, err
@@ -419,10 +420,10 @@ func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error 
 }
 
 // mergePRs merges every open pull request with the project's merge method, then records it
-// (Merged). heads are the commits prCheck judged, the only ones merged: errHeadMoved when a pull request
-// has another head by now. want is the pr_state the merge started from ("accepting", or "open" for the lead's
+// (Merged). checks is what prCheck judged: only its head commits are merged (errHeadMoved when a pull request
+// has another by now), and only while the thread waits for CI no more than then (errCITightened). want is the pr_state the merge started from ("accepting", or "open" for the lead's
 // merge_pr of a thread delivered as auto): errStopped once the thread left it.
-func (e *Engine) mergePRs(ctx context.Context, t core.Thread, heads map[string]string, want string) error {
+func (e *Engine) mergePRs(ctx context.Context, t core.Thread, checks prChecks, want string) error {
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
 		return err
@@ -432,7 +433,7 @@ func (e *Engine) mergePRs(ctx context.Context, t core.Thread, heads map[string]s
 		return err
 	}
 	for i, tr := range prs {
-		if err := e.mergeOne(ctx, t, repos[i], tr, heads[tr.Repo], orDefault(d.MergeMethod, "squash"), want); err != nil {
+		if err := e.mergeOne(ctx, t, repos[i], tr, checks, orDefault(d.MergeMethod, "squash"), want); err != nil {
 			return err
 		}
 	}
@@ -442,7 +443,16 @@ func (e *Engine) mergePRs(ctx context.Context, t core.Thread, heads map[string]s
 // errHeadMoved: commits were pushed to a pull request after its checks were read; they are checked first.
 var errHeadMoved = errors.New("PR 的分支在检查之后有了新提交")
 
-func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo, sha, method, want string) error {
+// errCITightened: a workflow recorded after the checks were read waits for GitHub CI more than they were judged by.
+var errCITightened = errors.New("任务登记了对 GitHub CI 更严的流程")
+
+// checkAgain reports a merge that stopped only because the checks have to be read again: an acceptance stays.
+func checkAgain(err error) bool {
+	return errors.Is(err, errHeadMoved) || errors.Is(err, errCITightened)
+}
+
+func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo, checks prChecks, method, want string) error {
+	sha := checks.heads[tr.Repo]
 	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
 	if err != nil {
 		return fmt.Errorf("%s#%d：%w", tr.Repo, *tr.PRNumber, err)
@@ -451,7 +461,7 @@ func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, t
 		if pr.Head.SHA != sha {
 			return fmt.Errorf("%s#%d：%w", tr.Repo, *tr.PRNumber, errHeadMoved)
 		}
-		if err := e.stillMerging(ctx, t.ID, want); err != nil {
+		if err := e.stillMerging(ctx, t.ID, checks.mode, want); err != nil {
 			return err
 		}
 		if err := e.gh.MergePR(ctx, repo, *tr.PRNumber, method, sha); err != nil && !e.mergedMeanwhile(ctx, repo, tr) {
@@ -546,6 +556,9 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 // deliveryOf is the value of the thread's core.DeliveryOfThread.
 func deliveryOf(t core.Thread) string { return core.DeliveryOfThread(t).Value }
 
+// ciOf is how the thread treats GitHub CI (core.DeliveryOfThread).
+func ciOf(t core.Thread) string { return core.DeliveryOfThread(t).CI }
+
 // ReportOnly reports a thread whose report is its result: changes on its thread branch stay there,
 // without a pull request.
 func ReportOnly(t core.Thread) bool { return deliveryOf(t) == core.DeliverReport }
@@ -625,7 +638,7 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	case err != nil:
 		return e.loopFailed(ctx, t, "读取 PR 状态失败", err)
 	case v == CIPass:
-		return e.passed(ctx, t, checks.heads)
+		return e.passed(ctx, t, checks)
 	case v == CIMissing:
 		return e.ciMissing(ctx, t.ID)
 	case v == CIFail:
@@ -637,12 +650,12 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 }
 
 // passed carries out a thread whose pull requests passed their checks: only one the user accepted
-// is merged (with commits pushed meanwhile it stays accepted: the next tick reads their checks), the lead
+// is merged (when the checks have to be read again it stays accepted, for the next tick), the lead
 // of any other but manual is reminded.
-func (e *Engine) passed(ctx context.Context, t core.Thread, heads map[string]string) error {
+func (e *Engine) passed(ctx context.Context, t core.Thread, checks prChecks) error {
 	switch {
 	case t.PRState == "accepting":
-		if err := e.mergePRs(ctx, t, heads, t.PRState); !errors.Is(err, errStopped) && !errors.Is(err, errHeadMoved) {
+		if err := e.mergePRs(ctx, t, checks, t.PRState); !errors.Is(err, errStopped) && !checkAgain(err) {
 			return e.loopFailed(ctx, t, "合并失败", err)
 		}
 	case t.PRState == "open" && deliveryOf(t) != core.DeliverManual:

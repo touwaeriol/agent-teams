@@ -68,7 +68,7 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 	return ProjectView{ID: p.ID, Name: p.Name, Description: p.Description, Context: p.Context, Repos: RepoRefs(p.Repos),
 		Pinned: p.Pinned, Archived: p.Archived, SortOrder: p.SortOrder,
 		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: "pr",
-		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorPick: p.CoordinatorPick,
+		Delivery: d.shown(), OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorPick: p.CoordinatorPick,
 		LeadPick: p.LeadPick, AutoResume: p.AutoResume, AgentRunsPerThread: p.AgentRunsPerThread, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
 		Goal: p.Goal, Observer: p.Observer, Digest: p.Digest, RolesDisabled: nonNilStrings(p.RolesDisabled),
 		Milestones: MilestonesBrief{State: store.MilestonesState(p.MilestonesTotal, p.MilestonesConfirmed), Done: p.MilestonesDone,

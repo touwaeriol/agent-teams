@@ -320,7 +320,7 @@ func (s *Server) adminSettings(ctx context.Context) (AdminSettings, error) {
 		return AdminSettings{}, err
 	}
 	out := AdminSettings{RegistrationOpen: p.RegistrationOpen, DefaultMaxNodes: p.DefaultMaxNodes,
-		MaxRunningThreads: p.MaxRunningThreads, DeliveryDefault: s.deliveryDefault(ctx), OfficeDefault: s.officeDefault(ctx),
+		MaxRunningThreads: p.MaxRunningThreads, DeliveryDefault: s.deliveryDefault(ctx).shown(), OfficeDefault: s.officeDefault(ctx),
 		NodeURL: p.NodeURL, NodeURLDefault: s.nodeURLDefault(ctx)}
 	var release platform.NodeRelease
 	if found, err := s.store.Setting(ctx, "node_release", &release); err == nil && found {
@@ -339,6 +339,7 @@ func (s *Server) adminSaveSettings(ctx context.Context, in *adminSettingsInput) 
 	if b.NodeURL != "" && !config.IsOrigin(b.NodeURL) {
 		return nil, invalid([]FieldError{{Path: "node_url", Message: "要填 https://域名 这样的地址，不带路径"}}, "节点注册地址要填 https://域名 这样的地址，不带路径")
 	}
+	b.DeliveryDefault.CI.Mode = s.deliveryDefault(ctx).CI.Mode // kept as stored (CISettings)
 	err = s.store.Tx(ctx, func(tx *store.Store) error {
 		return saveSettings(ctx, tx, b)
 	})

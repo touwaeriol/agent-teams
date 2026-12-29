@@ -3709,7 +3709,11 @@ export interface components {
         CIPatch: {
             /** Format: int64 */
             appear_timeout_s?: number;
-            /** @enum {string} */
+            /**
+             * @deprecated
+             * @description Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows
+             * @enum {string}
+             */
             mode?: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing?: "pass" | "fail";
@@ -3720,8 +3724,12 @@ export interface components {
         CISettings: {
             /** Format: int64 */
             appear_timeout_s: number;
-            /** @enum {string} */
-            mode: "checks" | "off" | "background";
+            /**
+             * @deprecated
+             * @description Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows
+             * @enum {string}
+             */
+            mode?: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing: "pass" | "fail";
             required: string[] | null;
@@ -4380,6 +4388,11 @@ export interface components {
             status: "handed" | "ignored" | "open";
         };
         Flow: {
+            /**
+             * @description How the threads that work by this flow treat GitHub CI: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read
+             * @enum {string}
+             */
+            ci: "checks" | "background" | "off";
             /** Format: date-time */
             created_at: string;
             /**
@@ -4398,6 +4411,11 @@ export interface components {
             updated_at: string;
         };
         FlowDraft: {
+            /**
+             * @description How GitHub CI is treated (see the flow); not given = checks on create, unchanged on update
+             * @enum {string}
+             */
+            ci?: "checks" | "background" | "off";
             /**
              * @description The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given
              * @enum {string}
@@ -6676,6 +6694,8 @@ export interface components {
         };
         Template: {
             /** @enum {string} */
+            ci: "checks" | "background" | "off";
+            /** @enum {string} */
             delivery: "pr" | "auto" | "manual" | "report";
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
@@ -6768,7 +6788,12 @@ export interface components {
         };
         ThreadDelivery: {
             /**
-             * @description flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr
+             * @description How GitHub CI is treated: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read
+             * @enum {string}
+             */
+            ci: "checks" | "background" | "off";
+            /**
+             * @description flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and checks
              * @enum {string}
              */
             source: "flow" | "none";
@@ -6913,6 +6938,8 @@ export interface components {
             source: components["schemas"]["DispatchSource"];
         };
         ThreadFlow: {
+            /** @enum {string} */
+            ci: "checks" | "background" | "off";
             /** @enum {string} */
             delivery: "pr" | "auto" | "manual" | "report";
             id: string;

@@ -78,7 +78,7 @@
         },
         "merge_id": {
           "type": "string",
-          "description": "CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed]."
+          "description": "The thread waits for GitHub CI (checks, by its workflows): the result arrives as [Merge <id> · merged|ci_failed]."
         }
       }
     }

@@ -61,14 +61,14 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 		return "", err
 	}
 	if err = core.SetThreadFlows(ctx, tx, t, flows); errors.Is(err, core.ErrDeliveryLoosened) {
-		return "", refuse("the plan was not saved: these flows would loosen how the thread is delivered (its last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s). Editing a workflow's Delivery step counts only for threads that record it afterwards. This thread stays delivered as %s; when that does not suit the task, tell the user",
-			cmp.Or(flowNames(t.Flows), "none"), core.DeliveredAs(t))
+		return "", refuse("the plan was not saved: %v (the last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s). Editing a workflow's Delivery step counts only for threads that record it afterwards. This thread stays delivered as %s, with GitHub CI %s; when that does not suit the task, tell the user",
+			err, cmp.Or(flowNames(t.Flows), "none"), core.DeliveredAs(t), core.CITreatedAs(t))
 	}
 	if err != nil {
 		return "", err
 	}
 	t.Flows = flows
-	return fmt.Sprintf(". This thread is delivered as %s. %s", core.DeliveredAs(t), core.DeliveryHow[core.DeliveryOfThread(t).Value]), nil
+	return fmt.Sprintf(". This thread is delivered as %s. %s %s", core.DeliveredAs(t), core.DeliveryHow[core.DeliveryOfThread(t).Value], core.CISays(t)), nil
 }
 
 // flowsNamed resolves the names, each once. One recorded before stays as it was then, also when
@@ -76,14 +76,14 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 func flowsNamed(names []string, recorded []core.ThreadFlow, followed []workflows.Flow) ([]core.ThreadFlow, error) {
 	known := slices.Clone(recorded)
 	for _, w := range followed {
-		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery})
+		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery, CI: w.CI})
 	}
 	flows := make([]core.ThreadFlow, 0, len(names))
 	for _, name := range names {
 		byName := func(f core.ThreadFlow) bool { return f.Name == strings.TrimSpace(name) }
 		i := slices.IndexFunc(known, byName)
 		if i < 0 {
-			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr: the PR is left for a person to merge", name, cmp.Or(flowNames(known), "none"))
+			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr (the PR is left for a person to merge) and waits for GitHub CI (checks)", name, cmp.Or(flowNames(known), "none"))
 		}
 		if !slices.ContainsFunc(flows, byName) {
 			flows = append(flows, known[i])
@@ -126,7 +126,7 @@ func (s *Service) openPR(ctx context.Context, tx *core.Tx, c *call) (Result, err
 		if err != nil {
 			return failure(err)
 		}
-		next := fmt.Sprintf(". The thread is delivered as %s: %s.", core.DeliveredAs(th), s.deliv.ReviewWait(ctx, s.core.Pool, th))
+		next := fmt.Sprintf(". The thread is delivered as %s: %s. %s", core.DeliveredAs(th), delivery.ReviewWait(th), core.CISays(th))
 		out := protocol.OpenPRResult{PRNumber: deref0(th.PRNumber), PRURL: deref(th.PRURL), Prs: repoPRs(repos)}
 		if again {
 			return okJSON("the PR was already open; the thread is resubmitted for acceptance (review) and the checks are evaluated again: "+prLinks(out.Prs)+next, out)

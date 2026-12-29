@@ -14,9 +14,10 @@ type Gates struct {
 	MergeQueue bool `json:"merge_queue"`
 }
 
-// CISettings configure how GitHub Checks gate merges.
+// CISettings are how the platform reads GitHub checks; whether anything waits for them is set in the
+// workflows (core.ThreadDelivery). Mode is only kept as stored (2.2.4 reads it after a rollback) and not shown.
 type CISettings struct {
-	Mode           string   `json:"mode" enum:"checks,off,background"`
+	Mode           string   `json:"mode,omitempty" enum:"checks,off,background" deprecated:"true" doc:"Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows"`
 	Required       []string `json:"required"`
 	AppearTimeoutS int      `json:"appear_timeout_s" minimum:"0"`
 	TimeoutS       int      `json:"timeout_s" minimum:"0"`
@@ -42,7 +43,7 @@ type GatesPatch struct {
 
 // CIPatch changes CI settings partially.
 type CIPatch struct {
-	Mode           *string  `json:"mode,omitempty" enum:"checks,off,background"`
+	Mode           *string  `json:"mode,omitempty" enum:"checks,off,background" deprecated:"true" doc:"Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows"`
 	Required       []string `json:"required,omitempty"`
 	AppearTimeoutS *int     `json:"appear_timeout_s,omitempty" minimum:"0"`
 	TimeoutS       *int     `json:"timeout_s,omitempty" minimum:"0"`
@@ -57,6 +58,12 @@ type DeliveryPatch struct {
 	ApprovalTimeoutS   *int        `json:"approval_timeout_s,omitempty" minimum:"0"`
 	NotifyOnAsk        *bool       `json:"notify_on_ask,omitempty"`
 	LeadReviewTimeoutS *int        `json:"lead_review_timeout_s,omitempty" minimum:"10" maximum:"3600"`
+}
+
+// shown is d as the API returns it, without the CI mode.
+func (d Delivery) shown() Delivery {
+	d.CI.Mode = ""
+	return d
 }
 
 func builtinDelivery() Delivery {
@@ -91,10 +98,13 @@ func overlay(d Delivery, raw []byte) Delivery {
 	return next
 }
 
+// applyPatch is d with the fields p carries, but for the CI mode, which stays (CISettings).
 func applyPatch(d Delivery, p *DeliveryPatch) Delivery {
 	if p == nil {
 		return d
 	}
 	raw, _ := json.Marshal(p)
-	return overlay(d, raw)
+	next := overlay(d, raw)
+	next.CI.Mode = d.CI.Mode
+	return next
 }

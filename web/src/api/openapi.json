@@ -1597,6 +1597,8 @@
             "type": "integer"
           },
           "mode": {
+            "deprecated": true,
+            "description": "Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows",
             "enum": [
               "checks",
               "off",
@@ -1637,6 +1639,8 @@
             "type": "integer"
           },
           "mode": {
+            "deprecated": true,
+            "description": "Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows",
             "enum": [
               "checks",
               "off",
@@ -1667,7 +1671,6 @@
           }
         },
         "required": [
-          "mode",
           "required",
           "appear_timeout_s",
           "timeout_s",
@@ -3803,6 +3806,15 @@
       "Flow": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "description": "How the threads that work by this flow treat GitHub CI: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read",
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -3860,6 +3872,7 @@
           "steps",
           "edges",
           "delivery",
+          "ci",
           "enabled_by_default",
           "created_at",
           "updated_at"
@@ -3869,6 +3882,15 @@
       "FlowDraft": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "description": "How GitHub CI is treated (see the flow); not given = checks on create, unchanged on update",
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "delivery": {
             "description": "The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given",
             "enum": [
@@ -11152,6 +11174,14 @@
       "Template": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "delivery": {
             "enum": [
               "pr",
@@ -11199,6 +11229,7 @@
           "name",
           "description",
           "delivery",
+          "ci",
           "enabled_by_default",
           "steps",
           "edges"
@@ -11410,8 +11441,17 @@
       "ThreadDelivery": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "description": "How GitHub CI is treated: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read",
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "source": {
-            "description": "flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr",
+            "description": "flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and checks",
             "enum": [
               "flow",
               "none"
@@ -11431,6 +11471,7 @@
         },
         "required": [
           "value",
+          "ci",
           "source"
         ],
         "type": "object"
@@ -11807,6 +11848,14 @@
       "ThreadFlow": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "delivery": {
             "enum": [
               "pr",
@@ -11826,7 +11875,8 @@
         "required": [
           "id",
           "name",
-          "delivery"
+          "delivery",
+          "ci"
         ],
         "type": "object"
       },
