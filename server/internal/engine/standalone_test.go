@@ -23,7 +23,7 @@ import (
 // the upstream itself and get its credential for the employee's git (sessions and git jobs of
 // the project only, by host and path; the session lists the host in git_hosts); merge_branch
 // merges the run's branch into the thread branch on the real upstream through the console's
-// mirror; CI degrades to off; open_pr says there are no PRs and finish ends the thread on its
+// mirror; open_pr says there are no PRs and finish ends the thread on its
 // branch (delivered_sha).
 func TestStandaloneRepoEndToEnd(t *testing.T) {
 	root := t.TempDir()
@@ -106,10 +106,9 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 	cancel()
 	lead.expectSend("[Agent a1 · completed] 表单写好了")
 
-	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusMerged {
 		t.Fatalf("merge_branch %+v", out)
 	}
-	lead.expectSend("[Merge mg1 · merged]") // CI is off on a standalone repository: the gate passes
 	head := gittest.Git(t, bare, "rev-parse", "refs/heads/"+thread.Branch)
 	if parents := gittest.Git(t, bare, "rev-list", "--parents", "-n1", head); !strings.Contains(parents, sha) {
 		t.Fatalf("thread branch %s does not merge %s: %s", thread.Branch, sha, parents)

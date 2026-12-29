@@ -8,20 +8,16 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"gorm.io/gorm"
 )
 
 // merge_branch (docs/v2/subagents.md §6): the lead merges a run's branch (or any branch) into the
 // thread branch or a collecting branch. Every repository is trial-merged first and nothing moves
-// when one conflicts. Without a blocking CI gate the targets are fast-forwarded at once; with one
-// the trial heads wait for CI (branchMergeTick, on the merge loop's tick) and the lead gets
-// "[Merge mgN · merged|ci_failed]". Each merge is recorded in at_merge_queue under its handle.
+// when one conflicts; else the targets are fast-forwarded at once (GitHub CI holds nothing). Each merge is recorded in at_merge_queue under its handle.
 
 // MergeSource is what merge_branch merges.
 type MergeSource struct {
@@ -51,37 +47,7 @@ func (e *Engine) MergeBranch(ctx context.Context, t core.Thread, src MergeSource
 		res = e.withMerged(ctx, t, handle, res)
 		return res, e.settleRows(ctx, parts, string(res.Status), deref(res.Error))
 	}
-	if res, held, err := e.hold(ctx, t, handle, parts); held {
-		return res, err
-	}
 	return e.promoteAll(ctx, t, src, into, handle, parts)
-}
-
-// hold leaves the trial heads to CI when the thread's merges wait for it; held=false is to go on and promote.
-func (e *Engine) hold(ctx context.Context, t core.Thread, handle string, parts []*mergeRepo) (res protocol.MergeBranchResult, held bool, err error) {
-	if !slices.ContainsFunc(parts, func(p *mergeRepo) bool { return p.trial != "" }) {
-		return res, false, nil // the targets hold it all already
-	}
-	gated, err := e.gated(ctx, t)
-	if err != nil {
-		e.dropTrials(ctx, parts)
-		return res, true, errors.Join(err, e.settleRows(ctx, parts, "failed", err.Error()))
-	}
-	if gated {
-		res, err = e.awaitCI(ctx, t, handle, parts)
-	}
-	return res, gated, err
-}
-
-// gated reports whether the thread's merges wait for CI now: by the flows it has recorded by this moment
-// (the trial merge took a while), unless the project turned the gate off.
-func (e *Engine) gated(ctx context.Context, t core.Thread) (bool, error) {
-	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
-	if err != nil || !d.Gates.MergeQueue {
-		return false, err
-	}
-	t, err = core.ThreadByID(ctx, e.core.Pool, t.ID)
-	return err == nil && RulesOf(d, t).Blocking(), err
 }
 
 // mergeRetries is how often a merge is trial-merged again on a target that moved meanwhile
@@ -231,29 +197,11 @@ func (e *Engine) dropTrials(ctx context.Context, parts []*mergeRepo) {
 	}
 }
 
-// awaitCI leaves the trial heads to CI: the lead gets the outcome as a message.
-func (e *Engine) awaitCI(ctx context.Context, t core.Thread, handle string, parts []*mergeRepo) (protocol.MergeBranchResult, error) {
-	err := e.core.InTx(ctx, func(tx *core.Tx) error {
-		for _, p := range parts {
-			fields := map[string]any{"status": "merged", "head_sha": p.head, "base_sha": p.head, "updated_at": e.now().UTC()}
-			if p.trial != "" {
-				fields = map[string]any{"status": "ci_running", "trial_branch": p.trial, "trial_sha": p.sha, "base_sha": p.head,
-					"updated_at": e.now().UTC()}
-			}
-			if err := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", p.row).Updates(fields).Error; err != nil {
-				return err
-			}
-		}
-		return tx.EmitThread(ctx, t.ID)
-	})
-	return protocol.MergeBranchResult{Status: protocol.MergeBranchResultStatusCiRunning, MergeID: &handle}, err
-}
-
 // promoteAll fast-forwards every target to its trial head, trial-merging again on a target that
 // moved meanwhile.
 func (e *Engine) promoteAll(ctx context.Context, t core.Thread, src MergeSource, into, handle string, parts []*mergeRepo) (protocol.MergeBranchResult, error) {
 	rest := parts
-	heads, err := e.promote(ctx, t, src, into, rest)
+	heads, err := e.promote(ctx, into, rest)
 	for try := 1; try <= mergeRetries; try++ {
 		var nf notFastForward
 		if !errors.As(err, &nf) {
@@ -265,10 +213,7 @@ func (e *Engine) promoteAll(ctx context.Context, t core.Thread, src MergeSource,
 			res.Repos = heads
 			return res, e.settleRows(ctx, rest, string(res.Status), deref(res.Error))
 		}
-		if res, held, err := e.hold(ctx, t, handle, rest); held {
-			return res, err
-		}
-		more, err2 := e.promote(ctx, t, src, into, rest)
+		more, err2 := e.promote(ctx, into, rest)
 		maps.Copy(heads, more)
 		err = err2
 	}
@@ -294,7 +239,7 @@ func (e *Engine) settleNotFF(ctx context.Context, parts []*mergeRepo, into strin
 
 // promote moves each target to its trial head and records the rows merged; a failure stops (the
 // repositories merged so far stay).
-func (e *Engine) promote(ctx context.Context, t core.Thread, src MergeSource, into string, parts []*mergeRepo) (map[string]string, error) {
+func (e *Engine) promote(ctx context.Context, into string, parts []*mergeRepo) (map[string]string, error) {
 	heads := map[string]string{}
 	for i, p := range parts {
 		sha := cmp.Or(p.sha, p.head)
@@ -312,7 +257,7 @@ func (e *Engine) promote(ctx context.Context, t core.Thread, src MergeSource, in
 				return heads, errors.Join(errors.New(msg), e.settleRows(ctx, parts[i:], "failed", msg))
 			}
 		}
-		if err := e.mergedRow(ctx, t, p, into, sha); err != nil {
+		if err := e.mergedRow(ctx, p, sha); err != nil {
 			return heads, err
 		}
 		if sha != "" {
@@ -372,18 +317,9 @@ func (e *Engine) withMerged(ctx context.Context, t core.Thread, handle string, r
 	return res
 }
 
-func (e *Engine) mergedRow(ctx context.Context, t core.Thread, p *mergeRepo, into, sha string) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		err := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", p.row).Updates(map[string]any{"status": "merged",
-			"head_sha": sha, "base_sha": p.head, "error": "", "updated_at": e.now().UTC()}).Error
-		if err != nil || into != t.Branch || p.trial == "" {
-			return err
-		}
-		if t, err = core.ThreadByID(ctx, tx, t.ID); err != nil { // its flows may have changed since the merge began
-			return err
-		}
-		return watchInBackground(ctx, tx, t, p.repo.Slug, sha, watchBranch, nil)
-	})
+func (e *Engine) mergedRow(ctx context.Context, p *mergeRepo, sha string) error {
+	return e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id = ?", p.row).Updates(map[string]any{"status": "merged",
+		"head_sha": sha, "base_sha": p.head, "error": "", "updated_at": e.now().UTC()}).Error
 }
 
 func rowIDs(parts []*mergeRepo) []string {
@@ -394,135 +330,15 @@ func rowIDs(parts []*mergeRepo) []string {
 	return ids
 }
 
-// settleRows ends rows that did not merge (conflict, failed, ci_failed) with their reason.
+// settleRows ends rows that did not merge (conflict, failed) with their reason.
 func (e *Engine) settleRows(ctx context.Context, parts []*mergeRepo, status, reason string) error {
-	return e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id IN ? AND status IN ('merging','ci_running')", rowIDs(parts)).
+	return e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id IN ? AND status = 'merging'", rowIDs(parts)).
 		Updates(map[string]any{"status": status, "error": clip(reason, 500), "updated_at": e.now().UTC()}).Error
 }
 
 // isRunBranch: a run's one-off branch (thread/<no>/agent/a<n>), deleted once merged.
 func isRunBranch(t core.Thread, branch string) bool {
 	return strings.HasPrefix(branch, orchestrator.RunBranch(t.No, ""))
-}
-
-// branchMerge is one merge_branch waiting for CI: its rows, all repositories.
-type branchMerge struct {
-	ThreadID, Handle string
-}
-
-// branchMergeTick reads CI of every merge_branch waiting for it.
-func (e *Engine) branchMergeTick(ctx context.Context) {
-	var waiting []branchMerge
-	err := e.core.Pool.Gorm(ctx).Table("at_merge_queue").Select("DISTINCT thread_id, handle").
-		Where("handle IS NOT NULL AND status = 'ci_running'").Scan(&waiting).Error
-	if err != nil {
-		e.log.Warn("merge_branch ci", "err", err)
-		return
-	}
-	for _, m := range waiting {
-		if err := e.branchMergeStep(ctx, m); err != nil {
-			e.log.Warn("merge_branch ci step", "thread_id", m.ThreadID, "merge", m.Handle, "err", err)
-		}
-	}
-}
-
-// branchMergeStep: all trial heads green → fast-forward them all and tell the lead; one red (or
-// out of time) → nothing moves and the lead gets the failed checks.
-func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
-	t, err := core.ThreadByID(ctx, e.core.Pool, m.ThreadID)
-	if err != nil {
-		return ignoreMissing(err)
-	}
-	var rows []core.MergeEntry
-	// Only the rows still waiting: the repositories already fast-forwarded (before a retrial) stay as they are.
-	err = e.core.Pool.Gorm(ctx).Where("thread_id = ? AND handle = ? AND status = 'ci_running'", m.ThreadID, m.Handle).
-		Order("position").Find(&rows).Error
-	if err != nil || len(rows) == 0 {
-		return err
-	}
-	parts := make([]*mergeRepo, 0, len(rows))
-	failed := ""
-	for _, r := range rows {
-		repo, err := e.repoIn(ctx, t.ProjectID, r.Repo)
-		if err != nil {
-			repo, failed = ghops.Repo{Slug: r.Repo}, "项目没有可用的仓库 "+r.Repo
-		}
-		parts = append(parts, &mergeRepo{repo: repo, row: r.ID, head: r.BaseSHA, trial: r.TrialBranch, sha: r.TrialSHA})
-	}
-	src := MergeSource{Branch: rows[0].HeadBranch, Label: rows[0].Employee}
-	into := cmp.Or(rows[0].Target, t.Branch)
-	if failed == "" {
-		var pending bool
-		if failed, pending, err = e.branchVerdict(ctx, t, rows, parts); err != nil || pending {
-			return err
-		}
-	}
-	if failed != "" {
-		e.dropTrials(ctx, parts)
-		if err := e.settleRows(ctx, parts, "ci_failed", failed); err != nil {
-			return err
-		}
-		return e.mergeNote(ctx, t, m.Handle, "ci_failed", fmt.Sprintf("[Merge %s · ci_failed] %s 合并进 %s 前 CI 没有通过，%s%s\n"+
-			"让 %s 修好后再调用 merge_branch（message_agent）。", m.Handle, src.Branch, into, e.mergedSoFar(ctx, t, m.Handle), failed, src.Label))
-	}
-	_, err = e.promote(ctx, t, src, into, parts)
-	var nf notFastForward
-	if errors.As(err, &nf) && rows[nf.at].Attempts < mergeRetries {
-		// Another merge moved the target since this trial: trial-merge again and wait for CI anew.
-		rest := parts[nf.at:]
-		if res, ok := e.retrial(ctx, t, src, into, m.Handle, rest); !ok {
-			res = e.withMerged(ctx, t, m.Handle, res)
-			if err := e.settleRows(ctx, rest, string(res.Status), deref(res.Error)); err != nil {
-				return err
-			}
-			return e.mergeNote(ctx, t, m.Handle, string(res.Status), fmt.Sprintf("[Merge %s · %s] %s 合并进 %s 没有完成：%s %s",
-				m.Handle, res.Status, src.Branch, into, deref(res.Error), deref(res.Hint)))
-		}
-		if _, err := e.awaitCI(ctx, t, m.Handle, rest); err != nil {
-			return err
-		}
-		if slices.ContainsFunc(rest, func(p *mergeRepo) bool { return p.trial != "" }) {
-			return e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id IN ?", rowIDs(rest)).
-				Update("attempts", gorm.Expr("attempts + 1")).Error
-		}
-		// The new target holds the rest already (awaitCI marked them merged): nothing waits, so the
-		// lead hears it now.
-		err = nil
-	}
-	if err = e.settleNotFF(ctx, parts, into, err); err != nil {
-		return e.mergeNote(ctx, t, m.Handle, "failed", fmt.Sprintf("[Merge %s · failed] %s 合并进 %s 没有完成：%v。%s再调用一次 merge_branch。",
-			m.Handle, src.Branch, into, err, e.mergedSoFar(ctx, t, m.Handle)))
-	}
-	heads, err := e.mergeDone(ctx, t, src, m.Handle)
-	if err != nil {
-		return err
-	}
-	return e.mergeNote(ctx, t, m.Handle, "merged", fmt.Sprintf("[Merge %s · merged] %s 已合并进 %s（%s）", m.Handle, src.Branch, into, headsNote(heads)))
-}
-
-// branchVerdict reads CI of every trial head still waiting: the first failure's text, or pending.
-func (e *Engine) branchVerdict(ctx context.Context, t core.Thread, rows []core.MergeEntry, parts []*mergeRepo) (string, bool, error) {
-	pending := false
-	for i, r := range rows {
-		repo := parts[i].repo
-		waited := e.now().Sub(r.UpdatedAt)
-		v, failed, rules, err := e.ciGate(ctx, t, repo, r.TrialSHA, &r.ID, waited)
-		switch {
-		case err != nil && rules.Timeout > 0 && waited >= rules.Timeout:
-			return fmt.Sprintf("查询 %s 的 CI 状态超时：%v", r.Repo, err), false, nil
-		case err != nil:
-			return "", false, err
-		case v == CIFail && len(failed) == 0:
-			return fmt.Sprintf("%s 等待 CI 检查超时（已超过 %s）", r.Repo, rules.Timeout.Round(time.Second)), false, nil
-		case v == CIFail:
-			return failedList(r.Repo+" 的检查失败", failed), false, nil
-		case v == CIMissing:
-			return r.Repo + " 上没有出现任何 CI 检查（项目设置 on_missing=block）", false, nil
-		case v == CIPending:
-			pending = true
-		}
-	}
-	return "", pending, nil
 }
 
 func headsNote(heads map[string]string) string {
@@ -532,21 +348,4 @@ func headsNote(heads map[string]string) string {
 	}
 	slices.Sort(items)
 	return strings.Join(items, "、")
-}
-
-// mergeNote stores the outcome and delivers it to the lead, the channel of the run results.
-func (e *Engine) mergeNote(ctx context.Context, t core.Thread, handle, status, text string) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		lead, err := core.Lead(ctx, tx, t.ID)
-		if err != nil {
-			return ignoreMissing(err)
-		}
-		ev := core.SystemEvent{Type: core.EventNotice, Title: fmt.Sprintf("[Merge %s · %s]", handle, status), Status: status}
-		rec := core.EventRecord(t.ID, text, ev, map[string]any{"to": lead.Name, "merge_id": handle})
-		_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Record: rec})
-		if err != nil {
-			return err
-		}
-		return tx.EmitThread(ctx, t.ID)
-	})
 }

@@ -22,8 +22,6 @@ type Limits struct {
 	Waiting     time.Duration // something waits on the user
 	Quota       time.Duration // a task paused by a usage limit
 	NodeOffline time.Duration // a node with tasks on it is away
-	CIFails     int           // the latest commits of a task whose CI failed, in a row
-	CIRecent    time.Duration // older CI results do not count
 
 	CheckHour     int           // local hour of the daily goal check
 	CheckTimeout  int           // minutes a goal check may run
@@ -35,7 +33,6 @@ type Limits struct {
 // DefaultLimits are the limits in use.
 func DefaultLimits() Limits {
 	return Limits{Idle: 24 * time.Hour, NoSteps: 2 * time.Hour, Waiting: 24 * time.Hour, Quota: time.Hour, NodeOffline: 30 * time.Minute,
-		CIFails: 3, CIRecent: 72 * time.Hour,
 		CheckHour: 8, CheckTimeout: 15, ChecksPerUser: 2, ChecksRetry: time.Hour, ChecksTries: 2}
 }
 

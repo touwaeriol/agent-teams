@@ -3709,11 +3709,7 @@ export interface components {
         CIPatch: {
             /** Format: int64 */
             appear_timeout_s?: number;
-            /**
-             * @deprecated
-             * @description Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows
-             * @enum {string}
-             */
+            /** @enum {string} */
             mode?: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing?: "pass" | "fail";
@@ -3724,11 +3720,7 @@ export interface components {
         CISettings: {
             /** Format: int64 */
             appear_timeout_s: number;
-            /**
-             * @deprecated
-             * @description Ignored and never returned (older clients send it): how GitHub CI is treated is set in the workflows
-             * @enum {string}
-             */
+            /** @enum {string} */
             mode?: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing: "pass" | "fail";
@@ -4075,7 +4067,15 @@ export interface components {
         Delivery: {
             /** Format: int64 */
             approval_timeout_s: number | null;
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): what a lead does about GitHub CI is set in the workflows
+             */
             ci: components["schemas"]["CISettings"];
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): the platform has no gates
+             */
             gates: components["schemas"]["Gates"];
             /**
              * Format: int64
@@ -4089,7 +4089,15 @@ export interface components {
         DeliveryPatch: {
             /** Format: int64 */
             approval_timeout_s?: number;
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): what a lead does about GitHub CI is set in the workflows
+             */
             ci?: components["schemas"]["CIPatch"];
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): the platform has no gates
+             */
             gates?: components["schemas"]["GatesPatch"];
             /** Format: int64 */
             lead_review_timeout_s?: number;
@@ -4389,14 +4397,14 @@ export interface components {
         };
         Flow: {
             /**
-             * @description How the threads that work by this flow treat GitHub CI: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read
+             * @description What the lead of a thread that works by this flow does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look
              * @enum {string}
              */
             ci: "checks" | "background" | "off";
             /** Format: date-time */
             created_at: string;
             /**
-             * @description The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result
+             * @description The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result
              * @enum {string}
              */
             delivery: "pr" | "auto" | "manual" | "report";
@@ -4412,7 +4420,7 @@ export interface components {
         };
         FlowDraft: {
             /**
-             * @description How GitHub CI is treated (see the flow); not given = checks on create, unchanged on update
+             * @description What the lead does about GitHub CI (see the flow); not given = checks on create, unchanged on update
              * @enum {string}
              */
             ci?: "checks" | "background" | "off";
@@ -5396,7 +5404,10 @@ export interface components {
             turns: number;
         };
         OfficeSnapshot: {
-            /** @description By thread number */
+            /**
+             * @deprecated
+             * @description Always empty (older clients read it): the platform does not follow GitHub CI
+             */
             ci: {
                 [key: string]: components["schemas"]["CheckView"][] | null;
             };
@@ -6759,7 +6770,7 @@ export interface components {
             main_total: number;
             /**
              * Format: int64
-             * @description Merge queue entries still running or waiting on CI (queued, merging or ci_running)
+             * @description merge_branch calls still running (queued or merging)
              */
             merges_open: number;
             /** Format: int64 */
@@ -6788,7 +6799,7 @@ export interface components {
         };
         ThreadDelivery: {
             /**
-             * @description How GitHub CI is treated: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read
+             * @description What the lead does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look
              * @enum {string}
              */
             ci: "checks" | "background" | "off";
@@ -6798,7 +6809,7 @@ export interface components {
              */
             source: "flow" | "none";
             /**
-             * @description pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result
+             * @description pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result
              * @enum {string}
              */
             value: "pr" | "auto" | "manual" | "report";

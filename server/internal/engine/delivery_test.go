@@ -86,7 +86,7 @@ func credential(t *testing.T, w *world, n *nodetest.Node, req protocol.CredReque
 }
 
 // TestDeliveryEndToEnd: a run's delivery pushes its branch, merge_branch merges it through a trial
-// branch and the CI gate, a conflict moves nothing until it is solved, then the pull request,
+// branch, a conflict moves nothing until it is solved, then the pull request,
 // acceptance with automatic merge, cleanup and a reopened thread's second pull request.
 func TestDeliveryEndToEnd(t *testing.T) {
 	gh, ghSrv := newFakeGitHub(t)
@@ -120,10 +120,9 @@ func TestDeliveryEndToEnd(t *testing.T) {
 
 	dev, pushed := deliverRun(t, w, gh, n, lead, "a1", "写表单", func(p protocol.GitPush) { assertJobCredential(t, w, n, p) })
 	assertCredentials(t, w, n, dev, pushed)
-	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
-		t.Fatalf("gated merge %+v", out)
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusMerged {
+		t.Fatalf("merge %+v", out)
 	}
-	lead.expectSend("[Merge mg1 · merged]")
 	if head, _ := gh.ref("thread/1-login"); !strings.HasPrefix(head, "sha-merge-") || !strings.Contains(strings.Join(gh.mergeLog(), ","), "thread/1/agent/a1→mq/1/mg1") {
 		t.Fatalf("trial merge not fast-forwarded: head %s log %v", head, gh.mergeLog())
 	}
@@ -210,10 +209,9 @@ func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, 
 	answerPrepares(t, w, n)
 	lead2.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(lead2.session), MsgID: open.FirstMessage.MsgID})
 	deliverRun(t, w, gh, n, lead2, "a3", "忘记密码链接")
-	if out := mergeResult(t, lead2.mustCall("merge_branch", map[string]any{"source": "a3"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+	if out := mergeResult(t, lead2.mustCall("merge_branch", map[string]any{"source": "a3"})); out.Status != protocol.MergeBranchResultStatusMerged {
 		t.Fatalf("merge after reopening %+v", out)
 	}
-	lead2.expectSend("merged]")
 	if now, _ := gh.ref("thread/1-login"); !slices.ContainsFunc(gh.created(), func(sha string) bool { // on top of both, with main's tree
 		return gh.treeOf(sha) == "tree-sha-main" && gh.isAncestor(merged, sha) && gh.isAncestor(sha, now)
 	}) {
@@ -311,7 +309,7 @@ func conflictThenMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node,
 		t.Fatalf("thread branch moved on a conflict: %s → %s", before, head)
 	}
 	gh.setConflict("o/r", "thread/1/agent/a2", false)
-	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a2"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a2"})); out.Status != protocol.MergeBranchResultStatusMerged {
 		t.Fatalf("merge after the fix %+v", out)
 	}
 	lead.expectSend("[Merge mg3 · merged]")

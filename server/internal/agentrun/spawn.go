@@ -375,7 +375,7 @@ func (e *Engine) failInterruptedMerges(ctx context.Context, tx *core.Tx) error {
 			}
 			continue
 		}
-		text := fmt.Sprintf("[Merge %s · failed] 控制面重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看任务分支的现状，再按需重新 merge_branch。", m.Handle)
+		text := fmt.Sprintf("[Merge %s · failed] 平台重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看任务分支的现状，再按需重新 merge_branch。", m.Handle)
 		if err := e.notifyLead(ctx, tx, t, "", nil, text); err != nil {
 			return err
 		}

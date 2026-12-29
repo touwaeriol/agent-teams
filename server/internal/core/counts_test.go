@@ -58,7 +58,7 @@ func TestThreadCountsRunsOpen(t *testing.T) {
 }
 
 // SchedulesOpen counts active, enabled schedules targeting the thread's lead; MergesOpen counts
-// merge queue entries still queued, merging or waiting on CI (#132).
+// merge queue entries still queued or merging (#132).
 func TestThreadCountsSchedulesAndMergesOpen(t *testing.T) {
 	w := newStaffWorld(t)
 	w.hire(member("dev"), 1)
@@ -91,7 +91,7 @@ func TestThreadCountsSchedulesAndMergesOpen(t *testing.T) {
 	if m[th.ID].SchedulesOpen != 2 || m[other.ID].SchedulesOpen != 1 {
 		t.Fatalf("schedules_open %d / other %d, want 2 / 1", m[th.ID].SchedulesOpen, m[other.ID].SchedulesOpen)
 	}
-	if m[th.ID].MergesOpen != 3 || m[other.ID].MergesOpen != 0 {
-		t.Fatalf("merges_open %d / other %d, want 3 (queued, merging, ci_running) / 0", m[th.ID].MergesOpen, m[other.ID].MergesOpen)
+	if m[th.ID].MergesOpen != 2 || m[other.ID].MergesOpen != 0 {
+		t.Fatalf("merges_open %d / other %d, want 2 (queued, merging) / 0", m[th.ID].MergesOpen, m[other.ID].MergesOpen)
 	}
 }

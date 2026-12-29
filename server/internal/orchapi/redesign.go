@@ -107,8 +107,8 @@ func (a *API) home(ctx context.Context, in *pidInput) (*homeOutput, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.Project = a.projectView(ctx, p)
 	for _, read := range []func() error{
-		func() (err error) { h.Project, err = a.projectView(ctx, p); return },
 		func() (err error) { h.Waiting, err = core.WaitingItems(ctx, q, u.ID, p.ID); return },
 		func() (err error) { h.Milestones, err = core.ProjectMilestones(ctx, q, p.ID); return },
 		func() (err error) { h.Threads, err = a.listViews(ctx, threads); return },

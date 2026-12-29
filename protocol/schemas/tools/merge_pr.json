@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/merge_pr.json",
   "title": "MergePrInput",
-  "description": "Merge every open pull request of this thread (one per repository) with the project's merge method. Only for a thread its workflow delivers as auto, in review, once the PR checks pass, or at once when its workflows do not wait for GitHub CI (background, off) (\"可以合并\"); otherwise it is refused and says who merges. It does not end the thread: call finish afterwards. It may be called again after an error: what is merged stays merged.",
+  "description": "Merge every open pull request of this thread (one per repository) with the project's merge method. Only for a thread its workflow delivers as auto, in review; otherwise it is refused and says who merges. It does not look at GitHub CI: when the workflow asks for checks, see them pass first. It does not end the thread: call finish afterwards. It may be called again after an error: what is merged stays merged.",
   "x-tool": {
     "tiers": [
       "lead"

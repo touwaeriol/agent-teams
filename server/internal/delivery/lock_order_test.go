@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -9,13 +10,38 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
+	"github.com/touwaeriol/agent-teams/server/internal/testdb"
 )
+
+// threadInDB is a thread in a database of its own.
+func threadInDB(t *testing.T) (context.Context, *store.Pool, *core.Store, core.Thread) {
+	t.Helper()
+	ctx := context.Background()
+	pool, err := store.OpenPool(ctx, testdb.Migrated(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	cs := core.New(pool, nil)
+	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'A')`); err != nil {
+		t.Fatal(err)
+	}
+	var th core.Thread
+	if err := cs.InTx(ctx, func(tx *core.Tx) error {
+		th, err = core.CreateThread(ctx, tx, core.NewThread{ProjectID: "p1", UserID: "u1", Title: "w"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, pool, cs, th
+}
 
 // TestPullRequestWritesDoNotDeadlock runs what records a thread's pull requests next to a change of its
 // status and to a merge found on GitHub: thread → its pull request rows → project, everywhere.
 func TestPullRequestWritesDoNotDeadlock(t *testing.T) {
 	const rounds = 15
-	ctx, pool, cs, th := watchedThread(t)
+	ctx, pool, cs, th := threadInDB(t)
 	e := &Engine{core: cs}
 	if err := core.MarkThreadBranch(ctx, pool, th.ID, "o/r", "main"); err != nil {
 		t.Fatal(err)
@@ -37,12 +63,6 @@ func TestPullRequestWritesDoNotDeadlock(t *testing.T) {
 				return err
 			}
 			return e.mergeFailed(ctx, th.ID, fmt.Sprint("why ", n))
-		},
-		"ciMissing": func(int) error {
-			if err := review("open"); err != nil {
-				return err
-			}
-			return e.ciMissing(ctx, th.ID)
 		},
 	}
 	others := map[string]func(n int) error{

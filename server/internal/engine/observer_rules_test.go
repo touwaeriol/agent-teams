@@ -47,7 +47,6 @@ func TestObserverRules(t *testing.T) {
 	const (
 		idle    = "任务 #1「Work」很久没有推进"
 		noSteps = "任务 #1「Work」一直没有步骤"
-		ci      = "任务 #1「Work」的 CI 反复失败"
 		quota   = "额度用完，有任务一直暂停着"
 		offline = "节点「fake」离线，上面有任务停着"
 	)
@@ -81,18 +80,6 @@ func TestObserverRules(t *testing.T) {
 	expect("no steps", noSteps)
 	quiet("1 hour")
 	expect("no steps yet, just started")
-
-	for i, sha := range []string{"s1", "s2", "s3"} {
-		tm.sql(t, `INSERT INTO at_ci_runs (project_id, thread_id, sha, check_name, status, conclusion, updated_at)
-			VALUES ($1, $2, $3, 'build', 'completed', 'failure', now() - make_interval(mins => $4))`, tm.projectID, id, sha, 30-i)
-		if want := map[bool][]string{true: {ci}}[i == 2]; len(want) == 0 {
-			expect("CI failed " + sha)
-		} else {
-			expect("CI failed three times", want...)
-		}
-	}
-	tm.sql(t, `INSERT INTO at_ci_runs (project_id, thread_id, sha, check_name, status, conclusion) VALUES ($1, $2, 's4', 'build', 'completed', 'success')`, tm.projectID, id)
-	expect("CI passes again")
 
 	tm.sql(t, `INSERT INTO at_rate_limit_waits (employee_id, project_id, thread_id, reset_at, created_at)
 		SELECT id, project_id, thread_id, now() + interval '1 hour', now() - interval '2 hours' FROM at_employees WHERE thread_id = $1`, id)

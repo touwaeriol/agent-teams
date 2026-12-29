@@ -48,7 +48,6 @@
           "enum": [
             "merged",
             "conflict",
-            "ci_running",
             "failed"
           ]
         },
@@ -75,10 +74,6 @@
         },
         "hint": {
           "type": "string"
-        },
-        "merge_id": {
-          "type": "string",
-          "description": "The thread waits for GitHub CI (checks, by its workflows): the result arrives as [Merge <id> · merged|ci_failed]."
         }
       }
     }

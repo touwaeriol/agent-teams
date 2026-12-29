@@ -58,10 +58,8 @@ type Engine struct {
 	hub  *fanout.Hub
 	log  *slog.Logger
 
-	// PollInterval is how often waiting CI is polled (§8.3: 15 s).
+	// PollInterval is how often open pull requests are looked at.
 	PollInterval time.Duration
-	// CITimeout bounds ci_running when a project's ci.timeout_s <= 0 (DefaultCITimeout).
-	CITimeout time.Duration
 	// PushTimeout bounds waiting on a node's git.push job when no git.result arrives (DefaultPushTimeout).
 	PushTimeout time.Duration
 	// Now overrides the clock in tests (nil = time.Now).
@@ -88,7 +86,7 @@ type Engine struct {
 func New(cs *core.Store, orch *orchestrator.Orchestrator, gh *ghops.GitHub, gw *nodegw.Gateway,
 	hub *fanout.Hub, log *slog.Logger) *Engine {
 	return &Engine{core: cs, orch: orch, gh: gh, gw: gw, hub: hub, log: log,
-		PollInterval: 15 * time.Second, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
+		PollInterval: 15 * time.Second, PushTimeout: DefaultPushTimeout,
 		AcceptTimeout: defaultAcceptTimeout, FinishEscalate: DefaultFinishEscalate, StallGrace: DefaultStallGrace,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
 }

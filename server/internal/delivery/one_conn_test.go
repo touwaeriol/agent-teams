@@ -62,7 +62,7 @@ INSERT INTO at_project_repos (project_id, repo, git_connection_id) VALUES ('p1',
 		}
 	}
 	blocked := func(tx *core.Tx, th core.Thread) error {
-		b, err := e.endBlocker(ctx, tx, th, false, false)
+		b, err := e.endBlocker(ctx, tx, th, false)
 		if err == nil && b == "" {
 			err = errors.New("nothing blocks")
 		}
@@ -90,7 +90,7 @@ INSERT INTO at_project_repos (project_id, repo, git_connection_id) VALUES ('p1',
 	}
 	locked("the end with a PR", blocked)
 	locked("finish", func(tx *core.Tx, th core.Thread) error { _, err := e.FinishWithPR(ctx, tx, th); return err })
-	if err := e.stillMerging(ctx, id, core.CIModeChecks, "open"); err != nil {
+	if err := e.stillMerging(ctx, id, "open"); err != nil {
 		t.Fatalf("the check before a merge: %v", err)
 	}
 }

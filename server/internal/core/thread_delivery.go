@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -19,8 +18,8 @@ const (
 	DeliverReport = "report"
 )
 
-// How a thread treats GitHub CI, the other half of that step: checks waits for the checks before a merge or an
-// end, background reads them without waiting and reports failures, off never reads them.
+// What the workflow asks of the lead about GitHub CI, the other half of that step. The platform only passes it on
+// (CIHow): it neither waits for the checks nor watches them, whatever the mode.
 const (
 	CIModeChecks     = "checks"
 	CIModeBackground = "background"
@@ -35,18 +34,21 @@ const (
 
 // DeliveryHow tells a lead who merges and how the thread ends, for each delivery.
 var DeliveryHow = map[string]string{
-	DeliverPR:     "A person merges: once the PR is ready (its checks passed, where GitHub CI is waited for) you wrap up with finish, and the PR stays open for a person to merge on GitHub. Do not merge it.",
-	DeliverAuto:   "You, the lead, merge: once the PR is ready (its checks passed, where GitHub CI is waited for) call merge_pr, then wrap up with finish. The platform only reminds you, it does not merge by itself.",
+	DeliverPR:     "A person merges: you wrap up with finish, and the PR stays open for a person to merge on GitHub. Do not merge it.",
+	DeliverAuto:   "You, the lead, merge: call merge_pr, then wrap up with finish. The platform only reminds you, it does not merge by itself.",
 	DeliverManual: "The user accepts the PR on the page; only then the platform merges it, which ends the thread. Do not merge it.",
 	DeliverReport: "Your final report (finish) is the result, no PR is needed: changes on the thread branch stay there, so name the branch and what is on it in the report. A PR opened anyway is delivered as pr.",
 }
 
-// CIHow tells a lead what waits for GitHub CI and who hears of a failure, for each CI mode.
+// CIHow is what each CI mode asks of the lead, as steps to follow.
 var CIHow = map[string]string{
-	CIModeChecks:     "Merges wait for GitHub CI: merge_branch answers ci_running and merges once the checks pass (unless the project turned its merge gate off), and the wrap-up, merge_pr and the user's acceptance need the PR checks to pass. You are told when they pass or fail; a failure is yours to have fixed.",
-	CIModeBackground: "Nothing waits for GitHub CI: merge_branch, the wrap-up, merge_pr and the user's acceptance go ahead while checks run or fail. Judge a sub-agent's work by the local checks in its report_result; do not wait for CI or set wake-ups to watch it. A check that fails later is reported to you while the thread goes on, to the coordinator once it ended or the PR is merged.",
-	CIModeOff:        "The platform does not read GitHub CI: nothing waits for it, and nobody is told when it fails. Judge a sub-agent's work by the local checks in its report_result; do not wait for CI or set wake-ups to watch it.",
+	CIModeChecks: "Before you merge or wrap up, see the PR's GitHub checks pass yourself. After open_pr wait for them in a background command (gh pr checks <number> -R <owner/repo> --watch; its end wakes you) or set a wake-up with schedule_create, and end the turn; do not poll in a loop. " +
+		"All passed: go on to merge_pr or finish (when the user accepts the PR, tell them the checks passed). One failed: have a sub-agent fix it, merge the fix and wait again. No check appears within a few minutes: see whether the workflow has to be started by hand; when there still is none, say so in the final report, do not count it as passed. merge_branch does not wait for CI. " + ciOnYou,
+	CIModeBackground: "Do not wait for GitHub CI: judge a sub-agent's work by the local checks in its report_result and go on. Right before you wrap up look at the PR's checks once (gh pr checks <number> -R <owner/repo>): have a sub-agent fix what already failed, and name what still runs in the final report. " + ciOnYou,
+	CIModeOff:        "Neither look at GitHub CI nor wait for it: judge a sub-agent's work by the local checks in its report_result. " + ciOnYou,
 }
+
+const ciOnYou = "The platform holds nothing back for CI and does not tell you when a check passes or fails."
 
 // ThreadFlow is a workflow a thread's lead works by, as it was when the lead recorded it: later
 // edits of the workflow do not change how a running thread ends.
@@ -59,8 +61,8 @@ type ThreadFlow struct {
 
 // ThreadDelivery is how a thread ends and what decided it.
 type ThreadDelivery struct {
-	Value  string `json:"value" enum:"pr,auto,manual,report" doc:"pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result"`
-	CI     string `json:"ci" enum:"checks,background,off" doc:"How GitHub CI is treated: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read"`
+	Value  string `json:"value" enum:"pr,auto,manual,report" doc:"pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result"`
+	CI     string `json:"ci" enum:"checks,background,off" doc:"What the lead does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look"`
 	Source string `json:"source" enum:"flow,none" doc:"flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and checks"`
 }
 
@@ -101,8 +103,7 @@ func decidingCI(flows []ThreadFlow) (ThreadFlow, bool) {
 	return ciModes.deciding(flows, func(f ThreadFlow) string { return f.CI })
 }
 
-// ErrDeliveryLoosened: recording other flows would deliver the thread with less say for the user, or wait
-// less for GitHub CI. SetThreadFlows says which.
+// ErrDeliveryLoosened: recording other flows would deliver the thread with less say for the user.
 var ErrDeliveryLoosened = errors.New("the flows would loosen how the thread is delivered")
 
 // DeliveryOfThread is the one rule for how a thread is delivered: for the delivery and for GitHub CI, each by
@@ -121,11 +122,6 @@ func DeliveryOfThread(t Thread) ThreadDelivery {
 	return d
 }
 
-// CITightened reports a thread that waits for GitHub CI more than under mode, which a decision was made by.
-func CITightened(mode string, t Thread) bool {
-	return ciModes.rank(DeliveryOfThread(t).CI) > ciModes.rank(mode)
-}
-
 // DeliveredAs names the thread's delivery and the workflow it comes from, for its lead.
 func DeliveredAs(t Thread) string {
 	v := DeliveryOfThread(t).Value
@@ -142,7 +138,7 @@ func CITreatedAs(t Thread) string {
 	return DeliveryOfThread(t).CI + " " + byFlow(f, ok)
 }
 
-// CISays tells a lead how its thread treats GitHub CI, where that comes from and what it means.
+// CISays tells a lead what its thread's workflows ask of it about GitHub CI and which one does.
 func CISays(t Thread) string {
 	return "GitHub CI: " + CITreatedAs(t) + ". " + CIHow[DeliveryOfThread(t).CI]
 }
@@ -155,27 +151,20 @@ func byFlow(f ThreadFlow, ok bool) string {
 }
 
 // SetThreadFlows records the workflows the lead of the thread (locked) works by. Once some are
-// recorded, or a pull request is open, others may only keep the delivery and the CI mode or make them
-// stricter (ErrDeliveryLoosened): a lead must not get around the user's acceptance, or failing checks, by
-// naming another flow.
+// recorded, or a pull request is open, others may only keep the delivery or make it stricter
+// (ErrDeliveryLoosened): a lead must not get around the user's acceptance by naming another flow. Their CI mode may
+// change either way: the platform enforces none.
 // Clearing them is refused too: the next ones would pass as the first.
 func SetThreadFlows(ctx context.Context, tx *Tx, t Thread, flows []ThreadFlow) error {
 	recorded := len(t.Flows) > 0
-	if recorded && len(flows) == 0 {
-		return fmt.Errorf("%w: recorded flows cannot be cleared", ErrDeliveryLoosened)
+	if (recorded && len(flows) == 0) || ((recorded || t.PRNumber != nil) && loosens(t, flows)) {
+		return ErrDeliveryLoosened
 	}
-	if loose := loosened(t, flows); (recorded || t.PRNumber != nil) && len(loose) > 0 {
-		return fmt.Errorf("%w: %s", ErrDeliveryLoosened, strings.Join(loose, ", "))
+	if err := UpdateThread(ctx, tx, t.ID, map[string]any{"flows": jsonOf(orEmpty(flows))}); err != nil {
+		return err
 	}
 	cur := t
 	cur.Flows = orEmpty(flows)
-	set := map[string]any{"flows": jsonOf(cur.Flows)}
-	if t.PRState == "open" && CITightened(DeliveryOfThread(t).CI, cur) { // ready without the checks it now needs
-		set["finish_nudged_at"], set["finish_escalated_at"] = nil, nil
-	}
-	if err := UpdateThread(ctx, tx, t.ID, set); err != nil {
-		return err
-	}
 	return recordReviewOnDeliveryChange(ctx, tx, t, cur)
 }
 
@@ -193,24 +182,13 @@ func recordReviewOnDeliveryChange(ctx context.Context, tx *Tx, old, cur Thread) 
 	return AddFeed(ctx, tx, f)
 }
 
-// loosened names what the flows would make looser than it is, now or with a pull request, under which report is pr.
-func loosened(t Thread, flows []ThreadFlow) []string {
+// loosens compares the flows as the thread is and with a pull request, under which report is pr.
+func loosens(t Thread, flows []ThreadFlow) bool {
 	opened := t
 	opened.PRNumber = new(int)
-	for _, old := range []Thread{t, opened} {
+	return slices.ContainsFunc([]Thread{t, opened}, func(old Thread) bool {
 		next := old
 		next.Flows = flows
-		was, now := DeliveryOfThread(old), DeliveryOfThread(next)
-		out := []string{}
-		if deliveries.rank(was.Value) > deliveries.rank(now.Value) {
-			out = append(out, fmt.Sprintf("the delivery from %s to %s", was.Value, now.Value))
-		}
-		if CITightened(now.CI, old) {
-			out = append(out, fmt.Sprintf("GitHub CI from %s to %s", was.CI, now.CI))
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	return nil
+		return deliveries.rank(DeliveryOfThread(old).Value) > deliveries.rank(DeliveryOfThread(next).Value)
+	})
 }

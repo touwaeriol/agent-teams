@@ -13,95 +13,191 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
 
-// How a thread treats GitHub CI comes from its recorded workflows, never from the project (#188); what
-// each mode does to a run's merge, the reminders and the failures is in the other files of this package.
+// What a thread's lead does about GitHub CI is set in its recorded workflows (#188). The platform only passes it on:
+// whatever the mode, it waits for no check, reads none and tells nobody of a failure.
 
-// projectCI stores a CI mode on every project, as 2.2.4 did.
-func projectCI(t *testing.T, w *world, mode string) {
+var (
+	running = []map[string]any{{"name": "verify", "status": "in_progress"}}
+	red     = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure", "html_url": "https://ci/9"}}
+)
+
+var ciModes = []string{"checks", "background", "off"}
+
+// checksUnread fails when the platform asked GitHub for checks.
+func checksUnread(t *testing.T, gh *fakeGitHub) {
 	t.Helper()
-	if _, err := store.Exec(w.ctx, w.e.Core.Pool, `UPDATE at_projects SET delivery = jsonb_set(delivery, '{ci,mode}', to_jsonb($1::text))`, mode); err != nil {
-		t.Fatal(err)
+	gh.mu.Lock()
+	defer gh.mu.Unlock()
+	if gh.checkReads != 0 {
+		t.Fatalf("the platform read the checks %d times", gh.checkReads)
 	}
 }
 
-func isMethod(method, pathPart string) func(r *http.Request) bool {
-	return func(r *http.Request) bool { return r.Method == method && strings.Contains(r.URL.Path, pathPart) }
-}
-
-// during holds the first request matching when, runs do meanwhile and lets it go on.
-func (c *acceptCase) during(when func(r *http.Request) bool, start, do func()) {
-	reached, done := make(chan struct{}), make(chan struct{})
-	c.once(when, func() { close(reached); <-done })
-	start()
-	<-reached
-	do()
-	close(done)
-}
-
-// TestProjectCIModeNotRead: without a recorded flow a thread waits for the checks, whatever mode its
-// project still stores: the merge of a run's branch and the pull request.
-func TestProjectCIModeNotRead(t *testing.T) {
-	t.Run("merge_branch", func(t *testing.T) {
-		c := newBranchMergeCase(t, "")
-		projectCI(t, c.w, "background")
-		if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
-			t.Fatalf("result %+v", out)
-		}
-	})
-	t.Run("pull request", func(t *testing.T) {
-		c, lead := newDeliveryCase(t)
-		projectCI(t, c.w, "off")
-		c.setChecks(running)
-		c.update(t, map[string]any{"status": "review"})
-		c.unmerged(t, "running checks")
-		c.checks("success")
-		lead.expectSend("[Thread #1 · 可以收尾] 任务的结束条件已经满足（PR 检查已通过")
-	})
-}
-
-// TestFlowRecordedWithoutCIWaits: a flow 2.2.4 recorded has no ci: checks, also in the view.
-func TestFlowRecordedWithoutCIWaits(t *testing.T) {
-	c := newBranchMergeCase(t, "")
-	projectCI(t, c.w, "background")
-	if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `UPDATE at_threads SET flows = '[{"id": "wf", "name": "旧", "delivery": "auto"}]'`); err != nil {
+// ciNotes counts what any chat was told about a failed CI.
+func ciNotes(t *testing.T, w *world) int64 {
+	t.Helper()
+	var n int64
+	if err := w.e.Core.Pool.Gorm(w.ctx).Table("at_messages").Where("author = 'platform' AND content LIKE '%CI 失败%'").Count(&n).Error; err != nil {
 		t.Fatal(err)
+	}
+	return n
+}
+
+// TestPlatformIgnoresCI: with failing or running checks everywhere a run's branch is merged at once, the
+// reminder comes, the lead's merge, the user's acceptance and finish go through, in every mode alike.
+func TestPlatformIgnoresCI(t *testing.T) {
+	for _, ci := range ciModes {
+		for state, checks := range map[string][]map[string]any{"failed": red, "running": running} {
+			name := ci + " " + state
+			t.Run(name+" merge_branch", func(t *testing.T) {
+				c := newBranchMergeCase(t)
+				recordFlows(t, c.w, c.thread.ID, "pr/"+ci)
+				c.gh.mu.Lock()
+				c.gh.anyChecks = checks
+				c.gh.mu.Unlock()
+				if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"})); out.Status != protocol.MergeBranchResultStatusMerged {
+					t.Fatalf("result %+v", out)
+				}
+				c.w.e.Delivery.Tick(c.w.ctx)
+				checksUnread(t, c.gh)
+			})
+			t.Run(name+" merge_pr", func(t *testing.T) {
+				c, lead := newDeliveryCase(t, "auto/"+ci)
+				c.setChecks(checks)
+				c.update(t, map[string]any{"status": "review"})
+				lead.expectSend("[Thread #1 · 可以合并] PR 已开好")
+				lead.mustCall("merge_pr", map[string]any{})
+				finishInTurn(t, lead, "合并了", "最终汇报：合并了", c.status(t))
+				checksUnread(t, c.gh)
+				if n := ciNotes(t, c.w); n != 0 {
+					t.Fatalf("%d notes about CI", n)
+				}
+			})
+			t.Run(name+" finish", func(t *testing.T) {
+				c, lead := newDeliveryCase(t, "pr/"+ci)
+				c.setChecks(checks)
+				c.update(t, map[string]any{"status": "review"})
+				lead.expectSend("[Thread #1 · 可以收尾]")
+				finishInTurn(t, lead, "做完了", "好了", c.status(t))
+				checksUnread(t, c.gh)
+			})
+			t.Run(name+" acceptance", func(t *testing.T) {
+				c := newAcceptCase(t, "manual/"+ci, "review")
+				c.setChecks(checks)
+				c.accept(t)
+				c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
+				checksUnread(t, c.gh)
+			})
+		}
+	}
+}
+
+// TestNoReminderWhileTheLeadWaits: a lead that waits for the checks in a background command, or set itself a
+// wake-up, is neither reminded to wrap up nor reported to the coordinator; without either it is.
+func TestNoReminderWhileTheLeadWaits(t *testing.T) {
+	quiet := func(t *testing.T, c *acceptCase, lead *fakeAgent, wait, stop func()) {
+		t.Helper()
+		c.w.e.Delivery.FinishEscalate = 300 * time.Millisecond
+		told := func() int { return countMessages(t, c.w, "", "[Thread #1 · Acc · 等组长收尾]%") }
+		wait()
+		c.update(t, map[string]any{"status": "review"})
+		if v := c.stays(t, "review", time.Second); v.FinishReadyAt != nil {
+			t.Fatal("reminded while it waits")
+		}
+		stop()
+		lead.expectSend("可以收尾")
+		wait() // reminded, it waits again: not reported
+		n := told()
+		c.stays(t, "review", time.Second)
+		if got := told(); got != n || n > 0 {
+			t.Fatalf("reported %d times", got)
+		}
+		stop()
+		eventually(t, "reported once idle", func() bool { return told() == 1 })
+	}
+	t.Run("background command", func(t *testing.T) {
+		c, lead := newDeliveryCase(t, "pr")
+		gen := protocol.OpenGen(lead.gen)
+		tasks := func(n int) func() {
+			return func() {
+				lead.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(lead.session), OpenGen: &gen,
+					State: protocol.SessionStateStateActive, BackgroundTasks: &n})
+				eventually(t, "background tasks", func() bool { return c.view(t).LeadBackgroundTasks == n })
+			}
+		}
+		quiet(t, c, lead, tasks(1), tasks(0))
+	})
+	t.Run("wake-up", func(t *testing.T) {
+		c, lead := newDeliveryCase(t, "pr")
+		quiet(t, c, lead, func() {
+			lead.mustCall("schedule_create", map[string]any{"name": "看 CI", "message": "看 PR 的检查", "in_minutes": 60})
+		}, func() {
+			if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `DELETE FROM at_schedules`); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+}
+
+// TestPRConflictGoesBack: a PR that conflicts with its base is no CI matter: the lead gets it back, finish and
+// merge_pr say so.
+func TestPRConflictGoesBack(t *testing.T) {
+	c, lead := newMergeCase(t)
+	c.set(func(gh *fakeGitHub) { gh.conflicting = true })
+	if res := lead.call("merge_pr", map[string]any{}); res.Ok || !strings.Contains(text(res), "PR 与基准分支有冲突，无法合并：o/r") {
+		t.Fatalf("merge_pr %v %q", res.Ok, text(res))
+	}
+	recordFlows(t, c.w, c.thread.ID, "pr")
+	if got := text(lead.mustCall("finish", map[string]string{"summary": "做完了"})); !strings.Contains(got, "cannot end yet: PR 与基准分支有冲突") {
+		t.Fatalf("finish %q", got)
+	}
+	c.w.e.Delivery.Tick(c.w.ctx)
+	lead.expectSend("[Thread #1 · PR 有冲突]")
+	if v := c.view(t); v.Status != "running" || c.mergesSent() != 0 {
+		t.Fatalf("%s merges %d", v.Status, c.mergesSent())
+	}
+}
+
+// TestChecksReadForThePage: GET checks asks GitHub then and there; what cannot be read is an empty list.
+func TestChecksReadForThePage(t *testing.T) {
+	c := newAcceptCase(t, "pr", "running")
+	read := func() []core.CheckView {
+		t.Helper()
+		var got []core.CheckView
+		c.b.must(200, "GET", "/api/threads/"+c.thread.ID+"/checks", nil, &got)
+		return got
+	}
+	c.setChecks(red)
+	if got := read(); len(got) != 1 || got[0].Name != "verify" || got[0].Conclusion != "failure" || got[0].URL != "https://ci/9" {
+		t.Fatalf("%+v", got)
+	}
+	c.set(func(gh *fakeGitHub) {
+		gh.intercept = func(w http.ResponseWriter, _ *http.Request) bool { w.WriteHeader(500); return true }
+	})
+	if got := read(); got == nil || len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// TestFlowRecordedWithoutCI: a flow 2.2.4 recorded has no ci: checks, in the view and for the lead, whatever mode
+// its project still stores.
+func TestFlowRecordedWithoutCI(t *testing.T) {
+	c := newBranchMergeCase(t)
+	for _, q := range []string{`UPDATE at_threads SET flows = '[{"id": "wf", "name": "旧", "delivery": "auto"}]'`,
+		`UPDATE at_projects SET delivery = jsonb_set(delivery, '{ci,mode}', '"background"')`} {
+		if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var v core.ThreadView
 	c.b.must(200, "GET", "/api/threads/"+c.thread.ID, nil, &v)
 	if v.Delivery != (core.ThreadDelivery{Value: "auto", CI: "checks", Source: "flow"}) || v.Flows[0].CI != "checks" {
 		t.Fatalf("%+v %+v", v.Delivery, v.Flows)
 	}
-	if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
-		t.Fatalf("result %+v", out)
-	}
-}
-
-// TestCIOffWatchesNothing: under off a run's branch is merged at once and its commit is not watched.
-func TestCIOffWatchesNothing(t *testing.T) {
-	c := newBranchMergeCase(t, "off")
-	c.gh.mu.Lock()
-	c.gh.anyChecks = red
-	c.gh.mu.Unlock()
-	if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"})); out.Status != protocol.MergeBranchResultStatusMerged {
-		t.Fatalf("result %+v", out)
-	}
-	if n := openWatches(t, c.w); n != 0 {
-		t.Fatalf("%d commits watched", n)
-	}
-}
-
-// TestCIOffReminder: under off the reminder does not claim the checks passed.
-func TestCIOffReminder(t *testing.T) {
-	c, lead := newDeliveryCase(t, "pr/off")
-	c.setChecks(red)
-	c.update(t, map[string]any{"status": "review"})
-	if note := lead.expectSend("可以收尾"); !strings.Contains(note.Text, "不看 GitHub CI") || strings.Contains(note.Text, "检查已通过") {
-		t.Fatalf("reminder %q", note.Text)
-	}
 }
 
 // TestDeliveryAndCIFromDifferentFlows: the delivery and the CI mode are each the strictest of the recorded
-// flows; update_plan and open_pr name the flow behind each, and other flows may loosen neither.
+// flows; update_plan and open_pr name the flow behind each, and other flows may loosen only the CI mode.
 func TestDeliveryAndCIFromDifferentFlows(t *testing.T) {
 	c := newAbsorbedCase(t)
 	c.changed("src/a.go", "blob-a2", "blob-a1")
@@ -115,7 +211,7 @@ func TestDeliveryAndCIFromDifferentFlows(t *testing.T) {
 	}
 	says := func(got string) {
 		t.Helper()
-		for _, want := range []string{`delivered as manual (by workflow "验收")`, `GitHub CI: background (by workflow "快"). Nothing waits`} {
+		for _, want := range []string{`delivered as manual (by workflow "验收")`, `GitHub CI: background (by workflow "快"). Do not wait for GitHub CI`} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("%q lacks %q", got, want)
 			}
@@ -125,104 +221,24 @@ func TestDeliveryAndCIFromDifferentFlows(t *testing.T) {
 	if v := c.view(t); v.Delivery != (core.ThreadDelivery{Value: "manual", CI: "background", Source: "flow"}) {
 		t.Fatalf("%+v", v.Delivery)
 	}
-	res := c.lead.call("update_plan", plan("验收"))
-	if got := text(res); res.Ok || !strings.Contains(got, "GitHub CI from background to off") || strings.Contains(got, "the delivery from") ||
-		!strings.Contains(got, `with GitHub CI background (by workflow "快")`) {
-		t.Fatalf("ok %v %q", res.Ok, got)
+	if res := c.lead.call("update_plan", plan("快")); res.Ok || !strings.Contains(text(res), "stays delivered as manual") {
+		t.Fatalf("ok %v %q", res.Ok, text(res))
 	}
-	res = c.lead.call("update_plan", plan("快"))
-	if got := text(res); res.Ok || !strings.Contains(got, "the delivery from manual to auto") || strings.Contains(got, "GitHub CI from") {
-		t.Fatalf("ok %v %q", res.Ok, got)
+	// The CI mode is the lead's own business: it may change either way.
+	if got := text(c.lead.mustCall("update_plan", plan("验收"))); !strings.Contains(got, `GitHub CI: off (by workflow "验收")`) {
+		t.Fatalf("%q", got)
 	}
+	says(text(c.lead.mustCall("update_plan", plan("验收", "快"))))
 	says(text(c.lead.mustCall("open_pr", map[string]any{"title": "改", "body": "改好了"})))
 }
 
-// TestCITightenedWhileMerging: a flow that waits for the checks, recorded while merge_pr is at work under
-// background: what is not sent yet is not merged; the lead is reminded once the checks pass.
-func TestCITightenedWhileMerging(t *testing.T) {
-	c, lead := newMergeCase(t)
-	recordFlows(t, c.w, c.thread.ID, "auto/background")
-	c.setChecks(running)
-	var call string
-	c.during(isMethod("GET", "/pulls/"), func() { call = lead.startCall("merge_pr", "{}") }, func() { c.follow(lead, "auto/checks") })
-	if res := lead.result(call); res.Ok || !strings.Contains(text(res), "对 GitHub CI 更严的流程") || !strings.Contains(text(res), "再次调用 merge_pr") || c.mergesSent() != 0 {
-		t.Fatalf("ok %v %q merges %d", res.Ok, text(res), c.mergesSent())
-	}
-	if res := lead.call("merge_pr", map[string]any{}); res.Ok || !strings.Contains(text(res), `GitHub CI: checks (by workflow "流程 auto/checks")`) {
-		t.Fatalf("ok %v %q", res.Ok, text(res))
-	}
-	c.checks("success")
-	c.w.e.Delivery.Tick(c.w.ctx)
-	lead.expectSend("[Thread #1 · 可以合并] PR 检查已通过")
-	lead.mustCall("merge_pr", map[string]any{})
-}
-
-// TestCITightenedWhileAccepted: the same while the user's acceptance is carried out: the acceptance stays
-// and the platform merges once the checks pass.
-func TestCITightenedWhileAccepted(t *testing.T) {
-	c, lead := newMergeCase(t)
-	recordFlows(t, c.w, c.thread.ID, "pr/background")
-	c.setChecks(running)
-	c.during(isMethod("GET", "/pulls/"), func() { c.accept(t) }, func() { c.follow(lead, "pr/checks") })
-	if v := c.stays(t, "review", 700*time.Millisecond); v.PRState != "accepting" || v.MergeError != nil || c.mergesSent() != 0 {
-		t.Fatalf("%q %q merges %d", v.PRState, mergeError(v), c.mergesSent())
-	}
-	c.checks("success")
-	c.w.e.Delivery.Tick(c.w.ctx)
-	c.waitFor(t, "merged once the checks pass", func(v core.ThreadView) bool { return v.PRState == "merged" })
-}
-
-// TestCITightenedAfterFinish: finish went through without the checks, then the same turn records a flow that
-// waits for them: the thread does not end before they pass.
-func TestCITightenedAfterFinish(t *testing.T) {
-	c, lead := newDeliveryCase(t, "pr/background")
-	c.setChecks(running)
-	c.update(t, map[string]any{"status": "review"})
-	lead.expectSend("可以收尾")
-	turnStarted(lead)
-	if got := text(lead.mustCall("finish", map[string]string{"summary": "做完了"})); !strings.Contains(got, "The end conditions hold") {
-		t.Fatalf("finish %q", got)
-	}
-	c.follow(lead, "pr/checks")
-	finalReply(lead, "好了")
-	c.unmerged(t, "the turn")
-	c.checks("success")
-	lead.expectSend("（PR 检查已通过")
-}
-
-// TestCITightenedWhileMergingBranch: recorded while merge_branch trial-merges, the flow holds for that merge:
-// it waits for CI. The other way round (the first flow recorded, background) it no longer waits.
-func TestCITightenedWhileMergingBranch(t *testing.T) {
-	for _, s := range []struct {
-		before, now string
-		want        protocol.MergeBranchResultStatus
-	}{
-		{"background", "checks", protocol.MergeBranchResultStatusCiRunning},
-		{"", "background", protocol.MergeBranchResultStatusMerged},
-	} {
-		t.Run(s.now, func(t *testing.T) {
-			c := newTickedMergeCase(t, s.before)
-			a := &acceptCase{gh: c.gh}
-			var call string
-			a.during(isMethod("POST", "/merges"), func() { call = c.lead.startCall("merge_branch", `{"source": "feature/x"}`) },
-				func() { recordFlows(t, c.w, c.thread.ID, "pr/"+s.now) })
-			if out := mergeResult(t, c.lead.result(call)); out.Status != s.want {
-				t.Fatalf("result %+v", out)
-			}
-			if n := openWatches(t, c.w); (n > 0) != (s.now == "background") {
-				t.Fatalf("%d commits watched", n)
-			}
-		})
-	}
-}
-
-// TestCIPrompt: the prompts of a lead reopened, and of a run started, after the flow was recorded say how
-// the thread treats GitHub CI and which workflow decides it; a thread that waits for it has no such section.
+// TestCIPrompt: the prompts of a lead reopened, and of a run started, after the flow was recorded say what
+// its workflow asks about GitHub CI and which one does; a member is told only when the thread does not wait for it.
 func TestCIPrompt(t *testing.T) {
 	for _, s := range []struct{ ci, lead, member string }{
-		{"background", "GitHub CI runs in the background", "GitHub CI is a backstop"},
-		{"off", "The platform does not read GitHub CI for this thread", "The platform does not read GitHub CI for this thread"},
-		{"checks", "", ""},
+		{"checks", "Before you merge or wrap up, see the PR's GitHub checks pass yourself", ""},
+		{"background", "Do not wait for GitHub CI", "does not wait for GitHub CI"},
+		{"off", "Neither look at GitHub CI nor wait for it", "does not wait for GitHub CI"},
 	} {
 		t.Run(s.ci, func(t *testing.T) {
 			rt := startRunTeam(t)
@@ -248,7 +264,7 @@ func TestCIPrompt(t *testing.T) {
 }
 
 // TestWorkflowCI: a flow's ci is checks unless given; an update without it (an older client) keeps it; an
-// unknown one is refused; the templates wait for the checks.
+// unknown one is refused; the templates ask for checks.
 func TestWorkflowCI(t *testing.T) {
 	b := newWorld(t, nil).signUp("wf-ci@example.com")
 	flow := func(ci string) map[string]any {

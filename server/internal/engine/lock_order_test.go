@@ -131,15 +131,6 @@ func threadWrites(tm *team, coord *fakeAgent) []lockOp {
 		{"publish", tool(tm.dev, "publish_deliverable", func(n int64) any {
 			return map[string]any{"kind": "doc", "title": fmt.Sprint("d", n), "url": "https://example.com/x"}
 		})},
-		{"ci_watch", func(n int64) error { // delivery.watchCI's insert, next to other rows of the project
-			return inTx(func(tx *core.Tx) error {
-				if err := core.LockProject(w.ctx, tx, pid); err != nil {
-					return err
-				}
-				return tx.Gorm(w.ctx).Exec(`INSERT INTO at_ci_watch (project_id, thread_id, repo, sha, kind, settled_at)
-					VALUES (?, ?, 'o/r', ?, 'branch', now())`, pid, tid, fmt.Sprint(n)).Error
-			})
-		}},
 		{"finding", func(n int64) error { // observer.settleRules
 			return inTx(func(tx *core.Tx) error {
 				if err := core.LockProject(w.ctx, tx, pid); err != nil {

@@ -145,10 +145,9 @@ func deliveryTwoRepos(t *testing.T, webhook bool) {
 	}
 	lead.expectSend("[Agent a1 · completed] 页面改好了")
 
-	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusMerged {
 		t.Fatalf("merge_branch %+v", out)
 	}
-	lead.expectSend("[Merge mg1 · merged]")
 	if sha, ok := gh.refIn("o/web", "thread/1-cart"); !ok || !strings.HasPrefix(sha, "sha-merge-") {
 		t.Fatalf("thread branch in o/web: %q %v", sha, ok)
 	}

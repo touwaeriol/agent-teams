@@ -75,10 +75,10 @@ func TestDeliveredAs(t *testing.T) {
 func TestCISays(t *testing.T) {
 	both := Thread{Flows: flowsOf("manual/off", "auto/background")}
 	for want, th := range map[string]Thread{
-		"GitHub CI: checks (no workflow is recorded). Merges wait":             {},
-		`GitHub CI: background (by workflow "auto/background"). Nothing waits`: both,
-		`GitHub CI: off (by workflow "pr/off"). The platform does not read`:    {Flows: flowsOf("pr/off")},
-		`GitHub CI: checks (by workflow "old"). Merges wait`:                   {Flows: []ThreadFlow{{Name: "old", Delivery: "pr"}}},
+		"GitHub CI: checks (no workflow is recorded). Before you merge":      {},
+		`GitHub CI: background (by workflow "auto/background"). Do not wait`: both,
+		`GitHub CI: off (by workflow "pr/off"). Neither look`:                {Flows: flowsOf("pr/off")},
+		`GitHub CI: checks (by workflow "old"). Before you merge`:            {Flows: []ThreadFlow{{Name: "old", Delivery: "pr"}}},
 	} {
 		if got := CISays(th); !strings.HasPrefix(got, want) {
 			t.Errorf("%q, want %q", got, want)
@@ -139,22 +139,13 @@ func TestSetThreadFlowsNeverLoosens(t *testing.T) {
 		{"one dropped", Thread{Flows: flowsOf("manual", "auto")}, []string{"auto"}, true},
 		{"report, whose PR would be pr", Thread{Flows: flowsOf("report")}, []string{"auto"}, true},
 		{"report to code", Thread{Flows: flowsOf("report")}, []string{"pr"}, false},
-		{"CI looser", Thread{Flows: flowsOf("pr/checks")}, []string{"pr/background"}, true},
-		{"CI looser, delivery stricter", Thread{Flows: flowsOf("auto/background")}, []string{"manual/off"}, true},
-		{"CI stricter", Thread{Flows: flowsOf("pr/off")}, []string{"pr/background"}, false},
-		{"the stricter CI dropped", Thread{Flows: flowsOf("pr/checks", "pr/off")}, []string{"pr/off"}, true},
-		{"CI looser than a flow recorded without ci", Thread{Flows: flowsOf("pr")}, []string{"pr/background"}, true},
-		{"the first ones with a PR open, CI looser", Thread{PRNumber: &pr}, []string{"pr/background"}, true},
-		{"the first ones, CI looser", Thread{}, []string{"pr/off"}, false},
+		{"only CI looser, which nobody enforces", Thread{Flows: flowsOf("pr/checks"), PRNumber: &pr}, []string{"pr/off"}, false},
 		{"cleared", Thread{Flows: flowsOf("manual")}, nil, true},
 	} {
 		th := w.thread(c.name)
 		th.Flows, th.PRNumber = c.from.Flows, c.from.PRNumber
 		err := w.s.InTx(w.ctx, func(tx *Tx) error { return SetThreadFlows(w.ctx, tx, th, flowsOf(c.to...)) })
 		if (err != nil) != c.loosened || (c.loosened && !errors.Is(err, ErrDeliveryLoosened)) {
-			t.Errorf("%s: %v", c.name, err)
-		}
-		if says := "GitHub CI from "; c.loosened && strings.Contains(err.Error(), says) != strings.Contains(c.name, "CI") {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		got, err := ThreadByID(w.ctx, w.s.Pool, th.ID)

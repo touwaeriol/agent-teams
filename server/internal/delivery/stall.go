@@ -18,7 +18,7 @@ const DefaultStallGrace = 10 * time.Minute
 
 // stallNudge reminds a lead that stopped with the plan open (stallTx).
 const stallNudge = "（平台）[Thread #%d · 停住了] 你这一回合已经结束，但计划还没完成（%d/%d），也没有任何会叫醒你的东西" +
-	"（子代理、后台命令、定时唤醒、等 CI 的合并、待答卡片）。" +
+	"（子代理、后台命令、定时唤醒、待答卡片）。" +
 	"如果在等 CI、部署等外部结果，请用后台命令（run_in_background）等，结束时会自动叫醒你，或者用 schedule_create 设定时唤醒后再结束回合；如果在等用户决定，请用 ask_user 发卡片，不要只在文字里问；否则继续推进下一步。"
 
 // stalledLead tells the coordinator (a subthread's parent lead) that a reminded lead did not move.

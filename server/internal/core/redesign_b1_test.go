@@ -655,7 +655,7 @@ func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 	vAuto, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curAuto)
 	if err != nil || vAuto.MergePolicy != "auto" || vAuto.Delivery != (ThreadDelivery{Value: "auto", CI: "checks", Source: "flow"}) ||
 		vAuto.Phase.ID != "checks" || vAuto.Phase.Group != "active" || vAuto.Counts.Waiting != 0 ||
-		!strings.Contains(vAuto.Phase.Note, "由组长合并") {
+		!strings.Contains(vAuto.Phase.Note, "等组长合并") {
 		t.Fatalf("vAuto = %+v (err=%v)", vAuto, err)
 	}
 

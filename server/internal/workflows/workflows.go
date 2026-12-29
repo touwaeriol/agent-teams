@@ -91,8 +91,8 @@ type Flow struct {
 	Description      string     `json:"description"`
 	Steps            []FlowStep `json:"steps"`
 	Edges            []FlowEdge `json:"edges"`
-	Delivery         string     `json:"delivery" enum:"pr,auto,manual,report" doc:"The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result"`
-	CI               string     `json:"ci" enum:"checks,background,off" doc:"How the threads that work by this flow treat GitHub CI: checks = merges and the end wait for the checks; background = nothing waits, a failure is reported; off = the checks are not read"`
+	Delivery         string     `json:"delivery" enum:"pr,auto,manual,report" doc:"The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result"`
+	CI               string     `json:"ci" enum:"checks,background,off" doc:"What the lead of a thread that works by this flow does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -105,7 +105,7 @@ type FlowDraft struct {
 	Steps            []FlowStep `json:"steps" maxItems:"30"`
 	Edges            []FlowEdge `json:"edges" required:"false" maxItems:"60"`
 	Delivery         string     `json:"delivery,omitempty" enum:"follow,pr,auto,manual,report" doc:"The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given"`
-	CI               string     `json:"ci,omitempty" enum:"checks,background,off" doc:"How GitHub CI is treated (see the flow); not given = checks on create, unchanged on update"`
+	CI               string     `json:"ci,omitempty" enum:"checks,background,off" doc:"What the lead does about GitHub CI (see the flow); not given = checks on create, unchanged on update"`
 	EnabledByDefault *bool      `json:"enabled_by_default,omitempty" doc:"Followed by projects that did not turn it off; not given = true on create, unchanged on update"`
 }
 

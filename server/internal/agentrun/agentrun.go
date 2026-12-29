@@ -151,7 +151,7 @@ func (e *Engine) Blocker(ctx context.Context, q core.DB, t core.Thread) (string,
 	if err != nil || len(merges) == 0 {
 		return "", err
 	}
-	return "merge_branch is still merging or waiting for CI: " + strings.Join(merges, ", ") + " (wait for its result)", nil
+	return "merge_branch is still merging: " + strings.Join(merges, ", ") + " (wait for its result)", nil
 }
 
 func ignoreMissing(err error) error {

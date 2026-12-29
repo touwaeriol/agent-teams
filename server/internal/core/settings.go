@@ -6,20 +6,8 @@ import (
 )
 
 // Delivery is the project's delivery settings (data-model.md at_projects.delivery) with defaults applied.
-// CI is how its checks are read; whether a thread waits for them is ThreadDelivery.CI (the stored ci.mode is
-// not read any more).
+// The gates and ci stored there are not read any more: what a lead does about CI is ThreadDelivery.CI.
 type Delivery struct {
-	Gates struct {
-		Review     bool `json:"review"`
-		Decision   bool `json:"decision"`
-		MergeQueue bool `json:"merge_queue"`
-	} `json:"gates"`
-	CI struct {
-		Required       []string `json:"required"`
-		AppearTimeoutS int      `json:"appear_timeout_s"`
-		TimeoutS       int      `json:"timeout_s"`
-		OnMissing      string   `json:"on_missing"`
-	} `json:"ci"`
 	MergeMethod        string `json:"merge_method"`
 	ApprovalTimeoutS   *int   `json:"approval_timeout_s"`
 	NotifyOnAsk        bool   `json:"notify_on_ask"`
@@ -32,8 +20,6 @@ const DefaultLeadReviewSecs = 120
 // builtinDelivery mirrors the REST layer's defaults (httpapi.builtinDelivery).
 func builtinDelivery() Delivery {
 	var d Delivery
-	d.Gates.Review, d.Gates.MergeQueue = true, true
-	d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = []string{}, 300, 3600, "pass"
 	d.MergeMethod, d.NotifyOnAsk = "squash", true
 	d.LeadReviewTimeoutS = DefaultLeadReviewSecs
 	return d
@@ -55,8 +41,5 @@ func DeliveryOf(ctx context.Context, q DB, projectID string) (Delivery, error) {
 		return d, err
 	}
 	_ = json.Unmarshal(own.Delivery, &d)
-	if d.CI.Required == nil {
-		d.CI.Required = []string{}
-	}
 	return d, nil
 }

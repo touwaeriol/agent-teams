@@ -19,7 +19,6 @@ func newMergeCase(t *testing.T) (*acceptCase, *fakeAgent) {
 	t.Helper()
 	c := newAcceptCaseWith(t, "auto", "running", func(e *engine.Engine) { e.Delivery.PollInterval = time.Hour })
 	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
-	c.checks("success")
 	c.update(t, map[string]any{"status": "review", "summary": ""})
 	return c, lead
 }
@@ -68,7 +67,6 @@ func (c *acceptCase) mergedWebhook(t *testing.T) {
 // TestMergePRRefused: merge_pr merges nothing and says why (and who merges) unless the thread is
 // delivered as auto, in review, with an open PR whose checks pass and no question open.
 func TestMergePRRefused(t *testing.T) {
-	red := []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure"}}
 	for name, s := range map[string]struct {
 		set    map[string]any
 		before func(c *acceptCase)
@@ -81,13 +79,6 @@ func TestMergePRRefused(t *testing.T) {
 		"running": {set: map[string]any{"status": "running"}, want: []string{"the thread is running, not in review", "open_pr"}},
 		"no PR":   {set: map[string]any{"pr_number": nil}, want: []string{"no PR yet", "open_pr"}},
 		"closed":  {set: map[string]any{"pr_state": "closed"}, want: []string{"the PR is closed"}},
-		"checks running": {before: func(c *acceptCase) { c.setChecks([]map[string]any{{"name": "verify", "status": "in_progress"}}) },
-			want: []string{"仍在运行", `GitHub CI: checks (by workflow "auto")`}},
-		"checks failed": {before: func(c *acceptCase) { c.setChecks(red) }, want: []string{"没有通过", "verify：failure"}},
-		"checks missing": {before: func(c *acceptCase) {
-			c.setChecks([]map[string]any{})
-			c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": map[string]any{"ci": map[string]any{"appear_timeout_s": 0, "on_missing": "fail"}}}, nil)
-		}, want: []string{"没有出现项目要求的 CI 检查"}},
 		"a conflict": {before: func(c *acceptCase) { c.set(func(gh *fakeGitHub) { gh.mergeFail["o/r#"+itoa(c.pr)] = 409 }) },
 			want: []string{"合并冲突（409）", "o/r#"}},
 		"no permission": {before: func(c *acceptCase) { c.set(func(gh *fakeGitHub) { gh.mergeFail["o/r#"+itoa(c.pr)] = 403 }) },
@@ -127,12 +118,12 @@ func TestMergePRWaitsForAnswers(t *testing.T) {
 	}
 }
 
-// TestQuestionWhileMerging: a card opened while merge_pr reads the checks stops the lead's merge; the
+// TestQuestionWhileMerging: a card opened while merge_pr reads the PR stops the lead's merge; the
 // user's own acceptance goes ahead whatever is asked.
 func TestQuestionWhileMerging(t *testing.T) {
 	c, lead := newMergeCase(t)
 	reading, asked := make(chan struct{}), make(chan struct{})
-	c.once(isChecks("sha-thread"), func() { close(reading); <-asked })
+	c.once(isPRRead("o/r"), func() { close(reading); <-asked })
 	call := lead.startCall("merge_pr", "{}")
 	<-reading
 	lead.mustCall("ask_user", map[string]any{"question": "现在合并吗？", "options": []string{"合并", "先不合并"}})
@@ -153,23 +144,6 @@ func TestResubmitRemindsAgain(t *testing.T) {
 	lead.expectSend("[Thread #1 · 可以合并]")
 	if row := c.row(t); row.FinishNudgedAt == nil || time.Since(*row.FinishNudgedAt) > time.Minute || row.FinishEscalatedAt != nil {
 		t.Fatalf("nudged %v escalated %v", row.FinishNudgedAt, row.FinishEscalatedAt)
-	}
-}
-
-// TestMergePRIgnoresChecks: a flow that does not wait for GitHub CI lets the lead merge at once.
-func TestMergePRIgnoresChecks(t *testing.T) {
-	for _, mode := range []string{"background", "off"} {
-		t.Run(mode, func(t *testing.T) {
-			c, lead := newMergeCase(t)
-			recordFlows(t, c.w, c.thread.ID, "auto/"+mode)
-			c.checks("failure")
-			if got := text(lead.mustCall("merge_pr", map[string]any{})); !strings.Contains(got, "GitHub CI: "+mode+` (by workflow "auto/`+mode+`"). `) {
-				t.Fatalf("merge_pr %q", got)
-			}
-			if v := c.view(t); v.PRState != "merged" {
-				t.Fatalf("pr_state %q", v.PRState)
-			}
-		})
 	}
 }
 
@@ -244,18 +218,12 @@ func TestFinishBeforeMerge(t *testing.T) {
 	}
 }
 
-// TestFinishLeavingPROpen: with leave_pr_open the thread ends as one delivered as pr does, once the
-// checks pass, and the final report says the PR was left; elsewhere it changes nothing.
+// TestFinishLeavingPROpen: with leave_pr_open the thread ends as one delivered as pr does, and the final report says the PR was left; elsewhere it changes nothing.
 func TestFinishLeavingPROpen(t *testing.T) {
 	const kept = "PR 未合并，按要求留着"
 	leave := map[string]any{"summary": "做完了", "leave_pr_open": true}
 	t.Run("auto", func(t *testing.T) {
 		c, lead := newMergeCase(t)
-		c.setChecks([]map[string]any{{"name": "verify", "status": "in_progress"}})
-		if got := text(lead.mustCall("finish", leave)); !strings.Contains(got, "the PR checks have not passed yet") {
-			t.Fatalf("finish %q", got)
-		}
-		c.checks("success")
 		turnStarted(lead)
 		if got := text(lead.mustCall("finish", leave)); !strings.Contains(got, "The end conditions hold") {
 			t.Fatalf("finish %q", got)
@@ -355,7 +323,6 @@ func TestDeliverySaid(t *testing.T) {
 func TestUpgradeGivesTheLeadMergePR(t *testing.T) {
 	c := newAcceptCase(t, "auto", "running")
 	lead, first := expectOpen(t, c.w, c.n, "lead-1")
-	c.checks("success")
 	lead.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: first.SessionID, MsgID: first.FirstMessage.MsgID})
 	if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `UPDATE at_agent_sessions SET state = 'active', in_turn = false,
 		controls = jsonb_set(controls, '{tools}', (controls->'tools') - 'merge_pr') WHERE id = $1`, lead.session); err != nil {

@@ -61,8 +61,8 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 		return "", err
 	}
 	if err = core.SetThreadFlows(ctx, tx, t, flows); errors.Is(err, core.ErrDeliveryLoosened) {
-		return "", refuse("the plan was not saved: %v (the last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s). Editing a workflow's Delivery step counts only for threads that record it afterwards. This thread stays delivered as %s, with GitHub CI %s; when that does not suit the task, tell the user",
-			err, cmp.Or(flowNames(t.Flows), "none"), core.DeliveredAs(t), core.CITreatedAs(t))
+		return "", refuse("the plan was not saved: these flows would loosen how the thread is delivered (its last step, Delivery), which you cannot do once flows are recorded (they cannot be cleared either) or a PR is open. Omit flows or keep the recorded ones (%s). Editing a workflow's Delivery step counts only for threads that record it afterwards. This thread stays delivered as %s; when that does not suit the task, tell the user",
+			cmp.Or(flowNames(t.Flows), "none"), core.DeliveredAs(t))
 	}
 	if err != nil {
 		return "", err
@@ -83,7 +83,7 @@ func flowsNamed(names []string, recorded []core.ThreadFlow, followed []workflows
 		byName := func(f core.ThreadFlow) bool { return f.Name == strings.TrimSpace(name) }
 		i := slices.IndexFunc(known, byName)
 		if i < 0 {
-			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr (the PR is left for a person to merge) and waits for GitHub CI (checks)", name, cmp.Or(flowNames(known), "none"))
+			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr (the PR is left for a person to merge), and its lead waits for the PR's checks (checks)", name, cmp.Or(flowNames(known), "none"))
 		}
 		if !slices.ContainsFunc(flows, byName) {
 			flows = append(flows, known[i])
@@ -129,7 +129,7 @@ func (s *Service) openPR(ctx context.Context, tx *core.Tx, c *call) (Result, err
 		next := fmt.Sprintf(". The thread is delivered as %s: %s. %s", core.DeliveredAs(th), delivery.ReviewWait(th), core.CISays(th))
 		out := protocol.OpenPRResult{PRNumber: deref0(th.PRNumber), PRURL: deref(th.PRURL), Prs: repoPRs(repos)}
 		if again {
-			return okJSON("the PR was already open; the thread is resubmitted for acceptance (review) and the checks are evaluated again: "+prLinks(out.Prs)+next, out)
+			return okJSON("the PR was already open; the thread is resubmitted for acceptance (review): "+prLinks(out.Prs)+next, out)
 		}
 		return okJSON("PR opened: "+prLinks(out.Prs)+next, out)
 	}}, nil
@@ -213,7 +213,7 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	}
 	answer := ""
 	if end == finishWithPR {
-		// A thread back in running with its PRs open (failed checks, a reject) is resubmitted
+		// A thread back in running with its PRs open (a conflict, a reject) is resubmitted
 		// for review; refused (nothing recorded) while work is still open.
 		if answer, err = s.deliv.FinishWithPR(ctx, tx, t); err != nil {
 			return Result{}, err
@@ -310,7 +310,7 @@ func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, t core
 		return s.requestEnd(ctx, lead, t.ID, summary+"\n\n"+kept, note+"This thread delivers a report, so no PR is needed: the changes stay on the thread branch "+t.Branch+", and your final report says so. ", false)
 	case len(left) > 0:
 		return okText(note + "The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
-			"): call open_pr(title, body), which says who merges it, and once it is ready " + finishAgain + ".")
+			"): call open_pr(title, body), which says who merges it and what to do about GitHub CI, and then " + finishAgain + ".")
 	}
 	return s.requestEnd(ctx, lead, t.ID, summary, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ", false)
 }

@@ -46,6 +46,8 @@ type fakeGitHub struct {
 	blobs     map[string]string              // "repo:ref:path" → blob sha the contents API gives at that ref
 
 	onlyFF      bool                                              // every branch refuses an update that is no fast-forward, like GitHub
+	conflicting bool                                              // pull requests conflict with their base
+	checkReads  int                                               // requests for check runs
 	intercept   func(w http.ResponseWriter, r *http.Request) bool // sees every request first; true = it answered
 	latency     time.Duration                                     // added to every request (a slow GitHub)
 	mergeFail   map[string]int                                    // "repo#n" → HTTP status PUT .../merge answers instead of merging
@@ -268,6 +270,7 @@ func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeGitHub) checkRuns(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
+	f.checkReads++
 	runs, ok := f.checks[r.PathValue("sha")]
 	f.mu.Unlock()
 	if !ok {
@@ -361,9 +364,9 @@ func (f *fakeGitHub) getPR(w http.ResponseWriter, r *http.Request) {
 	head, _ := f.refIn(repoOf(r), pr.head)
 	f.mu.Lock()
 	merged := pr.merged
-	f.mu.Unlock()
+	defer f.mu.Unlock()
 	out := map[string]any{"number": pr.number, "html_url": prURL(repoOf(r), pr.number), "state": "open", "merged": merged,
-		"mergeable": true, "head": map[string]string{"sha": head, "ref": pr.head}}
+		"mergeable": !f.conflicting, "head": map[string]string{"sha": head, "ref": pr.head}}
 	if merged {
 		out["merge_commit_sha"] = fmt.Sprintf("sha-pr-%d-merge", pr.number)
 	}

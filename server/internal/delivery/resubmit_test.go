@@ -7,18 +7,13 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
-// TestReviewWait: only a thread that waits for GitHub CI is told to wait for its checks, whoever merges.
-func TestReviewWait(t *testing.T) {
-	for _, delivery := range []string{core.DeliverPR, core.DeliverAuto, core.DeliverManual} {
-		for ci, want := range map[string]string{core.CIModeChecks: "once the", core.CIModeBackground: "GitHub CI", core.CIModeOff: "GitHub CI"} {
-			th := core.Thread{PRState: "open", Flows: []core.ThreadFlow{{Name: "f", Delivery: delivery, CI: ci}}}
-			got := ReviewWait(th)
-			if !strings.Contains(got, want) || strings.Contains(got, "checks pass") != (ci == core.CIModeChecks && delivery == core.DeliverManual) ||
-				strings.Contains(got, "checks all pass") != (ci == core.CIModeChecks && delivery != core.DeliverManual) {
-				t.Errorf("%s/%s: %q", delivery, ci, got)
-			}
-			if why := readyWhy(core.Thread{PRNumber: new(int), PRState: "open", Flows: th.Flows}); strings.Contains(why, "检查已通过") != (ci == core.CIModeChecks) {
-				t.Errorf("%s: %q", ci, why)
+// TestOpenWhy: no reminder claims that the checks passed; each says what the workflow asks about them.
+func TestOpenWhy(t *testing.T) {
+	for ci, want := range map[string]string{core.CIModeChecks: "先自己确认 PR 的检查全部通过", core.CIModeBackground: "收尾前看一眼", core.CIModeOff: "不要求看"} {
+		th := core.Thread{PRNumber: new(int), PRState: "open", Flows: []core.ThreadFlow{{Name: "f", Delivery: "auto", CI: ci}}}
+		for _, got := range []string{nudgeText(th, true), nudgeText(th, false)} {
+			if !strings.Contains(got, want) || strings.Contains(got, "检查已通过") {
+				t.Errorf("%s: %q", ci, got)
 			}
 		}
 	}

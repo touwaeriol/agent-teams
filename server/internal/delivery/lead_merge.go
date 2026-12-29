@@ -22,50 +22,45 @@ func (e *Engine) MergeByLead(ctx context.Context, threadID string) (string, erro
 	if said, err := leadMergeSettled(t); err != nil || said != "" {
 		return said, err
 	}
-	checks, err := e.prCheck(ctx, t)
+	heads, err := e.readHeads(ctx, t)
 	if err != nil {
 		return "", errors.New(mergeErrorText("读取 PR 状态失败", err))
 	}
-	if checks.verdict != CIPass {
-		return "", errors.New(checksText(checks) + "。" + core.CISays(t))
+	if why := heads.conflictText(); why != "" {
+		return "", errors.New(why)
 	}
-	err = e.mergePRs(ctx, t, checks, "open")
+	err = e.mergePRs(ctx, t, heads.shas, "open")
 	switch {
 	case errors.Is(err, errStopped):
 		return e.leadMergeStopped(ctx, t.ID)
 	case errors.Is(err, errAsked):
 		return "", errors.New("a question card opened meanwhile still waits for the user, whose answer may change the merge" + e.mergeProgress(ctx, t.ID) + ". Wait for the answer, act on it, then call merge_pr")
-	case checkAgain(err):
-		if err := e.checksNoLongerPass(ctx, t); err != nil { // reminds again once they pass
-			e.log.Warn("merge_pr", "thread_id", t.ID, "err", err)
-		}
-		return "", errors.New("没有合并：" + err.Error() + "，要重新看检查" + e.mergeProgress(ctx, t.ID) + "。通过后平台会再提醒「可以合并」，也可以稍后再次调用 merge_pr，已合并的不会重复合并。")
+	case errors.Is(err, errHeadMoved):
+		return "", errors.New("没有合并：" + err.Error() + e.mergeProgress(ctx, t.ID) + "。看过新提交后再次调用 merge_pr，已合并的不会重复合并。")
 	case err != nil:
 		return "", errors.New(mergeErrorText("合并失败", err) + e.mergeProgress(ctx, t.ID) + "。解决后再次调用 merge_pr，已合并的不会重复合并。")
 	}
-	return leadMerged(t), nil
+	return leadMerged, nil
 }
 
-func leadMerged(t core.Thread) string { return mergedByLead + " " + core.CISays(t) }
-
-const mergedByLead = "The PR is merged. The thread does not end by itself: wrap up now and call finish with your final report as the summary."
+const leadMerged = "The PR is merged. The thread does not end by itself: wrap up now and call finish with your final report as the summary."
 
 // leadMergeSettled answers merge_pr without calling GitHub: the merge is done or the user's
 // acceptance does it, or (an error) it is not the lead's to do now. "" = go on and merge.
 func leadMergeSettled(t core.Thread) (string, error) {
 	switch {
 	case deliveryOf(t) != core.DeliverAuto:
-		return "", fmt.Errorf("merge_pr is not for this thread: it is delivered as %s. %s", core.DeliveredAs(t), core.DeliveryHow[deliveryOf(t)]+" "+core.CISays(t))
+		return "", fmt.Errorf("merge_pr is not for this thread: it is delivered as %s. %s", core.DeliveredAs(t), core.DeliveryHow[deliveryOf(t)])
 	case t.PRNumber == nil:
 		return "", errors.New("the thread has no PR yet: call open_pr first")
 	case t.PRState == "merged":
-		return leadMerged(t), nil
+		return leadMerged, nil
 	case t.PRState == "accepting":
 		return "The user accepted the PR on the page: the platform is merging it, and that ends the thread. There is nothing for you to merge.", nil
 	case t.PRState != "open":
 		return "", fmt.Errorf("the PR is %s: nothing to merge", t.PRState)
 	case t.Status != "review":
-		return "", fmt.Errorf("the thread is %s, not in review (failed checks, a rejection or a reopen): when the PR is ready, call open_pr to resubmit it, then merge_pr once the checks pass", t.Status)
+		return "", fmt.Errorf("the thread is %s, not in review (a conflict, a rejection or a reopen): when the PR is ready, call open_pr to resubmit it, then merge_pr", t.Status)
 	}
 	return "", nil
 }
