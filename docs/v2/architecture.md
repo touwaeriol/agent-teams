@@ -386,14 +386,14 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 1. `source` 是 run 的 handle（`a3` → `thread/<no>/agent/a3`）或任意分支；`into` 默认讨论串分支，也可以是收集分支（`panel/<no>/<name>`）。该仓库还没有讨论串分支时先按 §8.1 创建。
 2. 每个仓库建试合并分支 = 目标当前 head，再 `POST /repos/{o}/{r}/merges`。**任何一个仓库冲突，全部不动**，返回冲突文件和提示（让 run 把讨论串分支合进自己的分支解决，或起一个合并 run）。
 3. 全部没有冲突就立即快进目标分支，同步返回 `merged`。平台不等试合并分支的检查（#188），需要的话由组长自己看。
-4. 合并后删除远端 run 分支；每次合并在 `at_merge_queue` 记一行（`handle` = `mgN`，状态 merged / conflict / failed；2.2.4 及以前还有 ci_running / ci_failed）作审计。没有修复任务、没有重试循环：失败都交回组长决定。平台重启时还没做完的（包括 2.2.4 留下的 ci_running）标成 failed，以 `[Merge mgN · failed] …` 通知组长重新调用。
+4. 合并后删除远端 run 分支；每次合并在 `at_merge_queue` 记一行（`handle` = `mgN`，状态 merged / conflict / failed；2.2.4 及以前还有 ci_running / ci_failed）作审计。没有修复任务、没有重试循环：失败都交回组长决定。平台重启时还没做完的（包括 2.2.4 留下的 ci_running）标成 failed，以 `[Merge mgN · failed] …` 通知组长重新调用，并删掉试合并分支。
 
 ### 8.3 CI（GitHub Checks）
 
 **平台不等、不看、不通知 GitHub CI**（#188，用户决定）。流程图最后一步的 `at_workflows.ci`（checks / background / off）只是给组长的要求，由组长自己用 `gh` 和后台命令、定时唤醒去做；没登记流程、或流程没有交付步骤时是 `off`。三种取值的内容、文字出现在哪里见 [redesign.md](redesign.md) §2「GitHub CI」。
 
 - 停用的：项目设置的 `ci`、`gates`，表 `at_ci_runs`、`at_ci_watch`，`at_thread_repos.pr_head_*`，项目事件 `ci`。值和表都留着给 2.2.4 回滚用（redesign.md §1、§5）。
-- 平台读检查只有一处：`GET /api/threads/{tid}/checks` 在请求时现查每个 PR 当前提交的 check-runs（`delivery.PRChecks`，最多等 5 秒，查不到就是空），给任务页显示，不存。
+- 平台读检查只有一处：`GET /api/threads/{tid}/checks` 在请求时现查每个 PR 当前提交的 check-runs（`delivery.PRChecks`，最多等 5 秒、按任务缓存 15 秒并合并同时的请求，查不到就是空），给任务页显示，不存。
 - **权限**：读 Checks 需要 `checks: read`（以及 `statuses: read` 兼容老式 status），员工的 `gh pr checks` 也靠它。早期的 App 要管理员在 GitHub 上加权限、每个安装方再批准一次（§15 风险 R4）。新建 App 的 manifest 申请常用的仓库权限 `contents: write, pull_requests: write, issues: write, workflows: write, actions: write, checks: read, statuses: read, metadata: read`（2026-12-08 起；员工令牌带安装授予的全部权限，安装缺其中任一项时设置页提示去批准），webhook 设为 active，事件 `check_suite, check_run, pull_request`；平台只用 `pull_request`。
 
 ### 8.4 PR 与验收
@@ -412,7 +412,7 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
   - **结束条件**（`delivery.endBlocker`）：讨论串进行中，没有排队或运行的 run（`Runs.Blocker`，含没做完的 merge_branch）、没有等用户回答的问题卡片，并且：有 PR 时全部已合并，或（`pr`，以及带 `leave_pr_open` 的 `auto`）在 `review` 中；讨论串分支有改动但没开 PR 时不满足；没有改动（只读）或改动已被吸收时满足。
   - **组长 `finish` = “现在结束”**：条件满足时记 `at_threads.done_pending_at`，组长**这一回合**结束（最终汇报的 `text final` 已入库）时置 `done`；组长不在回合中时立即 `done`。`done_pending_at` 只代表本回合的结束请求：回合结束时不论是否结束都清掉，这一回合里又派了新任务等使条件不再满足就不结束（同时清掉 `finish_nudged_at`，条件再满足时会提醒）。条件不满足时 `finish` 仍记总结（`manual` 下照旧进 `review` 等验收、退回 `running` 的照旧重新提交），工具结果写明还差什么，组长收到“可以收尾”提醒后再调一次。`summary` 不再是长期有效的结束指令（#102 的根因）。
   - **用户 accept 的合并**（合并前 `pr_state = accepting`）属于用户发起：合并完成走同一个“现在结束”入口（组长在回合中则等这一回合结束）。组长 `merge_pr`、有人在 GitHub 上合并（webhook 或轮询发现）只记 `pr_state = merged` 并提醒组长。
-  - **后台只提醒**（`delivery.readyTx`，合并循环每一轮 `readyTick` 和 `prStep` 调用）：有 PR 的讨论串（或没有 PR、组长调过 finish 但当时被挡住的讨论串；Solo 会话除外）条件变成满足、组长还没结束时，给组长发一次“（平台）[Thread #n · 可以收尾] …请写最终汇报并调用 finish(summary)”，记 `finish_nudged_at`（页面据此显示“工作已完成，等组长写最终汇报并收尾”，视图字段 `finish_ready_at`）。`auto` 只差合并时用同一个标记发“可以合并”，合并后重新计，组长没接着收尾再发“可以收尾”。提醒后超过 `delivery.FinishEscalate`（默认 30 分钟）组长仍不在回合中、讨论串没结束，通知统筹一次（子讨论串通知父讨论串组长）`[Thread #n · 标题 · 等组长收尾] …`，记 `finish_escalated_at`（00710），由统筹决定是否 `close_thread`。组长有后台命令在跑、或有没到点的定时唤醒时（比如在等 PR 的检查）不提醒也不升级（`delivery.leadWaits`）。条件又不满足（新任务、PR 冲突）时两个时间都清掉，下次满足再提醒；重新打开讨论串时也清掉。
+  - **后台只提醒**（`delivery.readyTx`，合并循环每一轮 `readyTick` 和 `prStep` 调用）：有 PR 的讨论串（或没有 PR、组长调过 finish 但当时被挡住的讨论串；Solo 会话除外）条件变成满足、组长还没结束时，给组长发一次“（平台）[Thread #n · 可以收尾] …请写最终汇报并调用 finish(summary)”，记 `finish_nudged_at`（页面据此显示“工作已完成，等组长写最终汇报并收尾”，视图字段 `finish_ready_at`）。`auto` 只差合并时用同一个标记发“可以合并”，合并后重新计，组长没接着收尾再发“可以收尾”。提醒后超过 `delivery.FinishEscalate`（默认 30 分钟）组长仍不在回合中、讨论串没结束，通知统筹一次（子讨论串通知父讨论串组长）`[Thread #n · 标题 · 等组长收尾] …`，记 `finish_escalated_at`（00710），由统筹决定是否 `close_thread`。组长在等 PR 的检查时（PR 还开着、CI 是 checks，有后台命令在跑或有没到点的一次性唤醒；最近活动后最多 2 小时）不提醒也不升级（`delivery.leadWaits`）；升级的 30 分钟从提醒、组长最近活动、最近一次等待结束中最晚的算起，消息在路上或会话正在打开时不报（`core.LeadActivityOf`）。条件又不满足（新任务、PR 冲突）时两个时间都清掉，下次满足再提醒；重新打开讨论串时也清掉。
   - **停住提醒**（`delivery.stallTx`，合并循环每一轮 `stallTick`，#155）：running、非 Solo 的讨论串，主任务没做完，组长不在回合中，也没有任何会叫醒它的东西（小任务、子代理、没做完的合并、定时唤醒、待答卡片；即 `core.PhaseOf` 落到 `lead_idle`），组长会话空闲超过 `delivery.StallGrace`（默认 10 分钟，给组长自己的后台命令回调留时间）后给组长发一次“（平台）[Thread #n · 停住了] …要等外部结果请用 schedule_create 设定时唤醒，等用户决定请用 ask_user 发卡片…”，记 `stall_nudged_at`（页面：进行中“组长暂停了一下，平台会提醒它继续”）；提醒后再过一个宽限期仍是这样，通知统筹一次 `[Thread #n · 标题 · 组长停住了] …`，记 `stalled_at`（00960，页面：等你处理“组长停下了，计划还没完成，需要你发条消息推一下”，phase `stalled`）。不再停住时两个时间都清掉；`stalled_at` 之后组长的下一个回合结束也清掉（被人推过，重新计时），重新打开讨论串时也清掉。
   - 收尾被 run 挡住时，`finish` 返回还在跑的 handle（`sub-agents are still running: a1, a3`），组长等结果或 `cancel_agent` 后再调。轮询发现 PR 已在 GitHub 上合并也记为 `merged`，不依赖 webhook。
   - 通知统筹的 `[Thread #n · … · done]` 那一行：有 summary 用 summary 的第一行，否则用组长最新的回复。

@@ -63,6 +63,8 @@ type Engine struct {
 	sessions Sessions
 	// Push pushes a run's branch when its turn hands in (nil: results carry no commits).
 	Push PushFunc
+	// DropTrials deletes the trial branches of a merge_branch the restart cut off (nil: they stay).
+	DropTrials func(ctx context.Context, m core.BranchMerge)
 	// Observed takes the result of an observer's run in the transaction that ends it (observer.Engine).
 	Observed func(ctx context.Context, tx *core.Tx, run core.AgentRun, res protocol.AgentResult) error
 	// Batch is how long a result waits for the thread's other results before it goes out.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
@@ -358,44 +357,6 @@ func (e *Engine) readHeads(ctx context.Context, t core.Thread) (openHeads, error
 		}
 	}
 	return out, nil
-}
-
-// defaultChecksTimeout bounds PRChecks: the page waits for it.
-const defaultChecksTimeout = 5 * time.Second
-
-// PRChecks reads the GitHub checks of the thread's pull requests now, for the page: nothing else in the platform
-// looks at them. What cannot be read, or not within ChecksTimeout, is left out.
-func (e *Engine) PRChecks(ctx context.Context, t core.Thread) []core.CheckView {
-	ctx, cancel := context.WithTimeout(ctx, e.ChecksTimeout)
-	defer cancel()
-	out := []core.CheckView{}
-	rows, err := core.ThreadRepos(ctx, e.core.Pool, t.ID)
-	if err != nil {
-		e.log.Warn("pr checks", "thread_id", t.ID, "err", err)
-	}
-	for _, tr := range rows {
-		if tr.PRNumber == nil {
-			continue
-		}
-		checks, err := e.checksOf(ctx, t, tr)
-		if err != nil {
-			e.log.Warn("pr checks", "thread_id", t.ID, "repo", tr.Repo, "err", err)
-		}
-		out = append(out, checks...)
-	}
-	return out
-}
-
-func (e *Engine) checksOf(ctx context.Context, t core.Thread, tr core.ThreadRepo) ([]core.CheckView, error) {
-	repo, err := e.repoIn(ctx, t.ProjectID, tr.Repo)
-	if err != nil {
-		return nil, err
-	}
-	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
-	if err != nil {
-		return nil, err
-	}
-	return e.gh.CheckRuns(ctx, repo, pr.Head.SHA)
 }
 
 // conflictText says which pull requests cannot be merged ("" when none conflicts).

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -31,6 +33,38 @@ func LiveSession(ctx context.Context, q DB, subjectID string) (AgentSession, err
 // LatestSession returns the subject's most recent session (closed or not), as LiveSession.
 func LatestSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
 	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? OR run_id = ?", subjectID, subjectID).Order("opened_at DESC"))
+}
+
+// LeadActivity is what a thread's lead did last and what is due to wake it.
+type LeadActivity struct {
+	Last    time.Time // its session's last activity, the last message to it, the end of its last wake-up
+	Coming  bool      // its session opens, or the newest message to it has not arrived
+	WakeUps int       // one-off wake-ups still due
+}
+
+// LeadActivityOf reads the activity of the thread's lead. What is older than since is not on its way any more
+// (its node is gone, say).
+func LeadActivityOf(ctx context.Context, q DB, t Thread, since time.Time) (LeadActivity, error) {
+	lead, err := Lead(ctx, q, t.ID)
+	if errors.Is(err, ErrNotFound) {
+		return LeadActivity{}, nil
+	}
+	if err != nil {
+		return LeadActivity{}, err
+	}
+	var a LeadActivity
+	var last *time.Time
+	err = store.QueryRow(ctx, q, `SELECT GREATEST(m.last, s.last, w.ended), COALESCE(m.coming, false) OR COALESCE(s.opening, false), w.due
+		FROM (SELECT max(GREATEST(created_at, delivered_at)) AS last, (array_agg(delivered_at IS NULL AND created_at > $3 ORDER BY id DESC))[1] AS coming
+			FROM at_messages WHERE conversation_id = $1 AND meta->>'msg_id' IS NOT NULL AND (role = 'user' OR meta->>'to' = $4)) m,
+		(SELECT max(GREATEST(opened_at, last_active_at)) AS last, bool_or(state = 'opening' AND GREATEST(opened_at, last_active_at) > $3) AS opening
+			FROM at_agent_sessions WHERE employee_id = $2) s,
+		(SELECT max(ended_at) AS ended, count(*) FILTER (WHERE status = 'active' AND enabled) AS due
+			FROM at_schedules WHERE thread_id = $1 AND target = 'lead' AND kind = 'once') w`, t.ID, lead.ID, since, lead.Name).Scan(&last, &a.Coming, &a.WakeUps)
+	if last != nil {
+		a.Last = *last
+	}
+	return a, err
 }
 
 // LiveMemberSessions lists the members' employee sessions that are not closed: the task

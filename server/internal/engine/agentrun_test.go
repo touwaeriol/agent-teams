@@ -418,7 +418,8 @@ func TestRunReworkDeliversAgain(t *testing.T) {
 }
 
 // TestInterruptedBranchMergeFails: a merge_branch row still merging when the control plane starts
-// was cut off with the old process, and one 2.2.4 left waiting for CI waits for nothing any more: it fails (so it no longer holds the thread) and the lead is told.
+// was cut off with the old process, and one 2.2.4 left waiting for CI waits for nothing any more: it fails
+// (so it no longer holds the thread) and the lead is told why.
 func TestInterruptedBranchMergeFails(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
 	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
@@ -427,7 +428,7 @@ func TestInterruptedBranchMergeFails(t *testing.T) {
 		rt.thread.ID)
 	rt.w.e.Runs.Recover(rt.w.ctx)
 	rt.lead.expectSend("[Merge mg1 · failed] 平台重启打断了这次合并")
-	rt.lead.expectSend("[Merge mg2 · failed]")
+	rt.lead.expectSend("[Merge mg2 · failed] 平台不再等 GitHub CI")
 	rt.quietLead(t, "[Merge mg")
 	if n := rt.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND status = 'failed' AND error <> ''`, rt.thread.ID); n != 3 {
 		t.Fatalf("%d failed rows", n)

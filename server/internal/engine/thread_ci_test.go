@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
@@ -118,11 +120,9 @@ func TestNoReminderWhileTheLeadWaits(t *testing.T) {
 	}
 	t.Run("background command", func(t *testing.T) {
 		c, lead := newDeliveryCase(t, "pr")
-		gen := protocol.OpenGen(lead.gen)
 		tasks := func(n int) func() {
 			return func() {
-				lead.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(lead.session), OpenGen: &gen,
-					State: protocol.SessionStateStateActive, BackgroundTasks: &n})
+				lead.runsTasks(n)
 				eventually(t, "background tasks", func() bool { return c.view(t).LeadBackgroundTasks == n })
 			}
 		}
@@ -130,14 +130,151 @@ func TestNoReminderWhileTheLeadWaits(t *testing.T) {
 	})
 	t.Run("wake-up", func(t *testing.T) {
 		c, lead := newDeliveryCase(t, "pr")
-		quiet(t, c, lead, func() {
-			lead.mustCall("schedule_create", map[string]any{"name": "看 CI", "message": "看 PR 的检查", "in_minutes": 60})
-		}, func() {
-			if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `DELETE FROM at_schedules`); err != nil {
-				t.Fatal(err)
-			}
+		quiet(t, c, lead, func() { c.wakeUp(lead, map[string]any{"in_minutes": 60}) }, func() {
+			c.fireWakeUps(t)
+			lead.expectSend("看 PR 的检查")
 		})
 	})
+}
+
+func (c *acceptCase) wakeUp(lead *fakeAgent, when map[string]any) {
+	when["name"], when["message"] = "看 CI", "看 PR 的检查"
+	lead.mustCall("schedule_create", when)
+}
+
+// fireWakeUps lets the schedules set so far fire now.
+func (c *acceptCase) fireWakeUps(t *testing.T) {
+	t.Helper()
+	tm := &team{w: c.w}
+	var ids []string
+	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_schedules").Where("status = 'active'").Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
+		t.Fatalf("schedules %v %v", ids, err)
+	}
+	for _, id := range ids {
+		dueNow(t, tm, id)
+	}
+	fireDue(t, tm)
+}
+
+func (a *fakeAgent) runsTasks(n int) {
+	gen := protocol.OpenGen(a.gen)
+	a.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(a.session), OpenGen: &gen,
+		State: protocol.SessionStateStateActive, BackgroundTasks: &n})
+}
+
+// tickedCase is a running thread with an open PR whose wrap-up is looked at by the test's own ticks only.
+func tickedCase(t *testing.T, flow string) (*acceptCase, *fakeAgent) {
+	t.Helper()
+	c := newAcceptCaseWith(t, flow, "running", func(e *engine.Engine) { e.Delivery.PollInterval = time.Hour })
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
+	c.w.e.Delivery.FinishEscalate = time.Second
+	return c, lead
+}
+
+// TestNoReportWhenAWaitEnds: a lead reminded before it waited longer than FinishEscalate is not reported when the
+// wait ends and its turn has not started: the time counts from there, and not while the wake-up is on its way.
+func TestNoReportWhenAWaitEnds(t *testing.T) {
+	start := func(t *testing.T, wait func(c *acceptCase, lead *fakeAgent)) (*acceptCase, *fakeAgent, func(when string, want int)) {
+		c, lead := tickedCase(t, "pr")
+		reported := func(when string, want int) {
+			t.Helper()
+			c.w.e.Delivery.Tick(c.w.ctx)
+			if n := countMessages(t, c.w, "", "[Thread #1 · Acc · 等组长收尾]%"); n != want {
+				t.Fatalf("%s: reported %d times, want %d", when, n, want)
+			}
+		}
+		c.update(t, map[string]any{"status": "review"})
+		reported("reminded", 0)
+		lead.expectSend("可以收尾")
+		wait(c, lead)
+		time.Sleep(1200 * time.Millisecond)
+		reported("waiting", 0)
+		return c, lead, reported
+	}
+	wakeUp := func(c *acceptCase, lead *fakeAgent) { c.wakeUp(lead, map[string]any{"in_minutes": 20}) }
+	t.Run("wake-up", func(t *testing.T) {
+		c, lead, reported := start(t, wakeUp)
+		c.fireWakeUps(t)
+		reported("fired", 0)
+		time.Sleep(1200 * time.Millisecond)
+		reported("on its way", 0)
+		lead.expectSend("看 PR 的检查")
+		eventually(t, "delivered", func() bool {
+			return countMessages(t, c.w, "", "%看 PR 的检查%") > 0 && undelivered(t, c) == 0
+		})
+		reported("delivered", 0)
+		time.Sleep(1200 * time.Millisecond)
+		reported("idle after it", 1)
+	})
+	t.Run("wake-up of a closed session", func(t *testing.T) {
+		c, lead, reported := start(t, wakeUp)
+		closeSessionNow(t, c.w, lead.session)
+		c.fireWakeUps(t)
+		reported("fired", 0)
+		time.Sleep(1200 * time.Millisecond)
+		reported("opening", 0)
+		c.w.e.Delivery.LeadWaitMax = 500 * time.Millisecond // it never arrives
+		reported("lost", 1)
+	})
+	t.Run("background command", func(t *testing.T) {
+		tasks := func(c *acceptCase, lead *fakeAgent, n int) {
+			lead.runsTasks(n)
+			eventually(t, "background tasks", func() bool { return c.view(t).LeadBackgroundTasks == n })
+		}
+		c, lead, reported := start(t, func(c *acceptCase, lead *fakeAgent) { tasks(c, lead, 1) })
+		tasks(c, lead, 0)
+		reported("ended", 0)
+		time.Sleep(1200 * time.Millisecond)
+		reported("idle after it", 1)
+	})
+}
+
+func undelivered(t *testing.T, c *acceptCase) (n int64) {
+	t.Helper()
+	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_messages").Where("conversation_id = ? AND delivered_at IS NULL AND content LIKE '%看 PR 的检查%'", c.thread.ID).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestWhatIsNoWaitForChecks: a background process that never ends (a dev server) and a recurring schedule hold the
+// reminder only as a wait for the checks can: not once the PR is merged, not under another CI mode, not for
+// ever, and a recurring schedule never.
+func TestWhatIsNoWaitForChecks(t *testing.T) {
+	server := func(t *testing.T, c *acceptCase, lead *fakeAgent) {
+		lead.runsTasks(1)
+		eventually(t, "background task", func() bool { return c.view(t).LeadBackgroundTasks == 1 })
+	}
+	cron := func(_ *testing.T, c *acceptCase, lead *fakeAgent) {
+		c.wakeUp(lead, map[string]any{"cron": "0 * * * *"})
+	}
+	once := func(_ *testing.T, c *acceptCase, lead *fakeAgent) { c.wakeUp(lead, map[string]any{"in_minutes": 60}) }
+	merged := func(c *acceptCase) { c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true }) }
+	none := func(*acceptCase) {}
+	for name, s := range map[string]struct {
+		flow   string
+		runs   func(*testing.T, *acceptCase, *fakeAgent)
+		before func(*acceptCase)
+	}{
+		"dev server, merged":        {"pr", server, merged},
+		"wake-up, merged":           {"pr", once, merged},
+		"cron, merged":              {"pr", cron, merged},
+		"cron, checks":              {"pr", cron, none},
+		"dev server, CI off":        {"pr/off", server, none},
+		"dev server, CI background": {"pr/background", server, none},
+		"dev server, too long":      {"pr", server, func(c *acceptCase) { c.w.e.Delivery.LeadWaitMax = time.Millisecond }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, lead := tickedCase(t, s.flow)
+			s.runs(t, c, lead)
+			s.before(c)
+			c.update(t, map[string]any{"status": "review"})
+			for range 2 { // the first finds the PR merged
+				c.w.e.Delivery.Tick(c.w.ctx)
+			}
+			lead.expectSend("可以收尾")
+		})
+	}
 }
 
 // TestPRConflictGoesBack: a PR that conflicts with its base is no CI matter: the lead gets it back, finish and
@@ -168,6 +305,7 @@ func TestChecksReadForThePage(t *testing.T) {
 		c.b.must(200, "GET", "/api/threads/"+c.thread.ID+"/checks", nil, &got)
 		return got
 	}
+	c.w.e.Delivery.ChecksTTL = 0 // each reads anew
 	c.setChecks(red)
 	if got := read(); len(got) != 1 || got[0].Name != "verify" || got[0].Conclusion != "failure" || got[0].URL != "https://ci/9" {
 		t.Fatalf("%+v", got)
@@ -207,6 +345,28 @@ func TestChecksReadForThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	empty("no pull request")
+}
+
+// TestChecksShared: requests at the same time share one read, and its answer serves for ChecksTTL.
+func TestChecksShared(t *testing.T) {
+	c := newAcceptCase(t, "pr", "running")
+	c.setChecks(red)
+	reads := func() (n int) { c.set(func(gh *fakeGitHub) { n = gh.checkReads }); return n }
+	c.setLatency(100 * time.Millisecond)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if got := c.w.e.Delivery.PRChecks(c.w.ctx, c.row(t)); len(got) != 1 {
+				t.Errorf("%+v", got)
+			}
+		})
+	}
+	wg.Wait()
+	c.setLatency(0)
+	c.b.must(200, "GET", "/api/threads/"+c.thread.ID+"/checks", nil, nil)
+	if n := reads(); n != 1 {
+		t.Fatalf("%d reads", n)
+	}
 }
 
 // TestFlowRecordedWithoutCI: a flow 2.2.4 recorded has no ci: checks, in the view and for the lead, whatever mode

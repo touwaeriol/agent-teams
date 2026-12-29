@@ -15,6 +15,9 @@ import (
 // coordinator is told (finish_escalated_at).
 const DefaultFinishEscalate = 30 * time.Minute
 
+// DefaultLeadWaitMax is how long after its last activity a lead still counts as waiting for the checks (leadWaits).
+const DefaultLeadWaitMax = 2 * time.Hour
+
 // readyNudge reminds a lead that its thread's end conditions hold. The platform never ends a
 // thread by itself (#103): only the lead's finish, the user's page and the coordinator's
 // close_thread do.
@@ -312,7 +315,7 @@ func (e *Engine) checkReady(ctx context.Context, threadID string) error {
 
 // readyTx keeps the lead's wrap-up going for a watched thread (locked) whose end conditions hold, or
 // lack only the lead's merge (BlockMerge): the lead is reminded once (finish_nudged_at) and, idle past FinishEscalate
-// after that, the coordinator is told once (finish_escalated_at). Neither happens while the lead waits for
+// since that, its last activity and the end of its last wait, the coordinator is told once (finish_escalated_at). Neither happens while the lead waits for
 // something that wakes it (leadWaits: the PR's checks, say). When the conditions stop
 // holding both marks are cleared, so the next time they hold reminds again. It changes no status.
 func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread) error {
@@ -327,7 +330,11 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread) error 
 	case t.FinishEscalatedAt != nil:
 		return nil
 	}
-	if waits, err := e.leadWaits(ctx, tx, t); err != nil || waits {
+	a, err := core.LeadActivityOf(ctx, tx, t, e.now().Add(-e.leadWaitMax()))
+	if err != nil {
+		return err
+	}
+	if waits, err := e.leadWaits(ctx, tx, t, a); err != nil || waits {
 		return err
 	}
 	switch {
@@ -342,8 +349,8 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread) error 
 			return err
 		}
 		return e.orch.NotifyLead(ctx, tx, t, nudgeText(t, toMerge))
-	case e.now().Sub(*t.FinishNudgedAt) < e.finishEscalate():
-		return nil
+	case a.Coming || e.now().Sub(later(*t.FinishNudgedAt, a.Last)) < e.finishEscalate():
+		return nil // something is on its way to the lead, or it was active since the reminder
 	}
 	if inTurn, err := e.leadInTurn(ctx, tx, t); err != nil || inTurn {
 		return err
@@ -377,11 +384,33 @@ func (e *Engine) nudgeEarly(ctx context.Context, tx *core.Tx, t core.Thread) (bo
 	return core.RunsUndelivered(ctx, tx, t.UserID, t.ID)
 }
 
-// leadWaits reports a lead that something of its own will wake: a background task still running in its session,
-// or a wake-up it set.
-func (e *Engine) leadWaits(ctx context.Context, tx *core.Tx, t core.Thread) (bool, error) {
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// leadWaits reports a lead that waits for the checks of its open pull request, as its workflow asks: a background
+// task still runs in its session, or a one-off wake-up of its own is due. Anything else such a task may be (a dev
+// server) and a recurring schedule wake nobody for the wrap-up, so nothing counts as a wait once the PR is merged,
+// under another CI mode, or LeadWaitMax after the lead was last active.
+func (e *Engine) leadWaits(ctx context.Context, tx *core.Tx, t core.Thread, a core.LeadActivity) (bool, error) {
+	if t.PRState != "open" || core.DeliveryOfThread(t).CI != core.CIModeChecks || e.now().Sub(a.Last) >= e.leadWaitMax() {
+		return false, nil
+	}
+	if a.WakeUps > 0 {
+		return true, nil
+	}
 	v, err := e.core.ThreadViewOf(ctx, tx, t)
-	return v.LeadBackgroundTasks > 0 || v.Counts.SchedulesOpen > 0, err
+	return v.LeadBackgroundTasks > 0, err
+}
+
+func (e *Engine) leadWaitMax() time.Duration {
+	if e.LeadWaitMax <= 0 {
+		return DefaultLeadWaitMax
+	}
+	return e.LeadWaitMax
 }
 
 // watched reports a thread whose wrap-up the platform follows (reminders, escalation): one with
