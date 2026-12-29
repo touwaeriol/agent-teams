@@ -49,6 +49,17 @@ func TestRenderDelivery(t *testing.T) {
 	}
 }
 
+// TestRenderNoDelivery: a flow without a delivery step ends with finish, and says nothing of who merges or of checks.
+func TestRenderNoDelivery(t *testing.T) {
+	d := devTestReview()
+	Normalize(&d)
+	text := Render(Flow{Name: d.Name, Steps: d.Steps, Edges: d.Edges, Delivery: "report", CI: "off", NoDelivery: true}, nil)
+	last := text[strings.LastIndex(text, "\n6. "):]
+	if !strings.HasPrefix(last, "\n6. No delivery step: when the work is done, end the thread with finish") || strings.Contains(last, "set by the user") {
+		t.Fatalf("%q", last)
+	}
+}
+
 // TestRenderCI: the last step also says what the lead does about GitHub CI, and the guide what holds without a flow.
 func TestRenderCI(t *testing.T) {
 	d := devTestReview()
@@ -59,7 +70,7 @@ func TestRenderCI(t *testing.T) {
 		"off":        "Neither look at GitHub CI",
 	} {
 		text := Render(Flow{Name: d.Name, Steps: d.Steps, Edges: d.Edges, Delivery: "pr", CI: ci}, nil)
-		if !strings.Contains(text, "\n   GitHub CI "+ci+": "+want) || !strings.Contains(text, "you wait for its checks (checks)") {
+		if !strings.Contains(text, "\n   GitHub CI "+ci+": "+want) || !strings.Contains(text, "nothing is asked of you about GitHub CI (off)") {
 			t.Errorf("%s: %q", ci, text[strings.LastIndex(text, "\n6. "):])
 		}
 	}

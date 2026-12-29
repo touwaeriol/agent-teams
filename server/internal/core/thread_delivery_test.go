@@ -8,12 +8,16 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// flowsOf is one flow per spec, "delivery" or "delivery/ci", named after it. Without ci it is one 2.2.4 recorded.
+// flowsOf is one flow per spec, "delivery" or "delivery/ci", or "none" without a delivery step, named after it. Without ci it is one 2.2.4 recorded.
 func flowsOf(specs ...string) []ThreadFlow {
 	out := []ThreadFlow{}
 	for _, s := range specs {
 		delivery, ci, _ := strings.Cut(s, "/")
-		out = append(out, ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: ci})
+		f := ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: ci}
+		if s == "none" {
+			f.Delivery, f.CI, f.NoDelivery = "report", "off", true
+		}
+		out = append(out, f)
 	}
 	return out
 }
@@ -27,8 +31,8 @@ type deliveryCase struct {
 func deliveryCases() []deliveryCase {
 	pr := 7
 	return []deliveryCase{
-		{"no flow", Thread{}, ThreadDelivery{"pr", "checks", "none"}},
-		{"no flow, a PR", Thread{PRNumber: &pr}, ThreadDelivery{"pr", "checks", "none"}},
+		{"no flow", Thread{}, ThreadDelivery{"pr", "off", "none"}},
+		{"no flow, a PR", Thread{PRNumber: &pr}, ThreadDelivery{"pr", "off", "none"}},
 		{"one flow", Thread{Flows: flowsOf("auto")}, ThreadDelivery{"auto", "checks", "flow"}},
 		{"strictest of several", Thread{Flows: flowsOf("auto", "manual", "pr")}, ThreadDelivery{"manual", "checks", "flow"}},
 		{"pr over auto", Thread{Flows: flowsOf("auto", "pr")}, ThreadDelivery{"pr", "checks", "flow"}},
@@ -42,6 +46,10 @@ func deliveryCases() []deliveryCase {
 		{"checks over the rest", Thread{Flows: flowsOf("pr/off", "auto/checks", "pr/background")}, ThreadDelivery{"pr", "checks", "flow"}},
 		{"a flow recorded without ci", Thread{Flows: flowsOf("pr/off", "auto")}, ThreadDelivery{"pr", "checks", "flow"}},
 		{"a CI mode it does not know", Thread{Flows: flowsOf("pr/off", "auto/later")}, ThreadDelivery{"pr", "checks", "flow"}},
+		{"no delivery step", Thread{Flows: flowsOf("none", "none")}, ThreadDelivery{"report", "off", "flow"}},
+		{"no delivery step, then a PR", Thread{Flows: flowsOf("none"), PRNumber: &pr}, ThreadDelivery{"pr", "off", "flow"}},
+		{"only the others count", Thread{Flows: flowsOf("none", "auto/background")}, ThreadDelivery{"auto", "background", "flow"}},
+		{"only the others count, a report", Thread{Flows: flowsOf("report/checks", "none")}, ThreadDelivery{"report", "checks", "flow"}},
 		{"follow, recorded by an older image after a rollback", Thread{Flows: flowsOf("follow")}, ThreadDelivery{"manual", "checks", "flow"}},
 	}
 }
@@ -60,10 +68,13 @@ func TestDeliveryOfThread(t *testing.T) {
 func TestDeliveredAs(t *testing.T) {
 	pr := 7
 	for want, th := range map[string]Thread{
-		"pr (no workflow is recorded)":                                  {},
-		`manual (by workflow "manual")`:                                 {Flows: flowsOf("auto", "manual", "pr")},
-		`report (by workflow "report")`:                                 {Flows: flowsOf("report")},
-		`pr (workflow "report" delivers a report, but a PR was opened)`: {Flows: flowsOf("report"), PRNumber: &pr},
+		"pr (no workflow is recorded)":                                   {},
+		`manual (by workflow "manual")`:                                  {Flows: flowsOf("auto", "manual", "pr")},
+		`report (by workflow "report")`:                                  {Flows: flowsOf("report")},
+		`report (workflow "none" has no delivery step)`:                  {Flows: flowsOf("none")},
+		`auto (by workflow "auto")`:                                      {Flows: flowsOf("none", "auto")},
+		`pr (workflow "none" has no delivery step, but a PR was opened)`: {Flows: flowsOf("none"), PRNumber: &pr},
+		`pr (workflow "report" delivers a report, but a PR was opened)`:  {Flows: flowsOf("report"), PRNumber: &pr},
 	} {
 		if got := DeliveredAs(th); got != want {
 			t.Errorf("%q, want %q", got, want)
@@ -75,7 +86,8 @@ func TestDeliveredAs(t *testing.T) {
 func TestCISays(t *testing.T) {
 	both := Thread{Flows: flowsOf("manual/off", "auto/background")}
 	for want, th := range map[string]Thread{
-		"GitHub CI: checks (no workflow is recorded). Before you merge":      {},
+		"GitHub CI: off (no workflow is recorded). Neither look":             {},
+		`GitHub CI: off (workflow "none" has no delivery step). Neither`:     {Flows: flowsOf("none")},
 		`GitHub CI: background (by workflow "auto/background"). Do not wait`: both,
 		`GitHub CI: off (by workflow "pr/off"). Neither look`:                {Flows: flowsOf("pr/off")},
 		`GitHub CI: checks (by workflow "old"). Before you merge`:            {Flows: []ThreadFlow{{Name: "old", Delivery: "pr"}}},
@@ -95,7 +107,7 @@ func TestThreadDeliverySQL(t *testing.T) {
 	w := newStaffWorld(t)
 	pr := 7
 	cases := deliveryCases()
-	values := []string{"follow", "report", "auto", "pr", "manual", "later"}
+	values := []string{"none", "follow", "report", "auto", "pr", "manual", "later"}
 	lists := [][]ThreadFlow{nil, {}}
 	for _, a := range values {
 		lists = append(lists, flowsOf(a))
@@ -140,6 +152,9 @@ func TestSetThreadFlowsNeverLoosens(t *testing.T) {
 		{"report, whose PR would be pr", Thread{Flows: flowsOf("report")}, []string{"auto"}, true},
 		{"report to code", Thread{Flows: flowsOf("report")}, []string{"pr"}, false},
 		{"only CI looser, which nobody enforces", Thread{Flows: flowsOf("pr/checks"), PRNumber: &pr}, []string{"pr/off"}, false},
+		{"to one without a delivery step", Thread{Flows: flowsOf("auto")}, []string{"none"}, true},
+		{"one without it added", Thread{Flows: flowsOf("auto")}, []string{"auto", "none"}, false},
+		{"from none to pr", Thread{Flows: flowsOf("none")}, []string{"pr"}, false},
 		{"cleared", Thread{Flows: flowsOf("manual")}, nil, true},
 	} {
 		th := w.thread(c.name)

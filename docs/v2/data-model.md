@@ -1198,7 +1198,7 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 
 `01030_flow_delivery.sql`（#183）：交付方式只在流程图里设。`at_workflows.delivery = 'follow'` 改成该用户未归档项目里最严的 `merge_policy`（没有项目为 `pr`），列默认改为 `pr`；`at_threads.flows` 快照里的 `follow` 改成所属项目的 `merge_policy`。`at_projects.merge_policy` 停用但保留，CHECK 里也保留 `follow`，都是为了能只换镜像回滚到 2.2.3。`at_thread_repos` 加 `pr_head_sha`、`pr_head_seen_at`（可空，旧镜像不碰）。Down 退列默认、删这两列，不还原 `follow`。升级和回滚的检查见 [redesign.md](redesign.md) §5。
 
-`01040_flow_ci.sql`（#188）：对 GitHub CI 的要求也只在流程图里设，由组长自己做，平台不执行。`at_workflows.ci`（checks / background / off，默认 checks）取该用户未归档项目里最严的；`at_threads.flows` 快照补上 `ci` = 所属项目当时的值，已有的不覆盖。`at_projects.delivery` 里的 `ci`、`gates` 停用但保留，为了能只换镜像回滚到 2.2.4。Down 删掉列和快照里的 `ci`。
+`01040_flow_ci.sql`（#188）：对 GitHub CI 的要求也只在流程图里设，由组长自己做，平台不执行。`at_workflows.ci`（checks / background / off，默认 checks）取该用户未归档项目里最严的；`at_workflows.no_delivery`（默认 false）= 流程没有交付步骤；`at_threads.flows` 快照补上 `ci` = 所属项目当时的值，已有的不覆盖。`at_projects.delivery` 里的 `ci`、`gates` 停用但保留，为了能只换镜像回滚到 2.2.4。Down 删掉这两列和快照里的 `ci`、`no_delivery`。
 
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 

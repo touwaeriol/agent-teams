@@ -76,14 +76,14 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 func flowsNamed(names []string, recorded []core.ThreadFlow, followed []workflows.Flow) ([]core.ThreadFlow, error) {
 	known := slices.Clone(recorded)
 	for _, w := range followed {
-		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery, CI: w.CI})
+		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery, CI: w.CI, NoDelivery: w.NoDelivery})
 	}
 	flows := make([]core.ThreadFlow, 0, len(names))
 	for _, name := range names {
 		byName := func(f core.ThreadFlow) bool { return f.Name == strings.TrimSpace(name) }
 		i := slices.IndexFunc(known, byName)
 		if i < 0 {
-			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr (the PR is left for a person to merge), and its lead waits for the PR's checks (checks)", name, cmp.Or(flowNames(known), "none"))
+			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr (the PR is left for a person to merge), and nothing is asked about GitHub CI (off)", name, cmp.Or(flowNames(known), "none"))
 		}
 		if !slices.ContainsFunc(flows, byName) {
 			flows = append(flows, known[i])

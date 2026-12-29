@@ -69,12 +69,17 @@ func newAcceptCaseWith(t *testing.T, delivery, status string, tune func(*engine.
 	return c
 }
 
-// flowsJSON is at_threads.flows with one flow per spec, "delivery" or "delivery/ci" (checks), named after it.
+// flowsJSON is at_threads.flows with one flow per spec, "delivery" or "delivery/ci" (checks), or "none" without a
+// delivery step, named after it.
 func flowsJSON(specs ...string) string {
 	fs := []core.ThreadFlow{}
 	for _, s := range specs {
 		delivery, ci, _ := strings.Cut(s, "/")
-		fs = append(fs, core.ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: cmp.Or(ci, "checks")})
+		f := core.ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: cmp.Or(ci, "checks")}
+		if s == "none" {
+			f.Delivery, f.CI, f.NoDelivery = "report", "off", true
+		}
+		fs = append(fs, f)
 	}
 	raw, _ := json.Marshal(fs)
 	return string(raw)

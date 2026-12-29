@@ -3,7 +3,9 @@
 -- docs/v2/redesign.md §2); the platform enforces none of it, and nothing reads ci and gates in
 -- at_projects.delivery, at_ci_watch, at_ci_runs and at_thread_repos.pr_head_* any more. They stay as they are: the previous image (2.2.4) still reads it, so a rollback only changes the image.
 ALTER TABLE at_workflows
-  ADD COLUMN ci TEXT NOT NULL DEFAULT 'checks' CHECK (ci IN ('checks', 'background', 'off'));
+  ADD COLUMN ci TEXT NOT NULL DEFAULT 'checks' CHECK (ci IN ('checks', 'background', 'off')),
+  -- The flow has no delivery step: the work done is the end. delivery is then report, which is what 2.2.4 does with it.
+  ADD COLUMN no_delivery BOOLEAN NOT NULL DEFAULT false;
 
 -- What each project had in effect: its own mode, else the admin default's, else checks (also for an unknown one).
 CREATE TEMP TABLE project_ci ON COMMIT DROP AS
@@ -27,6 +29,6 @@ UPDATE at_threads t SET flows = (
 
 -- +goose Down
 UPDATE at_threads t SET flows = (
-    SELECT jsonb_agg(f.e - 'ci' ORDER BY f.n) FROM jsonb_array_elements(t.flows) WITH ORDINALITY f(e, n))
+    SELECT jsonb_agg(f.e - 'ci' - 'no_delivery' ORDER BY f.n) FROM jsonb_array_elements(t.flows) WITH ORDINALITY f(e, n))
   WHERE t.flows <> '[]';
-ALTER TABLE at_workflows DROP COLUMN ci;
+ALTER TABLE at_workflows DROP COLUMN no_delivery, DROP COLUMN ci;

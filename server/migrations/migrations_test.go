@@ -4358,20 +4358,23 @@ func TestFlowCIMigration(t *testing.T) {
 		is(when, `SELECT flows::text FROM at_threads WHERE no = 5`, "[]")
 		is(when, `SELECT count(*)::text FROM at_threads WHERE updated_at <> '2026-01-01'`, "0")
 		is(when, all, before)
+		is(when, `SELECT count(*)::text FROM at_workflows WHERE no_delivery`, "0")
 	}
 	up("up", "checks")
 	// The previous image writes a workflow without ci.
 	mustExec(t, db, `INSERT INTO at_workflows (id, user_id, name, steps, edges, delivery) VALUES ('old', 'none', 'old', '[]', '[]', 'pr')`)
-	is("rolled back", `SELECT ci FROM at_workflows WHERE id = 'old'`, "checks")
+	is("rolled back", `SELECT ci || no_delivery FROM at_workflows WHERE id = 'old'`, "checksfalse")
 	mustExec(t, db, `DELETE FROM at_workflows WHERE id = 'old'`)
 	if _, err := db.Exec(`UPDATE at_workflows SET ci = 'later'`); err == nil {
 		t.Fatal("an unknown ci is stored")
 	}
+	mustExec(t, db, `UPDATE at_threads SET flows = jsonb_set(flows, '{0,no_delivery}', 'true') WHERE no = 2`)
 	if _, err := p.DownTo(ctx, 1030); err != nil {
 		t.Fatal(err)
 	}
+	is("down", `SELECT flows::text FROM at_threads WHERE no = 2`, `[{"id": "w1", "name": "z", "delivery": "pr"}]`)
 	is("down", flows, "1z: 1a: 1b:1 2z: 3z: 4z:")
-	is("down", `SELECT count(*)::text FROM information_schema.columns WHERE table_name = 'at_workflows' AND column_name = 'ci'`, "0")
+	is("down", `SELECT count(*)::text FROM information_schema.columns WHERE table_name = 'at_workflows' AND column_name IN ('ci', 'no_delivery')`, "0")
 	is("down", all, before)
 	up("up again", "off")
 }

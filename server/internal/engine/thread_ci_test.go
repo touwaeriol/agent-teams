@@ -302,3 +302,113 @@ func TestWorkflowCI(t *testing.T) {
 		}
 	}
 }
+
+// TestWorkflowNoDelivery: a flow may have no delivery step. It has one unless no_delivery says otherwise; an update
+// without no_delivery keeps it as it is, but a client that does not know it (2.2.4 too) gives the step back by
+// choosing pr, auto or manual.
+func TestWorkflowNoDelivery(t *testing.T) {
+	w := newWorld(t, nil)
+	b := w.signUp("wf-none@example.com")
+	var f workflows.Flow
+	body := func(kv ...any) map[string]any {
+		m := map[string]any{"name": "流程", "steps": []map[string]any{{"id": "a", "name": "做"}}}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	}
+	is := func(when, delivery, ci string, none bool) {
+		t.Helper()
+		if f.Delivery != delivery || f.CI != ci || f.NoDelivery != none {
+			t.Fatalf("%s: %s %s %v, want %s %s %v", when, f.Delivery, f.CI, f.NoDelivery, delivery, ci, none)
+		}
+	}
+	put := func(kv ...any) { t.Helper(); b.must(200, "PUT", "/api/workflows/"+f.ID, body(kv...), &f) }
+	b.must(201, "POST", "/api/workflows", body("no_delivery", true, "delivery", "manual"), &f)
+	is("created without", "report", "off", true)
+	put()
+	is("not given", "report", "off", true)
+	put("delivery", "report")
+	is("report from an older client", "report", "off", true)
+	put("delivery", "auto")
+	is("auto from an older client", "auto", "checks", false)
+	put("no_delivery", true, "delivery", "auto", "ci", "checks")
+	is("taken away", "report", "off", true)
+	put("no_delivery", false)
+	is("added back", "pr", "checks", false)
+	put("no_delivery", true)
+
+	// After a rollback 2.2.4 writes delivery only.
+	for _, c := range []struct {
+		delivery string
+		none     bool
+	}{{"report", true}, {"manual", false}} {
+		if _, err := store.Exec(w.ctx, w.e.Core.Pool, `UPDATE at_workflows SET delivery = $2 WHERE id = $1`, f.ID, c.delivery); err != nil {
+			t.Fatal(err)
+		}
+		var list struct{ Workflows []workflows.Flow }
+		b.must(200, "GET", "/api/workflows", nil, &list)
+		for _, x := range list.Workflows {
+			if x.ID == f.ID && (x.Delivery != c.delivery || x.NoDelivery != c.none) {
+				t.Fatalf("2.2.4 saved %s: %+v", c.delivery, x)
+			}
+		}
+	}
+	f = workflows.Flow{}
+	b.must(201, "POST", "/api/workflows", map[string]any{"name": "另一个", "steps": body()["steps"]}, &f)
+	is("created", "pr", "checks", false)
+	for _, tpl := range workflows.Templates() {
+		if tpl.NoDelivery {
+			t.Errorf("template %s has no delivery step", tpl.Key)
+		}
+	}
+}
+
+// TestFinishWithoutDeliveryStep: a thread that works by such a flow alone ends with finish, its changes left on
+// the thread branch; with another flow that one decides, and the first cannot loosen it.
+func TestFinishWithoutDeliveryStep(t *testing.T) {
+	c := newAbsorbedCase(t)
+	c.changed("src/a.go", "blob-a2", "blob-a1")
+	for name, extra := range map[string]map[string]any{"日常": {"no_delivery": true}, "验收": {"delivery": "manual"}} {
+		m := map[string]any{"name": name, "steps": []map[string]any{{"id": "a", "name": "做"}}}
+		for k, v := range extra {
+			m[k] = v
+		}
+		c.b.must(201, "POST", "/api/workflows", m, nil)
+	}
+	plan := func(names ...string) map[string]any {
+		return map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}, "flows": names}
+	}
+	got := text(c.lead.mustCall("update_plan", plan("日常")))
+	for _, want := range []string{`delivered as report (workflow "日常" has no delivery step)`, `GitHub CI: off (workflow "日常" has no delivery step)`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q lacks %q", got, want)
+		}
+	}
+	turnStarted(c.lead)
+	if got := text(c.lead.mustCall("finish", map[string]string{"summary": "做完了"})); !strings.Contains(got, "The end conditions hold") {
+		t.Fatalf("finish %q", got)
+	}
+	if got := text(c.lead.mustCall("update_plan", plan("日常", "验收"))); !strings.Contains(got, `delivered as manual (by workflow "验收")`) {
+		t.Fatalf("%q", got)
+	}
+	if res := c.lead.call("update_plan", plan("日常")); res.Ok || !strings.Contains(text(res), "stays delivered as manual") {
+		t.Fatalf("loosened: %v %q", res.Ok, text(res))
+	}
+}
+
+// TestFinishWithoutChanges: a thread that changed no code ends with finish, however its flow delivers.
+func TestFinishWithoutChanges(t *testing.T) {
+	for _, flow := range []string{"", "pr", "auto", "manual", "report", "none"} {
+		t.Run(flow, func(t *testing.T) {
+			tm := startTeam(t)
+			handIn(tm.dev, "查完了")
+			tm.lead.expectSend("[Agent a1 · completed]")
+			planDone(tm.lead)
+			if flow != "" {
+				recordFlows(t, tm.w, tm.thread.ID, flow)
+			}
+			finishInTurn(t, tm.lead, "结论", "好了", func() string { st, _ := threadStatus(tm); return st })
+		})
+	}
+}

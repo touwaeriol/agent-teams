@@ -16,7 +16,7 @@
 
 一个步骤连出几条“然后”，这几步并行；几条“然后”指向同一步，它要等前面全部完成。一个步骤连出几条“条件分支”，只走条件成立的那一条（组长判断），没走的分支不建任务，汇合处只等走过的那条。
 
-流程的最后一步「交付」是列 `delivery`（pr / auto / manual / report，默认 pr；迁移 01010、01030），不在 `steps` 里；同一步的列 `ci`（checks / background / off，默认 checks；迁移 01040）定组长对 GitHub CI 做什么（平台不执行，#188）。任务怎么用它见 [redesign.md](redesign.md) §2。
+流程的最后一步「交付」是列 `delivery`（pr / auto / manual / report，默认 pr；迁移 01010、01030），不在 `steps` 里；同一步的列 `ci`（checks / background / off，默认 checks；迁移 01040）定组长对 GitHub CI 做什么（平台不执行，#188）。列 `no_delivery` 为真 = 流程没有这一步，做完就结束。任务怎么用它见 [redesign.md](redesign.md) §2。
 
 ## 接口
 

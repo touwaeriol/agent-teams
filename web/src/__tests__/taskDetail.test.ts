@@ -150,7 +150,7 @@ describe("ThreadDetail progress-first & chat interactions", () => {
     await router.push(path);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const w = mount(ThreadDetail, {
-      props: { pid: "p1", thread: { ...t, milestone_id: "ms1", delivery: { value: "manual", ci: "checks", source: "flow" }, flows: [{ id: "f1", name: "功能开发", delivery: "manual", ci: "checks" }] }, view: null },
+      props: { pid: "p1", thread: { ...t, milestone_id: "ms1", delivery: { value: "manual", ci: "checks", source: "flow" }, flows: [{ id: "f1", name: "功能开发", delivery: "manual", ci: "checks", no_delivery: false }] }, view: null },
       global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] },
       attachTo: document.body,
     });

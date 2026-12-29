@@ -5,6 +5,7 @@
 package workflows
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
 	"slices"
@@ -93,6 +94,7 @@ type Flow struct {
 	Edges            []FlowEdge `json:"edges"`
 	Delivery         string     `json:"delivery" enum:"pr,auto,manual,report" doc:"The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result"`
 	CI               string     `json:"ci" enum:"checks,background,off" doc:"What the lead of a thread that works by this flow does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look"`
+	NoDelivery       bool       `json:"no_delivery" doc:"The flow has no delivery step: a thread that works by it ends when the work is done. delivery is then report and ci off, and neither counts"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -106,6 +108,7 @@ type FlowDraft struct {
 	Edges            []FlowEdge `json:"edges" required:"false" maxItems:"60"`
 	Delivery         string     `json:"delivery,omitempty" enum:"follow,pr,auto,manual,report" doc:"The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given"`
 	CI               string     `json:"ci,omitempty" enum:"checks,background,off" doc:"What the lead does about GitHub CI (see the flow); not given = checks on create, unchanged on update"`
+	NoDelivery       *bool      `json:"no_delivery,omitempty" doc:"true takes the delivery step away, whatever delivery and ci say. Not given = false on create; on update unchanged, but false when delivery is pr, auto or manual (older clients)"`
 	EnabledByDefault *bool      `json:"enabled_by_default,omitempty" doc:"Followed by projects that did not turn it off; not given = true on create, unchanged on update"`
 }
 
@@ -116,6 +119,35 @@ func (d FlowDraft) OnByDefault(fallback bool) bool {
 		return fallback
 	}
 	return *d.EnabledByDefault
+}
+
+// ending is how a flow ends: its delivery step, or none.
+type ending struct {
+	delivery, ci string
+	none         bool
+}
+
+var (
+	defaultEnding = ending{delivery: defaultDelivery, ci: defaultCI}
+	noEnding      = ending{delivery: core.DeliverReport, ci: core.CIModeOff, none: true} // what 2.2.4 reads comes to the same
+)
+
+// endingFrom is the draft's ending where it says one, else old's (defaultEnding for a new flow). A step added back
+// starts from the defaults.
+func (d FlowDraft) endingFrom(old ending) ending {
+	none := old.none
+	if d.NoDelivery != nil {
+		none = *d.NoDelivery
+	} else if d.Delivery != "" && d.Delivery != core.DeliverReport {
+		none = false // set by a client that does not know no_delivery
+	}
+	if none {
+		return noEnding
+	}
+	if old.none {
+		old = defaultEnding
+	}
+	return ending{delivery: cmp.Or(d.Delivery, old.delivery), ci: cmp.Or(d.CI, old.ci)}
 }
 
 // Problem is a validation failure shown to the user (a translatable message).

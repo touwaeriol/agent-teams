@@ -10,7 +10,7 @@ import (
 )
 
 // How a thread is delivered, as the last step of its workflows says: report is the result itself,
-// without a pull request.
+// without a pull request, and what a workflow without that step comes to.
 const (
 	DeliverPR     = "pr"
 	DeliverAuto   = "auto" // the lead merges (merge_pr); named when the platform did
@@ -57,13 +57,15 @@ type ThreadFlow struct {
 	Name     string `json:"name"`
 	Delivery string `json:"delivery" enum:"pr,auto,manual,report"`
 	CI       string `json:"ci" enum:"checks,background,off"` // read with DeliveryOfThread: 2.2.4 records none
+	// NoDelivery: it has no delivery step, the work done is the end. Delivery is then report, which is how 2.2.4 reads it.
+	NoDelivery bool `json:"no_delivery" doc:"The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing"`
 }
 
 // ThreadDelivery is how a thread ends and what decided it.
 type ThreadDelivery struct {
 	Value  string `json:"value" enum:"pr,auto,manual,report" doc:"pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result"`
 	CI     string `json:"ci" enum:"checks,background,off" doc:"What the lead does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look"`
-	Source string `json:"source" enum:"flow,none" doc:"flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and checks"`
+	Source string `json:"source" enum:"flow,none" doc:"flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and off"`
 }
 
 // strictness orders the values of one part of the delivery step, the loosest first. A value the platform
@@ -95,27 +97,39 @@ func (s strictness) deciding(flows []ThreadFlow, of func(ThreadFlow) string) (Th
 // KnownDelivery is v, or manual for a value the platform does not know.
 func KnownDelivery(v string) string { return deliveries.known(v) }
 
+// withStep is the flows that say how a thread is delivered: those with a delivery step, or all when none has one.
+func withStep(flows []ThreadFlow) []ThreadFlow {
+	if out := slices.DeleteFunc(slices.Clone(flows), func(f ThreadFlow) bool { return f.NoDelivery }); len(out) > 0 {
+		return out
+	}
+	return flows
+}
+
 func decidingFlow(flows []ThreadFlow) (ThreadFlow, bool) {
-	return deliveries.deciding(flows, func(f ThreadFlow) string { return f.Delivery })
+	return deliveries.deciding(withStep(flows), func(f ThreadFlow) string { return f.Delivery })
 }
 
 func decidingCI(flows []ThreadFlow) (ThreadFlow, bool) {
-	return ciModes.deciding(flows, func(f ThreadFlow) string { return f.CI })
+	return ciModes.deciding(withStep(flows), func(f ThreadFlow) string { return f.CI })
 }
 
 // ErrDeliveryLoosened: recording other flows would deliver the thread with less say for the user.
 var ErrDeliveryLoosened = errors.New("the flows would loosen how the thread is delivered")
 
 // DeliveryOfThread is the one rule for how a thread is delivered: for the delivery and for GitHub CI, each by
-// itself, the strictest of its flows; pr and checks without one, and pr for a pull request opened under report.
+// itself, the strictest of its flows with a delivery step; report and off when none of them has one, pr and off
+// without a flow, and pr for a pull request opened under report.
 // SQL of the value: store.ThreadDelivery.
 func DeliveryOfThread(t Thread) ThreadDelivery {
 	f, ok := decidingFlow(t.Flows)
 	if !ok {
-		return ThreadDelivery{Value: DeliverPR, CI: CIModeChecks, Source: DeliveryFromNone}
+		return ThreadDelivery{Value: DeliverPR, CI: CIModeOff, Source: DeliveryFromNone}
 	}
 	c, _ := decidingCI(t.Flows)
 	d := ThreadDelivery{Value: KnownDelivery(f.Delivery), CI: ciModes.known(c.CI), Source: DeliveryFromFlow}
+	if f.NoDelivery {
+		d.Value, d.CI = DeliverReport, CIModeOff
+	}
 	if d.Value == DeliverReport && t.PRNumber != nil {
 		d.Value = DeliverPR
 	}
@@ -126,7 +140,10 @@ func DeliveryOfThread(t Thread) ThreadDelivery {
 func DeliveredAs(t Thread) string {
 	v := DeliveryOfThread(t).Value
 	f, ok := decidingFlow(t.Flows)
-	if ok && f.Delivery == DeliverReport && v != DeliverReport {
+	switch {
+	case f.NoDelivery && v != DeliverReport:
+		return fmt.Sprintf("%s (workflow %q has no delivery step, but a PR was opened)", v, f.Name)
+	case ok && f.Delivery == DeliverReport && v != DeliverReport:
 		return fmt.Sprintf("%s (workflow %q delivers a report, but a PR was opened)", v, f.Name)
 	}
 	return v + " " + byFlow(f, ok)
@@ -144,8 +161,11 @@ func CISays(t Thread) string {
 }
 
 func byFlow(f ThreadFlow, ok bool) string {
-	if !ok {
+	switch {
+	case !ok:
 		return "(no workflow is recorded)"
+	case f.NoDelivery:
+		return fmt.Sprintf("(workflow %q has no delivery step)", f.Name)
 	}
 	return fmt.Sprintf("(by workflow %q)", f.Name)
 }

@@ -1,7 +1,6 @@
 package workflows
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -11,7 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-const cols = `id, name, description, steps, edges, delivery, ci, enabled_by_default, created_at, updated_at`
+const cols = `id, name, description, steps, edges, delivery, ci, no_delivery, enabled_by_default, created_at, updated_at`
 
 // List returns the user's flows by name, the built-in templates added first (Seed).
 func List(ctx context.Context, db store.DB, userID string) ([]Flow, error) {
@@ -94,10 +93,11 @@ type scanner interface{ Scan(dest ...any) error }
 func scan(r scanner) (Flow, error) {
 	var w Flow
 	var steps, edges []byte
-	if err := r.Scan(&w.ID, &w.Name, &w.Description, &steps, &edges, &w.Delivery, &w.CI, &w.EnabledByDefault, &w.CreatedAt, &w.UpdatedAt); err != nil {
+	if err := r.Scan(&w.ID, &w.Name, &w.Description, &steps, &edges, &w.Delivery, &w.CI, &w.NoDelivery, &w.EnabledByDefault, &w.CreatedAt, &w.UpdatedAt); err != nil {
 		return w, err
 	}
-	w.Delivery = core.KnownDelivery(w.Delivery) // follow, saved by an image from before 01030 after a rollback
+	w.Delivery = core.KnownDelivery(w.Delivery)                     // follow, saved by an image from before 01030 after a rollback
+	w.NoDelivery = w.NoDelivery && w.Delivery == core.DeliverReport // 2.2.4 changes only delivery
 	if err := json.Unmarshal(steps, &w.Steps); err != nil {
 		return w, err
 	}
@@ -128,9 +128,10 @@ func Create(ctx context.Context, db store.DB, userID string, d FlowDraft) (Flow,
 		return Flow{}, problem(msg.K("最多 {n} 个流程，先删掉不用的"), "n", MaxPerUser)
 	}
 	steps, edges := encode(d)
-	w, err := scan(store.QueryRow(ctx, db, `INSERT INTO at_workflows (id, user_id, name, description, steps, edges, enabled_by_default, delivery, ci)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+cols,
-		store.NewID("wf"), userID, d.Name, d.Description, steps, edges, d.OnByDefault(true), cmp.Or(d.Delivery, defaultDelivery), cmp.Or(d.CI, defaultCI)))
+	end := d.endingFrom(defaultEnding)
+	w, err := scan(store.QueryRow(ctx, db, `INSERT INTO at_workflows (id, user_id, name, description, steps, edges, enabled_by_default, delivery, ci, no_delivery)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+cols,
+		store.NewID("wf"), userID, d.Name, d.Description, steps, edges, d.OnByDefault(true), end.delivery, end.ci, end.none))
 	return w, uniqueName(err, d.Name)
 }
 
@@ -153,16 +154,17 @@ func CreateAll(ctx context.Context, db store.DB, userID string, drafts []FlowDra
 	return out, nil
 }
 
-// Update replaces a flow's content; enabled_by_default, delivery and ci not given keep the saved values.
+// Update replaces a flow's content; enabled_by_default and the ending keep what is saved where not given (endingFrom).
 func Update(ctx context.Context, db store.DB, userID, id string, d FlowDraft) (Flow, error) {
 	old, err := Get(ctx, db, userID, id)
 	if err != nil {
 		return Flow{}, err
 	}
 	steps, edges := encode(d)
+	end := d.endingFrom(ending{delivery: old.Delivery, ci: old.CI, none: old.NoDelivery})
 	w, err := scan(store.QueryRow(ctx, db, `UPDATE at_workflows SET name = $3, description = $4, steps = $5, edges = $6,
-		enabled_by_default = $7, delivery = $8, ci = $9, updated_at = now() WHERE user_id = $1 AND id = $2 RETURNING `+cols,
-		userID, id, d.Name, d.Description, steps, edges, d.OnByDefault(old.EnabledByDefault), cmp.Or(d.Delivery, old.Delivery), cmp.Or(d.CI, old.CI)))
+		enabled_by_default = $7, delivery = $8, ci = $9, no_delivery = $10, updated_at = now() WHERE user_id = $1 AND id = $2 RETURNING `+cols,
+		userID, id, d.Name, d.Description, steps, edges, d.OnByDefault(old.EnabledByDefault), end.delivery, end.ci, end.none))
 	if store.IsNoRows(err) {
 		return w, ErrNotFound
 	}

@@ -120,7 +120,7 @@ func (b viewBatch) counts() error {
 	return err
 }
 
-// flowsView is the recorded flows for a client; one recorded by 2.2.4 has no ci, which counts as checks.
+// flowsView is the recorded flows for a client; one recorded by 2.2.4 has no ci (checks) and has a delivery step.
 func flowsView(flows []ThreadFlow) []ThreadFlow {
 	out := orEmpty(slices.Clone(flows))
 	for i := range out {

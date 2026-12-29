@@ -13,6 +13,7 @@ type Template struct {
 	Description      string     `json:"description"`
 	Delivery         string     `json:"delivery" enum:"pr,auto,manual,report"`
 	CI               string     `json:"ci" enum:"checks,background,off"`
+	NoDelivery       bool       `json:"no_delivery" doc:"The flow has no delivery step (see the flow)"`
 	EnabledByDefault bool       `json:"enabled_by_default" doc:"The suggested default; the user may change it when adding"`
 	Steps            []FlowStep `json:"steps"`
 	Edges            []FlowEdge `json:"edges"`
@@ -32,7 +33,7 @@ func Templates() []Template {
 // Draft is the template as a flow to create.
 func (t Template) Draft() FlowDraft {
 	on := t.EnabledByDefault
-	return FlowDraft{Name: t.Name, Description: t.Description, Steps: t.Steps, Edges: t.Edges, Delivery: t.Delivery, CI: t.CI, EnabledByDefault: &on}
+	return FlowDraft{Name: t.Name, Description: t.Description, Steps: t.Steps, Edges: t.Edges, Delivery: t.Delivery, CI: t.CI, NoDelivery: &t.NoDelivery, EnabledByDefault: &on}
 }
 
 func step(id, kind string, col, row int, name, instructions string) FlowStep {

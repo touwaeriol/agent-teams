@@ -13597,9 +13597,10 @@ type UpdatePlanInput struct {
 	// The workflows (the names in "## Workflows") this thread works by, all of them:
 	// give it once you picked. They decide how the thread is delivered, who merges
 	// its PR and what you do about GitHub CI (none recorded: the PR is left for a
-	// person to merge, and you wait for its checks); the result says it. Once
-	// recorded they cannot be cleared, and other flows cannot make the delivery
-	// looser. Omit to leave them as they are.
+	// person to merge, and nothing is asked of you about CI; a workflow without a
+	// Delivery step: finish when the work is done); the result says it. Once recorded
+	// they cannot be cleared, and other flows cannot make the delivery looser. Omit
+	// to leave them as they are.
 	Flows []string `json:"flows,omitempty,omitzero"`
 
 	// Steps corresponds to the JSON schema field "steps".

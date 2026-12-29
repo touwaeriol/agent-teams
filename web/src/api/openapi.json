@@ -3855,6 +3855,10 @@
           "name": {
             "type": "string"
           },
+          "no_delivery": {
+            "description": "The flow has no delivery step: a thread that works by it ends when the work is done. delivery is then report and ci off, and neither counts",
+            "type": "boolean"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/FlowStep"
@@ -3877,6 +3881,7 @@
           "edges",
           "delivery",
           "ci",
+          "no_delivery",
           "enabled_by_default",
           "created_at",
           "updated_at"
@@ -3927,6 +3932,10 @@
           "name": {
             "maxLength": 40,
             "type": "string"
+          },
+          "no_delivery": {
+            "description": "true takes the delivery step away, whatever delivery and ci say. Not given = false on create; on update unchanged, but false when delivery is pr, auto or manual (older clients)",
+            "type": "boolean"
           },
           "steps": {
             "items": {
@@ -11219,6 +11228,10 @@
           "name": {
             "type": "string"
           },
+          "no_delivery": {
+            "description": "The flow has no delivery step (see the flow)",
+            "type": "boolean"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/FlowStep"
@@ -11235,6 +11248,7 @@
           "description",
           "delivery",
           "ci",
+          "no_delivery",
           "enabled_by_default",
           "steps",
           "edges"
@@ -11456,7 +11470,7 @@
             "type": "string"
           },
           "source": {
-            "description": "flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and checks",
+            "description": "flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and off",
             "enum": [
               "flow",
               "none"
@@ -11875,13 +11889,18 @@
           },
           "name": {
             "type": "string"
+          },
+          "no_delivery": {
+            "description": "The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "name",
           "delivery",
-          "ci"
+          "ci",
+          "no_delivery"
         ],
         "type": "object"
       },

@@ -4414,6 +4414,8 @@ export interface components {
             enabled_by_default: boolean;
             id: string;
             name: string;
+            /** @description The flow has no delivery step: a thread that works by it ends when the work is done. delivery is then report and ci off, and neither counts */
+            no_delivery: boolean;
             steps: components["schemas"]["FlowStep"][] | null;
             /** Format: date-time */
             updated_at: string;
@@ -4434,6 +4436,8 @@ export interface components {
             /** @description Followed by projects that did not turn it off; not given = true on create, unchanged on update */
             enabled_by_default?: boolean;
             name: string;
+            /** @description true takes the delivery step away, whatever delivery and ci say. Not given = false on create; on update unchanged, but false when delivery is pr, auto or manual (older clients) */
+            no_delivery?: boolean;
             steps: components["schemas"]["FlowStep"][] | null;
         };
         FlowEdge: {
@@ -6715,6 +6719,8 @@ export interface components {
             /** @description feature / bugfix / research / security */
             key: string;
             name: string;
+            /** @description The flow has no delivery step (see the flow) */
+            no_delivery: boolean;
             steps: components["schemas"]["FlowStep"][] | null;
         };
         TestGitRepoInputBody: {
@@ -6804,7 +6810,7 @@ export interface components {
              */
             ci: "checks" | "background" | "off";
             /**
-             * @description flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and checks
+             * @description flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and off
              * @enum {string}
              */
             source: "flow" | "none";
@@ -6955,6 +6961,8 @@ export interface components {
             delivery: "pr" | "auto" | "manual" | "report";
             id: string;
             name: string;
+            /** @description The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing */
+            no_delivery: boolean;
         };
         ThreadPhase: {
             /** @enum {string} */
