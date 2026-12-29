@@ -82,7 +82,7 @@ func TestMergePRRefused(t *testing.T) {
 		"no PR":   {set: map[string]any{"pr_number": nil}, want: []string{"no PR yet", "open_pr"}},
 		"closed":  {set: map[string]any{"pr_state": "closed"}, want: []string{"the PR is closed"}},
 		"checks running": {before: func(c *acceptCase) { c.setChecks([]map[string]any{{"name": "verify", "status": "in_progress"}}) },
-			want: []string{"仍在运行"}},
+			want: []string{"仍在运行", `GitHub CI: checks (by workflow "auto")`}},
 		"checks failed": {before: func(c *acceptCase) { c.setChecks(red) }, want: []string{"没有通过", "verify：failure"}},
 		"checks missing": {before: func(c *acceptCase) {
 			c.setChecks([]map[string]any{})
@@ -156,14 +156,16 @@ func TestResubmitRemindsAgain(t *testing.T) {
 	}
 }
 
-// TestMergePRIgnoresChecks: a project that does not wait for its CI lets the lead merge at once.
+// TestMergePRIgnoresChecks: a flow that does not wait for GitHub CI lets the lead merge at once.
 func TestMergePRIgnoresChecks(t *testing.T) {
 	for _, mode := range []string{"background", "off"} {
 		t.Run(mode, func(t *testing.T) {
 			c, lead := newMergeCase(t)
-			c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": map[string]any{"ci": map[string]any{"mode": mode}}}, nil)
+			recordFlows(t, c.w, c.thread.ID, "auto/"+mode)
 			c.checks("failure")
-			lead.mustCall("merge_pr", map[string]any{})
+			if got := text(lead.mustCall("merge_pr", map[string]any{})); !strings.Contains(got, "GitHub CI: "+mode+` (by workflow "auto/`+mode+`"). `) {
+				t.Fatalf("merge_pr %q", got)
+			}
 			if v := c.view(t); v.PRState != "merged" {
 				t.Fatalf("pr_state %q", v.PRState)
 			}

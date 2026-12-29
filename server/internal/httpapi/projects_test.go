@@ -73,6 +73,51 @@ func TestProjectsCRUD(t *testing.T) {
 	}
 }
 
+// TestProjectCIModeIgnored: ci.mode is not a project setting any more. Clients of 2.2.4 may still send it,
+// for a project and in the admin default: it is accepted and changes nothing, and what is stored stays, also
+// when other settings are saved (2.2.4 reads it after a rollback). It is not shown.
+func TestProjectCIModeIgnored(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.signUp("a@example.com")
+	stored := func(query string, want string) {
+		t.Helper()
+		var got string
+		if err := store.QueryRow(context.Background(), h.db.Pool, query).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s: %q %v, want %q", query, got, err, want)
+		}
+	}
+	const mode = `SELECT delivery->'ci'->>'mode' FROM at_projects WHERE name = 'Old'`
+	var p ProjectView
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "Old", "delivery": map[string]any{"ci": map[string]any{"mode": "off"}}}, &p)
+	stored(mode, "checks")
+	if _, err := store.Exec(context.Background(), h.db.Pool, `UPDATE at_projects SET delivery = '{"ci": {"mode": "background", "required": ["verify"], "on_missing": "fail"}}'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, patch := range []map[string]any{
+		{"ci": map[string]any{"mode": "off", "timeout_s": 60}}, {"ci": map[string]any{"appear_timeout_s": 5}}, {"merge_method": "merge"},
+	} {
+		c.must(200, "PATCH", "/api/projects/"+p.ID, map[string]any{"delivery": patch}, &p)
+		stored(mode, "background")
+	}
+	if ci := p.Delivery.CI; ci.Mode != "" || ci.TimeoutS != 60 || ci.AppearTimeoutS != 5 || ci.OnMissing != "fail" || len(ci.Required) != 1 {
+		t.Fatalf("%+v", ci)
+	}
+
+	if _, err := store.Exec(context.Background(), h.db.Pool, `INSERT INTO at_settings (key, value) VALUES ('delivery_default', '{"ci": {"mode": "background"}}')`); err != nil {
+		t.Fatal(err)
+	}
+	var s AdminSettings
+	c.must(200, "GET", "/api/admin/settings", nil, &s)
+	if s.DeliveryDefault.CI.Mode != "" {
+		t.Fatalf("shown %q", s.DeliveryDefault.CI.Mode)
+	}
+	for _, sent := range []string{"", "off"} {
+		s.DeliveryDefault.CI.Mode = sent
+		c.must(200, "PUT", "/api/admin/settings", s, &s)
+		stored(`SELECT value->'ci'->>'mode' FROM at_settings WHERE key = 'delivery_default'`, "background")
+	}
+}
+
 func TestProjectWithRepoAndConnection(t *testing.T) {
 	h := newHarness(t)
 	c, _ := h.signUp("a@example.com")

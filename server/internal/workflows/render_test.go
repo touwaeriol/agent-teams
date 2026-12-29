@@ -35,7 +35,7 @@ func TestRenderDelivery(t *testing.T) {
 	Normalize(&d)
 	for delivery, want := range map[string]string{
 		"pr":     "pr: A person merges",
-		"auto":   "auto: You, the lead, merge: once the PR checks pass call merge_pr",
+		"auto":   "auto: You, the lead, merge: once the PR is ready (its checks passed, where GitHub CI is waited for) call merge_pr",
 		"manual": "manual: The user accepts the PR on the page; only then the platform merges it",
 		"report": "report: Your final report (finish) is the result, no PR is needed",
 	} {
@@ -45,6 +45,22 @@ func TestRenderDelivery(t *testing.T) {
 		}
 		if strings.Contains(text, "project is set up") {
 			t.Errorf("%s: still speaks of the project's setting", delivery)
+		}
+	}
+}
+
+// TestRenderCI: the last step also says what waits for GitHub CI, and the guide how it is recorded.
+func TestRenderCI(t *testing.T) {
+	d := devTestReview()
+	Normalize(&d)
+	for ci, want := range map[string]string{
+		"checks":     "Merges wait for GitHub CI",
+		"background": "Nothing waits for GitHub CI",
+		"off":        "The platform does not read GitHub CI",
+	} {
+		text := Render(Flow{Name: d.Name, Steps: d.Steps, Edges: d.Edges, Delivery: "pr", CI: ci}, nil)
+		if !strings.Contains(text, "\n   GitHub CI "+ci+": "+want) || !strings.Contains(text, "waits for GitHub CI (checks)") {
+			t.Errorf("%s: %q", ci, text[strings.LastIndex(text, "\n6. "):])
 		}
 	}
 }

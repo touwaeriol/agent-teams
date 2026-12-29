@@ -35,8 +35,8 @@ const (
 
 // DeliveryHow tells a lead who merges and how the thread ends, for each delivery.
 var DeliveryHow = map[string]string{
-	DeliverPR:     "A person merges: once the PR checks pass you wrap up with finish, and the PR stays open for a person to merge on GitHub. Do not merge it.",
-	DeliverAuto:   "You, the lead, merge: once the PR checks pass call merge_pr, then wrap up with finish. The platform only reminds you, it does not merge by itself.",
+	DeliverPR:     "A person merges: once the PR is ready (its checks passed, where GitHub CI is waited for) you wrap up with finish, and the PR stays open for a person to merge on GitHub. Do not merge it.",
+	DeliverAuto:   "You, the lead, merge: once the PR is ready (its checks passed, where GitHub CI is waited for) call merge_pr, then wrap up with finish. The platform only reminds you, it does not merge by itself.",
 	DeliverManual: "The user accepts the PR on the page; only then the platform merges it, which ends the thread. Do not merge it.",
 	DeliverReport: "Your final report (finish) is the result, no PR is needed: changes on the thread branch stay there, so name the branch and what is on it in the report. A PR opened anyway is delivered as pr.",
 }

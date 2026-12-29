@@ -2,15 +2,18 @@ package core
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-func flowsOf(ds ...string) []ThreadFlow {
+// flowsOf is one flow per spec, "delivery" or "delivery/ci", named after it. Without ci it is one 2.2.4 recorded.
+func flowsOf(specs ...string) []ThreadFlow {
 	out := []ThreadFlow{}
-	for _, d := range ds {
-		out = append(out, ThreadFlow{ID: "wf_" + d, Name: d, Delivery: d})
+	for _, s := range specs {
+		delivery, ci, _ := strings.Cut(s, "/")
+		out = append(out, ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: ci})
 	}
 	return out
 }
@@ -24,16 +27,22 @@ type deliveryCase struct {
 func deliveryCases() []deliveryCase {
 	pr := 7
 	return []deliveryCase{
-		{"no flow", Thread{}, ThreadDelivery{"pr", "none"}},
-		{"no flow, a PR", Thread{PRNumber: &pr}, ThreadDelivery{"pr", "none"}},
-		{"one flow", Thread{Flows: flowsOf("auto")}, ThreadDelivery{"auto", "flow"}},
-		{"strictest of several", Thread{Flows: flowsOf("auto", "manual", "pr")}, ThreadDelivery{"manual", "flow"}},
-		{"pr over auto", Thread{Flows: flowsOf("auto", "pr")}, ThreadDelivery{"pr", "flow"}},
-		{"report with a code flow", Thread{Flows: flowsOf("report", "auto")}, ThreadDelivery{"auto", "flow"}},
-		{"all report", Thread{Flows: flowsOf("report", "report")}, ThreadDelivery{"report", "flow"}},
-		{"report then a PR", Thread{Flows: flowsOf("report"), PRNumber: &pr}, ThreadDelivery{"pr", "flow"}},
-		{"a flow delivery it does not know", Thread{Flows: flowsOf("auto", "later")}, ThreadDelivery{"manual", "flow"}},
-		{"follow, recorded by an older image after a rollback", Thread{Flows: flowsOf("follow")}, ThreadDelivery{"manual", "flow"}},
+		{"no flow", Thread{}, ThreadDelivery{"pr", "checks", "none"}},
+		{"no flow, a PR", Thread{PRNumber: &pr}, ThreadDelivery{"pr", "checks", "none"}},
+		{"one flow", Thread{Flows: flowsOf("auto")}, ThreadDelivery{"auto", "checks", "flow"}},
+		{"strictest of several", Thread{Flows: flowsOf("auto", "manual", "pr")}, ThreadDelivery{"manual", "checks", "flow"}},
+		{"pr over auto", Thread{Flows: flowsOf("auto", "pr")}, ThreadDelivery{"pr", "checks", "flow"}},
+		{"report with a code flow", Thread{Flows: flowsOf("report", "auto")}, ThreadDelivery{"auto", "checks", "flow"}},
+		{"all report", Thread{Flows: flowsOf("report", "report")}, ThreadDelivery{"report", "checks", "flow"}},
+		{"report then a PR", Thread{Flows: flowsOf("report"), PRNumber: &pr}, ThreadDelivery{"pr", "checks", "flow"}},
+		{"a flow delivery it does not know", Thread{Flows: flowsOf("auto", "later")}, ThreadDelivery{"manual", "checks", "flow"}},
+		{"CI of one flow", Thread{Flows: flowsOf("auto/background")}, ThreadDelivery{"auto", "background", "flow"}},
+		{"CI off by all", Thread{Flows: flowsOf("auto/off", "pr/off")}, ThreadDelivery{"pr", "off", "flow"}},
+		{"CI and delivery from different flows", Thread{Flows: flowsOf("manual/off", "auto/background")}, ThreadDelivery{"manual", "background", "flow"}},
+		{"checks over the rest", Thread{Flows: flowsOf("pr/off", "auto/checks", "pr/background")}, ThreadDelivery{"pr", "checks", "flow"}},
+		{"a flow recorded without ci", Thread{Flows: flowsOf("pr/off", "auto")}, ThreadDelivery{"pr", "checks", "flow"}},
+		{"a CI mode it does not know", Thread{Flows: flowsOf("pr/off", "auto/later")}, ThreadDelivery{"pr", "checks", "flow"}},
+		{"follow, recorded by an older image after a rollback", Thread{Flows: flowsOf("follow")}, ThreadDelivery{"manual", "checks", "flow"}},
 	}
 }
 
@@ -59,6 +68,24 @@ func TestDeliveredAs(t *testing.T) {
 		if got := DeliveredAs(th); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+// TestCISays names the flow that decides about GitHub CI, which may be another than the delivery's.
+func TestCISays(t *testing.T) {
+	both := Thread{Flows: flowsOf("manual/off", "auto/background")}
+	for want, th := range map[string]Thread{
+		"GitHub CI: checks (no workflow is recorded). Merges wait":             {},
+		`GitHub CI: background (by workflow "auto/background"). Nothing waits`: both,
+		`GitHub CI: off (by workflow "pr/off"). The platform does not read`:    {Flows: flowsOf("pr/off")},
+		`GitHub CI: checks (by workflow "old"). Merges wait`:                   {Flows: []ThreadFlow{{Name: "old", Delivery: "pr"}}},
+	} {
+		if got := CISays(th); !strings.HasPrefix(got, want) {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	if got := DeliveredAs(both); got != `manual (by workflow "manual/off")` {
+		t.Errorf("delivered as %q", got)
 	}
 }
 
@@ -112,12 +139,22 @@ func TestSetThreadFlowsNeverLoosens(t *testing.T) {
 		{"one dropped", Thread{Flows: flowsOf("manual", "auto")}, []string{"auto"}, true},
 		{"report, whose PR would be pr", Thread{Flows: flowsOf("report")}, []string{"auto"}, true},
 		{"report to code", Thread{Flows: flowsOf("report")}, []string{"pr"}, false},
+		{"CI looser", Thread{Flows: flowsOf("pr/checks")}, []string{"pr/background"}, true},
+		{"CI looser, delivery stricter", Thread{Flows: flowsOf("auto/background")}, []string{"manual/off"}, true},
+		{"CI stricter", Thread{Flows: flowsOf("pr/off")}, []string{"pr/background"}, false},
+		{"the stricter CI dropped", Thread{Flows: flowsOf("pr/checks", "pr/off")}, []string{"pr/off"}, true},
+		{"CI looser than a flow recorded without ci", Thread{Flows: flowsOf("pr")}, []string{"pr/background"}, true},
+		{"the first ones with a PR open, CI looser", Thread{PRNumber: &pr}, []string{"pr/background"}, true},
+		{"the first ones, CI looser", Thread{}, []string{"pr/off"}, false},
 		{"cleared", Thread{Flows: flowsOf("manual")}, nil, true},
 	} {
 		th := w.thread(c.name)
 		th.Flows, th.PRNumber = c.from.Flows, c.from.PRNumber
 		err := w.s.InTx(w.ctx, func(tx *Tx) error { return SetThreadFlows(w.ctx, tx, th, flowsOf(c.to...)) })
 		if (err != nil) != c.loosened || (c.loosened && !errors.Is(err, ErrDeliveryLoosened)) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if says := "GitHub CI from "; c.loosened && strings.Contains(err.Error(), says) != strings.Contains(c.name, "CI") {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		got, err := ThreadByID(w.ctx, w.s.Pool, th.ID)

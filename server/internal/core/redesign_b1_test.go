@@ -616,7 +616,7 @@ func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 		t.Fatalf("manual flow thread should await user: %+v %v", curFlow, err)
 	}
 	vFlow, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curFlow)
-	if err != nil || vFlow.MergePolicy != "manual" || vFlow.Delivery != (ThreadDelivery{Value: "manual", Source: "flow"}) ||
+	if err != nil || vFlow.MergePolicy != "manual" || vFlow.Delivery != (ThreadDelivery{Value: "manual", CI: "checks", Source: "flow"}) ||
 		vFlow.Phase.ID != "acceptance" || vFlow.Phase.Group != "waiting" || vFlow.Counts.Waiting != 1 {
 		t.Fatalf("vFlow = %+v (err=%v)", vFlow, err)
 	}
@@ -653,7 +653,7 @@ func TestFlowDeliveryReviewAndFeed(t *testing.T) {
 		t.Fatalf("auto thread must not await user: %+v %v", curAuto, err)
 	}
 	vAuto, err := w.s.ThreadViewOf(w.ctx, w.s.Pool, curAuto)
-	if err != nil || vAuto.MergePolicy != "auto" || vAuto.Delivery != (ThreadDelivery{Value: "auto", Source: "flow"}) ||
+	if err != nil || vAuto.MergePolicy != "auto" || vAuto.Delivery != (ThreadDelivery{Value: "auto", CI: "checks", Source: "flow"}) ||
 		vAuto.Phase.ID != "checks" || vAuto.Phase.Group != "active" || vAuto.Counts.Waiting != 0 ||
 		!strings.Contains(vAuto.Phase.Note, "由组长合并") {
 		t.Fatalf("vAuto = %+v (err=%v)", vAuto, err)

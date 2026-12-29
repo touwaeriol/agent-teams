@@ -9,11 +9,9 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
-// CI in the background (delivery ci.mode = background): nothing waits for GitHub CI; a failure
+// CI in the background (a flow with ci = background): nothing waits for GitHub CI; a failure
 // is told once per commit — to the lead while the thread goes, to the coordinator after it ended
 // or for a merged pull request's merge commit.
-
-var backgroundCI = map[string]any{"ci": map[string]any{"mode": "background"}}
 
 var (
 	running = []map[string]any{{"name": "verify", "status": "in_progress"}}
@@ -44,13 +42,10 @@ func openWatches(t *testing.T, w *world) int64 {
 // later failure on the merged head reaches the lead once, and after the thread ended a failure
 // reaches the coordinator once.
 func TestBackgroundMergeWatchesCI(t *testing.T) {
-	c := newBranchMergeCase(t, backgroundCI)
+	c := newBranchMergeCase(t, "background")
 	c.gh.mu.Lock()
 	c.gh.anyChecks = running
 	c.gh.mu.Unlock()
-	if !hasBackgroundSection(c.leadOpen) {
-		t.Fatal("the lead's prompt lacks the background CI section")
-	}
 	if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"})); out.Status != protocol.MergeBranchResultStatusMerged {
 		t.Fatalf("background merge %+v", out)
 	}
@@ -84,29 +79,11 @@ func TestBackgroundMergeWatchesCI(t *testing.T) {
 	}
 }
 
-func hasBackgroundSection(o protocol.SessionOpen) bool {
-	return o.Claude != nil && o.Claude.SystemAppend != nil && strings.Contains(*o.Claude.SystemAppend, "## GitHub CI runs in the background")
-}
-
-// TestBlockingModesHaveNoBackgroundSection: under checks and off the lead's prompt has no
-// background CI section.
-func TestBlockingModesHaveNoBackgroundSection(t *testing.T) {
-	for _, mode := range []string{"checks", "off"} {
-		t.Run(mode, func(t *testing.T) {
-			c := newBranchMergeCase(t, map[string]any{"ci": map[string]any{"mode": mode}})
-			if hasBackgroundSection(c.leadOpen) {
-				t.Fatalf("the lead's prompt has the background CI section in %s mode", mode)
-			}
-		})
-	}
-}
-
 // TestBackgroundPRNotBlocked: delivered as auto, a pull request whose checks fail is merged by the
 // lead all the same; the merge commit's failing CI reaches the coordinator once.
 func TestBackgroundPRNotBlocked(t *testing.T) {
-	c := newAcceptCase(t, "auto", "running")
+	c := newAcceptCase(t, "auto/background", "running")
 	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
-	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": backgroundCI}, nil)
 	merge := "sha-pr-" + itoa(c.pr) + "-merge"
 	c.set(func(gh *fakeGitHub) { gh.checks["sha-thread"], gh.checks[merge] = red, red })
 	c.update(t, map[string]any{"status": "review"})
@@ -143,7 +120,7 @@ func TestBackgroundPRNotBlocked(t *testing.T) {
 // platform ends nothing by itself, and the PR is not merged.
 func TestBackgroundChecksDoNotHoldEnd(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
-	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": backgroundCI}, nil)
+	recordFlows(t, c.w, c.thread.ID, "pr/background")
 	c.set(func(gh *fakeGitHub) { gh.checks["sha-thread"] = running })
 	c.update(t, map[string]any{"status": "review"})
 	note := lead.expectSend("可以收尾")

@@ -461,7 +461,7 @@ func TestAcceptWaitsForLeadTurn(t *testing.T) {
 func TestCIMissingStaysInReview(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
 	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": map[string]any{
-		"ci": map[string]any{"mode": "checks", "appear_timeout_s": 1, "on_missing": "fail"}}}, nil)
+		"ci": map[string]any{"appear_timeout_s": 1, "on_missing": "fail"}}}, nil)
 	c.set(func(gh *fakeGitHub) { gh.checks["sha-thread"] = []map[string]any{} }) // no CI on the repository
 	c.update(t, map[string]any{"status": "review"})
 	v := c.waitFor(t, "missing CI recorded", func(v core.ThreadView) bool { return v.MergeError != nil })

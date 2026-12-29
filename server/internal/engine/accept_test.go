@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -68,21 +69,22 @@ func newAcceptCaseWith(t *testing.T, delivery, status string, tune func(*engine.
 	return c
 }
 
-// flowsJSON is at_threads.flows with one flow per delivery, named after it.
-func flowsJSON(deliveries ...string) string {
+// flowsJSON is at_threads.flows with one flow per spec, "delivery" or "delivery/ci" (checks), named after it.
+func flowsJSON(specs ...string) string {
 	fs := []core.ThreadFlow{}
-	for _, d := range deliveries {
-		fs = append(fs, core.ThreadFlow{ID: "wf_" + d, Name: d, Delivery: d})
+	for _, s := range specs {
+		delivery, ci, _ := strings.Cut(s, "/")
+		fs = append(fs, core.ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: cmp.Or(ci, "checks")})
 	}
 	raw, _ := json.Marshal(fs)
 	return string(raw)
 }
 
-// recordFlows writes the thread's recorded flows directly, one per delivery.
-func recordFlows(t *testing.T, w *world, threadID string, deliveries ...string) {
+// recordFlows writes the thread's recorded flows directly (specs: flowsJSON).
+func recordFlows(t *testing.T, w *world, threadID string, specs ...string) {
 	t.Helper()
 	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
-		return core.UpdateThread(w.ctx, tx, threadID, map[string]any{"flows": flowsJSON(deliveries...)})
+		return core.UpdateThread(w.ctx, tx, threadID, map[string]any{"flows": flowsJSON(specs...)})
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -74,7 +74,7 @@ func TestMergePRHeadMoved(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, lead := newMergeCase(t)
-			c.ci(t, map[string]any{"mode": s.mode})
+			recordFlows(t, c.w, c.thread.ID, "auto/"+s.mode)
 			c.once(s.when, func() { c.push("o/r", "sha-b", verify("failure")) })
 			res := lead.call("merge_pr", map[string]any{})
 			if res.Ok || !strings.Contains(text(res), "o/r#"+itoa(c.pr)) || !strings.Contains(text(res), "新提交") || !strings.Contains(text(res), "再次调用 merge_pr") {

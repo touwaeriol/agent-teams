@@ -25,17 +25,18 @@ func holdMergeJob(t *testing.T, w *world) {
 	}
 }
 
-// branchMergeCase is a thread over o/r and o/web whose lead merges feature/x (pushed to both).
+// branchMergeCase is a thread over o/r and o/web whose lead merges feature/x (pushed to both); its flow
+// treats GitHub CI as ci says ("" = no flow recorded).
 type branchMergeCase struct {
-	w        *world
-	gh       *fakeGitHub
-	b        *browser
-	lead     *fakeAgent
-	leadOpen protocol.SessionOpen
-	thread   core.ThreadView
+	w      *world
+	gh     *fakeGitHub
+	b      *browser
+	lead   *fakeAgent
+	n      *nodetest.Node
+	thread core.ThreadView
 }
 
-func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase {
+func newBranchMergeCase(t *testing.T, ci string) *branchMergeCase {
 	t.Helper()
 	gh, ghSrv := newFakeGitHub(t)
 	w := newWorld(t, ghSrv)
@@ -46,13 +47,16 @@ func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase 
 	var conn struct{ ID string }
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
 	var project struct{ ID string }
-	b.must(201, "POST", "/api/projects", map[string]any{"name": "shop", "delivery": delivery,
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "shop",
 		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}, {"repo": "o/web", "git_connection_id": conn.ID}}}, &project)
 	n := w.connect(node.Token, nodetest.Options{})
-	c := &branchMergeCase{w: w, gh: gh, b: b}
+	c := &branchMergeCase{w: w, gh: gh, b: b, n: n}
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Cart", "brief": "购物车"}, &c.thread)
-	c.lead, c.leadOpen = expectOpen(t, w, n, "lead-1")
+	c.lead, _ = expectOpen(t, w, n, "lead-1")
 	prepares(t, w, n, 2)
+	if ci != "" {
+		recordFlows(t, w, c.thread.ID, "pr/"+ci)
+	}
 	gh.setRefIn("o/r", "feature/x", "sha-x-r")
 	gh.setRefIn("o/web", "feature/x", "sha-x-web")
 	return c
@@ -81,9 +85,9 @@ func mergeResult(t *testing.T, res protocol.ToolResult) protocol.MergeBranchResu
 }
 
 // newTickedMergeCase is newBranchMergeCase for a test that calls Tick itself.
-func newTickedMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase {
+func newTickedMergeCase(t *testing.T, ci string) *branchMergeCase {
 	t.Helper()
-	c := newBranchMergeCase(t, delivery)
+	c := newBranchMergeCase(t, ci)
 	holdMergeJob(t, c.w)
 	return c
 }
@@ -116,7 +120,8 @@ func (c *branchMergeCase) noTrials(t *testing.T) {
 // conflict in one repository leaves every target where it was (the other repository's trial
 // merge is not promoted) and names the repository and a hint; once it is solved both merge.
 func TestMergeBranchConflictMovesNothing(t *testing.T) {
-	c := newBranchMergeCase(t, map[string]any{"gates": map[string]any{"merge_queue": false}})
+	c := newBranchMergeCase(t, "checks")
+	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": map[string]any{"gates": map[string]any{"merge_queue": false}}}, nil)
 	c.gh.setConflict("o/web", "feature/x", true)
 	res := c.lead.call("merge_branch", map[string]any{"source": "feature/x"})
 	out := mergeResult(t, res)
@@ -156,7 +161,7 @@ func TestMergeBranchConflictMovesNothing(t *testing.T) {
 // "[Merge mg1 · merged]"; a red check leaves the targets alone and reports ci_failed.
 func TestMergeBranchCIGate(t *testing.T) {
 	t.Run("green", func(t *testing.T) {
-		c := newTickedMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		c := newTickedMergeCase(t, "checks")
 		out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
 		if out.Status != protocol.MergeBranchResultStatusCiRunning || out.MergeID == nil || *out.MergeID != "mg1" {
 			t.Fatalf("gated result %+v", out)
@@ -174,7 +179,7 @@ func TestMergeBranchCIGate(t *testing.T) {
 		}
 	})
 	t.Run("red", func(t *testing.T) {
-		c := newTickedMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		c := newTickedMergeCase(t, "checks")
 		c.gh.mu.Lock()
 		c.gh.anyChecks = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure", "html_url": "https://ci/2"}}
 		c.gh.mu.Unlock()
@@ -201,25 +206,25 @@ func TestMergeBranchCIGate(t *testing.T) {
 // also in those fast-forwarded before the retrial.
 func TestMergeBranchTargetMoved(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		delivery map[string]any
-		repo     string // the repository whose thread branch another merge moves
+		name string
+		ci   string
+		repo string // the repository whose thread branch another merge moves
 	}{
-		{"at once", map[string]any{"ci": map[string]any{"mode": "off"}}, "o/r"},
-		{"at once, second repo", map[string]any{"ci": map[string]any{"mode": "off"}}, "o/web"},
-		{"ci gate", map[string]any{"ci": map[string]any{"mode": "checks"}}, "o/r"},
+		{"at once", "off", "o/r"},
+		{"at once, second repo", "off", "o/web"},
+		{"ci gate", "checks", "o/r"},
 		// o/r is fast-forwarded before o/web races: only o/web is trial-merged and waits again.
-		{"ci gate, second repo", map[string]any{"ci": map[string]any{"mode": "checks"}}, "o/web"},
+		{"ci gate, second repo", "checks", "o/web"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := newTickedMergeCase(t, tc.delivery)
+			c := newTickedMergeCase(t, tc.ci)
 			c.runBranch()
 			c.gh.mu.Lock()
 			c.gh.raceOnUpdate = map[string]string{tc.repo + ":" + c.thread.Branch: "sha-other"}
 			c.gh.parents["sha-other"] = []string{map[string]string{"o/r": "sha-main", "o/web": "sha-web-main"}[tc.repo]}
 			c.gh.mu.Unlock()
 			out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": runBranch}))
-			if tc.delivery["ci"].(map[string]any)["mode"] == "checks" {
+			if tc.ci == "checks" {
 				if out.Status != protocol.MergeBranchResultStatusCiRunning {
 					t.Fatalf("gated result %+v", out)
 				}
@@ -288,7 +293,7 @@ func TestMergeBranchRetryOutcome(t *testing.T) {
 		}
 	}
 	t.Run("red after retrial", func(t *testing.T) {
-		c := newTickedMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		c := newTickedMergeCase(t, "checks")
 		race(c, "sha-web-main", false)
 		c.w.e.Delivery.Tick(c.w.ctx) // o/r merged, o/web trial-merged again
 		c.gh.mu.Lock()
@@ -301,7 +306,7 @@ func TestMergeBranchRetryOutcome(t *testing.T) {
 		}
 	})
 	t.Run("nothing left", func(t *testing.T) {
-		c := newTickedMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		c := newTickedMergeCase(t, "checks")
 		race(c, "sha-x-web", false) // the other merge brought feature/x into o/web already
 		c.w.e.Delivery.Tick(c.w.ctx)
 		note := sendText(c.lead.expectSend("[Merge mg1 · merged]"))
@@ -318,7 +323,7 @@ func TestMergeBranchRetryOutcome(t *testing.T) {
 		}
 	})
 	t.Run("conflict after retrial", func(t *testing.T) {
-		c := newTickedMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		c := newTickedMergeCase(t, "checks")
 		race(c, "sha-web-main", true)
 		c.w.e.Delivery.Tick(c.w.ctx)
 		mergedOR(t, sendText(c.lead.expectSend("[Merge mg1 · conflict]")))
@@ -327,7 +332,7 @@ func TestMergeBranchRetryOutcome(t *testing.T) {
 		}
 	})
 	t.Run("conflict after retrial at once", func(t *testing.T) {
-		c := newTickedMergeCase(t, map[string]any{"ci": map[string]any{"mode": "off"}})
+		c := newTickedMergeCase(t, "off")
 		moves(c, "sha-web-main", true)
 		out := mergeResult(t, c.lead.call("merge_branch", map[string]any{"source": "feature/x"}))
 		if out.Status != protocol.MergeBranchResultStatusConflict || out.Hint == nil || out.Repos["o/r"] == "" {

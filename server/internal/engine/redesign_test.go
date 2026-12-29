@@ -125,7 +125,7 @@ func TestThreadDelivery(t *testing.T) {
 	path := "/api/threads/" + tm.thread.ID
 	var v core.ThreadView
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.Delivery != (core.ThreadDelivery{Value: "report", Source: "flow"}) || len(v.Flows) != 1 || v.Phase.Group != "active" || v.StatusSince.IsZero() || v.Goal != v.Title {
+	if v.Delivery != (core.ThreadDelivery{Value: "report", CI: "checks", Source: "flow"}) || len(v.Flows) != 1 || v.Phase.Group != "active" || v.StatusSince.IsZero() || v.Goal != v.Title {
 		t.Fatalf("by the flow %+v %+v", v.Delivery, v)
 	}
 	for _, d := range []string{"auto", ""} {

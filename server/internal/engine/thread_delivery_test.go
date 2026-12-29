@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -23,10 +24,11 @@ func newDeliveryCase(t *testing.T, flows ...string) (*acceptCase, *fakeAgent) {
 	return c, lead
 }
 
-// follow has the lead record a flow delivered as delivery, as update_plan does; what it answered.
-func (c *acceptCase) follow(lead *fakeAgent, delivery string) string {
-	c.b.must(201, "POST", "/api/workflows", map[string]any{"name": "流程 " + delivery, "delivery": delivery, "steps": []map[string]any{{"id": "a", "name": "做"}}}, nil)
-	return text(lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}, "flows": []string{"流程 " + delivery}}))
+// follow has the lead record a flow "delivery" or "delivery/ci", as update_plan does; what it answered.
+func (c *acceptCase) follow(lead *fakeAgent, spec string) string {
+	delivery, ci, _ := strings.Cut(spec, "/")
+	c.b.must(201, "POST", "/api/workflows", map[string]any{"name": "流程 " + spec, "delivery": delivery, "ci": cmp.Or(ci, "checks"), "steps": []map[string]any{{"id": "a", "name": "做"}}}, nil)
+	return text(lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}, "flows": []string{"流程 " + spec}}))
 }
 
 func (c *acceptCase) mergesSent() int {
@@ -276,7 +278,7 @@ func TestRecordedFlowsStay(t *testing.T) {
 		for _, f := range v.Flows {
 			got = append(got, f.Name+":"+f.Delivery)
 		}
-		if strings.Join(got, ",") != strings.Join(want, ",") || v.Delivery != (core.ThreadDelivery{Value: "manual", Source: "flow"}) {
+		if strings.Join(got, ",") != strings.Join(want, ",") || v.Delivery != (core.ThreadDelivery{Value: "manual", CI: "checks", Source: "flow"}) {
 			t.Fatalf("flows %v, delivery %+v", got, v.Delivery)
 		}
 	}

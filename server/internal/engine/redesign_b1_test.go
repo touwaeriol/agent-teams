@@ -331,7 +331,7 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	})
 	var patchedFlow core.ThreadView
 	tm.b.must(200, "GET", "/api/threads/"+tFlowAccept.ID, nil, &patchedFlow)
-	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "flow"}) ||
+	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", CI: "checks", Source: "flow"}) ||
 		patchedFlow.Phase.ID != "checks" || patchedFlow.Phase.Group != "active" {
 		t.Fatalf("patchedFlow = %+v", patchedFlow)
 	}
