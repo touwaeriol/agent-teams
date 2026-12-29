@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -162,10 +163,19 @@ func (a *fakeAgent) runsTasks(n int) {
 		State: protocol.SessionStateStateActive, BackgroundTasks: &n})
 }
 
+// mergeLoopByHand keeps the merge loop from running by itself: the test calls Delivery.Tick. A long PollInterval is
+// not enough, the loop still runs once about two seconds after the start.
+func mergeLoopByHand(t *testing.T, e *engine.Engine) {
+	t.Helper()
+	if _, err := store.Exec(context.Background(), e.Core.Pool, `INSERT INTO at_jobs (name, kind, paused) VALUES ('merge-queue', 'builtin', TRUE)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // tickedCase is a running thread with an open PR whose wrap-up is looked at by the test's own ticks only.
 func tickedCase(t *testing.T, flow string) (*acceptCase, *fakeAgent) {
 	t.Helper()
-	c := newAcceptCaseWith(t, flow, "running", func(e *engine.Engine) { e.Delivery.PollInterval = time.Hour })
+	c := newAcceptCaseWith(t, flow, "running", func(e *engine.Engine) { mergeLoopByHand(t, e) })
 	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
 	c.w.e.Delivery.FinishEscalate = time.Second
 	return c, lead
@@ -280,7 +290,8 @@ func TestWhatIsNoWaitForChecks(t *testing.T) {
 // TestPRConflictGoesBack: a PR that conflicts with its base is no CI matter: the lead gets it back, finish and
 // merge_pr say so.
 func TestPRConflictGoesBack(t *testing.T) {
-	c, lead := newMergeCase(t)
+	c, lead := tickedCase(t, "auto")
+	c.update(t, map[string]any{"status": "review", "summary": ""})
 	c.set(func(gh *fakeGitHub) { gh.conflicting = true })
 	if res := lead.call("merge_pr", map[string]any{}); res.Ok || !strings.Contains(text(res), "PR 与基准分支有冲突，无法合并：o/r") {
 		t.Fatalf("merge_pr %v %q", res.Ok, text(res))

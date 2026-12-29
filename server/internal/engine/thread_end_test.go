@@ -3,7 +3,9 @@ package engine_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -349,12 +351,20 @@ func TestResubmitAfterConflict(t *testing.T) {
 	c.waitFor(t, "done after the turn", func(v core.ThreadView) bool { return v.Status == "done" })
 }
 
+// readyCase is a thread in review whose lead was reminded to wrap up; the merge loop runs only when the test ticks.
+func readyCase(t *testing.T) (*acceptCase, *fakeAgent) {
+	t.Helper()
+	c, lead := tickedCase(t, "pr")
+	c.update(t, map[string]any{"status": "review", "summary": ""})
+	c.w.e.Delivery.Tick(c.w.ctx)
+	c.reminded(t, 1)
+	return c, lead
+}
+
 // TestFinishRereadsConflict: a ready mark does not let finish through once the PR conflicts: finish
 // reads it itself, drops the mark and says what is missing.
 func TestFinishRereadsConflict(t *testing.T) {
-	c, lead := newEndCase(t, "")
-	c.update(t, map[string]any{"status": "review"})
-	c.reminded(t, 1)
+	c, lead := readyCase(t)
 	c.set(func(gh *fakeGitHub) { gh.conflicting = true })
 	turnStarted(lead)
 	if res := lead.mustCall("finish", map[string]string{"summary": "总结"}); !strings.Contains(text(res), "cannot end yet: PR 与基准分支有冲突") {
@@ -366,6 +376,30 @@ func TestFinishRereadsConflict(t *testing.T) {
 	if r := finalReports(t, c.w); len(r) != 0 {
 		t.Fatalf("blocked finish recorded a final report: %q", r)
 	}
+}
+
+// TestConflictFoundWhileFinishing: the merge loop finds the conflict and hands the thread back to its lead while
+// finish reads the PR: finish does not end it either, and says what to do.
+func TestConflictFoundWhileFinishing(t *testing.T) {
+	c, lead := readyCase(t)
+	turnStarted(lead)
+	var ticked atomic.Bool // no sync.Once: the tick reads the PR too
+	c.set(func(gh *fakeGitHub) {
+		gh.conflicting = true
+		gh.intercept = func(_ http.ResponseWriter, r *http.Request) bool {
+			if isPRRead("o/r")(r) && ticked.CompareAndSwap(false, true) {
+				c.w.e.Delivery.Tick(c.w.ctx)
+			}
+			return false
+		}
+	})
+	if res := lead.mustCall("finish", map[string]string{"summary": "总结"}); !strings.Contains(text(res), "cannot end yet: the PR is open but the thread is not in review (a conflict or a rejection)") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	if th := c.row(t); th.Status != "running" || th.DonePendingAt != nil || len(finalReports(t, c.w)) != 0 {
+		t.Fatalf("%s pending %v", th.Status, th.DonePendingAt)
+	}
+	lead.expectSend("[Thread #1 · PR 有冲突]")
 }
 
 // TestResubmitAfterReject: manual acceptance rejected → running → open_pr again resubmits (no
@@ -678,12 +712,9 @@ func TestFinishInResultTurnNotReminded(t *testing.T) {
 }
 
 // TestFinishRecordsMergeItReads: a PR merged on GitHub that the merge loop has not seen yet is
-// recorded by finish reading the checks (pr_state merged on the thread too), so it ends the thread.
+// recorded by finish reading the PR (pr_state merged on the thread too), so it ends the thread.
 func TestFinishRecordsMergeItReads(t *testing.T) {
-	c, lead := newQuietEndCase(t)
-	c.update(t, map[string]any{"status": "review"})
-	c.w.e.Delivery.Kick(c.w.ctx)
-	c.reminded(t, 1)
+	c, lead := readyCase(t)
 	c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true })
 	finishInTurn(t, lead, "总结", "最终汇报：合并了", c.status(t))
 	if v := c.view(t); v.PRState != "merged" || v.Repos[0].PRState != "merged" {
