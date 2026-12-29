@@ -74,12 +74,12 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
       <button v-else type="button" :class="cn('flex min-w-0 flex-1 gap-2.5 pl-2 pr-1 text-left', single ? 'py-1.5' : 'py-2')" :title="tip" @click="emit('open', thread.no)">
         <ThreadMark :thread="thread" :mark="mark" />
         <span class="flex min-w-0 flex-1 flex-col gap-[3px]">
-          <span class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <Pin v-if="thread.pinned_at" class="size-3 shrink-0 rotate-45 text-muted-foreground" :stroke-width="2" :aria-label="$t('已置顶')" />
+          <span :class="cn('flex min-w-0 gap-1.5 text-sm font-medium', single ? 'items-start' : 'items-center')">
+            <Pin v-if="thread.pinned_at" :class="cn('size-3 shrink-0 rotate-45 text-muted-foreground', single && 'mt-1')" :stroke-width="2" :aria-label="$t('已置顶')" />
             <span :class="single ? 'at-wrap line-clamp-2 leading-[19px]' : 'truncate'" data-row-title="">#{{ thread.no }} {{ thread.title }}</span>
             <span v-if="nest?.parentElsewhere" class="shrink-0 text-[11px] font-normal text-muted-foreground" data-parent-tag="">{{ $t("#{parentElsewhere} 的子任务", { parentElsewhere: nest.parentElsewhere }) }}</span>
-            <GitPullRequest v-if="thread.pr_number" class="size-3.5 shrink-0 text-muted-foreground" :stroke-width="1.8" :aria-label="$t('有 PR')" />
-            <span v-if="thread.reminded_at" class="inline-flex shrink-0 items-center gap-0.5 rounded bg-warn/10 px-1 text-[11px] font-medium leading-4 text-warn">
+            <GitPullRequest v-if="thread.pr_number" :class="cn('size-3.5 shrink-0 text-muted-foreground', single && 'mt-0.5')" :stroke-width="1.8" :aria-label="$t('有 PR')" />
+            <span v-if="thread.reminded_at" :class="cn('inline-flex shrink-0 items-center gap-0.5 rounded bg-warn/10 px-1 text-[11px] font-medium leading-4 text-warn', single && 'mt-0.5')">
               <Bell class="size-2.5" :stroke-width="2.2" />{{ $t("提醒") }}
             </span>
           </span>
@@ -89,7 +89,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
           </span>
         </span>
       </button>
-      <span :class="cn('relative flex shrink-0 items-center justify-end gap-2 pr-2', compact ? 'h-8 min-w-12' : 'h-9 min-w-14')">
+      <span :class="cn('relative flex shrink-0 items-center justify-end gap-2 pr-2', compact ? 'h-8 min-w-12' : ['min-w-14', single ? 'h-8' : 'h-9'])">
         <span class="flex items-center gap-2 group-focus-within:invisible group-hover:invisible touch:group-focus-within:visible">
           <NodeStatus v-if="!compact" :thread="thread" :size="13" />
           <time :datetime="at" :title="new Date(at).toLocaleString('zh-CN')" class="text-xs text-muted-foreground">{{ ago }}</time>

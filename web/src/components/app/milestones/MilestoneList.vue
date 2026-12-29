@@ -80,7 +80,8 @@ const foldable = (g: { id: string; items: ThreadView[]; hidden: number }) => fil
 // The completed milestones of a narrow list. Folded they stay mounted: 全选 picks their tasks too, and the rows know them.
 const DONE_MILESTONES = ":done";
 const singleCol = useSingleColumn();
-const parts = computed(() => partitionMilestoneGroups(groups.value, props.compact || singleCol.value, filter.value));
+const narrow = computed(() => props.compact || singleCol.value);
+const parts = computed(() => partitionMilestoneGroups(groups.value, narrow.value, filter.value));
 const doneGroupsOpen = computed(() => isUnfolded(DONE_MILESTONES));
 const foldedAway = (g: MilestoneGroup) => !doneGroupsOpen.value && parts.value.completed.includes(g);
 const inOrder = computed(() => [...parts.value.primary, ...parts.value.completed]);
@@ -106,6 +107,7 @@ const tasks = provideTaskList({
   waiting: () => waitingOn.value,
   visible: () => Boolean(list.value) && !splitting.value && !editorOpen.value,
   keeps: (t) => filterTasks([t], filter.value).length > 0,
+  narrow,
   selectable: () => props.selectable,
   groups: () => (ready.value ? inOrder.value.filter((g) => !foldedAway(g)).map(keyOf) : [BY_STATE]),
   everything: async () => {
@@ -166,7 +168,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
         <span v-else-if="ask.asked.value" class="flex items-center gap-1.5 text-xs text-muted-foreground" data-milestone-asked><Spinner decorative />{{ $t("统筹正在整理里程碑") }}</span>
         <el-button v-else size="small" :loading="ask.send.isPending.value" :disabled="!ask.ready.value" data-milestone-ask @click="ask.send.mutate()"><Flag class="size-3.5" :stroke-width="1.8" /> {{ $t("让统筹整理里程碑") }}</el-button>
       </div>
-      <TaskFilters v-if="totals.all || list.archived" v-model="filter" :threads="live" :totals="totals" :archived="list.archived" class="single:w-[calc(100%+2rem)]" />
+      <TaskFilters v-if="totals.all || list.archived" v-model="filter" :threads="live" :totals="totals" :archived="list.archived" :compact="compact" />
     </div>
 
     <div v-if="ready" class="divide-y overflow-hidden rounded-xl border bg-panel">
@@ -181,7 +183,7 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
         >
           <MilestoneMark status="done" />
           <span class="min-w-0 flex-1 font-medium">{{ $t("已完成 {n} 个里程碑", { n: parts.completed.length }) }}</span>
-          <span class="shrink-0 text-xs text-muted-foreground">{{ sumOf("tasks_done") }}/{{ sumOf("tasks_total") }}</span>
+          <span v-if="sumOf('tasks_total')" class="shrink-0 text-xs text-muted-foreground">{{ sumOf("tasks_done") }}/{{ sumOf("tasks_total") }}</span>
           <ChevronDown :class="cn('size-4 shrink-0 text-muted-foreground transition-transform duration-150', !doneGroupsOpen && '-rotate-90')" :stroke-width="1.8" />
         </button>
         <MilestoneGroupRow v-show="!foldedAway(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="!foldedAway(g) && isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" :unfolded="isUnfolded(keyOf(g))" @update:unfolded="(on) => setUnfolded(keyOf(g), on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
