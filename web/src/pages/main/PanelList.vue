@@ -47,7 +47,7 @@ const filtering = computed(() => filterActive(filter.value));
 
 const folded = ref<Folded>(loadFolded(props.userId));
 watch(() => props.userId, (u) => (folded.value = loadFolded(u)));
-/** A phone's sheet starts with the tasks: the deliverables are folded until the user opens them. */
+/** `sheet` is OverviewPane (the phone's sheet, the left column of medium windows), which has a 资料库 tab: there the deliverables start folded, until the user has folded or opened them. */
 const stripFolded = computed(() => folded.value.deliverables ?? props.sheet);
 function fold(id: string, value: boolean) {
   folded.value = { ...folded.value, [id]: value };
