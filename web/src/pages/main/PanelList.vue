@@ -47,6 +47,8 @@ const filtering = computed(() => filterActive(filter.value));
 
 const folded = ref<Folded>(loadFolded(props.userId));
 watch(() => props.userId, (u) => (folded.value = loadFolded(u)));
+/** A phone's sheet starts with the tasks: the deliverables are folded until the user opens them. */
+const stripFolded = computed(() => folded.value.deliverables ?? props.sheet);
 function fold(id: string, value: boolean) {
   folded.value = { ...folded.value, [id]: value };
   saveFolded(props.userId, folded.value);
@@ -128,7 +130,7 @@ watch(
     </IconButton>
     <IconButton :label="$t('关闭')" @click="emit('close')"><X :stroke-width="1.8" /></IconButton>
   </header>
-  <div v-if="sheet" class="flex shrink-0 gap-2 px-5 pt-1" role="tablist" :aria-label="$t('任务视图')">
+  <div v-if="sheet" class="flex shrink-0 gap-2 px-3.5 pt-1" role="tablist" :aria-label="$t('任务视图')">
     <button
       v-for="v in PANEL_VIEWS"
       :key="v.id"
@@ -146,11 +148,11 @@ watch(
       <template #prefix><Search class="size-3.5" /></template>
     </el-input>
   </div>
-  <div ref="scroller" class="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-6 pt-4">
+  <div ref="scroller" :class="['scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-y-contain', sheet ? 'gap-3.5 px-3.5 pb-5 pt-2.5' : 'gap-5 px-5 pb-6 pt-4']">
     <Loading v-if="loading" />
     <MilestoneList v-else-if="mode === 'milestones'" :pid="pid" :threads="threads" :waiting="waitingItems" compact @open="(no: number) => emit('open', no)" @edit="editMilestones" />
     <template v-else>
-      <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
+      <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="stripFolded" @fold="(v) => fold('deliverables', v)" @all="library" />
       <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" :folded-subs="ui.foldedSubs" @open="(no) => emit('open', no)" @fold="fold" @update:folded-subs="(foldedSubs) => update({ foldedSubs })" />
     </template>
   </div>

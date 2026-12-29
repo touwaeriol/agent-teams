@@ -16,12 +16,12 @@ function countOf(id: TaskFilter): number {
 const chips = computed(() =>
   TASK_FILTERS.map((f) => ({ ...f, n: countOf(f.id) })).filter((f) => f.id !== "archived" || f.n > 0 || model.value === "archived"),
 );
-const CHIP = "inline-flex h-[26px] shrink-0 items-center rounded-full border px-2.5 text-xs transition-colors";
+const CHIP = "inline-flex h-[26px] shrink-0 items-center rounded-full border px-2.5 text-xs transition-colors single:h-6 single:px-2 single:text-[11.5px]";
 const look = (on: boolean) => (on ? "border-foreground bg-foreground font-medium text-background" : "bg-panel text-muted-foreground hover:bg-raised hover:text-foreground");
 </script>
 
 <template>
-  <div role="group" :aria-label="$t('按状态筛选')" class="scroll-thin flex flex-wrap gap-1 single:-mx-4 single:flex-nowrap single:gap-1.5 single:overflow-x-auto single:px-4" data-task-filters>
+  <div role="group" :aria-label="$t('按状态筛选')" class="scroll-thin flex flex-wrap gap-1 single:-mx-4 single:flex-nowrap single:overflow-x-auto single:px-4 single:[scrollbar-width:none] single:[&::-webkit-scrollbar]:hidden" data-task-filters>
     <button v-for="f in chips" :key="f.id" type="button" :aria-pressed="model === f.id" :class="cn('tap-area', CHIP, look(model === f.id))" @click="model = f.id">
       {{ f.label }} {{ f.n }}
     </button>

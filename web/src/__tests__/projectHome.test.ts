@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The project home: its one-line state, one visit's changes, and the page (what shows when, seen, edit by address).
-import { flushPromises } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/queries";
 import Overview from "@/pages/Overview.vue";
@@ -19,6 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
+enableAutoUnmount(afterEach); // before the document is emptied: another window size renders what is still mounted
 
 describe("homeLine", () => {
   const done = milestone("a", { status: "done" });
@@ -152,6 +153,67 @@ describe("the page", () => {
       expect(scrolled).toEqual([]);
       expect(marked(w)).toEqual([]);
       expect(router.currentRoute.value.fullPath).toBe("/projects/p1/overview");
+    });
+  });
+
+  describe("on a phone", () => {
+    beforeEach(() => resizeWindow(390));
+    afterEach(() => resizeWindow(1440));
+
+    it("says in one line that a side box is empty", async () => {
+      serve({});
+      const { w } = await open();
+      const brief = (box: string) => w.get(`[${box}] [data-side-brief]`).text();
+      expect([brief("data-findings-box"), brief("data-changes-box"), brief("data-recent-deliverables")]).toEqual(["暂无提醒", "没有新变化", "还没有交付物"]);
+      expect(w.get("[data-findings-box] p").isVisible()).toBe(false);
+      resizeWindow(1440);
+      await flushPromises();
+      expect(w.find("[data-side-brief]").exists()).toBe(false);
+      expect(w.get("[data-findings-box] p").isVisible()).toBe(true);
+    });
+
+    it("folds the project memory to its number of files, and opens it on a tap", async () => {
+      serve({ "GET /api/projects/p1/memory": [{ name: "MEMORY.md", description: "索引", size: 1, updated_at: "2026-11-14T10:00:00Z" }] });
+      const { w } = await open();
+      const box = () => w.get("[data-memory-box]");
+      await vi.waitFor(() => expect(box().get("[data-side-brief]").text()).toBe("1 个文件"));
+      expect(box().get("ul").isVisible()).toBe(false);
+      await box().get("[data-side-fold]").trigger("click");
+      expect(box().get("ul").isVisible()).toBe(true);
+      expect(box().get("[data-side-fold]").attributes("aria-expanded")).toBe("true");
+    });
+
+    it("lists three changes, the others on a tap", async () => {
+      serve({ "POST /api/projects/p1/seen": {} });
+      const { w } = await open(home({ changes: { seen_at: null, items: [5, 4, 3, 2, 1].map((id) => feedEntry(id)) } }));
+      expect(w.findAll("[data-change]")).toHaveLength(3);
+      await w.findAll("[data-changes-box] button").find((b) => b.text() === "还有 2 条")!.trigger("click");
+      expect(w.findAll("[data-change]")).toHaveLength(5);
+    });
+
+    it("cuts the goal short until it is tapped", async () => {
+      serve({});
+      const { w } = await open(home({ project: project("p1", { goal: "记账" }) }));
+      const goal = () => w.get("[data-project-goal]");
+      expect(goal().classes()).toContain("line-clamp-2");
+      await goal().trigger("click");
+      expect(goal().classes()).not.toContain("line-clamp-2");
+    });
+
+    it("?finding= still finds its finding, in full, also one only the fresh answer has", async () => {
+      const scrolled: (string | undefined)[] = [];
+      HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+        scrolled.push(this.dataset.finding);
+      };
+      serve({});
+      const { w, qc, router } = await open(home(), "?finding=f2");
+      expect(router.currentRoute.value.fullPath).toBe("/projects/p1/overview");
+      qc.setQueryData(keys.home("p1"), home({ findings: [finding("f1", { detail: "细节" }), finding("f2", { detail: "细节" })] }));
+      await flushPromises();
+      expect(scrolled).toEqual(["f2"]);
+      expect(w.get("[data-finding=f2]").isVisible()).toBe(true);
+      expect(w.get("[data-finding=f1] p").classes()).toContain("single:line-clamp-2");
+      expect(w.get("[data-finding=f2] p").classes()).not.toContain("single:line-clamp-2");
     });
   });
 

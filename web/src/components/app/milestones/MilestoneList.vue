@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // A project's tasks by milestone, on its home and in the coordinator's panel (`compact`): being split, a draft to confirm,
 // confirmed (each opens into its tasks), or, in an older project without milestones, the tasks by state.
+// A narrow list (the panel, phones) starts with what is under way and folds the completed milestones into one row.
 // 编辑 edits in place; the compact list only asks for it (`edit`), its caller opens the home with ?edit=1.
 import { $t } from "@/i18n";
-import { Flag } from "lucide-vue-next";
+import { ChevronDown, Flag } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { errorText } from "@/api/mutations";
@@ -12,14 +13,17 @@ import type { ThreadView, WaitingItem } from "@/api/views";
 import Callout from "@/components/common/Callout.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
+import { useSingleColumn } from "@/components/shell/nav";
 import { groupThreads } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import { useProjectUi } from "@/stores/projectUi";
 import type { MilestoneListUi } from "@/stores/projectUiState";
-import { filterTasks, groupByMilestone, isDone, liveThreads, taskTotals, type MilestoneGroup, type TaskFilter } from "./milestones";
+import { filterTasks, groupByMilestone, isDone, liveThreads, partitionMilestoneGroups, taskTotals, type MilestoneGroup, type TaskFilter } from "./milestones";
 import DoneFold from "./DoneFold.vue";
 import MilestoneEditor from "./MilestoneEditor.vue";
 import MilestoneGroupRow from "./MilestoneGroupRow.vue";
+import MilestoneMark from "./MilestoneMark.vue";
 import TaskFilters from "./TaskFilters.vue";
 import TaskOverlays from "./TaskOverlays.vue";
 import TaskRow from "./TaskRow.vue";
@@ -72,6 +76,16 @@ const byState = computed(() =>
 );
 /** The finished tasks fold, or can be folded again. */
 const foldable = (g: { id: string; items: ThreadView[]; hidden: number }) => filter.value === "all" && g.id === "done" && (g.hidden > 0 || g.items.filter(isDone).length > DONE_SHOWN);
+
+// The completed milestones of a narrow list. Folded they stay mounted: 全选 picks their tasks too, and the rows know them.
+const DONE_MILESTONES = ":done";
+const singleCol = useSingleColumn();
+const parts = computed(() => partitionMilestoneGroups(groups.value, props.compact || singleCol.value, filter.value));
+const doneGroupsOpen = computed(() => isUnfolded(DONE_MILESTONES));
+const foldedAway = (g: MilestoneGroup) => !doneGroupsOpen.value && parts.value.completed.includes(g);
+const inOrder = computed(() => [...parts.value.primary, ...parts.value.completed]);
+const sumOf = (count: "tasks_done" | "tasks_total") => parts.value.completed.reduce((n, g) => n + (g.milestone?.[count] ?? 0), 0);
+
 const waitingOn = computed(() => new Map(props.waiting.flatMap((w) => (w.thread_no == null ? [] : [[w.thread_no, w] as const])).reverse()));
 
 // What the user opened or closed; the others follow the milestone under way.
@@ -93,13 +107,14 @@ const tasks = provideTaskList({
   visible: () => Boolean(list.value) && !splitting.value && !editorOpen.value,
   keeps: (t) => filterTasks([t], filter.value).length > 0,
   selectable: () => props.selectable,
-  groups: () => (ready.value ? groups.value.map(keyOf) : [BY_STATE]),
+  groups: () => (ready.value ? inOrder.value.filter((g) => !foldedAway(g)).map(keyOf) : [BY_STATE]),
   everything: async () => {
     const all = await reach(Promise.all((ready.value ? groups.value : [single.value]).map(tasksOf)));
     return filterTasks(all?.flat() ?? [], filter.value);
   },
   reveal: (found) => {
     if (found.some((t) => !filterTasks([t], filter.value).length)) filter.value = "all";
+    if (parts.value.completed.some((g) => found.some((t) => t.milestone_id === g.milestone?.id))) setUnfolded(DONE_MILESTONES, true);
     for (const g of groups.value) if (found.some((t) => t.milestone_id === g.milestone?.id)) setExpanded(g, true);
   },
   root,
@@ -155,7 +170,22 @@ const EMPTY = "rounded-xl border border-dashed bg-panel/50 p-6 text-center text-
     </div>
 
     <div v-if="ready" class="divide-y overflow-hidden rounded-xl border bg-panel">
-      <MilestoneGroupRow v-for="g in groups" :key="keyOf(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" :unfolded="isUnfolded(keyOf(g))" @update:unfolded="(on) => setUnfolded(keyOf(g), on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
+      <template v-for="g in inOrder" :key="keyOf(g)">
+        <button
+          v-if="g === parts.completed[0]"
+          type="button"
+          :aria-expanded="doneGroupsOpen"
+          class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-raised/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          data-done-milestones-fold
+          @click="setUnfolded(DONE_MILESTONES, !doneGroupsOpen)"
+        >
+          <MilestoneMark status="done" />
+          <span class="min-w-0 flex-1 font-medium">{{ $t("已完成 {n} 个里程碑", { n: parts.completed.length }) }}</span>
+          <span class="shrink-0 text-xs text-muted-foreground">{{ sumOf("tasks_done") }}/{{ sumOf("tasks_total") }}</span>
+          <ChevronDown :class="cn('size-4 shrink-0 text-muted-foreground transition-transform duration-150', !doneGroupsOpen && '-rotate-90')" :stroke-width="1.8" />
+        </button>
+        <MilestoneGroupRow v-show="!foldedAway(g)" :id="keyOf(g)" :pid="pid" :group="g" :filter="filter" :waiting="waitingOn" :compact="compact" :expanded="!foldedAway(g) && isExpanded(g)" @update:expanded="(on) => setExpanded(g, on)" :unfolded="isUnfolded(keyOf(g))" @update:unfolded="(on) => setUnfolded(keyOf(g), on)" @pick="(on) => pick(g, on)" @tidy="tidy(g)" @show-archived="filter = 'archived'" />
+      </template>
     </div>
     <p v-else-if="!totals.all && filter === 'all'" :class="EMPTY">{{ $t("这里还没有任务。直接跟统筹说要做什么就行。") }}</p>
     <Loading v-else-if="!byState.length && (singleLoading || archived.isLoading.value)" />

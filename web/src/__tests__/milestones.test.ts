@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterTasks, doneToArchive, groupByMilestone, groupCount, taskTotals, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
+import { barSegments, filterTasks, doneToArchive, groupByMilestone, groupCount, partitionMilestoneGroups, shortGroupCount, taskTotals, itemsProblem, moveRow, projectProgress, rowsOf, rowsToItems, taskLine, type MilestoneRow, type TaskFilter } from "@/components/app/milestones/milestones";
 import { groupThreads } from "@/lib/threadList";
 import { milestone, thread, waitingItem } from "./fixtures";
 import { serverPhase } from "./server/words.mjs";
@@ -86,6 +86,44 @@ describe("groups and filters", () => {
     });
     const nos = (f: TaskFilter) => filterTasks(tasks, f).map((t) => t.no);
     expect({ doing: nos("doing"), wait: nos("wait"), review: nos("review"), done: nos("done") }).toEqual({ doing: [3, 4], wait: [1], review: [5], done: [2] });
+  });
+});
+
+describe("a narrow list", () => {
+  it("counts in numbers alone", () => {
+    expect(shortGroupCount({ milestone: milestone("a", { tasks_total: 39, tasks_done: 38 }), threads: [], total: 0 })).toBe("38/39");
+    expect(shortGroupCount({ milestone: null, threads: [thread(1), thread(2, { status: "done" })], total: 2 })).toBe("1/2");
+    expect(shortGroupCount({ milestone: null, threads: [thread(1)], total: 32 })).toBe("32");
+    expect(shortGroupCount({ milestone: milestone("b"), threads: [], total: 0 })).toBe("还没拆任务");
+  });
+
+  const items = [
+    milestone("done1", { status: "done" }),
+    milestone("todo1"),
+    milestone("reopened", { status: "done" }),
+    milestone("doing1", { status: "doing" }),
+    milestone("done2", { status: "done" }),
+    milestone("doing2", { status: "doing" }),
+    milestone("todo2"),
+  ];
+  const groups = groupByMilestone(items, [thread(1, { milestone_id: "done1", status: "done" }), thread(2, { milestone_id: "reopened" }), thread(3)]);
+  const parts = (narrow: boolean, filter: TaskFilter) => {
+    const { primary, completed } = partitionMilestoneGroups(groups, narrow, filter);
+    return { primary: primary.map((g) => g.milestone?.id ?? null), completed: completed.map((g) => g.milestone?.id) };
+  };
+  it("starts with what is under way and folds the completed ones, not one with an open task; the tasks of none stay last", () => {
+    expect(parts(true, "all")).toEqual({ primary: ["doing1", "doing2", "todo1", "todo2", "reopened", null], completed: ["done1", "done2"] });
+  });
+  it("a wide or filtered list keeps its order and folds nothing", () => {
+    const asIs = { primary: [...items.map((m) => m.id), null], completed: [] };
+    expect(parts(false, "all")).toEqual(asIs);
+    expect(parts(true, "doing")).toEqual(asIs);
+    expect(parts(true, "done")).toEqual(asIs);
+  });
+
+  it("draws the progress as one segment per colour, archived tasks among the finished", () => {
+    expect(barSegments([thread(1, { status: "done" }), thread(2), thread(3), thread(4, { status: "done" })], 3)).toEqual([{ bar: "bg-ok", n: 5 }, { bar: "bg-info", n: 2 }]);
+    expect(barSegments([])).toEqual([]);
   });
 });
 

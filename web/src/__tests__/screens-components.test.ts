@@ -248,6 +248,16 @@ describe("PanelList", () => {
     expect(w.text()).not.toContain("#2 接口");
     expect(w.find("section[aria-label=交付物]").exists()).toBe(false);
   });
+  it("in a phone's sheet the deliverables are folded until the user opens them, which is remembered", async () => {
+    stubApi({ "/deliverables": { items: [item("d1", "落地页", null)], storage_bytes: 0 }, "/waiting": { questions: [], reviews: [] } });
+    const w = mount(PanelList, { props: { pid: "p1", threads, loading: false, userId: "u1", sheet: true }, global: { plugins: plugins() }, attachTo: document.body });
+    await flushPromises();
+    const strip = w.get("section[aria-label=交付物]");
+    expect(strip.text()).not.toContain("落地页");
+    await strip.get("button[aria-expanded]").trigger("click");
+    expect(strip.text()).toContain("落地页");
+    expect(JSON.parse(window.localStorage.getItem(foldedKey("u1"))!)).toMatchObject({ deliverables: false });
+  });
   it("tags deliverables updated since they were last opened as 新内容; opening one clears it", async () => {
     window.localStorage.setItem("deliverables.seen.p1", JSON.stringify({ since: "2026-11-14T09:00:00Z", seen: { d2: "2026-11-14T11:00:00Z" } }));
     resetSeenCache();
