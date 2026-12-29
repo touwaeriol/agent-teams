@@ -393,7 +393,7 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 **平台不等、不看、不通知 GitHub CI**（#188，用户决定）。流程图最后一步的 `at_workflows.ci`（checks / background / off）只是给组长的要求，由组长自己用 `gh` 和后台命令、定时唤醒去做；没登记流程、或流程没有交付步骤时是 `off`。三种取值的内容、文字出现在哪里见 [redesign.md](redesign.md) §2「GitHub CI」。
 
 - 停用的：项目设置的 `ci`、`gates`，表 `at_ci_runs`、`at_ci_watch`，`at_thread_repos.pr_head_*`，项目事件 `ci`。值和表都留着给 2.2.4 回滚用（redesign.md §1、§5）。
-- 平台读检查只有一处：`GET /api/threads/{tid}/checks` 在请求时现查未合并 PR 当前提交的 check-runs（`delivery.PRChecks`），给任务页显示，不存。
+- 平台读检查只有一处：`GET /api/threads/{tid}/checks` 在请求时现查每个 PR 当前提交的 check-runs（`delivery.PRChecks`，最多等 5 秒，查不到就是空），给任务页显示，不存。
 - **权限**：读 Checks 需要 `checks: read`（以及 `statuses: read` 兼容老式 status），员工的 `gh pr checks` 也靠它。早期的 App 要管理员在 GitHub 上加权限、每个安装方再批准一次（§15 风险 R4）。新建 App 的 manifest 申请常用的仓库权限 `contents: write, pull_requests: write, issues: write, workflows: write, actions: write, checks: read, statuses: read, metadata: read`（2026-12-08 起；员工令牌带安装授予的全部权限，安装缺其中任一项时设置页提示去批准），webhook 设为 active，事件 `check_suite, check_run, pull_request`；平台只用 `pull_request`。
 
 ### 8.4 PR 与验收

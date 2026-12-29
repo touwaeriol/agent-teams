@@ -109,6 +109,20 @@ func TestObserverRules(t *testing.T) {
 	expect("the task ended")
 }
 
+// TestObserverRuleGone: findings of a rule that is no more (ci, up to 2.2.4) end with the next check, whatever
+// was done with them.
+func TestObserverRuleGone(t *testing.T) {
+	tm := startRulesTeam(t)
+	for _, status := range []string{"open", "handed", "ignored"} {
+		tm.sql(t, `INSERT INTO at_observer_findings (id, project_id, thread_id, source, status, severity, title, detail, dedupe_key)
+			VALUES ($2, $1, $3, 'rule', $4, 'normal', 'CI 反复失败', '', 'ci:' || $4)`, tm.projectID, "of_"+status, tm.thread.ID, status)
+	}
+	tm.ruleFindings(t)
+	if n := tm.count(t, `SELECT count(*) FROM at_observer_findings WHERE status <> 'resolved'`); n != 0 {
+		t.Fatalf("%d findings of the old rule stay", n)
+	}
+}
+
 // TestObserverRuleWaiting: cards and requests that wait on the user for a day are one problem for each
 // task; an ignored one stays down, the next one that waits too long does not.
 func TestObserverRuleWaiting(t *testing.T) {

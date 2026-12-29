@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -171,12 +172,41 @@ func TestChecksReadForThePage(t *testing.T) {
 	if got := read(); len(got) != 1 || got[0].Name != "verify" || got[0].Conclusion != "failure" || got[0].URL != "https://ci/9" {
 		t.Fatalf("%+v", got)
 	}
-	c.set(func(gh *fakeGitHub) {
-		gh.intercept = func(w http.ResponseWriter, _ *http.Request) bool { w.WriteHeader(500); return true }
-	})
-	if got := read(); got == nil || len(got) != 0 {
-		t.Fatalf("%+v", got)
+	empty := func(when string) {
+		t.Helper()
+		if got := read(); got == nil || len(got) != 0 {
+			t.Fatalf("%s: %+v", when, got)
+		}
 	}
+	c.w.e.Delivery.ChecksTimeout = 200 * time.Millisecond
+	c.setLatency(2 * time.Second)
+	start := time.Now()
+	empty("GitHub does not answer in time")
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("answered after %v", took)
+	}
+	c.setLatency(0)
+	c.w.e.Delivery.ChecksTimeout = 5 * time.Second
+	for _, status := range []int{403, 500} { // 403: the App may not read checks
+		c.set(func(gh *fakeGitHub) {
+			gh.intercept = func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, "/check-runs") {
+					return false
+				}
+				w.WriteHeader(status)
+				return true
+			}
+		})
+		empty(fmt.Sprint(status))
+	}
+	c.set(func(gh *fakeGitHub) { gh.intercept = nil })
+	if got := read(); len(got) != 1 {
+		t.Fatalf("readable again: %+v", got)
+	}
+	if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `UPDATE at_thread_repos SET pr_number = NULL WHERE thread_id = $1`, c.thread.ID); err != nil {
+		t.Fatal(err)
+	}
+	empty("no pull request")
 }
 
 // TestFlowRecordedWithoutCI: a flow 2.2.4 recorded has no ci: checks, in the view and for the lead, whatever mode

@@ -202,7 +202,7 @@
 | 流程和模板 | `ci`；保存时不带 = 不变，新建时不带 = checks（老客户端不带） |
 | 流程和模板 | `no_delivery`；新建时不带 = false。保存时不带：`delivery` 没给或是 report 就不变，给了 pr / auto / manual 就变回 false（老客户端改交付方式照样生效）。带 true 时忽略同时给的 `delivery`、`ci`；重新加回来没给的取默认（pr、checks）。内置模板都有交付步骤 |
 | 项目和管理员默认的 `delivery.ci`、`delivery.gates`（整块 deprecated，只为老客户端） | 接受并忽略，存着的值不变；返回按存着的值 |
-| `GET /api/threads/{tid}/checks` | 每次现查 GitHub：未合并 PR 当前提交的检查；没有 PR、查不到都是空列表。结构不变 |
+| `GET /api/threads/{tid}/checks` | 每次现查 GitHub：每个 PR 当前提交的检查，最多等 5 秒；没有 PR、没有权限、单独添加的仓库、出错或超时都是空列表。结构不变 |
 | 办公室的 `ci`、项目事件流的 `ci`（deprecated） | 办公室里固定为空；事件不再发 |
 | 项目的 `merge_policy`（deprecated，只为老客户端） | `ProjectView` 里固定是 pr；`POST` 接受并忽略；`PATCH` 带它返回 422，整个请求不生效 |
 | 通知设置 | `types.milestone_done`、`types.observer_drift`、`digest`；不带 = 不变 |
