@@ -122,7 +122,7 @@ const PHASE_DISPLAY: Record<string, PhaseDisplay> = {
 /** What acceptance depends on. */
 export type ReviewInput = Pick<ThreadView, "status"> & Partial<Pick<ThreadView, "phase" | "delivery" | "merge_policy" | "merge_error">>;
 
-/** Its PR waits for the user, for checks or for the merge: the server refuses 解决, and 归档 would leave the PR behind. */
+/** Its PR waits for the user, the lead or the merge: the server refuses 解决, and 归档 would leave the PR behind. */
 export const prWaits = (t: { status: ThreadView["status"]; pr_state?: string | null }): boolean =>
   t.pr_state === "accepting" || (t.status === "review" && t.pr_state !== "merged" && t.pr_state !== "closed");
 
@@ -135,8 +135,8 @@ export const awaitsAcceptance = (t: ReviewInput): boolean =>
   t.phase ? t.phase.id === "acceptance" : t.status === "review" && (deliveryMode(t) === "manual" || Boolean(t.merge_error));
 
 export const REVIEW_LINE: Record<ThreadDelivery["value"], string> = {
-  pr: $t("等检查通过"),
-  auto: $t("检查通过后由组长合并"),
+  pr: $t("等组长收尾"),
+  auto: $t("等组长合并"),
   manual: ACCEPTANCE_LABEL,
   report: $t("交报告"),
 };

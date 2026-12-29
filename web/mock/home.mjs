@@ -75,7 +75,7 @@ const OBSERVERS = {
   },
   p2: { check: null, latest: { id: "oc_2", trigger: "daily", status: "failed", summary: "", error: "检查超时", items: [], created_at: ago(25), finished_at: ago(10), next_try_at: ago(-50) }, findings: [], digests: [] },
 };
-const FLOWS = { feature: { id: "wf_feature", name: "功能开发", delivery: "manual" }, bugfix: { id: "wf_bugfix", name: "缺陷修复", delivery: "auto" } };
+const FLOWS = { feature: { id: "wf_feature", name: "功能开发", delivery: "manual", ci: "checks" }, bugfix: { id: "wf_bugfix", name: "缺陷修复", delivery: "auto", ci: "background" } };
 const THREAD_GOALS = {
   11: "项目能置顶、改名、归档和删除", 12: "提问和审批在网页上点一下就能答", 13: "Codex 员工能像 Claude 员工一样接活", 14: "访客十秒内看懂产品是干什么的", 15: "正式环境能访问，完整流程跑通一次",
 };
@@ -155,11 +155,13 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
     return [...active, ...ended];
   }
   const STRICTNESS = ["report", "auto", "pr", "manual"];
+  const CI_STRICTNESS = ["off", "background", "checks"];
+  const strictest = (order, values) => order[Math.max(...values.map((v) => order.indexOf(v)))];
   function effectiveDelivery(t) {
     const flows = t.flows ?? [];
-    if (!flows.length) return { value: "pr", source: "none" };
-    const value = STRICTNESS[Math.max(...flows.map((f) => STRICTNESS.indexOf(f.delivery)))];
-    return { value: value === "report" && t.pr_number ? "pr" : value, source: "flow" };
+    if (!flows.length) return { value: "pr", ci: "checks", source: "none" };
+    const value = strictest(STRICTNESS, flows.map((f) => f.delivery));
+    return { value: value === "report" && t.pr_number ? "pr" : value, ci: strictest(CI_STRICTNESS, flows.map((f) => f.ci)), source: "flow" };
   }
   const projectOut = (p) => ({ ...p, waiting: waitingItems(p.id).length, milestones: brief(p.id) });
   function threadOut(t) {

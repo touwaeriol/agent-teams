@@ -53,12 +53,16 @@ export type RoleDefaults = S["RoleDefaults"];
 export type RuntimeInfo = S["RuntimeInfo"];
 /** How the threads that work by a workflow are delivered (older servers leave it out: follow). */
 export type FlowDelivery = S["Flow"]["delivery"];
-export type FlowView = Omit<S["Flow"], "delivery"> & { delivery?: FlowDelivery };
+/** What the leads that work by a workflow do about CI (older servers leave it out: the project decides there). */
+export type FlowCi = S["Flow"]["ci"];
+/** A flow's last step (交付). no_delivery: it has none, the work done is the end (older servers leave it out: every flow has one). */
+export type FlowEnd = { delivery?: FlowDelivery; ci?: FlowCi; no_delivery?: boolean };
+export type FlowView = Omit<S["Flow"], keyof FlowEnd> & FlowEnd;
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
-export type FlowDraft = Omit<S["FlowDraft"], "delivery"> & { delivery?: FlowDelivery };
+export type FlowDraft = Omit<S["FlowDraft"], keyof FlowEnd> & FlowEnd;
 export type StepMulti = S["StepMulti"];
-export type FlowTemplate = Omit<S["Template"], "delivery"> & { delivery?: FlowDelivery };
+export type FlowTemplate = Omit<S["Template"], keyof FlowEnd> & FlowEnd;
 export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null };
 export type Look = S["Look"];
 export type SkillView = S["Skill"];
@@ -162,7 +166,7 @@ export interface ThreadCounts {
   runs_open?: number;
   /** Active, enabled schedules targeting the thread's lead; older servers leave it out. */
   schedules_open?: number;
-  /** Merge queue entries still running or waiting on CI; older servers leave it out. */
+  /** Merge queue entries still running; older servers leave it out. */
   merges_open?: number;
   main_total: number;
   main_done: number;
@@ -249,7 +253,7 @@ export interface ThreadView {
 
 export type ThreadPhase = S["ThreadPhase"];
 export type ThreadFlow = S["ThreadFlow"];
-export type ThreadDelivery = S["ThreadDelivery"];
+export type ThreadDelivery = Omit<S["ThreadDelivery"], "ci"> & Pick<FlowEnd, "ci">;
 
 /** ThreadView.session: the live side of a session's employee. */
 export type ThreadSession = S["ThreadSession"];
@@ -692,7 +696,6 @@ export interface OfficeSnapshot {
   threads: ThreadView[];
   employees: OfficeEmployeeView[];
   nodes: NodeBrief[];
-  ci: Record<string, CheckView[] | null>;
   runs?: AgentRunView[] | null;
   last_event_id: number;
 }

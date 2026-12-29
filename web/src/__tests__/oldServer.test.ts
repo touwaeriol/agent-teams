@@ -5,7 +5,7 @@ import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projects, workflows } from "@/api/actions";
 import { keys } from "@/api/queries";
-import { deliveryLabel } from "@/lib/delivery";
+import { ciLabel, deliveryLabel, endLabel } from "@/lib/delivery";
 import { resetDraftMemory } from "@/lib/persist";
 import { toast } from "@/lib/toast";
 import NewProject from "@/pages/NewProject.vue";
@@ -125,6 +125,9 @@ describe("flows on a 2.2 server, which takes a missing delivery for the project'
     expect(deliveryLabel("follow")).toBe("跟随项目默认");
     expect(deliveryLabel(undefined)).toBe("跟随项目默认");
     expect(deliveryLabel("pr")).toBe("开出 PR 就算完成");
+    expect(ciLabel(undefined)).toBe("");
+    expect(endLabel({ delivery: "pr" })).toBe("开出 PR 就算完成");
+    expect(endLabel({ delivery: "pr", ci: "checks" })).toBe("开出 PR 就算完成 · 等 CI 通过");
   });
 });
 

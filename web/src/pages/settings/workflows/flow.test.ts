@@ -213,10 +213,13 @@ describe("workflow page logic", () => {
       expect(addEdge([], next("a", DELIVERY_ID))).toEqual([]);
     });
 
-    it("is kept by drafts of saved flows and templates, and is pr for a blank one", () => {
-      expect(blankDraft().delivery).toBe("pr");
-      expect(draftOf({ id: "f", name: "f", description: "", steps: [], edges: [], delivery: "auto", enabled_by_default: true, created_at: "", updated_at: "" }).delivery).toBe("auto");
-      expect(templateDraft({ key: "k", name: "n", description: "", steps: [], edges: [], delivery: "report", enabled_by_default: true }, true, []).delivery).toBe("report");
+    it("is kept by drafts of saved flows and templates, and is left out of a blank one where the server knows that", () => {
+      expect(blankDraft(true).no_delivery).toBe(true);
+      expect(blankDraft().delivery).toBe("pr"); // an older server
+      expect(Object.keys(blankDraft())).not.toEqual(expect.arrayContaining(["ci"]));
+      expect(Object.keys(blankDraft())).not.toEqual(expect.arrayContaining(["no_delivery"]));
+      expect(draftOf({ id: "f", name: "f", description: "", steps: [], edges: [], delivery: "auto", ci: "off", no_delivery: false, enabled_by_default: true, created_at: "", updated_at: "" })).toMatchObject({ delivery: "auto", ci: "off", no_delivery: false });
+      expect(templateDraft({ key: "k", name: "n", description: "", steps: [], edges: [], delivery: "report", ci: "background", no_delivery: true, enabled_by_default: true }, true, [])).toMatchObject({ delivery: "report", ci: "background", no_delivery: true });
     });
   });
 });

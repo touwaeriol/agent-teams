@@ -44,8 +44,8 @@ describe("thread.delivery.value & thread.phase", () => {
   });
 
   it("formats review and finished PR lines from thread.delivery.value", () => {
-    expect(threadLine(review("pr"))).toBe("PR #7 等检查通过");
-    expect(threadLine(review("auto"))).toBe("PR #7 检查通过后由组长合并");
+    expect(threadLine(review("pr"))).toBe("PR #7 等组长收尾");
+    expect(threadLine(review("auto"))).toBe("PR #7 等组长合并");
     expect(threadLine(review("pr", { pr_state: "merged" }))).toBe("PR #7 已合并，等组长收尾");
     expect(threadLine(review("manual"))).toBe("PR #7 等你验收");
     expect(threadLine(thread(1, { status: "done", delivery: { value: "pr", source: "flow" }, pr_number: 7, pr_state: "open" }))).toBe("PR #7 已提交，等合并");
@@ -59,7 +59,7 @@ describe("thread.delivery.value & thread.phase", () => {
     expect(threadPhase(older("pr"))).toMatchObject({ id: "checks", group: "active" });
     expect(showReviewCard(older("pr"))).toBe(false);
     expect(showReviewCard(older("auto", { merge_error: "冲突" }))).toBe(true);
-    expect(threadLine(older("auto"))).toBe("PR #7 检查通过后由组长合并");
+    expect(threadLine(older("auto"))).toBe("PR #7 等组长合并");
     expect(showReviewCard(older("manual", { status: "running" }))).toBe(false);
     expect(threadPhase({ ...older("manual"), phase: { ...review("pr").phase! } }).id).toBe("checks"); // the server's word wins
   });

@@ -94,6 +94,8 @@ describe("交付物 view", () => {
     const t = thread(12, { branch: "thread/12" });
     const q = queueLines(t, [{ id: "mq", head_branch: "thread/12/dev-1", employee: "dev-1", task_id: "t1", error: "conflict", status: "merged", repo: "a/b" }]);
     expect(q[0]).toMatchObject({ branch: "a/b · thread/12/dev-1 → thread/12", what: "dev-1 · t1 · conflict" });
+    const waiting = queueLines(t, [{ id: "mq", head_branch: "b", employee: "dev-1", task_id: "t1", status: "ci_running" }]); // an older server's
+    expect(waiting[0]!.look.label).toBe("合并中");
     expect(prLines(t)).toEqual([expect.objectContaining({ branch: "thread/12 → 基准分支", what: "任务 PR" })]);
     expect(prLines(thread(12, { branch: "", })).at(0)?.branch).toBe("任务分支 → 基准分支");
     const opened = prLines(thread(12, { pr_number: 41, pr_url: "https://github.com/a/b/pull/41", pr_state: "open" }));

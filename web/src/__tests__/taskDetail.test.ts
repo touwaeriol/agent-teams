@@ -150,7 +150,7 @@ describe("ThreadDetail progress-first & chat interactions", () => {
     await router.push(path);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const w = mount(ThreadDetail, {
-      props: { pid: "p1", thread: { ...t, milestone_id: "ms1", delivery: { value: "manual", source: "flow" }, flows: [{ id: "f1", name: "功能开发", delivery: "manual" }] }, view: null },
+      props: { pid: "p1", thread: { ...t, milestone_id: "ms1", delivery: { value: "manual", ci: "checks", source: "flow" }, flows: [{ id: "f1", name: "功能开发", delivery: "manual", ci: "checks" }] }, view: null },
       global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] },
       attachTo: document.body,
     });
@@ -209,6 +209,25 @@ describe("ThreadDetail progress-first & chat interactions", () => {
     const t = thread(12, { id: "t12", pr_number: 41, pr_url: "https://github.com/acme/console/pull/41", pr_state: "merged" });
     const { w } = await mountTask("/projects/p1/threads/12", t);
     expect(w.get<HTMLElement>("[data-pr-state]").element.style.color).toBe("rgb(46, 125, 79)"); // INK.done
+    w.unmount();
+  });
+
+  it("asks for the PR's checks on opening and when a PR changes, not on a timer, and stays quiet when they cannot be had", async () => {
+    const pr = { id: "t12", pr_number: 41, pr_url: "https://github.com/acme/console/pull/41", pr_state: "open" };
+    const answers = [json([{ name: "lint", status: "completed", conclusion: "success", url: "", summary: "" }]), new Response("{}", { status: 404 })];
+    let asked = 0;
+    const { w } = await mountTask("/projects/p1/threads/12", thread(12, pr), (url) => (url.includes("/checks") ? answers[asked++] : undefined));
+    expect(asked).toBe(1);
+    expect(w.get("[data-task-results]").text()).toContain("1 项检查全部通过");
+    await w.setProps({ thread: thread(12, { ...pr, summary: "又说了一句" }) });
+    await flushPromises();
+    expect(asked).toBe(1);
+    await w.setProps({ thread: thread(12, { ...pr, pr_state: "merged" }) });
+    for (let i = 0; i < 4; i++) await flushPromises();
+    expect(asked).toBe(2);
+    expect(w.get("[data-task-results]").text()).toContain("PR #41");
+    expect(w.get("[data-task-results]").text()).not.toContain("项检查");
+    expect(document.querySelector(".el-message, [data-sonner-toast]")).toBeNull();
     w.unmount();
   });
 

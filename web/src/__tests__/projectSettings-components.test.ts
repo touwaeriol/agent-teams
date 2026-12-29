@@ -27,7 +27,7 @@ const project = {
   id: "p1", kind: "project", name: "Agent", icon: "", description: "", goal: "旧目标", context: "", archived: false, repos: [], work_mode: "worktree", merge_policy: "pr",
   auto_approve: false, auto_resume: false, agent_runs_per_thread: 8, observer: false, digest: true, roles_disabled: ["gone"], workflows_enabled: [], workflows_disabled: [],
   coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" },
-  delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash", ci: { mode: "checks" } },
+  delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
 } as unknown as ProjectView;
 const settings = {
   enabled: true, types: { question: true, approval: true, acceptance: true, ai_request: true, milestone_done: true, observer_drift: true },
@@ -141,7 +141,7 @@ describe("项目设置 · 通知和确认、岗位", () => {
   it("says when the observer runs, that it uses the model quota and what stays on without it, and saves the observer, digest and push switches", async () => {
     const spy = api([["PATCH", /\/projects\/p1$/, project], ["PUT", /\/me\/notifications$/, mine]]);
     const { w } = await mountWith(live(NotifySection));
-    for (const said of ["每天早上 8 点和里程碑完成时", "会用你的模型额度", "关掉后，没推进、CI 失败、节点离线这类问题仍会提示"]) expect(w.text()).toContain(said);
+    for (const said of ["每天早上 8 点和里程碑完成时", "会用你的模型额度", "关掉后，没推进、节点离线这类问题仍会提示"]) expect(w.text()).toContain(said);
     expect(switchOn("项目观察员").getAttribute("aria-checked")).toBe("false");
     await click(switchOn("项目观察员"));
     await click(switchOn("每日摘要"));
