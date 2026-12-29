@@ -68,9 +68,14 @@ type Engine struct {
 	AcceptTimeout time.Duration
 	// ChecksTimeout bounds reading a thread's checks for the page (PRChecks).
 	ChecksTimeout time.Duration
+	// ChecksTTL is how long a thread's checks are answered from memory (PRChecks).
+	ChecksTTL time.Duration
+	checks    checksCache
 	// FinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
 	// coordinator is told (DefaultFinishEscalate).
 	FinishEscalate time.Duration
+	// LeadWaitMax bounds how long a wait for the checks holds the reminder and the report (DefaultLeadWaitMax).
+	LeadWaitMax time.Duration
 	// StallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
 	// before it is reminded, and again before the coordinator is told (DefaultStallGrace).
 	StallGrace time.Duration
@@ -89,7 +94,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, gh *ghops.GitHub, gw *
 	hub *fanout.Hub, log *slog.Logger) *Engine {
 	return &Engine{core: cs, orch: orch, gh: gh, gw: gw, hub: hub, log: log,
 		PollInterval: 15 * time.Second, PushTimeout: DefaultPushTimeout,
-		AcceptTimeout: defaultAcceptTimeout, ChecksTimeout: defaultChecksTimeout, FinishEscalate: DefaultFinishEscalate, StallGrace: DefaultStallGrace,
+		AcceptTimeout: defaultAcceptTimeout, ChecksTimeout: defaultChecksTimeout, ChecksTTL: defaultChecksTTL, FinishEscalate: DefaultFinishEscalate, StallGrace: DefaultStallGrace,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
 }
 

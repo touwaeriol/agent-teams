@@ -181,6 +181,7 @@ func (e *Engine) Start(ctx context.Context) {
 func (e *Engine) wireRuns() {
 	e.Runs = agentrun.New(e.Core, e.Orch, e.Jobs, e.log)
 	e.Runs.Push = e.Delivery.Push
+	e.Runs.DropTrials = e.Delivery.DropTrials
 	pushDone := e.Delivery.PushDone
 	e.Delivery.PushDone = func(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
 		if agentrun.HandsIn(meta) {

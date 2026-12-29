@@ -174,3 +174,22 @@ func TestMergeBranchRetryConflict(t *testing.T) {
 		t.Fatalf("hint does not say o/r is in: %s", *out.Hint)
 	}
 }
+
+// TestCutOffMergeLeavesNoTrial: what a restart cut off, or 2.2.4 left waiting for CI, leaves no trial branch behind.
+func TestCutOffMergeLeavesNoTrial(t *testing.T) {
+	c := newBranchMergeCase(t)
+	for i, repo := range []string{"o/r", "o/web"} {
+		c.gh.setRefIn(repo, "mq/1/mg7", "sha-trial")
+		if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Exec(`INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
+			VALUES (?, ?, 'a1', ?, 'feature/x', ?, 'mg7')`, "mq_"+itoa(i), c.thread.ID, repo, []string{"ci_running", "merged"}[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.w.e.Runs.Recover(c.w.ctx)
+	c.lead.expectSend("[Merge mg7 · failed] 平台不再等 GitHub CI")
+	for _, repo := range []string{"o/r", "o/web"} {
+		if _, ok := c.gh.refIn(repo, "mq/1/mg7"); ok {
+			t.Errorf("the trial branch stays in %s", repo)
+		}
+	}
+}

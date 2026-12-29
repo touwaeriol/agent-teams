@@ -11,7 +11,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 )
 
-// defaultAcceptTimeout bounds one background merge after the user accepted (checks + merges + finish).
+// defaultAcceptTimeout bounds one background merge after the user accepted (reads, merges and the finish).
 const defaultAcceptTimeout = 3 * time.Minute
 
 // finishTimeout bounds the write that records how a background merge ended.

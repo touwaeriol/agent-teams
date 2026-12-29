@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -130,7 +131,7 @@ func (e *Engine) trialOne(ctx context.Context, t core.Thread, src MergeSource, i
 	if p.head, err = e.targetHead(ctx, t, repo, into); err != nil {
 		return mergeFailed(repo.Slug, fmt.Sprintf("读取目标分支 %s 失败：%v", into, err), ""), false
 	}
-	trial := fmt.Sprintf("mq/%d/%s", t.No, handle)
+	trial := trialBranch(t, handle)
 	res, err := e.trialMerge(ctx, repo, trial, p.head, src.Branch, fmt.Sprintf("Merge %s into %s (%s)", src.Branch, into, handle))
 	if res.Conflict {
 		return e.conflictResult(ctx, src, into, p), false
@@ -144,6 +145,40 @@ func (e *Engine) trialOne(ctx context.Context, t core.Thread, src MergeSource, i
 	}
 	p.trial, p.sha = trial, res.SHA
 	return protocol.MergeBranchResult{}, true
+}
+
+func trialBranch(t core.Thread, handle string) string { return fmt.Sprintf("mq/%d/%s", t.No, handle) }
+
+// dropTrialsTimeout bounds DropTrials: it runs while the control plane starts.
+const dropTrialsTimeout = 30 * time.Second
+
+// DropTrials deletes the trial branches a merge_branch cut off by a restart left behind. Best effort.
+func (e *Engine) DropTrials(ctx context.Context, m core.BranchMerge) {
+	ctx, cancel := context.WithTimeout(ctx, dropTrialsTimeout)
+	defer cancel()
+	if err := e.dropTrialsOf(ctx, m); err != nil {
+		e.log.Warn("delete trial branches", "thread_id", m.ThreadID, "merge", m.Handle, "err", err)
+	}
+}
+
+func (e *Engine) dropTrialsOf(ctx context.Context, m core.BranchMerge) error {
+	t, err := core.ThreadByID(ctx, e.core.Pool, m.ThreadID)
+	if err != nil {
+		return err
+	}
+	rows, err := e.handleRows(ctx, m.ThreadID, m.Handle)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, r := range rows {
+		repo, err := e.repoIn(ctx, t.ProjectID, r.Repo)
+		if err == nil {
+			err = e.gh.DeleteRef(ctx, repo, trialBranch(t, m.Handle))
+		}
+		failed = append(failed, err)
+	}
+	return errors.Join(failed...)
 }
 
 // targetHead reads the target's head: the thread branch is created (or cut again) when missing,

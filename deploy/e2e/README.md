@@ -71,5 +71,5 @@ Without docker (a node container): run PostgreSQL, `localgh.mjs` and `atctl migr
 file with `AGENT_TEAMS_PUBLIC_URL`, `E2E_GIT_ROOT` and `E2E_PSQL=<cmd> <database url>` (a command that takes the query last and
 prints rows like `psql -At`); `sql()` in `harness.mjs` then uses it instead of `compose exec psql`.
 
-The platform waits for no CI. The test repository has none either, and what the lead does about that is its
-workflow's `ci` (checks unless recorded otherwise: it looks for a few minutes, then says so in its report).
+The platform waits for no CI. The test repository has none either, and nobody looks unless the thread's
+recorded workflow asks for it (`ci` = checks or background).
