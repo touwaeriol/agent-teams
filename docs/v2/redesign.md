@@ -318,7 +318,7 @@ GROUP BY u.id, u.email HAVING count(DISTINCT m.mode) > 1;
 SELECT p.id, p.name, p.delivery->'ci'->>'mode' AS mode, t.no, t.title, t.status
 FROM at_threads t JOIN at_projects p ON p.id = t.project_id
 WHERE t.status NOT IN ('done', 'failed', 'archived') AND p.delivery->'ci'->>'mode' IN ('background', 'off')
-  AND (t.flows = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements(t.flows) f WHERE COALESCE(f->>'ci', 'checks') = 'checks'))
+  AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.flows) f WHERE COALESCE(f->>'ci', 'checks') = 'checks')
 ORDER BY p.name, t.no;
 ```
 
