@@ -4,7 +4,7 @@
 // beside the canvas (under it on narrow windows). Several arrows out of one step run in parallel; a step several arrows lead into shows
 // a join badge saying what it waits for (JoinScenarios). #93: a step may name an agent and model, be done by several
 // members (多人独立); 插入多人会审 spreads copies, their reviews and a merge step into plain steps.
-// The flow's delivery (its `delivery` field) is drawn as a fixed last box: it follows the steps, only what it says changes.
+// The flow's delivery (its `delivery` and `ci` fields) is drawn as a fixed last box: it follows the steps, only what it says changes.
 import { $t } from "@/i18n";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
@@ -14,10 +14,10 @@ import { Controls } from "@vue-flow/controls";
 import { MarkerType, VueFlow, getRectOfNodes, useVueFlow, type Connection, type Edge, type Node, type NodeDragEvent } from "@vue-flow/core";
 import { CircleHelp, Maximize, Plus, Trash2, Users, Wand2, X } from "lucide-vue-next";
 import { computed, nextTick, ref, useId, watch } from "vue";
-import type { FlowDelivery, FlowDraft, FlowEdge, FlowStep, RoleView } from "@/api/views";
+import type { FlowDraft, FlowEdge, FlowEnd, FlowStep, RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import RadioCards from "@/components/common/RadioCards.vue";
-import { FLOW_DELIVERIES, deliveryLabel } from "@/lib/delivery";
+import { FLOW_CIS, FLOW_DELIVERIES, ciLabel, deliveryLabel, endLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import {
   BOX_KINDS,
@@ -58,7 +58,7 @@ const props = withDefaults(
   }>(),
   { team: () => [] },
 );
-const emit = defineEmits<{ "update:modelValue": [d: FlowDraft]; delivery: [v: FlowDelivery] }>();
+const emit = defineEmits<{ "update:modelValue": [d: FlowDraft]; end: [set: FlowEnd] }>();
 
 /** A box (a step or DELIVERY_ID) or an arrow. */
 type Selection = { kind: "step"; id: string } | { kind: "edge"; key: string } | null;
@@ -137,7 +137,7 @@ const nodes = computed<Node[]>(() => [
     connectable: false,
     position: deliveryPosition(steps.value, dir.value),
     selected: onDelivery.value,
-    data: { name: DELIVERY_BOX, who: "", kind: DELIVERY_BOX, tone: BOX_TONE.delivery, missing: false, optional: false, dir: dir.value, delivery: deliveryLabel(props.modelValue.delivery) } satisfies StepNodeData,
+    data: { name: DELIVERY_BOX, who: "", kind: DELIVERY_BOX, tone: BOX_TONE.delivery, missing: false, optional: false, dir: dir.value, delivery: deliveryLabel(props.modelValue.delivery), ci: ciLabel(props.modelValue.ci) } satisfies StepNodeData,
   },
 ]);
 
@@ -282,7 +282,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             :class="cn('rounded px-1.5 font-medium leading-[18px] transition-opacity hover:opacity-80', BOX_TONE.delivery, onDelivery && 'ring-1 ring-teal-600')"
             @click="selected = DELIVERY"
           >
-            {{ $t("交付：{label}", { label: deliveryLabel(modelValue.delivery) }) }}
+            {{ $t("交付：{label}", { label: endLabel(modelValue) }) }}
           </button>
         </div>
       </div>
@@ -328,7 +328,11 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
         <p class="rounded-lg border border-teal-500/30 bg-teal-500/[0.06] px-3 py-2 text-xs leading-5">{{ $t("任务按这一步交付，组长不能改也不能跳过；其他步骤仍是给组长的参考。") }}</p>
         <div class="flex flex-col gap-1.5">
           <span class="text-[13px] font-medium">{{ $t("交付方式") }}</span>
-          <RadioCards :options="FLOW_DELIVERIES" :value="modelValue.delivery" :label="$t('交付方式')" @change="(v) => emit('delivery', v)" />
+          <RadioCards :options="FLOW_DELIVERIES" :value="modelValue.delivery" :label="$t('交付方式')" @change="(delivery) => emit('end', { delivery })" />
+        </div>
+        <div v-if="modelValue.ci" class="flex flex-col gap-1.5">
+          <span class="text-[13px] font-medium">{{ $t("检查（CI）") }}</span>
+          <RadioCards :options="FLOW_CIS" :value="modelValue.ci" :label="$t('检查（CI）')" @change="(ci) => emit('end', { ci })" />
         </div>
       </template>
 

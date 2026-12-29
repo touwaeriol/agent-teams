@@ -53,12 +53,16 @@ export type RoleDefaults = S["RoleDefaults"];
 export type RuntimeInfo = S["RuntimeInfo"];
 /** How the threads that work by a workflow are delivered (older servers leave it out: follow). */
 export type FlowDelivery = S["Flow"]["delivery"];
-export type FlowView = Omit<S["Flow"], "delivery"> & { delivery?: FlowDelivery };
+/** What the threads that work by a workflow wait for on GitHub (older servers leave it out: the project decides there). */
+export type FlowCi = S["Flow"]["ci"];
+/** A flow's last step (交付). */
+export type FlowEnd = { delivery?: FlowDelivery; ci?: FlowCi };
+export type FlowView = Omit<S["Flow"], keyof FlowEnd> & FlowEnd;
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
-export type FlowDraft = Omit<S["FlowDraft"], "delivery"> & { delivery?: FlowDelivery };
+export type FlowDraft = Omit<S["FlowDraft"], keyof FlowEnd> & FlowEnd;
 export type StepMulti = S["StepMulti"];
-export type FlowTemplate = Omit<S["Template"], "delivery"> & { delivery?: FlowDelivery };
+export type FlowTemplate = Omit<S["Template"], keyof FlowEnd> & FlowEnd;
 export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null };
 export type Look = S["Look"];
 export type SkillView = S["Skill"];
@@ -249,7 +253,7 @@ export interface ThreadView {
 
 export type ThreadPhase = S["ThreadPhase"];
 export type ThreadFlow = S["ThreadFlow"];
-export type ThreadDelivery = S["ThreadDelivery"];
+export type ThreadDelivery = Omit<S["ThreadDelivery"], "ci"> & Pick<FlowEnd, "ci">;
 
 /** ThreadView.session: the live side of a session's employee. */
 export type ThreadSession = S["ThreadSession"];

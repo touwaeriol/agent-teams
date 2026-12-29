@@ -1,7 +1,7 @@
 // Workflows (流程图) page logic: drafts, templates, layout and the Vue Flow shapes. Kept free of
 // Vue so it is unit-tested (flow.test.ts).
 import { $t, serverText } from "@/i18n";
-import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
+import type { FlowCi, FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
 import { DEFAULT_DELIVERY } from "@/lib/delivery";
 
 export type StepKind = NonNullable<FlowStep["kind"]>;
@@ -161,9 +161,9 @@ export function flowDirection(steps: FlowStep[], edges: FlowEdge[]): FlowDirecti
   return down > across ? "TB" : "LR";
 }
 
-/** An empty flow to start from: one step, no role (the lead decides who does it). */
-export function blankDraft(): FlowDraft {
-  return { name: $t("新流程"), steps: [{ id: "s1", name: $t("第一步"), role: "", kind: "work", instructions: "", x: 0, y: 0 }], edges: [], delivery: DEFAULT_DELIVERY };
+/** An empty flow to start from: one step, no role (the lead decides who does it). No ci for a server that does not know it. */
+export function blankDraft(ci?: FlowCi): FlowDraft {
+  return { name: $t("新流程"), steps: [{ id: "s1", name: $t("第一步"), role: "", kind: "work", instructions: "", x: 0, y: 0 }], edges: [], delivery: DEFAULT_DELIVERY, ci };
 }
 
 /**
@@ -177,6 +177,7 @@ export function templateDraft(t: FlowTemplate, on: boolean, flows: Pick<FlowView
     description: tr(t.description),
     enabled_by_default: on,
     delivery: t.delivery,
+    ci: t.ci,
     steps: (t.steps ?? []).map((s) => ({ ...s, name: tr(s.name), instructions: tr(s.instructions) })),
     edges: (t.edges ?? []).map((e) => (e.label ? { ...e, label: tr(e.label) } : { ...e })),
   };
@@ -184,7 +185,7 @@ export function templateDraft(t: FlowTemplate, on: boolean, flows: Pick<FlowView
 
 /** The editable copy of a saved flow. */
 export function draftOf(f: FlowView): FlowDraft {
-  return { name: f.name, description: f.description, enabled_by_default: f.enabled_by_default, delivery: f.delivery, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
+  return { name: f.name, description: f.description, enabled_by_default: f.enabled_by_default, delivery: f.delivery, ci: f.ci, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
 }
 
 /** A name not used by the user's other flows ("新流程", "新流程 2"…). */

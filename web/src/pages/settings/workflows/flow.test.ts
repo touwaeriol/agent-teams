@@ -215,8 +215,10 @@ describe("workflow page logic", () => {
 
     it("is kept by drafts of saved flows and templates, and is pr for a blank one", () => {
       expect(blankDraft().delivery).toBe("pr");
-      expect(draftOf({ id: "f", name: "f", description: "", steps: [], edges: [], delivery: "auto", enabled_by_default: true, created_at: "", updated_at: "" }).delivery).toBe("auto");
-      expect(templateDraft({ key: "k", name: "n", description: "", steps: [], edges: [], delivery: "report", enabled_by_default: true }, true, []).delivery).toBe("report");
+      expect(JSON.parse(JSON.stringify(blankDraft()))).not.toHaveProperty("ci");
+      expect(blankDraft("checks").ci).toBe("checks");
+      expect(draftOf({ id: "f", name: "f", description: "", steps: [], edges: [], delivery: "auto", ci: "off", enabled_by_default: true, created_at: "", updated_at: "" })).toMatchObject({ delivery: "auto", ci: "off" });
+      expect(templateDraft({ key: "k", name: "n", description: "", steps: [], edges: [], delivery: "report", ci: "background", enabled_by_default: true }, true, [])).toMatchObject({ delivery: "report", ci: "background" });
     });
   });
 });

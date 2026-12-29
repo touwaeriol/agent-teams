@@ -3,7 +3,7 @@
 // Handles on the left (in) and right (out), or top and bottom when the chart reads top to bottom; drag from the out dot of one step to
 // another to connect them. #93: the agent and model it runs on, ×N stacked like cards when several members do it, the join badge
 // (what it waits for, hover for each case) by its in dot and the cost hint of a Multi step under it.
-// The flow's delivery is drawn as its last box (`delivery`: how it is delivered): teal, and nothing leads out of it.
+// The flow's delivery is drawn as its last box (`delivery`: how it is delivered, `ci`: what it waits for): teal, and nothing leads out of it.
 import { $t } from "@/i18n";
 import { Handle, Position } from "@vue-flow/core";
 import { computed } from "vue";
@@ -23,6 +23,7 @@ export interface StepNodeData {
   join?: { label: string; tip: string[] };
   cost?: string;
   delivery?: string;
+  ci?: string;
 }
 
 const props = defineProps<{ data: StepNodeData; selected?: boolean }>();
@@ -80,6 +81,7 @@ const frame = "rounded-xl border bg-panel";
         <span v-if="data.optional" class="shrink-0 rounded border border-dashed border-muted-foreground/60 px-1 text-[11px] leading-4 text-muted-foreground">{{ $t("可选") }}</span>
         <span :class="cn('truncate', data.missing ? 'text-destructive' : 'text-muted-foreground')">{{ data.who }}</span>
       </div>
+      <div v-if="data.ci" data-ci class="truncate text-[11px] text-muted-foreground" :title="data.ci">{{ data.ci }}</div>
       <div v-if="data.agent" class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground" :title="data.agent">{{ data.agent }}</div>
       <Handle v-if="!data.delivery" type="source" :position="vertical ? Position.Bottom : Position.Right" class="!size-2.5 !border-2 !border-panel !bg-brand" />
     </div>

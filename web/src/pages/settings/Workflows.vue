@@ -11,14 +11,14 @@ import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { workflows as flowActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useRoles, useWorkflows } from "@/api/queries";
-import type { FlowDraft, FlowView } from "@/api/views";
+import { keys, useRoles, useWorkflowTemplates, useWorkflows } from "@/api/queries";
+import type { FlowDraft, FlowEnd, FlowView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
-import { deliveryLabel } from "@/lib/delivery";
+import { DEFAULT_CI, deliveryLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import BackToSettings from "@/pages/projectSettings/BackToSettings.vue";
 import { useLeaveGuard } from "./team/leaveGuard";
@@ -29,9 +29,13 @@ import { BOX_TONE, blankDraft, draftOf, freeName, looseSteps, roleChoices, unlab
 const route = useRoute();
 const list = useWorkflows();
 const roles = useRoles();
+const templates = useWorkflowTemplates();
 const flows = computed(() => list.data.value?.workflows ?? []);
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
 const picking = ref(false);
+/** A server that knows `ci` says it in every flow and template; an older one refuses a draft that has it. */
+const knowsCi = computed(() => [...flows.value, ...(templates.data.value?.templates ?? [])].some((f) => f.ci));
+const startBlank = () => startNew(blankDraft(knowsCi.value ? DEFAULT_CI : undefined));
 
 /** The flow being edited: a saved one (id) or a new one (id null). */
 const current = ref<{ id: string | null; draft: FlowDraft } | null>(null);
@@ -65,10 +69,10 @@ function edit(d: FlowDraft) {
 
 const invalidate = [keys.workflows];
 /** What a saved flow saves at once, apart from the draft. */
-type Setting = Pick<FlowDraft, "enabled_by_default" | "delivery">;
-const withoutSettings = ({ enabled_by_default: _, delivery: __, ...rest }: FlowDraft): FlowDraft => rest;
+type Setting = Pick<FlowDraft, "enabled_by_default"> & FlowEnd;
+const withoutSettings = ({ enabled_by_default: _, delivery: __, ci: ___, ...rest }: FlowDraft): FlowDraft => rest;
 const save = useAction(
-  // A saved flow keeps its 默认启用 and delivery (they save on their own); a new one is created with them.
+  // A saved flow keeps its 默认启用, delivery and CI (they save on their own); a new one is created with them.
   (c: { id: string | null; draft: FlowDraft }) => (c.id ? flowActions.update(c.id, withoutSettings(c.draft)) : flowActions.create(c.draft)),
   {
     invalidate,
@@ -89,8 +93,8 @@ const remove = useAction((id: string) => flowActions.remove(id), {
   },
 });
 
-/** 默认启用 and the delivery save at once (the saved flow with only that changed); an open draft of it keeps its edits. */
-const saveSetting = useAction((c: { flow: FlowView; set: Setting }) => flowActions.update(c.flow.id, { ...draftOf(c.flow), ...c.set }), {
+/** 默认启用, the delivery and CI save at once, each alone (what is left out stays, so two quick changes both hold); an open draft of the flow keeps its edits. */
+const saveSetting = useAction((c: { flow: FlowView; set: Setting }) => flowActions.update(c.flow.id, { ...withoutSettings(draftOf(c.flow)), ...c.set }), {
   invalidate,
   success: $t("已保存"),
   onSuccess: (saved, { set }) => {
@@ -133,7 +137,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         <template #action>
           <div class="flex flex-wrap justify-center gap-2">
             <el-button type="primary" @click="picking = true">{{ $t("从模板新建") }}</el-button>
-            <el-button @click="startNew(blankDraft())">{{ $t("从空白开始") }}</el-button>
+            <el-button @click="startBlank">{{ $t("从空白开始") }}</el-button>
           </div>
         </template>
       </EmptyState>
@@ -191,7 +195,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             </Field>
           </div>
 
-          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" :open-delivery="route.query.select === 'delivery'" @update:model-value="edit" @delivery="(delivery) => change({ delivery })" />
+          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" :open-delivery="route.query.select === 'delivery'" @update:model-value="edit" @end="change" />
 
           <p v-if="loose.length" class="text-[13px] text-amber-700 dark:text-amber-300">{{ $t("这些步骤还没连线：{loose}。组长会把它们当作和别的步骤无关、可以单独做的事。", { loose: loose.join("、") }) }}</p>
 
@@ -211,7 +215,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         </template>
       </div>
     </div>
-    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startNew(blankDraft())" @added="onAdded" />
+    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startBlank" @added="onAdded" />
     <ConfirmAction v-model:open="asking" :title="$t('放弃未保存的更改？')" :description="$t('流程的改动还没有保存，离开这个页面就没了。')" :confirm-label="$t('放弃更改')" @confirm="leave" />
   </main>
   </ScrollPage>

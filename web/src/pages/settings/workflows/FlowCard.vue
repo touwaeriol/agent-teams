@@ -4,13 +4,13 @@
 import { $t } from "@/i18n";
 import { computed } from "vue";
 import type { FlowDraft } from "@/api/views";
-import { deliveryLabel } from "@/lib/delivery";
+import { ciLabel, deliveryLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import { BOX_TONE, DELIVERY_BOX, flowPreview, kindLabel, roleLabel, type RoleChoice } from "./flow";
 
 const props = withDefaults(
   defineProps<{
-    flow: Pick<FlowDraft, "name" | "description" | "steps" | "edges" | "delivery">;
+    flow: Pick<FlowDraft, "name" | "description" | "steps" | "edges" | "delivery" | "ci">;
     roles: RoleChoice[];
     notes?: boolean;
     bare?: boolean;
@@ -20,6 +20,7 @@ const props = withDefaults(
 
 const view = computed(() => flowPreview(props.flow));
 const delivery = computed(() => deliveryLabel(props.flow.delivery));
+const ci = computed(() => ciLabel(props.flow.ci));
 </script>
 
 <template>
@@ -52,6 +53,7 @@ const delivery = computed(() => deliveryLabel(props.flow.delivery));
         <div data-flow-delivery class="w-max min-w-[128px] rounded-lg border border-teal-500/40 bg-teal-500/[0.05] px-2 py-1.5">
           <div class="truncate text-xs font-semibold">{{ DELIVERY_BOX }}</div>
           <div class="truncate text-[11px] font-medium text-teal-700 dark:text-teal-300" :title="delivery">{{ delivery }}</div>
+          <div v-if="ci" data-flow-ci class="truncate text-[11px] text-muted-foreground" :title="ci">{{ ci }}</div>
         </div>
       </div>
     </div>

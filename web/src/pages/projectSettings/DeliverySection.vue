@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 流程和交付: the flows this project's leads follow (a switch each, the chart drawn small with its delivery step, 改流程图
-// opens the editor and comes back here), GitHub CI, the merge method and branches.
+// opens the editor and comes back here), the merge method and branches.
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useRoles, useWorkflows } from "@/api/queries";
@@ -30,11 +30,6 @@ const tick = (f: FlowView, on: boolean) => update.mutate(toggleFlow(list.value, 
 const openEditor = (f?: FlowView) =>
   void router.push({ path: "/settings/workflows", query: { ...(f ? { flow: f.id, select: "delivery" } : {}), from: settingsPath(props.project.id, "delivery") } });
 
-const CI_MODE: { value: ProjectView["delivery"]["ci"]["mode"]; label: string }[] = [
-  { value: "checks", label: $t("等 CI 通过") },
-  { value: "background", label: $t("后台兜底") },
-  { value: "off", label: $t("不看 CI") },
-];
 const MERGE = [
   { value: "squash", label: "squash" },
   { value: "merge", label: "merge commit" },
@@ -50,7 +45,7 @@ const MERGE = [
         <button type="button" class="text-[13px] text-brand hover:underline" data-all-flows @click="openEditor()">{{ $t("管理全部流程") }}</button>
       </template>
     </Heading>
-    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("交付形式写在流程图的最后一步。组长开工时选定流程，任务做完就按那一步的方式交付。改了启用的流程以后，新开的组长会话按新流程。") }}</p>
+    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("交付形式和 CI 都写在流程图的最后一步。组长开工时选定流程，任务做完就按那一步的方式交付。改了启用的流程以后，新开的组长会话按新流程。") }}</p>
 
     <Loading v-if="flows.isLoading.value" />
     <div v-else-if="list.length" class="flex flex-col gap-2.5 pb-2">
@@ -65,25 +60,12 @@ const MERGE = [
         <FlowCard :flow="f" :roles="choices" bare :notes="false" :class="!checked.includes(f.id) && 'opacity-55'" />
       </div>
       <span class="text-xs text-muted-foreground">{{
-        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，PR 留给人合并。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，PR 留给人合并。")
+        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，PR 留给人合并，合并前等 CI 通过。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，PR 留给人合并，合并前等 CI 通过。")
       }}</span>
     </div>
     <p v-else class="rounded-xl border border-dashed px-4 py-5 text-center text-[13px] text-muted-foreground">{{ $t("还没有工作流程，点右上角“管理全部流程”新建一个。") }}</p>
 
     <Divider />
-    <Row
-      :title="$t('GitHub CI')"
-      :desc="$t('等 CI 通过：合并队列和 PR 都等检查全绿。后台兜底：不等 CI，失败时通知组长（任务结束后通知统筹）。不看 CI：完全不读检查。')"
-    >
-      <el-select
-        :model-value="project.delivery.ci.mode"
-        :aria-label="$t('GitHub CI')"
-        class="at-select-36 at-raised !w-36"
-        @update:model-value="(v: ProjectView['delivery']['ci']['mode']) => update.mutate({ delivery: { ci: { mode: v } } })"
-      >
-        <el-option v-for="m in CI_MODE" :key="m.value" :value="m.value" :label="m.label" />
-      </el-select>
-    </Row>
     <Row :title="$t('合并方式')" :desc="$t('任务 PR 合并到基准分支时用。')">
       <el-select
         :model-value="project.delivery.merge_method"
