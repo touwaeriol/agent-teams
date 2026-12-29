@@ -53,7 +53,7 @@ export type RoleDefaults = S["RoleDefaults"];
 export type RuntimeInfo = S["RuntimeInfo"];
 /** How the threads that work by a workflow are delivered (older servers leave it out: follow). */
 export type FlowDelivery = S["Flow"]["delivery"];
-/** What the threads that work by a workflow wait for on GitHub (older servers leave it out: the project decides there). */
+/** What the leads that work by a workflow do about CI (older servers leave it out: the project decides there). */
 export type FlowCi = S["Flow"]["ci"];
 /** A flow's last step (交付). */
 export type FlowEnd = { delivery?: FlowDelivery; ci?: FlowCi };
@@ -166,7 +166,7 @@ export interface ThreadCounts {
   runs_open?: number;
   /** Active, enabled schedules targeting the thread's lead; older servers leave it out. */
   schedules_open?: number;
-  /** Merge queue entries still running or waiting on CI; older servers leave it out. */
+  /** Merge queue entries still running; older servers leave it out. */
   merges_open?: number;
   main_total: number;
   main_done: number;
@@ -696,7 +696,6 @@ export interface OfficeSnapshot {
   threads: ThreadView[];
   employees: OfficeEmployeeView[];
   nodes: NodeBrief[];
-  ci: Record<string, CheckView[] | null>;
   runs?: AgentRunView[] | null;
   last_event_id: number;
 }

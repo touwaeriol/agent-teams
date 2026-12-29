@@ -60,7 +60,7 @@ const MERGE = [
         <FlowCard :flow="f" :roles="choices" bare :notes="false" :class="!checked.includes(f.id) && 'opacity-55'" />
       </div>
       <span class="text-xs text-muted-foreground">{{
-        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，PR 留给人合并，合并前等 CI 通过。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，PR 留给人合并，合并前等 CI 通过。")
+        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，PR 留给人合并，组长先等 CI 通过。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，PR 留给人合并，组长先等 CI 通过。")
       }}</span>
     </div>
     <p v-else class="rounded-xl border border-dashed px-4 py-5 text-center text-[13px] text-muted-foreground">{{ $t("还没有工作流程，点右上角“管理全部流程”新建一个。") }}</p>

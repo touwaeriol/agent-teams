@@ -332,6 +332,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
         </div>
         <div v-if="modelValue.ci" class="flex flex-col gap-1.5">
           <span class="text-[13px] font-medium">{{ $t("检查（CI）") }}</span>
+          <span class="text-xs leading-5 text-muted-foreground">{{ $t("由组长照做，平台不拦合并。") }}</span>
           <RadioCards :options="FLOW_CIS" :value="modelValue.ci" :label="$t('检查（CI）')" @change="(ci) => emit('end', { ci })" />
         </div>
       </template>

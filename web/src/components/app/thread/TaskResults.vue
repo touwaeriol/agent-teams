@@ -24,7 +24,7 @@ const list = useThreadDeliverables(() => props.pid, () => props.thread.no);
 const items = computed(() => (list.data.value?.items ?? []).filter((d) => d.kind !== "pr" && isLibraryDeliverable(d)));
 const prs = computed(() => (props.thread.pr_number || props.thread.repos?.length ? prLines(props.thread).filter((l) => l.what.startsWith("PR")) : []));
 const branches = computed(() => taskBranchesWithoutPr(props.thread));
-const checks = useChecks(() => props.thread.id);
+const checks = useChecks(() => props.thread);
 const settled = computed(() => ["done", "failed", "archived"].includes(props.thread.status) || needsAcceptance(props.thread));
 const check = computed(() => {
   const all = checks.data.value ?? [];

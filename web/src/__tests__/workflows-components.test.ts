@@ -249,7 +249,7 @@ describe("Settings · 工作流程 · 交付", () => {
     expect(option(w, "report").attributes("aria-checked")).toBe("true");
     expect(w.findAll("[data-flow-inspector] [data-option]").map((o) => o.attributes("data-option"))).toEqual(["pr", "auto", "manual", "report", "checks", "background", "off"]);
     expect(option(w, "auto").text()).toContain("组长合并");
-    expect(option(w, "auto").text()).toContain("检查通过后由任务的组长合并");
+    expect(option(w, "auto").text()).toContain("由任务的组长合并 PR");
     expect(w.get("[data-flow-inspector]").text()).toContain("固定在最后，不能删");
     expect(w.get("[data-flow-inspector]").text()).not.toContain("删除步骤");
     await option(w, "auto").trigger("click");
@@ -262,7 +262,8 @@ describe("Settings · 工作流程 · 交付", () => {
     const spy = api(routes(["PUT", /\/api\/workflows\/b$/, { ...flows[1], ci: "background" }]));
     const w = await mountAt(Workflows, "/settings/workflows?flow=b&select=delivery");
     expect(option(w, "off").attributes("aria-checked")).toBe("true");
-    expect(option(w, "background").text()).toContain("不等 CI，失败时通知组长；任务结束后通知统筹");
+    expect(option(w, "background").text()).toContain("组长不等 CI，收尾前看一眼结果，失败就安排修复");
+    expect(w.text()).toContain("由组长照做，平台不拦合并。");
     expect(w.text()).toContain("交付：交报告，不开 PR · 不看 CI");
     await option(w, "background").trigger("click");
     await flushPromises();
@@ -391,7 +392,7 @@ describe("The flow editor's delivery box", () => {
 describe("Project settings · 流程和交付", () => {
   const project = (enabled: string[], disabled: string[]) => ({
     id: "p1", name: "Agent", workflows_enabled: enabled, workflows_disabled: disabled,
-    delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash", ci: { mode: "checks", required: [], appear_timeout_s: 300, timeout_s: 3600, on_missing: "pass" } },
+    delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
   });
   const routes: Route[] = [
     ["GET", /\/api\/workflows$/, { workflows: flows }],
@@ -413,7 +414,7 @@ describe("Project settings · 流程和交付", () => {
     expect(card("a").get("[data-flow-steps]").find("[data-flow-delivery]").exists()).toBe(false); // it never covers the steps, which scroll on their own
     expect(card("a").get("[data-flow-ci]").text()).toBe("等 CI 通过");
     expect(card("b").get("[data-flow-ci]").text()).toBe("不看 CI");
-    expect(w.text()).toContain("当前启用了 1 个流程；没选流程的任务，PR 留给人合并，合并前等 CI 通过。");
+    expect(w.text()).toContain("当前启用了 1 个流程；没选流程的任务，PR 留给人合并，组长先等 CI 通过。");
 
     await card("b").get("[role=switch]").trigger("click");
     await flushPromises();

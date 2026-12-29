@@ -3,7 +3,7 @@
 // Handles on the left (in) and right (out), or top and bottom when the chart reads top to bottom; drag from the out dot of one step to
 // another to connect them. #93: the agent and model it runs on, ×N stacked like cards when several members do it, the join badge
 // (what it waits for, hover for each case) by its in dot and the cost hint of a Multi step under it.
-// The flow's delivery is drawn as its last box (`delivery`: how it is delivered, `ci`: what it waits for): teal, and nothing leads out of it.
+// The flow's delivery is drawn as its last box (`delivery`: how it is delivered, `ci`: what the lead does about CI): teal, and nothing leads out of it.
 import { $t } from "@/i18n";
 import { Handle, Position } from "@vue-flow/core";
 import { computed } from "vue";

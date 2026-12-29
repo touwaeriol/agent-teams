@@ -13,7 +13,7 @@ import DeliveryRow from "./DeliveryRow.vue";
 
 const props = defineProps<{ thread: ThreadView }>();
 const queue = useMergeQueue(() => props.thread.id);
-const checks = useChecks(() => props.thread.id);
+const checks = useChecks(() => props.thread);
 const openPr = useAction((force: boolean) => threadActions.openPr(props.thread.id, force), {
   invalidate: () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id)],
   success: $t("PR 已开，任务进入待验收"),

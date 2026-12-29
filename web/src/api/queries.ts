@@ -4,6 +4,7 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { batchById } from "@/lib/batch";
+import { threadPRs } from "@/lib/present";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { apiUrl } from "@/lib/runtimeOrigin";
 import { ApiError, client, list, unwrap } from "./client";
@@ -105,7 +106,7 @@ export const keys = {
   /** One actor's activity in a thread (a sub-agent's handle); activity events append to it too. */
   actorActivity: (tid: string, actor: string) => ["t", tid, "activity-of", actor] as const,
   mergeQueue: (tid: string) => ["t", tid, "merge-queue"] as const,
-  checks: (tid: string) => ["t", tid, "checks"] as const,
+  checks: (tid: string, prs: string) => ["t", tid, "checks", prs] as const,
   employee: (id: string) => ["employee", id] as const,
   nodes: ["nodes"] as const,
   nodeGuide: ["node-guide"] as const,
@@ -387,8 +388,13 @@ export const useMail = (tid: Arg<string | undefined>) =>
 export const useMergeQueue = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.mergeQueue(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/merge-queue", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
-export const useChecks = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.checks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/checks", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
+/** The checks of the thread's PRs, only shown: the server asks GitHub on each call and sends no events, so they are fetched
+ * when the page opens, the window is focused again or a PR changes. */
+export const useChecks = (thread: () => Pick<ThreadView, "id" | "pr_number" | "pr_url" | "pr_state" | "repos">) =>
+  useKeyed(
+    () => keys.checks(thread().id, threadPRs(thread()).map((p) => `${p.repo}#${p.number}:${p.state}`).join()),
+    () => unwrap(client.GET("/api/threads/{tid}/checks", path({ tid: thread().id }))),
+  );
 
 export const useQuestions = (cid: Arg<string | undefined>) =>
   useKeyed(
