@@ -13,7 +13,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// newMergeCase is a thread in review delivered as auto whose PR's checks pass; the merge loop runs
+// newMergeCase is a thread in review delivered as auto with an open PR; the merge loop runs
 // only when kicked, so nothing but the test acts on the PR.
 func newMergeCase(t *testing.T) (*acceptCase, *fakeAgent) {
 	t.Helper()
@@ -65,7 +65,7 @@ func (c *acceptCase) mergedWebhook(t *testing.T) {
 }
 
 // TestMergePRRefused: merge_pr merges nothing and says why (and who merges) unless the thread is
-// delivered as auto, in review, with an open PR whose checks pass and no question open.
+// delivered as auto, in review, with an open PR and no question open.
 func TestMergePRRefused(t *testing.T) {
 	for name, s := range map[string]struct {
 		set    map[string]any
@@ -136,7 +136,7 @@ func TestQuestionWhileMerging(t *testing.T) {
 }
 
 // TestResubmitRemindsAgain: a rejected PR resubmitted before the platform looked at the thread again is
-// reminded of anew once its checks pass.
+// reminded of anew.
 func TestResubmitRemindsAgain(t *testing.T) {
 	c, lead := newMergeCase(t)
 	c.update(t, map[string]any{"status": "running", "finish_nudged_at": time.Now().Add(-time.Hour), "finish_escalated_at": time.Now()})
@@ -291,7 +291,7 @@ func TestUnmergedEscalates(t *testing.T) {
 // and what comes next.
 func TestDeliverySaid(t *testing.T) {
 	for delivery, s := range map[string]struct{ plan, pr []string }{
-		"auto":   {[]string{`delivered as auto (by workflow "流程")`, "call merge_pr"}, []string{`delivered as auto (by workflow "流程")`, "可以合并", "merge_pr"}},
+		"auto":   {[]string{`delivered as auto (by workflow "流程")`, "call merge_pr"}, []string{`delivered as auto (by workflow "流程")`, "merge the PR yourself with merge_pr"}},
 		"manual": {[]string{`delivered as manual (by workflow "流程")`, "The user accepts"}, []string{`delivered as manual (by workflow "流程")`, "waiting for the user's acceptance"}},
 		"":       {[]string{"plan updated (1 steps)"}, []string{"delivered as pr (no workflow is recorded)", "left for a person to merge"}},
 	} {

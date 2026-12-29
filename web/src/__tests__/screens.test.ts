@@ -46,8 +46,8 @@ describe("thread panel", () => {
     expect(typingLine(t("paused", "idle"))).toEqual({ text: "任务已暂停", spin: false });
     expect(typingLine(t("queued", null))).toEqual({ text: "排队中，等节点空出来", spin: true });
     expect(typingLine(t("waiting", "idle"))).toBeNull();
-    expect(typingLine(t("review", "idle", { delivery: { value: "pr", source: "flow" }, pr_number: 7 }))).toEqual({ text: "PR #7 等 PR 检查通过（通过后组长收尾，PR 留给人合并）", spin: true });
-    expect(typingLine(t("review", "idle", { delivery: { value: "auto", source: "flow" } }))).toEqual({ text: "等 PR 检查通过，通过后由组长合并并收尾", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "pr", source: "flow" }, pr_number: 7 }))).toEqual({ text: "PR #7 PR 已开好，等组长收尾（PR 留给人合并）", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "auto", source: "flow" } }))).toEqual({ text: "PR 已开好，等组长合并并收尾", spin: true });
     expect(typingLine(t("review", "idle", { delivery: { value: "manual", source: "flow" } }))).toBeNull();
     expect(typingLine(t("done", null))).toBeNull();
   });

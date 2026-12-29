@@ -259,7 +259,7 @@ func (e *Engine) FinishCalled(ctx context.Context, threadID string, leavePROpen 
 		}
 		if conflict != "" && t.Status == "review" {
 			blocker = conflict
-			return core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil})
+			return core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil, "finish_nudged_at": nil, "finish_escalated_at": nil})
 		}
 		blocker, err = e.requestEnd(ctx, tx, t, leavePROpen)
 		return err

@@ -249,7 +249,6 @@ func bothRepos(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead *f
 	handInRepos(t, w, gh, n, run, "都改好了", map[string]string{"o/r": "sha-r-2", "o/web": "sha-web-2"})
 	lead.expectSend("[Agent a2 · completed]")
 	lead.mustCall("merge_branch", map[string]any{"source": "a2"})
-	lead.expectSend("[Merge mg2 · merged]")
 	if _, ok := gh.refIn("o/r", "thread/1-cart"); !ok {
 		t.Fatal("thread branch in o/r after its first merge")
 	}

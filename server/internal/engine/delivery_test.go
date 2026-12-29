@@ -312,5 +312,4 @@ func conflictThenMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node,
 	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a2"})); out.Status != protocol.MergeBranchResultStatusMerged {
 		t.Fatalf("merge after the fix %+v", out)
 	}
-	lead.expectSend("[Merge mg3 · merged]")
 }

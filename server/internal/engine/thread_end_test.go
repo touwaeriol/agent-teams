@@ -18,7 +18,7 @@ import (
 // checks, merges, finished tasks and time only remind the lead ("可以收尾") and, when it stays
 // idle, tell the coordinator once.
 
-// endCase is an acceptCase (delivered as pr, one open PR whose checks pass) whose lead session
+// endCase is an acceptCase (delivered as pr, one open PR) whose lead session
 // is live on the fake node; the thread is still running until review() moves it on.
 func newEndCase(t *testing.T, summary string) (*acceptCase, *fakeAgent) {
 	t.Helper()
@@ -337,8 +337,7 @@ func TestResubmitAfterConflict(t *testing.T) {
 	c.set(func(gh *fakeGitHub) { gh.conflicting = false })
 	turnStarted(lead)
 	res := lead.mustCall("finish", map[string]string{"summary": "解决了冲突"})
-	if !strings.Contains(text(res), "resubmitted for acceptance") || !strings.Contains(text(res), "left for a person to merge") ||
-		!strings.Contains(text(res), "The end conditions hold") {
+	if !strings.Contains(text(res), "The thread is resubmitted (review).") || !strings.Contains(text(res), "The end conditions hold") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	v := c.view(t)

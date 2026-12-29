@@ -13,7 +13,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
 
-// newDeliveryCase is a running thread with an open PR whose checks pass, delivered as its flows
+// newDeliveryCase is a running thread with an open PR, delivered as its flows
 // (deliveries) say; its lead is live.
 func newDeliveryCase(t *testing.T, flows ...string) (*acceptCase, *fakeAgent) {
 	t.Helper()

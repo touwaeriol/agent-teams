@@ -58,7 +58,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, runs *agentrun.Engine,
 func (e *Engine) Jobs() []jobs.Job {
 	return []jobs.Job{
 		{Name: "observer-rules", Title: msg.K("观察员：规则检查"), Every: 5 * time.Minute,
-			Description: msg.K("找出长时间没推进、没有步骤、等用户太久、CI 反复失败、额度暂停和节点离线的任务，提醒用户；问题消失后自动撤下。不用模型"),
+			Description: msg.K("找出长时间没推进、没有步骤、等用户太久、额度暂停和节点离线的任务，提醒用户；问题消失后自动撤下。不用模型"),
 			Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.CheckRules(ctx) }},
 		{Name: "observer-goals", Title: msg.K("观察员：对照目标"), Every: 2 * time.Minute,
 			Description: msg.K("每天早上和里程碑完成后，起一个只读会话把项目进展和目标对照一遍（会用模型额度）；没有变化就跳过"),
