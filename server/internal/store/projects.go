@@ -179,7 +179,7 @@ const (
 	ReminderAwaitsUser = `t.status <> 'archived' AND t.reminded_at IS NOT NULL`
 	// LeadDownStateSQL holds for an employee status row (alias st) whose lead cannot run until the user looks.
 	LeadDownStateSQL = `(st.state IN ('offline', 'broken') OR (st.state = 'queued' AND st.substate = 'no_runtime'))`
-	// threadBusySQL holds for a running thread (alias t) making progress or waiting on work / CI / a schedule.
+	// threadBusySQL holds for a running thread (alias t) making progress or waiting on work / a schedule.
 	threadBusySQL = `(t.pr_state = 'merged'
 		OR EXISTS (SELECT 1 FROM at_employees e JOIN at_employee_status st ON st.employee_id = e.id
 		  WHERE e.thread_id = t.id AND e.active
@@ -187,7 +187,7 @@ const (
 		OR EXISTS (SELECT 1 FROM at_tasks k WHERE k.thread_id = t.id AND k.status NOT IN ('done', 'failed', 'cancelled'))
 		OR EXISTS (SELECT 1 FROM at_agent_runs r WHERE r.project_id = t.project_id AND r.thread_id = t.id
 		  AND r.status IN ('queued', 'starting', 'running', 'interrupted'))
-		OR EXISTS (SELECT 1 FROM at_merge_queue mq WHERE mq.thread_id = t.id AND mq.status IN ('queued', 'merging', 'ci_running'))
+		OR EXISTS (SELECT 1 FROM at_merge_queue mq WHERE mq.thread_id = t.id AND mq.status IN ('queued', 'merging'))
 		OR EXISTS (SELECT 1 FROM at_schedules sc WHERE sc.thread_id = t.id AND sc.target = 'lead' AND sc.status = 'active' AND sc.enabled))`
 )
 

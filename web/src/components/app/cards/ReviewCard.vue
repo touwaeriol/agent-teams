@@ -6,7 +6,7 @@ import { $t } from "@/i18n";
  * background; live thread events bring "merged" or pr_state back to "open" with merge_error. The card
  * switches to 合并中 the moment the button is pressed (optimistic cache update, rolled back if the
  * request itself fails) and the button stays locked while pr_state is "accepting". 提修改意见 stays
- * open then: rejecting withdraws an accept that waits on long checks.
+ * open then: rejecting withdraws an accept that has not merged yet.
  */
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
@@ -108,7 +108,7 @@ const label = computed(() => (merging.value ? $t("合并中") : mergeError.value
       <span v-else>{{ subject }} <span class="text-warn">{{ ACCEPTANCE_LABEL }}</span></span>
     </template>
     <p v-if="thread.summary" class="text-xs leading-5 text-foreground/80">{{ markdownText(thread.summary) }}</p>
-    <p v-if="merging" class="text-xs leading-5 text-muted-foreground">{{ $t("平台正在检查并合并，可以先去做别的，完成后这里会自动更新。") }}</p>
+    <p v-if="merging" class="text-xs leading-5 text-muted-foreground">{{ $t("平台正在合并，可以先去做别的，完成后这里会自动更新。") }}</p>
     <p v-else-if="mergeError" role="alert" class="rounded-lg border border-destructive/35 bg-panel px-2.5 py-2 text-xs leading-5 text-destructive">{{ mergeError }}</p>
     <ReasonBox
       v-if="rejecting"

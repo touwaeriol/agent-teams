@@ -62,11 +62,11 @@ export function employeeRows(u: Pick<ProjectUsage, "by_employee">): UsageRow[] {
  */
 export function withUpdate(p: ProjectView, u: ProjectUpdate): ProjectView {
   const { goal: _goal, context: _context, repos: _repos, delivery, coordinator_pick, lead_pick, ...rest } = u;
-  const { gates, ci, ...ways } = delivery ?? {};
+  const { gates, ci: _ci, ...ways } = delivery ?? {};
   return {
     ...p,
     ...rest,
-    delivery: { ...p.delivery, ...ways, gates: { ...p.delivery.gates, ...gates }, ci: { ...p.delivery.ci, ...ci } },
+    delivery: { ...p.delivery, ...ways, gates: { ...p.delivery.gates, ...gates } },
     coordinator_pick: { ...p.coordinator_pick, ...(coordinator_pick as Partial<AgentPick>) },
     lead_pick: { ...p.lead_pick, ...(lead_pick as Partial<AgentPick>) },
   };

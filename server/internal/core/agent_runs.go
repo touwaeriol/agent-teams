@@ -497,19 +497,20 @@ type BranchMerge struct{ ThreadID, Handle string }
 
 // FailInterruptedMerges ends the merge_branch rows still merging at control-plane start: the
 // process that was merging them (after its tool call) is gone, and a merging row would hold the
-// thread's end for ever. The control plane runs as one instance.
+// thread's end for ever. So do those 2.2.4 left waiting for CI (ci_running), which nothing waits for any more. The control plane runs as one instance.
 func FailInterruptedMerges(ctx context.Context, tx *Tx) ([]BranchMerge, error) {
 	var out []BranchMerge
-	err := tx.Gorm(ctx).Raw(`UPDATE at_merge_queue SET status = 'failed', error = 'interrupted by a control-plane restart',
-		updated_at = now() WHERE handle IS NOT NULL AND status = 'merging' RETURNING thread_id, handle`).Scan(&out).Error
+	err := tx.Gorm(ctx).Raw(`UPDATE at_merge_queue SET status = 'failed', 
+		error = CASE status WHEN 'ci_running' THEN 'the platform no longer waits for GitHub CI' ELSE 'interrupted by a control-plane restart' END,
+		updated_at = now() WHERE handle IS NOT NULL AND status IN ('merging', 'ci_running') RETURNING thread_id, handle`).Scan(&out).Error
 	return slices.Compact(out), err
 }
 
-// OpenBranchMerges lists the thread's merge_branch calls still merging or waiting for CI (their
-// handles, oldest first): the thread cannot finish under them.
+// OpenBranchMerges lists the thread's merge_branch calls still merging (their handles, oldest first): the thread
+// cannot finish under them.
 func OpenBranchMerges(ctx context.Context, q DB, threadID string) ([]string, error) {
 	var out []string
-	err := q.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND handle IS NOT NULL AND status IN ('merging', 'ci_running')", threadID).
+	err := q.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND handle IS NOT NULL AND status = 'merging'", threadID).
 		Order("created_at").Pluck("handle", &out).Error
 	return out, err
 }

@@ -113,7 +113,7 @@ export function taskState(t: ThreadView): TaskState {
     case "checks":
       return make("doing", $t("进行中"), $t("正在做"), p.note, {
         spin: true,
-        note: t.pr_state === "merged" ? undefined : $t("检查通过后平台会接着处理，不用管。"),
+        note: t.pr_state === "merged" ? undefined : $t("组长会接着处理，不用管。"),
       });
     case "idle":
     case "finishing":

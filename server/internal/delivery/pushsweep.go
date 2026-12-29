@@ -3,43 +3,22 @@ package delivery
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
-	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Defaults for the CI fallback timeout and stale git.push cleanup.
-const (
-	DefaultCITimeout   = time.Hour
-	DefaultPushTimeout = 35 * time.Minute
-)
-
-func (e *Engine) ciTimeout() time.Duration {
-	if e.CITimeout > 0 {
-		return e.CITimeout
-	}
-	return DefaultCITimeout
-}
+// DefaultPushTimeout is how long a git.push may go without its git.result (stale git.push cleanup).
+const DefaultPushTimeout = 35 * time.Minute
 
 func (e *Engine) pushTimeout() time.Duration {
 	if e.PushTimeout > 0 {
 		return e.PushTimeout
 	}
 	return DefaultPushTimeout
-}
-
-func (e *Engine) effectiveCIRules(d core.Delivery) CIRules {
-	r := RulesOf(d)
-	if r.Timeout <= 0 {
-		r.Timeout = e.ciTimeout()
-	}
-	return r
 }
 
 // sweepStalePushes fails git.push commands that expired or never reported git.result within
@@ -82,11 +61,4 @@ func (e *Engine) sweepStalePushes(ctx context.Context) {
 			e.log.Warn("fail stale push", "node_id", sp.nodeID, "job_id", sp.jobID, "err", err)
 		}
 	}
-}
-
-// isPermanentMergeErr reuses accept.go's permanent() for GitHub 4xx (excluding rate limits) and
-// covers local repository configuration errors; all other errors (network, DB, 429, 5xx) retry.
-func isPermanentMergeErr(err error) bool {
-	return permanent(err) || errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, ErrNoRepo) ||
-		errors.Is(err, ErrBaseUnknown) || errors.Is(err, ghops.ErrEmptyRepo) || errors.Is(err, ghops.ErrUnsupported)
 }

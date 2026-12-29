@@ -331,7 +331,7 @@ func TestWaitingOutletsAllAgree(t *testing.T) {
 	})
 	var patchedFlow core.ThreadView
 	tm.b.must(200, "GET", "/api/threads/"+tFlowAccept.ID, nil, &patchedFlow)
-	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", Source: "flow"}) ||
+	if patchedFlow.MergePolicy != "auto" || patchedFlow.Delivery != (core.ThreadDelivery{Value: "auto", CI: "checks", Source: "flow"}) ||
 		patchedFlow.Phase.ID != "checks" || patchedFlow.Phase.Group != "active" {
 		t.Fatalf("patchedFlow = %+v", patchedFlow)
 	}
@@ -535,24 +535,24 @@ func TestHomeFixedQueriesAnd200Threads(t *testing.T) {
 	}
 }
 
-// TestCIFailureDoesNotRecordReviewFeed verifies that failing PR checks under both auto and pr move
+// TestConflictDoesNotRecordReviewFeed verifies that a conflicting PR under both auto and pr moves
 // the thread back to running for the lead to fix without recording a bogus thread_review ("合并未完成，等你处理"),
 // whereas a genuine merge failure that keeps the thread in review awaiting the user does record thread_review.
-func TestCIFailureDoesNotRecordReviewFeed(t *testing.T) {
+func TestConflictDoesNotRecordReviewFeed(t *testing.T) {
 	for _, policy := range []string{"auto", "pr"} {
 		t.Run(policy, func(t *testing.T) {
 			c, lead := newDeliveryCase(t, policy)
-			c.checks("failure")
+			c.set(func(gh *fakeGitHub) { gh.conflicting = true })
 			c.update(t, map[string]any{"status": "review"})
 			c.w.e.Delivery.Kick(c.w.ctx)
-			lead.expectSend("CI 失败")
+			lead.expectSend("PR 有冲突")
 			c.waitFor(t, "back to running", func(v core.ThreadView) bool { return v.Status == "running" })
 
 			var ch orchapi.ProjectChanges
 			c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID+"/changes", nil, &ch)
 			for _, it := range ch.Items {
 				if it.Kind == core.FeedThreadReview {
-					t.Fatalf("policy %s: CI failure erroneously recorded thread_review: %+v", policy, it)
+					t.Fatalf("policy %s: conflict erroneously recorded thread_review: %+v", policy, it)
 				}
 			}
 		})
@@ -560,7 +560,6 @@ func TestCIFailureDoesNotRecordReviewFeed(t *testing.T) {
 
 	t.Run("accepted_merge_conflict_records_review", func(t *testing.T) {
 		c := newAcceptCase(t, "pr", "review")
-		c.checks("success")
 		c.set(func(gh *fakeGitHub) { gh.mergeFail["o/r#"+itoa(c.pr)] = 409 })
 		c.accept(t)
 		c.waitFor(t, "merge failure reported", func(v core.ThreadView) bool { return v.PRState == "open" && v.MergeError != nil })

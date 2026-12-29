@@ -9,18 +9,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-func TestWorseVerdict(t *testing.T) {
-	cases := []struct{ a, b, want Verdict }{
-		{CIPass, CIPass, CIPass}, {CIPass, CIPending, CIPending}, {CIPending, CIFail, CIFail},
-		{CIFail, CIPending, CIFail}, {CIMissing, CIPass, CIMissing},
-	}
-	for _, c := range cases {
-		if got := worse(c.a, c.b); got != c.want {
-			t.Errorf("worse(%v, %v) = %v, want %v", c.a, c.b, got, c.want)
-		}
-	}
-}
-
 func TestBranchedWithoutPR(t *testing.T) {
 	n := 3
 	rows := []core.ThreadRepo{{Repo: "o/a", BranchCreated: true}, {Repo: "o/b", BranchCreated: true, PRNumber: &n},

@@ -549,7 +549,7 @@ func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 	var rows []struct{ ID, ProjectID string }
 	err := store.Raw(ctx, o.core.Pool, `SELECT th.id, th.project_id FROM at_threads th
 		WHERE th.status IN ('done','failed','archived')
-		AND (EXISTS (SELECT 1 FROM at_merge_queue q WHERE q.thread_id = th.id AND q.status IN ('queued','merging','ci_running'))
+		AND (EXISTS (SELECT 1 FROM at_merge_queue q WHERE q.thread_id = th.id AND q.status IN ('queued','merging'))
 			OR EXISTS (SELECT 1 FROM at_agent_sessions s LEFT JOIN at_employees e ON e.id = s.employee_id
 				WHERE s.state <> 'closed' AND (s.thread_id = th.id OR e.thread_id = th.id)))`).
 		Scan(&rows).Error

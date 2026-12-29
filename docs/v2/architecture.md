@@ -73,7 +73,7 @@ Go 写的控制台（REST + SSE + 节点 WebSocket + 调度器）存全部状态
   - `toolsvc`：所有平台工具的实现（见 §6）。守护进程只是转发。
   - `approvals`：审批请求的策略判断、卡片、答复回送。
   - `status`：员工状态机，事件落库、推送、回放。
-  - `delivery`：讨论串分支、`merge_branch`（试合并 + 可选 CI 关卡）、CI、PR、验收、清理。
+  - `delivery`：讨论串分支、`merge_branch`（试合并后快进）、PR、验收、清理。
   - `github`：App JWT / 安装令牌缓存（进程内 + Valkey 共享），REST 客户端（分页、ETag、限速），Checks 轮询。
 - **单实例起步，可横向扩展**：v2.0 先跑 1 个副本。所有状态在 PG；节点链路只挂在一个副本上，副本间用 Valkey 频道 `node:<id>:cmd` 转发命令（§11.4），以后加副本不改协议。“全局只能一个在跑”的后台任务都跑在 River 上（周期任务一次一个，advisory lock）。
 
@@ -263,7 +263,7 @@ Codex 会话 ──(http://127.0.0.1:<port>/mcp/<sid>/<每次 ─┘            
 
 ### 6.4 消息怎么推给员工
 
-所有“给员工的话”都变成 `session.send`：用户插话、统筹 → 组长（`message_thread`）、给子代理的指令和追加消息（run 的消息串行投递：回合中只记下，回合结束再发，[subagents.md](subagents.md) §4.1）、员工间留言（收件人在忙时作为 `priority:'later'` 排队，空闲时立即开回合）、`[Answer to q5]`、`[Thread #12 · review]`、CI 失败通知，以及**子代理结果事件**：run 结束时平台先把结果和给组长的消息落库，再投递 `[Agent a7 · completed] <summary>`（失败为 `failed` / `timed_out` / `cancelled`；2 秒内结束的多个合成一条，格式见 [subagents.md](subagents.md) §5），组长看过结果里的 checks 后 `merge_branch` 或 `message_agent` 返工。平台不审查：要审查时组长起只读 run。
+所有“给员工的话”都变成 `session.send`：用户插话、统筹 → 组长（`message_thread`）、给子代理的指令和追加消息（run 的消息串行投递：回合中只记下，回合结束再发，[subagents.md](subagents.md) §4.1）、员工间留言（收件人在忙时作为 `priority:'later'` 排队，空闲时立即开回合）、`[Answer to q5]`、`[Thread #12 · review]`、PR 冲突通知，以及**子代理结果事件**：run 结束时平台先把结果和给组长的消息落库，再投递 `[Agent a7 · completed] <summary>`（失败为 `failed` / `timed_out` / `cancelled`；2 秒内结束的多个合成一条，格式见 [subagents.md](subagents.md) §5），组长看过结果里的 checks 后 `merge_branch` 或 `message_agent` 返工。平台不审查：要审查时组长起只读 run。
 
 - Claude：守护进程维护一个异步队列作为 `query()` 的 `prompt`；`priority` 原样带上（`now` 会打断当前回合，只用于用户点“插话并打断”和中止类指令）。
 - Codex：空闲时 `turn/start`；回合进行中用 `turn/steer {expectedTurnId}`；`later` 由守护进程排队到 `turn/completed` 后再发。
@@ -323,7 +323,7 @@ Codex 会话 ──(http://127.0.0.1:<port>/mcp/<sid>/<每次 ─┘            
 queued ──开工──► running ◄──► waiting（有等你处理的卡片 / 组长在等用户）
    │               │
    │               ├──► review（open_pr 后） ──accept / merge_pr（§8.4）──► done ──► archived
-   │               │                 └──reject / CI 失败──► running
+   │               │                 └──reject / PR 冲突──► running
    │               ├──► paused（用户暂停：中断所有回合，会话 park，排队的 run 不再放行）
    └───────────────┴──► failed（组长报告失败或不可恢复错误）
 ```
@@ -352,7 +352,7 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 - **首条消息**：组长的指令（必须自包含，run 看不到组长的对话）+ `inputs`（文件、交付物、其他 run 的结果和分支）+ 平台说明（你的分支、完成前跑本地检查、用 `report_result` 交付）。
 - **结果**：回合正常结束且没有在等（卡片、定时唤醒、可恢复的工具调用）时定稿：summary 取 `report_result`，没调就取最后一段回复；平台先推送 run 分支，再把结果、给组长的消息在同一事务落库，然后投递（§6.4）。组长不轮询，结果会叫醒它；`wait_agents` 在一组都有结果后给一条消息。
 - **超时和取消**：进入 `starting` 时按 `timeout_min` 排一个 River 定时任务，到点先提醒组长，再过 1/4 时长 `timed_out`；`cancel_agent` 和界面取消按 interrupt → close 的顺序关会话。讨论串结束时未结束的 run 一律取消，不投递结果。
-- **收尾**：有 run 排队或运行（或 merge_branch 还在等 CI）时 `finish` 不结束讨论串（`Runs.Blocker`，§8.4）。
+- **收尾**：有 run 排队或运行（或 merge_branch 还没做完）时 `finish` 不结束讨论串（`Runs.Blocker`，§8.4）。
 - **平台不审查**：没有审查关、决策关和依赖锁；要审查时组长起只读 run（`read_only = true`，base 写被审 run 的 handle），复杂的多份候选 / 会审由组长用 `group` 起多个 run 再合并（[workflows.md](workflows.md) 的并行步骤渲染成建议的 spawn 顺序）。
 
 ## 8. 分支、worktree、merge_branch、CI、PR
@@ -385,42 +385,40 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 
 1. `source` 是 run 的 handle（`a3` → `thread/<no>/agent/a3`）或任意分支；`into` 默认讨论串分支，也可以是收集分支（`panel/<no>/<name>`）。该仓库还没有讨论串分支时先按 §8.1 创建。
 2. 每个仓库建试合并分支 = 目标当前 head，再 `POST /repos/{o}/{r}/merges`。**任何一个仓库冲突，全部不动**，返回冲突文件和提示（让 run 把讨论串分支合进自己的分支解决，或起一个合并 run）。
-3. 没有阻塞的 CI 关卡（`ci.mode` 为 `off` / `background`）时立即快进目标分支；有关卡（`checks`）时同步返回 `{status: "ci_running", merge_id: "mgN"}`，复用 ciwatch 等试合并 head 的检查，绿了再快进，结果以 `[Merge mgN · merged]` / `[Merge mgN · ci_failed] …` 送达组长（先落库再投递，和结果事件同一通道）。
-4. 合并后删除远端 run 分支；每次合并在 `at_merge_queue` 记一行（`handle` = `mgN`，状态 merged / conflict / ci_failed）作审计。没有修复任务、没有重试循环：失败都交回组长决定。
+3. 全部没有冲突就立即快进目标分支，同步返回 `merged`。平台不等试合并分支的检查（#188），需要的话由组长自己看。
+4. 合并后删除远端 run 分支；每次合并在 `at_merge_queue` 记一行（`handle` = `mgN`，状态 merged / conflict / failed；2.2.4 及以前还有 ci_running / ci_failed）作审计。没有修复任务、没有重试循环：失败都交回组长决定。平台重启时还没做完的（包括 2.2.4 留下的 ci_running）标成 failed，以 `[Merge mgN · failed] …` 通知组长重新调用。
 
 ### 8.3 CI（GitHub Checks）
 
-- 项目设置 `ci`: `{mode: off|checks|background, required: ["verify", "integration"], appear_timeout_s: 300, timeout_s: 3600}`。`required` 为空 = 所有 check 都要通过。
-- `mode`：`checks` merge_branch 和 PR 都等检查通过（默认）；`off` 不读检查；`background` 后台兜底：merge_branch 不等试合并分支的检查、直接合进讨论串分支，PR 也不因检查挡住收尾和合并，检查照常记录（`at_ci_runs`、`ci` 事件）。合并留下的讨论串分支头和已合并 PR 的合并提交记在 `at_ci_watch`，合并循环读到结论为止；失败时每个提交只通知一次：讨论串进行中通知组长，讨论串已结束或是 PR 的合并提交则通知统筹。
-- 结果来源：**轮询**为基线（`GET /repos/{o}/{r}/commits/{sha}/check-runs`，带 ETag，15 s 一次，只对等待中的 sha），**webhook** 为加速（配置了才用）。
-- 试合并分支上要有 CI 跑：workflows 需要 `on: push` 覆盖 `mq/**` 和 `thread/**`。项目设置页检测不到时提示，并提供“帮我开一个 PR 加上触发条件”的按钮（由平台生成一个修改 workflow 的 PR，用户自己合）。
-- `appear_timeout_s` 内没有任何 check 出现（PR 从平台第一次看到当前 head 提交算起，见 §8.4；试合并从合并时算起）→ 视为“该仓库没有 CI”，按设置 `on_missing: pass|block` 处理（默认 pass 并在面板标“无 CI”）。
-- **权限**：v1 的 App manifest 只有 `contents: write, pull_requests: write, workflows: write, metadata: read`。读 Checks 需要 `checks: read`（以及 `statuses: read` 兼容老式 status）。现有 App 要管理员在 GitHub 上加权限、每个安装方再批准一次（见 §15 风险 R4）。没批准时 CI 关卡自动降级为 `off` 并在讨论串里提示。新建 App 的 manifest 申请常用的仓库权限 `contents: write, pull_requests: write, issues: write, workflows: write, actions: write, checks: read, statuses: read, metadata: read`（2026-12-08 起；员工令牌带安装授予的全部权限，安装缺其中任一项时设置页提示去批准），webhook 设为 active，事件 `check_suite, check_run, pull_request`。
+**平台不等、不看、不通知 GitHub CI**（#188，用户决定）。流程图最后一步的 `at_workflows.ci`（checks / background / off）只是给组长的要求，由组长自己用 `gh` 和后台命令、定时唤醒去做；没登记流程、或流程没有交付步骤时是 `off`。三种取值的内容、文字出现在哪里见 [redesign.md](redesign.md) §2「GitHub CI」。
+
+- 停用的：项目设置的 `ci`、`gates`，表 `at_ci_runs`、`at_ci_watch`，`at_thread_repos.pr_head_*`，项目事件 `ci`。值和表都留着给 2.2.4 回滚用（redesign.md §1、§5）。
+- 平台读检查只有一处：`GET /api/threads/{tid}/checks` 在请求时现查每个 PR 当前提交的 check-runs（`delivery.PRChecks`，最多等 5 秒，查不到就是空），给任务页显示，不存。
+- **权限**：读 Checks 需要 `checks: read`（以及 `statuses: read` 兼容老式 status），员工的 `gh pr checks` 也靠它。早期的 App 要管理员在 GitHub 上加权限、每个安装方再批准一次（§15 风险 R4）。新建 App 的 manifest 申请常用的仓库权限 `contents: write, pull_requests: write, issues: write, workflows: write, actions: write, checks: read, statuses: read, metadata: read`（2026-12-08 起；员工令牌带安装授予的全部权限，安装缺其中任一项时设置页提示去批准），webhook 设为 active，事件 `check_suite, check_run, pull_request`；平台只用 `pull_request`。
 
 ### 8.4 PR 与验收
 
-- 组长 `open_pr(title, body)` 或用户在 Thread 页点“开 PR”（`POST /api/threads/{tid}/open-pr`，标题和正文缺省时平台用讨论串标题 + 主任务清单 + 各 run 的结果总结生成）：前提是该讨论串没有在等 CI 的 merge_branch、所有主任务 done（否则返回错误说明还差什么；用户可带 `force: true` 跳过“主任务全部 done”这一条）。平台给每个已有讨论串分支、还没有 PR 的仓库各建一个 PR（head 讨论串分支 → base 本讨论串在该仓库的基准分支；`open_pr(repo, base)` 可只开一个、改 PR 的 base；GitHub 回“No commits between”的仓库跳过），写 `at_thread_repos.pr_*`（`pr_opened_at` 记开 PR 的时间；第一个 PR 同时写进 `at_threads.pr_*`，兼容旧客户端），讨论串 → `review`，给统筹发 `[Thread #12 · … · review] <结论>`。
-- 验收、`merge_pr` 和 CI 判断都针对讨论串**全部**未合并的 PR：全部通过才合并（逐个合并），任何一个失败就按失败处理；PR 全部合并（或交付方式是 `pr` 且 check 全部通过）后讨论串才**可以**结束，结束要显式调用（见下面“只有显式调用能结束讨论串”）。webhook 的 `pull_request closed` 按 PR 链接找到 `at_thread_repos` 行。PR 不是交付物：它只记在讨论串上（`at_thread_repos.pr_*`，网页在讨论串里展示），不进资料库；`publish_deliverable`、`publish_file` 和 `POST /api/projects/{pid}/deliverables` 收到 `kind = pr` 都拒绝（00190 起；之前的 `pr` 类交付物由迁移删掉）。
-- **只合并检查过的提交**：检查时读到的 head 提交随合并请求发给 GitHub（`sha`），`background` / `off` 也一样；之后又推了提交就不合并（`errHeadMoved`），多仓库时已合并的不撤回。组长的 `merge_pr` 报错并写明是哪个 PR，新提交通过后再提醒一次“可以合并”；用户点过的验收保持有效（`accepting`），等新提交的检查通过后接着合并，失败则照旧交回组长。
-- **等检查的时间按提交算**：`at_thread_repos.pr_head_sha` / `pr_head_seen_at`（01030）记平台最近看到的 head 和第一次看到它的时间（开 PR、webhook 的 `synchronize`、读检查时），`appear_timeout_s` 和 `timeout_s` 从这时算起（不早于开 PR），所以新推的提交不会因为 PR 开得早就当作没有 CI。时间存在库里，重启不重置；提交自带的时间不可信，不用。
-- **交付方式**只在流程图的最后一步设（`at_workflows.delivery`，#183），取讨论串登记的流程里最严的（manual > pr > auto > report），没登记流程固定是 `pr`；规则见 [redesign.md](redesign.md) §2。项目设置 `merge_policy`（00250）从 01030 起停用。开了 PR 的三种共用：讨论串开出 PR 后进入 `review`，delivery 引擎轮询 PR head 的 check（与 §8.3 同一套规则：`required`、`appear_timeout_s`、`on_missing`）；check 失败 → 给组长发 `[Thread #12 · CI 失败]`（附失败 check），讨论串回 `running`，由员工修好后再走一遍：组长再调用 `finish(summary)` 或 `open_pr` 把讨论串**重新提交**到 `review`（PR 已存在时不再报“已经开过 PR”；`pr_state` 回到 `open`、清空 `merge_error`、检查重新评估；前提和开 PR 相同：没有在等 CI 的 merge_branch、主任务全部完成、没有排队或运行的 run，否则拒绝并说明还差什么）。用户 reject 退回 `running` 后同样这样重新提交。PR 上一直没有出现项目要求的 check（`on_missing = fail`，`CIMissing`）不算 CI 失败：讨论串留在 `review`，`merge_error` 写“PR 上没有出现项目要求的 CI 检查，无法合并”，算“等你处理”，不通知组长（组长修不了）。
-  - **`pr`（“开出 PR 就算完成”）**：check 全部通过 → 提醒组长收尾（PR 保持打开，`pr_state = open`），组长 `finish` 后 `done`；PR 留在 GitHub 上由人合并，之后 webhook 收到合并只把 `pr_state` 记为 `merged`。整个过程不等用户，`review` 期间不算“等你处理”。
-  - **`auto`（“组长合并”，存储值沿用旧名）**：check 全部通过后平台只给组长发一次 `[Thread #n · 可以合并]`，**不合并**。组长调用 `merge_pr`（`delivery.MergeByLead`）按 `merge_method` 合并全部未合并的 PR，记 `pr_state = merged`，再 `finish`。检查没过、没跑完或缺失时按项目 CI 规则拒绝（`background` / `off` 不等），有未回答的问题卡片时也拒绝；冲突、没权限等作为工具错误返回，写明仓库和原因，多仓库时列出已合并和没合并的，可以重复调用。发给 GitHub 之前在讨论串行锁内再确认一次状态、交付方式和有没有等回答的问题卡片。用户要求先不合并的，组长用 `finish(leave_pr_open=true)`：按 `pr` 的条件结束，最终汇报末尾由平台注明“PR 未合并，按要求留着”。`review` 期间不算“等你处理”。
+- 组长 `open_pr(title, body)` 或用户在 Thread 页点“开 PR”（`POST /api/threads/{tid}/open-pr`，标题和正文缺省时平台用讨论串标题 + 主任务清单 + 各 run 的结果总结生成）：前提是该讨论串没有没做完的 merge_branch、所有主任务 done（否则返回错误说明还差什么；用户可带 `force: true` 跳过“主任务全部 done”这一条）。平台给每个已有讨论串分支、还没有 PR 的仓库各建一个 PR（head 讨论串分支 → base 本讨论串在该仓库的基准分支；`open_pr(repo, base)` 可只开一个、改 PR 的 base；GitHub 回“No commits between”的仓库跳过），写 `at_thread_repos.pr_*`（`pr_opened_at` 记开 PR 的时间；第一个 PR 同时写进 `at_threads.pr_*`，兼容旧客户端），讨论串 → `review`，给统筹发 `[Thread #12 · … · review] <结论>`。
+- 验收和 `merge_pr` 都针对讨论串**全部**未合并的 PR：都没有冲突才合并（逐个合并），任何一个失败就按失败处理；PR 全部合并（或交付方式是 `pr`、PR 已开好）后讨论串才**可以**结束，结束要显式调用（见下面“只有显式调用能结束讨论串”）。webhook 的 `pull_request closed` 按 PR 链接找到 `at_thread_repos` 行。PR 不是交付物：它只记在讨论串上（`at_thread_repos.pr_*`，网页在讨论串里展示），不进资料库；`publish_deliverable`、`publish_file` 和 `POST /api/projects/{pid}/deliverables` 收到 `kind = pr` 都拒绝（00190 起；之前的 `pr` 类交付物由迁移删掉）。
+- **只合并读到的提交**：平台读 PR 时的 head 提交随合并请求发给 GitHub（`sha`）；之后又推了提交就不合并（`errHeadMoved`），多仓库时已合并的不撤回。组长的 `merge_pr` 报错并写明是哪个 PR，组长看过新提交再调一次；用户点过的验收保持有效（`accepting`），平台按新的 head 接着合并。
+- **交付方式**只在流程图的最后一步设（`at_workflows.delivery`，#183），取讨论串登记的流程里最严的（manual > pr > auto > report），没登记流程固定是 `pr`，流程没有交付步骤时按 `report`；规则见 [redesign.md](redesign.md) §2。项目设置 `merge_policy`（00250）从 01030 起停用。开了 PR 的三种共用：讨论串开出 PR 后进入 `review`，delivery 引擎轮询 PR 有没有合并、关闭或冲突（不看检查，§8.3）；和基准分支冲突 → 给组长发 `[Thread #12 · PR 有冲突]`，讨论串回 `running`，解决后组长再调用 `finish(summary)` 或 `open_pr` 把讨论串**重新提交**到 `review`（PR 已存在时不再报“已经开过 PR”；`pr_state` 回到 `open`、清空 `merge_error`；前提和开 PR 相同：没有没做完的 merge_branch、主任务全部完成、没有排队或运行的 run，否则拒绝并说明还差什么）。用户 reject 退回 `running` 后同样这样重新提交。
+  - **`pr`（“开出 PR 就算完成”）**：PR 开好 → 提醒组长收尾（PR 保持打开，`pr_state = open`），组长 `finish` 后 `done`；PR 留在 GitHub 上由人合并，之后 webhook 收到合并只把 `pr_state` 记为 `merged`。整个过程不等用户，`review` 期间不算“等你处理”。
+  - **`auto`（“组长合并”，存储值沿用旧名）**：PR 开好后平台只给组长发一次 `[Thread #n · 可以合并]`，**不合并**。组长调用 `merge_pr`（`delivery.MergeByLead`）按 `merge_method` 合并全部未合并的 PR，记 `pr_state = merged`，再 `finish`。检查没过也不拒绝：该不该合并由组长按流程的要求自己确认；有未回答的问题卡片时拒绝；冲突、没权限等作为工具错误返回，写明仓库和原因，多仓库时列出已合并和没合并的，可以重复调用。发给 GitHub 之前在讨论串行锁内再确认一次状态、交付方式和有没有等回答的问题卡片。用户要求先不合并的，组长用 `finish(leave_pr_open=true)`：按 `pr` 的条件结束，最终汇报末尾由平台注明“PR 未合并，按要求留着”。`review` 期间不算“等你处理”。
   - **`report`（“交报告，不开 PR”）**：`finish` 直接结束，改动留在讨论串分支；开了 PR 就按 `pr`。
-  - **`manual`（“等我验收”）**：讨论串停在 `review` 等用户，算“等你处理”，对话底部是验收卡片。用户 `POST /api/threads/{id}/accept` → 平台等 PR head 上的必需 check 通过后合并 PR（`PUT /pulls/{n}/merge`，方法按 `delivery.merge_method` squash|merge|rebase，默认 squash），→ `done`。`reject {reason}` → 原因作为消息发给组长，→ `running`。
+  - **`manual`（“等我验收”）**：讨论串停在 `review` 等用户，算“等你处理”，对话底部是验收卡片。用户 `POST /api/threads/{id}/accept` → 平台立即合并 PR，不看检查（`PUT /pulls/{n}/merge`，方法按 `delivery.merge_method` squash|merge|rebase，默认 squash），→ `done`。`reject {reason}` → 原因作为消息发给组长，→ `running`。
   - accept / reject 接口三档都可用：`pr` / `auto` 下 accept 是“不等了，现在合并”，reject 在完成或合并前拦下。合并失败（`merge_error`）的讨论串三档都算“等你处理”。
   - 迁移 00250：原 `require_acceptance = true`（旧默认）的项目改为 `pr`，`false` 的改为 `auto`。
 - **只有显式调用能结束讨论串**（#103，2026-12-03，用户决定；取代 00311 的自动收尾）：讨论串变成 `done` 只来自三种显式入口——①组长 `finish`（以及父讨论串组长 `close_subthread`）；②用户在页面上操作（`POST /api/threads/{tid}/complete` 标记完成，或 accept 后平台完成的合并）；③统筹 `close_thread`。调度器、定时器、合并循环（`prTick`、`readyTick`）、webhook、任务状态回调都不改讨论串状态。结构性测试 `delivery/done_sites_test.go` 扫描 `server/internal` 非测试代码，置 `done` 的调用只能出现在允许名单里的函数。
-  - **结束条件**（`delivery.endBlocker`）：讨论串进行中，没有排队或运行的 run（`Runs.Blocker`，含还在等 CI 的 merge_branch）、没有等用户回答的问题卡片，并且：有 PR 时全部已合并，或（`pr`，以及带 `leave_pr_open` 的 `auto`）在 `review` 中且 check 已通过；讨论串分支有改动但没开 PR 时不满足；没有改动（只读）或改动已被吸收时满足。
+  - **结束条件**（`delivery.endBlocker`）：讨论串进行中，没有排队或运行的 run（`Runs.Blocker`，含没做完的 merge_branch）、没有等用户回答的问题卡片，并且：有 PR 时全部已合并，或（`pr`，以及带 `leave_pr_open` 的 `auto`）在 `review` 中；讨论串分支有改动但没开 PR 时不满足；没有改动（只读）或改动已被吸收时满足。
   - **组长 `finish` = “现在结束”**：条件满足时记 `at_threads.done_pending_at`，组长**这一回合**结束（最终汇报的 `text final` 已入库）时置 `done`；组长不在回合中时立即 `done`。`done_pending_at` 只代表本回合的结束请求：回合结束时不论是否结束都清掉，这一回合里又派了新任务等使条件不再满足就不结束（同时清掉 `finish_nudged_at`，条件再满足时会提醒）。条件不满足时 `finish` 仍记总结（`manual` 下照旧进 `review` 等验收、退回 `running` 的照旧重新提交），工具结果写明还差什么，组长收到“可以收尾”提醒后再调一次。`summary` 不再是长期有效的结束指令（#102 的根因）。
   - **用户 accept 的合并**（合并前 `pr_state = accepting`）属于用户发起：合并完成走同一个“现在结束”入口（组长在回合中则等这一回合结束）。组长 `merge_pr`、有人在 GitHub 上合并（webhook 或轮询发现）只记 `pr_state = merged` 并提醒组长。
-  - **后台只提醒**（`delivery.readyTx`，合并循环每一轮 `readyTick` 和 `prStep` 调用）：有 PR 的讨论串（或没有 PR、组长调过 finish 但当时被挡住的讨论串；Solo 会话除外）条件变成满足、组长还没结束时，给组长发一次“（平台）[Thread #n · 可以收尾] …请写最终汇报并调用 finish(summary)”，记 `finish_nudged_at`（页面据此显示“工作已完成，等组长写最终汇报并收尾”，视图字段 `finish_ready_at`）。`auto` 只差合并时用同一个标记发“可以合并”，合并后重新计，组长没接着收尾再发“可以收尾”。提醒后超过 `delivery.FinishEscalate`（默认 30 分钟）组长仍不在回合中、讨论串没结束，通知统筹一次（子讨论串通知父讨论串组长）`[Thread #n · 标题 · 等组长收尾] …`，记 `finish_escalated_at`（00710），由统筹决定是否 `close_thread`。条件又不满足（新任务、check 重跑或失败）时两个时间都清掉，下次满足再提醒；重新打开讨论串时也清掉。
-  - **停住提醒**（`delivery.stallTx`，合并循环每一轮 `stallTick`，#155）：running、非 Solo 的讨论串，主任务没做完，组长不在回合中，也没有任何会叫醒它的东西（小任务、子代理、等 CI 的合并、定时唤醒、待答卡片；即 `core.PhaseOf` 落到 `lead_idle`），组长会话空闲超过 `delivery.StallGrace`（默认 10 分钟，给组长自己的后台命令回调留时间）后给组长发一次“（平台）[Thread #n · 停住了] …要等外部结果请用 schedule_create 设定时唤醒，等用户决定请用 ask_user 发卡片…”，记 `stall_nudged_at`（页面：进行中“组长暂停了一下，平台会提醒它继续”）；提醒后再过一个宽限期仍是这样，通知统筹一次 `[Thread #n · 标题 · 组长停住了] …`，记 `stalled_at`（00960，页面：等你处理“组长停下了，计划还没完成，需要你发条消息推一下”，phase `stalled`）。不再停住时两个时间都清掉；`stalled_at` 之后组长的下一个回合结束也清掉（被人推过，重新计时），重新打开讨论串时也清掉。
+  - **后台只提醒**（`delivery.readyTx`，合并循环每一轮 `readyTick` 和 `prStep` 调用）：有 PR 的讨论串（或没有 PR、组长调过 finish 但当时被挡住的讨论串；Solo 会话除外）条件变成满足、组长还没结束时，给组长发一次“（平台）[Thread #n · 可以收尾] …请写最终汇报并调用 finish(summary)”，记 `finish_nudged_at`（页面据此显示“工作已完成，等组长写最终汇报并收尾”，视图字段 `finish_ready_at`）。`auto` 只差合并时用同一个标记发“可以合并”，合并后重新计，组长没接着收尾再发“可以收尾”。提醒后超过 `delivery.FinishEscalate`（默认 30 分钟）组长仍不在回合中、讨论串没结束，通知统筹一次（子讨论串通知父讨论串组长）`[Thread #n · 标题 · 等组长收尾] …`，记 `finish_escalated_at`（00710），由统筹决定是否 `close_thread`。组长有后台命令在跑、或有没到点的定时唤醒时（比如在等 PR 的检查）不提醒也不升级（`delivery.leadWaits`）。条件又不满足（新任务、PR 冲突）时两个时间都清掉，下次满足再提醒；重新打开讨论串时也清掉。
+  - **停住提醒**（`delivery.stallTx`，合并循环每一轮 `stallTick`，#155）：running、非 Solo 的讨论串，主任务没做完，组长不在回合中，也没有任何会叫醒它的东西（小任务、子代理、没做完的合并、定时唤醒、待答卡片；即 `core.PhaseOf` 落到 `lead_idle`），组长会话空闲超过 `delivery.StallGrace`（默认 10 分钟，给组长自己的后台命令回调留时间）后给组长发一次“（平台）[Thread #n · 停住了] …要等外部结果请用 schedule_create 设定时唤醒，等用户决定请用 ask_user 发卡片…”，记 `stall_nudged_at`（页面：进行中“组长暂停了一下，平台会提醒它继续”）；提醒后再过一个宽限期仍是这样，通知统筹一次 `[Thread #n · 标题 · 组长停住了] …`，记 `stalled_at`（00960，页面：等你处理“组长停下了，计划还没完成，需要你发条消息推一下”，phase `stalled`）。不再停住时两个时间都清掉；`stalled_at` 之后组长的下一个回合结束也清掉（被人推过，重新计时），重新打开讨论串时也清掉。
   - 收尾被 run 挡住时，`finish` 返回还在跑的 handle（`sub-agents are still running: a1, a3`），组长等结果或 `cancel_agent` 后再调。轮询发现 PR 已在 GitHub 上合并也记为 `merged`，不依赖 webhook。
   - 通知统筹的 `[Thread #n · … · done]` 那一行：有 summary 用 summary 的第一行，否则用组长最新的回复。
 - `done/archived` 后：所有会话 `session.close`，对涉及的节点按共享克隆各发一个 `git.cleanup`（有未推送提交的 worktree 保留并回报），远端在每个仓库删除 `thread/<no>/*` 成员分支（讨论串分支随 PR 合并删除）。
 - **凭证按仓库**：推送/准备作业的 `cred.request` 只能拿到作业自己那个仓库（`body.repo`）的令牌，用该仓库绑定的 Git 连接铸造；员工会话可以拿项目的任何一个仓库的令牌（每次只缩小到一个仓库）。
-- **员工用 gh 开的 PR**：讨论串的 PR 约定由组长用 `open_pr` 开（提示词这样写，平台据此跟踪验收、CI 和合并）；员工用 gh 为别的分支开 PR、评论、看 issue 都可以。如果有人已经用 gh 从讨论串分支向基准分支开了 PR，`open_pr` 建 PR 时 GitHub 回 422 “A pull request already exists”，平台按 `head=<owner>:<讨论串分支>&base=<基准>` 查到那个打开的 PR 并接管（写 `at_thread_repos.pr_*`，之后和平台自己开的 PR 一样）。员工开 PR 不会自动挂到讨论串上，要等 `open_pr`。CI 检测（`GET /api/projects/{pid}/ci/detect?repo=`）按仓库，读该仓库默认分支上的 workflow。
+- **员工用 gh 开的 PR**：讨论串的 PR 约定由组长用 `open_pr` 开（提示词这样写，平台据此跟踪验收和合并）；员工用 gh 为别的分支开 PR、评论、看 issue 都可以。如果有人已经用 gh 从讨论串分支向基准分支开了 PR，`open_pr` 建 PR 时 GitHub 回 422 “A pull request already exists”，平台按 `head=<owner>:<讨论串分支>&base=<基准>` 查到那个打开的 PR 并接管（写 `at_thread_repos.pr_*`，之后和平台自己开的 PR 一样）。员工开 PR 不会自动挂到讨论串上，要等 `open_pr`。CI 检测（`GET /api/projects/{pid}/ci/detect?repo=`）按仓库，读该仓库默认分支上的 workflow。
 
 ## 9. 审批端到端
 
@@ -748,7 +746,7 @@ Go 接管的、在 Python 内存里有副作用的接口，**先写库，再同�
 | R1 | Agent SDK 未实测项：`interrupt()`、`resume`、`setPermissionMode`、长时间挂起的 `canUseTool`、`priority:'now'`、PreToolUse deny 是否压过 bypass、进程内 MCP 工具长时间阻塞 | 审批、插话、统筹强制、阻塞工具 | P3 第一周写“SDK 验收脚本”逐项实测（脚本入库，升级 SDK 时重跑）。阻塞工具有非阻塞退路（§6.3）；`resume` 不行则会话不 park（多占内存，降低 `max_active_sessions`）；`priority:'now'` 不行则 `interrupt()` + 普通发送 |
 | R2 | 每个活跃 Claude 会话一个约 250 MB 子进程；订阅账号多会话共享速率限制 | 节点容量、速率限制 | 会话 park、成员懒启动、`max_active_sessions`；`rate_limit_event` 进指标并在办公室显示“限速中”；调度器在限速时降低派发 |
 | R3 | `codex app-server` 标注 experimental，协议大且会变 | Codex 员工 | 精确锁 CLI 版本 + 入库生成的类型；升级前跑 mock 回归（复用调研时写的 mock Responses + MCP 场景）；退路：成员只读任务用 `codex exec --json`（无审批） |
-| R4 | 现有 GitHub App 缺 `checks: read`；加权限需每个安装方批准 | CI 关卡 | 没批准时 CI 关卡降级为 off 并提示；GitHub 页显示“需要批准新权限”的链接；新建 App 直接带权限 |
+| R4 | 现有 GitHub App 缺 `checks: read`；加权限需每个安装方批准 | 任务页看检查 | 没批准时任务页的检查为空，员工的 `gh pr checks` 也用不了；GitHub 页显示“需要批准新权限”的链接；新建 App 直接带权限 |
 | R5 | Codex `workspace-write` 在无非特权 user namespace 的容器节点不可用 | Codex 审批 | hello 上报 `sandbox_ok`（守护进程启动时试跑 bwrap）；不支持时该节点的 Codex 岗位只能选 read-only 或 danger-full-access（后者须 isolated 节点） |
 | R6 | 迁移期 Python 与 Go 共用库：① Python 的启动 DDL 与 v2 迁移冲突；② **语义冲突**：v1 `Hub.recover()` 按 `at_tasks.status IN ('pending','running')` 恢复对话，不分所有者和对话类型，会接管 v2 讨论串、改写任务、取消 v2 提问；v1 对话列表会列出统筹/讨论串对话 | 数据、回退 | ① “只加不改”规则；② v1 防护补丁（只看 `kind='chat'` 且所有者 `platform_version=1`，§14.1 第 4 条）在 P1 上线、早于 `00010`；CI 冒烟测试种入 v2 行后重启 Python v1 并断言不变；回退流程先暂停 v2 讨论串（§14.4） |
 | R7 | 内置 `claude` 二进制每节点约 366 MB 下载，锁 SDK 即锁 Claude Code 版本 | 安装、升级 | 控制台提供升级按钮；守护进程支持 `pathToClaudeCodeExecutable` 覆盖（节点页高级设置） |

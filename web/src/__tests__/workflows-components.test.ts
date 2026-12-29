@@ -60,8 +60,11 @@ enableAutoUnmount(afterEach);
 
 const flow = (id: string, name: string, on: boolean) => ({
   id, name, description: "", enabled_by_default: on, created_at: "", updated_at: "",
-  steps: [{ id: "s1", name: "第一步", role: "", optional: id === "b" }], edges: [], delivery: id === "b" ? "report" : "pr",
+  steps: [{ id: "s1", name: "第一步", role: "", optional: id === "b" }], edges: [], delivery: id === "b" ? "report" : "pr", ci: id === "b" ? "off" : "checks", no_delivery: false,
 });
+/** As a server from before `ci` and `no_delivery` sends them. */
+const fromOlder = <T extends { ci?: string; no_delivery?: boolean }>(list: T[]) => list.map(({ ci: _, no_delivery: __, ...f }) => f);
+const bare = { ...flow("c", "日常维护", true), delivery: "report", no_delivery: true };
 const flows = [flow("a", "功能开发", true), flow("b", "调研排查", false)];
 
 describe("Settings · 工作流程", () => {
@@ -77,7 +80,7 @@ describe("Settings · 工作流程", () => {
     await w.get("[aria-label='调研排查 默认启用']").trigger("click");
     await flushPromises();
     expect(await bodies(spy, "PUT", /\/api\/workflows\/b$/)).toEqual([
-      { name: "调研排查", description: "", enabled_by_default: true, delivery: "report", steps: flows[1]!.steps, edges: [] },
+      { name: "调研排查", description: "", enabled_by_default: true, steps: flows[1]!.steps, edges: [] },
     ]);
   });
 
@@ -99,6 +102,8 @@ describe("Settings · 工作流程", () => {
     expect(edit).toMatchObject({ name: "功能开发 2" });
     expect(edit).not.toHaveProperty("enabled_by_default");
     expect(edit).not.toHaveProperty("delivery");
+    expect(edit).not.toHaveProperty("ci");
+    expect(edit).not.toHaveProperty("no_delivery");
   });
 
   it("only changes the draft of an unsaved flow, then creates it with the switch's value", async () => {
@@ -110,6 +115,7 @@ describe("Settings · 工作流程", () => {
     const w = mountWith(Workflows);
     await flushPromises();
     await w.findAll("button").find((b) => b.text() === "从空白开始")!.trigger("click");
+    await flushPromises();
     await w.get("[aria-label='默认启用']").trigger("click");
     await flushPromises();
     expect(spy.mock.calls.filter((c) => (c[0] as Request).method !== "GET")).toEqual([]);
@@ -120,7 +126,7 @@ describe("Settings · 工作流程", () => {
 });
 
 const tpl = (key: string, name: string, on: boolean) => ({
-  key, name, description: `${name}的说明`, enabled_by_default: on, delivery: key === "research" ? "report" : "pr",
+  key, name, description: `${name}的说明`, enabled_by_default: on, delivery: key === "research" ? "report" : "pr", ci: key === "research" ? "off" : "checks", no_delivery: false,
   steps: [{ id: "s1", kind: "work", name: "确认需求", instructions: "", x: 0, y: 0 }, { id: "s2", kind: "decision", role: "lead", name: "选方案", instructions: "", x: 240, y: 0 }], edges: [],
 });
 const templates = [tpl("feature", "功能开发", true), tpl("bugfix", "Bug 修复", true), tpl("research", "调研排查", false), tpl("security", "安全审计", false)];
@@ -147,6 +153,7 @@ describe("Settings · 工作流程 · 从模板新建", () => {
     expect(document.querySelectorAll("[data-template]")).toHaveLength(4);
     expect(card("research").textContent).toContain("调研排查的说明");
     expect(card("research").querySelector("[data-flow-delivery]")?.textContent).toContain("交报告，不开 PR");
+    expect(card("research").querySelector("[data-flow-ci]")?.textContent).toBe("不看 CI");
     expect(card("research").textContent).toContain("组长"); // a lead step, not a role gone from the team
     expect(card("research").textContent).not.toContain("已不在团队");
     expect(card("feature").querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("true");
@@ -172,6 +179,7 @@ describe("Settings · 工作流程 · 从模板新建", () => {
       ["调研排查", false],
       ["安全审计", true],
     ]);
+    expect(body.workflows.map((f: { ci: string }) => f.ci)).toEqual(["checks", "checks", "off", "checks"]);
     expect(error).toHaveBeenCalled();
     expect((document.querySelector(".el-overlay") as HTMLElement).style.display).not.toBe("none"); // the dialog stays open
   });
@@ -218,6 +226,7 @@ describe("Settings · 工作流程 · 从模板新建", () => {
     const w = mountWith(Workflows);
     await flushPromises();
     await w.findAll("button").find((b) => b.text() === "从空白开始")!.trigger("click");
+    await flushPromises();
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
     const sw = w.get("[aria-label='默认启用']");
@@ -242,15 +251,121 @@ describe("Settings · 工作流程 · 交付", () => {
     const w = await mountAt(Workflows, "/settings/workflows?flow=b&select=delivery&from=/projects/p1/settings/delivery");
     expect(w.get("h2").text()).toBe("调研排查");
     expect(option(w, "report").attributes("aria-checked")).toBe("true");
-    expect(w.findAll("[data-flow-inspector] [data-option]").map((o) => o.attributes("data-option"))).toEqual(["pr", "auto", "manual", "report"]);
+    expect(w.findAll("[data-flow-inspector] [data-option]").map((o) => o.attributes("data-option"))).toEqual(["pr", "auto", "manual", "report", "checks", "background", "off"]);
     expect(option(w, "auto").text()).toContain("组长合并");
-    expect(option(w, "auto").text()).toContain("检查通过后由任务的组长合并");
-    expect(w.get("[data-flow-inspector]").text()).toContain("固定在最后，不能删");
+    expect(option(w, "auto").text()).toContain("由任务的组长合并 PR");
+    expect(w.get("[data-flow-inspector]").text()).toContain("固定在最后");
     expect(w.get("[data-flow-inspector]").text()).not.toContain("删除步骤");
     await option(w, "auto").trigger("click");
     await flushPromises();
     expect(await bodies(spy, "PUT", /\/api\/workflows\/b$/)).toEqual([expect.objectContaining({ name: "调研排查", delivery: "auto", steps: flows[1]!.steps, edges: [] })]);
     expect(option(w, "auto").attributes("aria-checked")).toBe("true");
+  });
+
+  it("saves a CI choice at once and alone, also of a flow that ends in a report", async () => {
+    const spy = api(routes(["PUT", /\/api\/workflows\/b$/, { ...flows[1], ci: "background" }]));
+    const w = await mountAt(Workflows, "/settings/workflows?flow=b&select=delivery");
+    expect(option(w, "off").attributes("aria-checked")).toBe("true");
+    expect(option(w, "background").text()).toContain("组长不等 CI，收尾前看一眼结果，失败就安排修复");
+    expect(w.text()).toContain("由组长照做，平台不拦合并。");
+    expect(w.text()).toContain("交付：交报告，不开 PR · 不看 CI");
+    await option(w, "background").trigger("click");
+    await flushPromises();
+    const [sent] = await bodies(spy, "PUT", /\/api\/workflows\/b$/);
+    expect(sent).toMatchObject({ name: "调研排查", ci: "background" });
+    expect(sent).not.toHaveProperty("delivery"); // left out: unchanged
+    expect(option(w, "background").attributes("aria-checked")).toBe("true");
+    expect(w.text()).toContain("交付：交报告，不开 PR · 后台兜底");
+  });
+
+  it("takes the delivery away and adds it back at once, as pr waiting for CI", async () => {
+    let saved: Record<string, unknown> = flows[0]!;
+    const sent: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      const path = new URL(req.url).pathname;
+      if (req.method === "PUT") {
+        sent.push((await req.json()) as Record<string, unknown>);
+        saved = { ...saved, ...sent.at(-1) };
+      }
+      const answer = path.endsWith("/workflows") ? { workflows: [saved, flows[1]] } : path.endsWith("/roles") ? { roles: [] } : path.endsWith("/workflow-templates") ? { templates } : saved;
+      return new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const w = await mountAt(Workflows, "/settings/workflows?select=delivery");
+    const canvas = () => w.getComponent({ name: "VueFlow" }).props() as unknown as { nodes: unknown[]; edges: unknown[] };
+    expect([canvas().nodes.length, canvas().edges.length]).toEqual([2, 1]);
+    expect(w.find("[data-add-delivery]").exists()).toBe(false);
+
+    await w.get("[data-remove-delivery]").trigger("click");
+    await flushPromises();
+    expect(sent[0]).toMatchObject({ name: "功能开发", no_delivery: true });
+    expect(sent[0]).not.toHaveProperty("delivery");
+    expect([canvas().nodes.length, canvas().edges.length]).toEqual([1, 0]);
+    expect(w.find("[data-flow-inspector]").exists()).toBe(false);
+    expect(w.get("[data-no-delivery]").text()).toBe("没有交付：做完就结束");
+    expect(w.text()).not.toContain("交付：开出 PR");
+    expect(w.get("[aria-label='我的流程']").text()).not.toContain("开出 PR 就算完成");
+
+    await w.get("[data-add-delivery]").trigger("click");
+    await flushPromises();
+    expect(sent[1]).toMatchObject({ no_delivery: false, delivery: "pr", ci: "checks" });
+    expect([canvas().nodes.length, canvas().edges.length]).toEqual([2, 1]);
+    expect(option(w, "pr").attributes("aria-checked")).toBe("true");
+    expect(option(w, "checks").attributes("aria-checked")).toBe("true");
+  });
+
+  it("creates a blank flow without a delivery", async () => {
+    const spy = api([...routes(["POST", /\/api\/workflows$/, { ...bare, id: "n1", name: "新流程" }]), ["GET", /\/api\/workflow-templates$/, { templates }]]);
+    const w = await mountAt(Workflows, "/settings/workflows");
+    await click(button("新建流程"));
+    await click(button("从空白开始"));
+    expect(w.find("[data-no-delivery]").exists()).toBe(true);
+    await click(button("保存"));
+    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", no_delivery: true })]);
+  });
+
+  it("creates a blank flow with the delivery added and changed before it is saved", async () => {
+    const spy = api([...routes(["POST", /\/api\/workflows$/, flow("n1", "新流程", true)]), ["GET", /\/api\/workflow-templates$/, { templates }]]);
+    const w = await mountAt(Workflows, "/settings/workflows?select=delivery");
+    await click(button("新建流程"));
+    await click(button("从空白开始"));
+    await w.get("[data-add-delivery]").trigger("click");
+    expect(option(w, "checks").attributes("aria-checked")).toBe("true");
+    await option(w, "off").trigger("click");
+    expect(calls(spy, "POST")).toEqual([]);
+    await click(button("保存"));
+    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", no_delivery: false, delivery: "pr", ci: "off" })]);
+  });
+
+  it("neither offers nor sends CI or a missing delivery on a server from before them", async () => {
+    const spy = api([
+      ["GET", /\/api\/workflows$/, { workflows: fromOlder(flows) }],
+      ["GET", /\/api\/workflow-templates$/, { templates: fromOlder(templates) }],
+      ["GET", /\/api\/roles$/, { roles: [] }],
+      ["PUT", /\/api\/workflows\/a$/, fromOlder(flows)[0]],
+      ["POST", /\/api\/workflows$/, fromOlder([flow("n1", "新流程", true)])[0]],
+      ["POST", /\/api\/workflows\/batch$/, { workflows: [] }],
+    ]);
+    const w = await mountAt(Workflows, "/settings/workflows?select=delivery");
+    const offered = () => w.findAll("[data-flow-inspector] [data-option]").map((o) => o.attributes("data-option"));
+    expect(offered()).toEqual(["pr", "auto", "manual", "report"]);
+    expect(w.text()).toContain("交付：开出 PR 就算完成");
+    expect(w.text()).not.toMatch(/undefined|CI）| · /);
+    expect(w.find("[data-remove-delivery], [data-add-delivery]").exists()).toBe(false);
+    await option(w, "auto").trigger("click");
+    await flushPromises();
+    await click(button("新建流程"));
+    expect(document.querySelector("[data-flow-ci]")).toBeNull();
+    await click(button("一次添加全部"));
+    await click(button("从空白开始"));
+    expect(offered()).toEqual(["pr", "auto", "manual", "report"]);
+    await click(button("保存"));
+    const sent = [...(await bodies(spy, "PUT", /a$/)), ...(await bodies(spy, "POST", /workflows$/)), ...(await bodies(spy, "POST", /batch$/)).flatMap((b) => b.workflows)];
+    expect(sent).toHaveLength(6);
+    for (const f of sent) {
+      expect(f).not.toHaveProperty("ci");
+      expect(f).not.toHaveProperty("no_delivery");
+    }
   });
 
   it("keeps the saved choice and tells why when it is refused", async () => {
@@ -276,7 +391,7 @@ describe("Settings · 工作流程 · 交付", () => {
 });
 
 describe("The flow editor's delivery box", () => {
-  type Box = { id: string; position: { x: number; y: number }; draggable?: boolean; connectable?: boolean; data: { delivery?: string } };
+  type Box = { id: string; position: { x: number; y: number }; draggable?: boolean; connectable?: boolean; data: { delivery?: string; ci?: string } };
   async function editor(draft: FlowDraft) {
     api([]);
     const model = ref(draft);
@@ -297,9 +412,9 @@ describe("The flow editor's delivery box", () => {
   const edges = [{ from: "a", to: "b", kind: "next" as const }];
 
   it("is the only box of an empty flow, and moves behind the first step", async () => {
-    const { model, boxes, last, into, press } = await editor({ name: "空", delivery: "pr", steps: [], edges: [] });
+    const { model, boxes, last, into, press } = await editor({ name: "空", delivery: "pr", ci: "background", steps: [], edges: [] });
     expect(boxes()).toHaveLength(1);
-    expect(last()).toMatchObject({ draggable: false, connectable: false, data: { delivery: "开出 PR 就算完成" } });
+    expect(last()).toMatchObject({ draggable: false, connectable: false, data: { delivery: "开出 PR 就算完成", ci: "后台兜底" } });
     await press("添加步骤");
     expect(model.value.steps).toHaveLength(1);
     expect(last().position.x).toBeGreaterThan(boxes()[0]!.position.x);
@@ -332,7 +447,7 @@ describe("The flow editor's delivery box", () => {
 describe("Project settings · 流程和交付", () => {
   const project = (enabled: string[], disabled: string[]) => ({
     id: "p1", name: "Agent", workflows_enabled: enabled, workflows_disabled: disabled,
-    delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash", ci: { mode: "checks", required: [], appear_timeout_s: 300, timeout_s: 3600, on_missing: "pass" } },
+    delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
   });
   const routes: Route[] = [
     ["GET", /\/api\/workflows$/, { workflows: flows }],
@@ -352,7 +467,9 @@ describe("Project settings · 流程和交付", () => {
     expect(card("a").get("[data-flow-delivery]").text()).toContain("开出 PR 就算完成");
     expect(card("b").get("[data-flow-delivery]").text()).toContain("交报告，不开 PR");
     expect(card("a").get("[data-flow-steps]").find("[data-flow-delivery]").exists()).toBe(false); // it never covers the steps, which scroll on their own
-    expect(w.text()).toContain("当前启用了 1 个流程；没选流程的任务，PR 留给人合并。");
+    expect(card("a").get("[data-flow-ci]").text()).toBe("等 CI 通过");
+    expect(card("b").get("[data-flow-ci]").text()).toBe("不看 CI");
+    expect(w.text()).toContain("当前启用了 1 个流程；没选流程的任务，有代码改动时 PR 留给人合并。");
 
     await card("b").get("[role=switch]").trigger("click");
     await flushPromises();
@@ -364,12 +481,33 @@ describe("Project settings · 流程和交付", () => {
     ]);
   });
 
-  it("has no delivery of the project's own, and opens the editor on a flow's delivery, to come back here", async () => {
+  it("draws neither the delivery nor an arrow to it for a flow without one", async () => {
+    api([["GET", /\/api\/workflows$/, { workflows: [bare] }], ...routes.slice(1)]);
+    const w = mountWith(DeliverySection, { project: project([], []) });
+    await flushPromises();
+    const card = w.get("[data-flow='c']");
+    expect(card.text()).toContain("第一步");
+    expect(card.find("[data-flow-delivery]").exists()).toBe(false);
+    expect(card.text()).not.toMatch(/→|交报告|CI/);
+  });
+
+  it("draws no CI line for flows of a server from before it", async () => {
+    api([["GET", /\/api\/workflows$/, { workflows: fromOlder(flows) }], ...routes.slice(1)]);
+    const w = mountWith(DeliverySection, { project: project([], []) });
+    await flushPromises();
+    expect(w.findAll("[data-flow-delivery]")).toHaveLength(2);
+    expect(w.find("[data-flow-ci]").exists()).toBe(false);
+    expect(w.text()).not.toContain("undefined");
+  });
+
+  it("has no delivery or CI of the project's own, and opens the editor on a flow's delivery, to come back here", async () => {
     api(routes);
     const w = mountWith(DeliverySection, { project: project([], []) });
     await flushPromises();
     expect(w.find("[data-option]").exists()).toBe(false);
     expect(w.text()).not.toContain("项目默认");
+    expect(w.text()).not.toContain("GitHub CI");
+    expect(w.findAll(".el-select")).toHaveLength(1); // the merge method
     await w.get("[data-edit-flow='b']").trigger("click");
     await flushPromises();
     expect(w.vm.$router.currentRoute.value).toMatchObject({ path: "/settings/workflows", query: { flow: "b", select: "delivery", from: "/projects/p1/settings/delivery" } });

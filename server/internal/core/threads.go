@@ -506,8 +506,7 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 }
 
 // AwaitsUser reports whether a thread in review waits on the user: an acceptance under manual
-// delivery (DeliveryOfThread), or a merge that failed. Under pr and auto it waits on its PRs'
-// checks only.
+// delivery (DeliveryOfThread), or a merge that failed. Under pr and auto it waits on its lead only.
 func AwaitsUser(t Thread) bool {
 	return t.Status == "review" && (DeliveryOfThread(t).Value == DeliverManual || t.MergeError != nil)
 }

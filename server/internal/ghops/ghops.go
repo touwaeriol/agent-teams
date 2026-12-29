@@ -68,7 +68,7 @@ func (g *GitHub) In(q store.DB) *GitHub {
 // standalone Git repository: plain git has none (git-repos.md §7).
 var ErrUnsupported = errors.New("独立 Git 仓库没有拉取请求等托管平台功能")
 
-// errNoCI is ErrNoChecks for a standalone repository: the merge queue's CI gate degrades to off.
+// errNoCI is ErrNoChecks for a standalone repository: there is no CI to read.
 var errNoCI = fmt.Errorf("%w（独立 Git 仓库读不到 CI 检查）", ErrNoChecks)
 
 // Repo is one of a project's repositories and how to reach it.

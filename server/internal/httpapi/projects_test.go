@@ -30,11 +30,11 @@ func TestProjectsCRUD(t *testing.T) {
 	c.must(201, "POST", "/api/projects", map[string]any{"name": "Beta"}, nil)
 	var updated ProjectView
 	c.must(200, "PATCH", "/api/projects/"+p.ID, map[string]any{"pinned": true, "name": "Alpha 2", "work_mode": "clone",
-		"delivery": map[string]any{"merge_method": "rebase", "gates": map[string]any{"decision": true}}}, &updated)
+		"delivery": map[string]any{"merge_method": "rebase"}}, &updated)
 	if !updated.Pinned || updated.Name != "Alpha 2" || updated.WorkMode != "clone" {
 		t.Fatalf("updated %+v", updated)
 	}
-	if updated.Delivery.MergeMethod != "rebase" || !updated.Delivery.Gates.Decision || !updated.Delivery.Gates.Review {
+	if updated.Delivery.MergeMethod != "rebase" || !updated.Delivery.Gates.Review {
 		t.Fatalf("delivery patch %+v", updated.Delivery)
 	}
 	var list []ProjectView
@@ -70,6 +70,55 @@ func TestProjectsCRUD(t *testing.T) {
 	}
 	if !h.events.has("user:") {
 		t.Fatal("no project events published")
+	}
+}
+
+// TestProjectGatesAndCIIgnored: nothing reads a project's gates and ci any more. Older clients may still send them,
+// for a project and in the admin default: accepted, without effect, and what is stored stays, also when other
+// settings are saved (2.2.4 reads it after a rollback).
+func TestProjectGatesAndCIIgnored(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	c, _ := h.signUp("a@example.com")
+	const kept = `{"ci": {"mode": "background", "required": ["verify"], "appear_timeout_s": 5, "timeout_s": 60, "on_missing": "fail"}, "gates": {"review": false, "decision": true, "merge_queue": false}}`
+	exec := func(query string) {
+		t.Helper()
+		if _, err := store.Exec(ctx, h.db.Pool, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unchanged := func(col, from string) {
+		t.Helper()
+		var same bool
+		if err := store.QueryRow(ctx, h.db.Pool, `SELECT jsonb_contains(`+col+`, $1::jsonb) FROM `+from, kept).Scan(&same); err != nil || !same {
+			t.Fatalf("%s of %s changed (%v)", col, from, err)
+		}
+	}
+	sent := map[string]any{"mode": "off", "required": []string{}, "appear_timeout_s": 1, "timeout_s": 1, "on_missing": "pass"}
+	gates := map[string]any{"review": true, "decision": false, "merge_queue": true}
+	var p ProjectView
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "New", "delivery": map[string]any{"ci": sent, "gates": gates}}, &p)
+	if p.Delivery.CI.Mode != "checks" || p.Delivery.CI.TimeoutS != 3600 {
+		t.Fatalf("created %+v", p.Delivery)
+	}
+	exec(`UPDATE at_projects SET delivery = '` + kept + `'`)
+	for _, patch := range []map[string]any{{"ci": sent, "gates": gates}, {"merge_method": "merge"}} {
+		c.must(200, "PATCH", "/api/projects/"+p.ID, map[string]any{"delivery": patch}, &p)
+		unchanged("delivery", "at_projects")
+	}
+	if p.Delivery.MergeMethod != "merge" || p.Delivery.CI.Mode != "background" || p.Delivery.CI.Required == nil {
+		t.Fatalf("%+v", p.Delivery)
+	}
+
+	exec(`INSERT INTO at_settings (key, value) VALUES ('delivery_default', '` + kept + `')`)
+	var s AdminSettings
+	c.must(200, "GET", "/api/admin/settings", nil, &s)
+	s.DeliveryDefault.CI, s.DeliveryDefault.Gates = CISettings{Required: []string{}, OnMissing: "pass"}, Gates{} // without a mode too
+	s.DeliveryDefault.MergeMethod = "rebase"
+	c.must(200, "PUT", "/api/admin/settings", s, &s)
+	unchanged("value", "at_settings WHERE key = 'delivery_default'")
+	if s.DeliveryDefault.MergeMethod != "rebase" {
+		t.Fatalf("%+v", s.DeliveryDefault)
 	}
 }
 

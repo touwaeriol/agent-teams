@@ -298,7 +298,7 @@ function officeSnapshot() {
     employees: officeRoster(),
     runs: (state.agentRuns ?? []).map(toRunView),
     nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, isolation: n.isolation, slots: n.max_active_sessions, active_sessions: n.active_sessions, parked_sessions: n.parked_sessions, queued: n.queued })),
-    ci: { 12: state.checks.t12 },
+    ci: {},
     last_event_id: seq,
   };
 }
@@ -1044,7 +1044,6 @@ routes.push(
   fixed(/^\/api\/admin\/jobs$/, []),
   fixed(/^\/api\/admin\/push$/, { apns_enabled: false, bundle_id: "", default_env: "production", key_id: "", key_set: false, team_id: "", usable: false, vapid_public_key: "", updated_at: null }),
   fixed(/^\/api\/admin\/voice$/, { enabled: false, usable: false, channels: [], types: [], route: { channel_id: "", model: "" }, updated_at: null }),
-  ["GET", /^\/api\/projects\/([^/]+)\/ci\/detect$/, (req, res, [pid]) => json(res, 200, { repo: state.projects.find((p) => p.id === pid)?.repo ?? "", branch: "main", app_has_checks_permission: true, covers_mq_branches: true, covers_thread_branches: true, workflows: [], ruleset: { present: false, recommended: {} } })],
 );
 
 routes.push(...homeView.routes);

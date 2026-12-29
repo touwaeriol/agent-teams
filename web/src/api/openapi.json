@@ -1667,7 +1667,6 @@
           }
         },
         "required": [
-          "mode",
           "required",
           "appear_timeout_s",
           "timeout_s",
@@ -2794,10 +2793,14 @@
             ]
           },
           "ci": {
-            "$ref": "#/components/schemas/CISettings"
+            "$ref": "#/components/schemas/CISettings",
+            "deprecated": true,
+            "description": "Ignored and unused (older clients send and show it): what a lead does about GitHub CI is set in the workflows"
           },
           "gates": {
-            "$ref": "#/components/schemas/Gates"
+            "$ref": "#/components/schemas/Gates",
+            "deprecated": true,
+            "description": "Ignored and unused (older clients send and show it): the platform has no gates"
           },
           "lead_review_timeout_s": {
             "description": "Seconds the lead has before a request goes to the user",
@@ -2837,10 +2840,14 @@
             "type": "integer"
           },
           "ci": {
-            "$ref": "#/components/schemas/CIPatch"
+            "$ref": "#/components/schemas/CIPatch",
+            "deprecated": true,
+            "description": "Ignored and unused (older clients send and show it): what a lead does about GitHub CI is set in the workflows"
           },
           "gates": {
-            "$ref": "#/components/schemas/GatesPatch"
+            "$ref": "#/components/schemas/GatesPatch",
+            "deprecated": true,
+            "description": "Ignored and unused (older clients send and show it): the platform has no gates"
           },
           "lead_review_timeout_s": {
             "format": "int64",
@@ -3803,12 +3810,21 @@
       "Flow": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "description": "What the lead of a thread that works by this flow does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look",
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
           "delivery": {
-            "description": "The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result",
+            "description": "The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result",
             "enum": [
               "pr",
               "auto",
@@ -3839,6 +3855,10 @@
           "name": {
             "type": "string"
           },
+          "no_delivery": {
+            "description": "The flow has no delivery step: a thread that works by it ends when the work is done. delivery is then report and ci off, and neither counts",
+            "type": "boolean"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/FlowStep"
@@ -3860,6 +3880,8 @@
           "steps",
           "edges",
           "delivery",
+          "ci",
+          "no_delivery",
           "enabled_by_default",
           "created_at",
           "updated_at"
@@ -3869,6 +3891,15 @@
       "FlowDraft": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "description": "What the lead does about GitHub CI (see the flow); not given = checks on create, unchanged on update",
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "delivery": {
             "description": "The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given",
             "enum": [
@@ -3901,6 +3932,10 @@
           "name": {
             "maxLength": 40,
             "type": "string"
+          },
+          "no_delivery": {
+            "description": "true takes the delivery step away, whatever delivery and ci say. Not given = false on create; on update unchanged, but false when delivery is pr, auto or manual (older clients)",
+            "type": "boolean"
           },
           "steps": {
             "items": {
@@ -6855,7 +6890,8 @@
                 "null"
               ]
             },
-            "description": "By thread number",
+            "deprecated": true,
+            "description": "Always empty (older clients read it): the platform does not follow GitHub CI",
             "type": "object"
           },
           "employees": {
@@ -11152,6 +11188,14 @@
       "Template": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "delivery": {
             "enum": [
               "pr",
@@ -11184,6 +11228,10 @@
           "name": {
             "type": "string"
           },
+          "no_delivery": {
+            "description": "The flow has no delivery step (see the flow)",
+            "type": "boolean"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/FlowStep"
@@ -11199,6 +11247,8 @@
           "name",
           "description",
           "delivery",
+          "ci",
+          "no_delivery",
           "enabled_by_default",
           "steps",
           "edges"
@@ -11355,7 +11405,7 @@
             "type": "integer"
           },
           "merges_open": {
-            "description": "Merge queue entries still running or waiting on CI (queued, merging or ci_running)",
+            "description": "merge_branch calls still running (queued or merging)",
             "format": "int64",
             "type": "integer"
           },
@@ -11410,8 +11460,17 @@
       "ThreadDelivery": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "description": "What the lead does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look",
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "source": {
-            "description": "flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr",
+            "description": "flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and off",
             "enum": [
               "flow",
               "none"
@@ -11419,7 +11478,7 @@
             "type": "string"
           },
           "value": {
-            "description": "pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result",
+            "description": "pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result",
             "enum": [
               "pr",
               "auto",
@@ -11431,6 +11490,7 @@
         },
         "required": [
           "value",
+          "ci",
           "source"
         ],
         "type": "object"
@@ -11807,6 +11867,14 @@
       "ThreadFlow": {
         "additionalProperties": false,
         "properties": {
+          "ci": {
+            "enum": [
+              "checks",
+              "background",
+              "off"
+            ],
+            "type": "string"
+          },
           "delivery": {
             "enum": [
               "pr",
@@ -11821,12 +11889,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "no_delivery": {
+            "description": "The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "name",
-          "delivery"
+          "delivery",
+          "ci"
         ],
         "type": "object"
       },

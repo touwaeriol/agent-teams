@@ -5,36 +5,14 @@ import (
 	"encoding/json"
 )
 
-// Delivery is the project's delivery flow (data-model.md at_projects.delivery) with defaults applied.
+// Delivery is the project's delivery settings (data-model.md at_projects.delivery) with defaults applied.
+// The gates and ci stored there are not read any more: what a lead does about CI is ThreadDelivery.CI.
 type Delivery struct {
-	Gates struct {
-		Review     bool `json:"review"`
-		Decision   bool `json:"decision"`
-		MergeQueue bool `json:"merge_queue"`
-	} `json:"gates"`
-	CI struct {
-		Mode           string   `json:"mode"`
-		Required       []string `json:"required"`
-		AppearTimeoutS int      `json:"appear_timeout_s"`
-		TimeoutS       int      `json:"timeout_s"`
-		OnMissing      string   `json:"on_missing"`
-	} `json:"ci"`
 	MergeMethod        string `json:"merge_method"`
 	ApprovalTimeoutS   *int   `json:"approval_timeout_s"`
 	NotifyOnAsk        bool   `json:"notify_on_ask"`
 	LeadReviewTimeoutS int    `json:"lead_review_timeout_s"`
 }
-
-// CI modes (Delivery.CI.Mode): checks waits for the checks before a merge or an end, off never
-// reads them, background reads them without waiting and reports failures.
-const (
-	CIModeChecks     = "checks"
-	CIModeOff        = "off"
-	CIModeBackground = "background"
-)
-
-// CIInBackground reports a project whose merges and pull requests do not wait for GitHub CI.
-func (d Delivery) CIInBackground() bool { return d.CI.Mode == CIModeBackground }
 
 // DefaultLeadReviewSecs is the lead's default time to decide a permission request.
 const DefaultLeadReviewSecs = 120
@@ -42,8 +20,6 @@ const DefaultLeadReviewSecs = 120
 // builtinDelivery mirrors the REST layer's defaults (httpapi.builtinDelivery).
 func builtinDelivery() Delivery {
 	var d Delivery
-	d.Gates.Review, d.Gates.MergeQueue = true, true
-	d.CI.Mode, d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = CIModeChecks, []string{}, 300, 3600, "pass"
 	d.MergeMethod, d.NotifyOnAsk = "squash", true
 	d.LeadReviewTimeoutS = DefaultLeadReviewSecs
 	return d
@@ -65,8 +41,5 @@ func DeliveryOf(ctx context.Context, q DB, projectID string) (Delivery, error) {
 		return d, err
 	}
 	_ = json.Unmarshal(own.Delivery, &d)
-	if d.CI.Required == nil {
-		d.CI.Required = []string{}
-	}
 	return d, nil
 }

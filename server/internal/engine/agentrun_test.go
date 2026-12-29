@@ -418,17 +418,19 @@ func TestRunReworkDeliversAgain(t *testing.T) {
 }
 
 // TestInterruptedBranchMergeFails: a merge_branch row still merging when the control plane starts
-// was cut off with the old process: it fails (so it no longer holds the thread) and the lead is told.
+// was cut off with the old process, and one 2.2.4 left waiting for CI waits for nothing any more: it fails (so it no longer holds the thread) and the lead is told.
 func TestInterruptedBranchMergeFails(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
 	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
-		VALUES ('mq_a', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'merging', 'mg1'), ('mq_b', $1, 'a1', 'o/s', 'thread/1/agent/a1', 'merging', 'mg1')`,
+		VALUES ('mq_a', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'merging', 'mg1'), ('mq_b', $1, 'a1', 'o/s', 'thread/1/agent/a1', 'merging', 'mg1'),
+		('mq_c', $1, 'a2', 'o/r', 'thread/1/agent/a2', 'ci_running', 'mg2')`,
 		rt.thread.ID)
 	rt.w.e.Runs.Recover(rt.w.ctx)
-	rt.lead.expectSend("[Merge mg1 · failed] 控制面重启打断了这次合并")
-	rt.quietLead(t, "[Merge mg1")
-	if n := rt.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND status = 'failed' AND handle = 'mg1'`, rt.thread.ID); n != 2 {
-		t.Fatalf("%d failed mg1 rows", n)
+	rt.lead.expectSend("[Merge mg1 · failed] 平台重启打断了这次合并")
+	rt.lead.expectSend("[Merge mg2 · failed]")
+	rt.quietLead(t, "[Merge mg")
+	if n := rt.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND status = 'failed' AND error <> ''`, rt.thread.ID); n != 3 {
+		t.Fatalf("%d failed rows", n)
 	}
 }
 
@@ -520,7 +522,7 @@ func TestQueueSkipsBrokenRun(t *testing.T) {
 
 // TestSpawnChecks: spawn resolves member role templates directly without employee rows, maps legacy
 // employee names (<role>-<n> or an inactive member row) to their role, respects the thread's
-// OnlyRoles, and Blocker holds finish under a merge_branch still in CI.
+// OnlyRoles, and Blocker holds finish under an unfinished merge_branch.
 func TestSpawnChecks(t *testing.T) {
 	rt := startLifeTeam(t, 4, nil)
 	var roles struct{ Roles []store.Role }
@@ -553,13 +555,13 @@ func TestSpawnChecks(t *testing.T) {
 		t.Fatalf("from_agents a9: %v", err)
 	}
 	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
-		VALUES ('mq_ci', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'ci_running', 'mg1')`, rt.thread.ID)
+		VALUES ('mq_ci', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'merging', 'mg1')`, rt.thread.ID)
 	th, err := core.ThreadByID(rt.w.ctx, rt.w.e.Core.Pool, rt.thread.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if why, err := rt.w.e.Runs.Blocker(rt.w.ctx, rt.w.e.Core.Pool, th); err != nil || why != "merge_branch is still merging or waiting for CI: mg1 (wait for its result)" {
-		t.Fatalf("blocker under a merge in CI: %q %v", why, err)
+	if why, err := rt.w.e.Runs.Blocker(rt.w.ctx, rt.w.e.Core.Pool, th); err != nil || why != "merge_branch is still merging: mg1 (wait for its result)" {
+		t.Fatalf("blocker under a merge: %q %v", why, err)
 	}
 	for _, agent := range []string{"dev", "dev-3", "legacy-worker"} {
 		res, err := spawnIn(rt.thread.ID, protocol.SpawnAgentInput{Agent: agent, Instruction: "x"})

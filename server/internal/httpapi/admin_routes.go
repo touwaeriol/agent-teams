@@ -339,6 +339,8 @@ func (s *Server) adminSaveSettings(ctx context.Context, in *adminSettingsInput) 
 	if b.NodeURL != "" && !config.IsOrigin(b.NodeURL) {
 		return nil, invalid([]FieldError{{Path: "node_url", Message: "要填 https://域名 这样的地址，不带路径"}}, "节点注册地址要填 https://域名 这样的地址，不带路径")
 	}
+	stored := s.deliveryDefault(ctx)
+	b.DeliveryDefault.Gates, b.DeliveryDefault.CI = stored.Gates, stored.CI // kept as stored (CISettings)
 	err = s.store.Tx(ctx, func(tx *store.Store) error {
 		return saveSettings(ctx, tx, b)
 	})

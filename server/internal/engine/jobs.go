@@ -23,7 +23,7 @@ const (
 func (e *Engine) registerJobs(ctx context.Context) {
 	add := e.Jobs.Add
 	add(jobs.Job{Name: "merge-queue", Title: msg.K("合并队列"), Every: e.Delivery.PollInterval,
-		Description: msg.K("推进 merge_branch 的 CI 关卡、PR 和 CI 状态；有合并提示时立即运行"),
+		Description: msg.K("跟进任务的 PR（合并、冲突）和组长的收尾提醒；有合并提示时立即运行"),
 		Wake:        e.Delivery.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Delivery.Tick(ctx); return "", nil }})
 	add(jobs.Job{Name: "timers", Title: msg.K("定时与恢复"), Every: e.Timers.Interval,

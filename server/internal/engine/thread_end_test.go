@@ -10,8 +10,6 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
-	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
-	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -20,7 +18,7 @@ import (
 // checks, merges, finished tasks and time only remind the lead ("可以收尾") and, when it stays
 // idle, tell the coordinator once.
 
-// endCase is an acceptCase (delivered as pr, one open PR whose checks pass) whose lead session
+// endCase is an acceptCase (delivered as pr, one open PR) whose lead session
 // is live on the fake node; the thread is still running until review() moves it on.
 func newEndCase(t *testing.T, summary string) (*acceptCase, *fakeAgent) {
 	t.Helper()
@@ -191,10 +189,10 @@ func (c *acceptCase) status(t *testing.T) func() string {
 	return func() string { return c.row(t).Status }
 }
 
-// TestChecksPassedOnlyRemind: checks passing (delivered as pr) do not end the thread, however long
+// TestOpenPROnlyReminds: an open PR (delivered as pr) does not end the thread, however long
 // it waits: the lead is reminded once (finish_ready_at, phase finishing); idle past FinishEscalate
 // the coordinator is told once; the lead's finish then ends it after that turn.
-func TestChecksPassedOnlyRemind(t *testing.T) {
+func TestOpenPROnlyReminds(t *testing.T) {
 	c, lead := newEndCase(t, "")
 	c.w.e.Delivery.FinishEscalate = time.Second
 	c.update(t, map[string]any{"status": "review"})
@@ -248,7 +246,7 @@ func TestMergedWaitsForRuns(t *testing.T) {
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
 	run := spawned(t, lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "补一个测试"}))
 	c.update(t, map[string]any{"status": "review"})
-	c.stays(t, "review", 600*time.Millisecond) // checks pass, but a run is open
+	c.stays(t, "review", 600*time.Millisecond) // the PR is open, but so is a run
 	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
 		t.Fatalf("reminded with a run open: %d", n)
 	}
@@ -268,22 +266,18 @@ func TestMergedWaitsForRuns(t *testing.T) {
 	finishInTurn(t, lead, "总结", "最终汇报", c.status(t))
 }
 
-// TestMergedWaitsForMergeQueue: a merge_branch waiting for its CI gate holds the reminder like a
-// run does (its trial checks keep running, so the merge loop leaves it in ci_running).
+// TestMergedWaitsForMergeQueue: an unfinished merge_branch holds the reminder like a run does.
 func TestMergedWaitsForMergeQueue(t *testing.T) {
 	c, _ := newEndCase(t, "总结")
-	c.set(func(gh *fakeGitHub) {
-		gh.checks["sha-trial"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
-	})
 	if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, head_sha,
 		trial_branch, trial_sha, status, position, handle, target_branch) VALUES ('mq_x', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'sha-x',
-		'mq/1/mg1', 'sha-trial', 'ci_running', 1, 'mg1', 'thread/1-acc')`, c.thread.ID); err != nil {
+		'mq/1/mg1', 'sha-trial', 'merging', 1, 'mg1', 'thread/1-acc')`, c.thread.ID); err != nil {
 		t.Fatal(err)
 	}
 	c.update(t, map[string]any{"status": "review"})
 	c.stays(t, "review", 800*time.Millisecond)
 	var st string
-	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_merge_queue").Select("status").Where("id = 'mq_x'").Scan(&st).Error; err != nil || st != "ci_running" {
+	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_merge_queue").Select("status").Where("id = 'mq_x'").Scan(&st).Error; err != nil || st != "merging" {
 		t.Fatalf("entry %q %v (the test needs it active)", st, err)
 	}
 	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
@@ -329,29 +323,21 @@ func TestCompleteDuringLeadTurn(t *testing.T) {
 	}
 }
 
-// A thread back in running (failed checks, a reject) with its PRs open goes back to review when
-// its lead calls finish or open_pr again; a missing CI stays in review for the user.
+// A thread back in running (a conflict, a reject) with its PRs open goes back to review when
+// its lead calls finish or open_pr again.
 
-func (c *acceptCase) checks(conclusion string) {
-	c.set(func(gh *fakeGitHub) {
-		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "completed", "conclusion": conclusion}}
-	})
-}
-
-// TestResubmitAfterCIFail: review → failed checks → running (lead told) → the lead fixes CI and
-// calls finish → review again; finish reads the checks itself, so with them passing the thread
-// ends when that turn ends.
-func TestResubmitAfterCIFail(t *testing.T) {
+// TestResubmitAfterConflict: review → the PR conflicts → running (lead told) → the lead resolves it and
+// calls finish → review again; the thread ends when that turn ends.
+func TestResubmitAfterConflict(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
-	c.checks("failure")
+	c.set(func(gh *fakeGitHub) { gh.conflicting = true })
 	c.update(t, map[string]any{"status": "review"})
-	lead.expectSend("[Thread #1 · CI 失败]")
+	lead.expectSend("[Thread #1 · PR 有冲突]")
 	c.waitFor(t, "back to running", func(v core.ThreadView) bool { return v.Status == "running" })
-	c.checks("success") // the lead fixed CI
+	c.set(func(gh *fakeGitHub) { gh.conflicting = false })
 	turnStarted(lead)
-	res := lead.mustCall("finish", map[string]string{"summary": "修好了 CI"})
-	if !strings.Contains(text(res), "resubmitted for acceptance") || !strings.Contains(text(res), "left for a person to merge") ||
-		!strings.Contains(text(res), "The end conditions hold") {
+	res := lead.mustCall("finish", map[string]string{"summary": "解决了冲突"})
+	if !strings.Contains(text(res), "The thread is resubmitted (review).") || !strings.Contains(text(res), "The end conditions hold") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	v := c.view(t)
@@ -359,53 +345,27 @@ func TestResubmitAfterCIFail(t *testing.T) {
 		t.Fatalf("after finish: %s %q %v", v.Status, v.PRState, mergeError(v))
 	}
 	c.stays(t, "review", 600*time.Millisecond) // the lead is still in its turn
-	finalReply(lead, "最终汇报：CI 修好了")
+	finalReply(lead, "最终汇报：冲突解决了")
 	c.waitFor(t, "done after the turn", func(v core.ThreadView) bool { return v.Status == "done" })
 }
 
-// TestFinishRereadsChecks: a ready mark from passing checks does not let finish through once the
-// checks run again: finish reads them itself, drops the mark and says what is missing.
-func TestFinishRereadsChecks(t *testing.T) {
+// TestFinishRereadsConflict: a ready mark does not let finish through once the PR conflicts: finish
+// reads it itself, drops the mark and says what is missing.
+func TestFinishRereadsConflict(t *testing.T) {
 	c, lead := newEndCase(t, "")
 	c.update(t, map[string]any{"status": "review"})
 	c.reminded(t, 1)
-	c.set(func(gh *fakeGitHub) {
-		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
-	})
+	c.set(func(gh *fakeGitHub) { gh.conflicting = true })
 	turnStarted(lead)
-	res := lead.mustCall("finish", map[string]string{"summary": "总结"})
-	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
+	if res := lead.mustCall("finish", map[string]string{"summary": "总结"}); !strings.Contains(text(res), "cannot end yet: PR 与基准分支有冲突") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	if th := c.row(t); th.DonePendingAt != nil || th.FinishNudgedAt != nil {
 		t.Fatalf("stale ready let through: pending %v ready %v", th.DonePendingAt, th.FinishNudgedAt)
 	}
-	finalReply(lead, "等 CI")
-	c.stays(t, "review", 800*time.Millisecond)
-}
-
-// TestFinishBeforeChecksPass: finish while the PR checks still run records the summary and says
-// what is missing; the turn's end ends nothing, the passing checks only remind the lead.
-func TestFinishBeforeChecksPass(t *testing.T) {
-	c, lead := newEndCase(t, "")
-	c.set(func(gh *fakeGitHub) {
-		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
-	})
-	c.update(t, map[string]any{"status": "review"})
-	turnStarted(lead)
-	res := lead.mustCall("finish", map[string]string{"summary": "等 CI"})
-	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
-		t.Fatalf("finish result %q", text(res))
-	}
 	if r := finalReports(t, c.w); len(r) != 0 {
 		t.Fatalf("blocked finish recorded a final report: %q", r)
 	}
-	finalReply(lead, "等 CI 结果")
-	c.stays(t, "review", 800*time.Millisecond)
-	c.checks("success")
-	c.reminded(t, 1)
-	c.stays(t, "review", 800*time.Millisecond)
-	finishInTurn(t, lead, "CI 过了", "最终汇报", c.status(t))
 }
 
 // TestResubmitAfterReject: manual acceptance rejected → running → open_pr again resubmits (no
@@ -413,7 +373,6 @@ func TestFinishBeforeChecksPass(t *testing.T) {
 func TestResubmitAfterReject(t *testing.T) {
 	c := newAcceptCase(t, "manual", "review")
 	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
-	c.checks("success")
 	if v := c.reject(t); v.Status != "running" {
 		t.Fatalf("after reject: %s", v.Status)
 	}
@@ -447,42 +406,12 @@ func TestResubmitAfterReject(t *testing.T) {
 func TestAcceptWaitsForLeadTurn(t *testing.T) {
 	c := newAcceptCase(t, "manual", "review")
 	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
-	c.checks("success")
 	turnStarted(lead)
 	c.accept(t)
 	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
 	c.stays(t, "review", 400*time.Millisecond)
 	finalReply(lead, "最终汇报")
 	eventually(t, "done after the turn", func() bool { return c.row(t).Status == "done" })
-}
-
-// TestCIMissingStaysInReview: no check ever appears and on_missing = fail (block): the thread stays in
-// review with merge_error for the user (waiting), the lead is not told to fix it.
-func TestCIMissingStaysInReview(t *testing.T) {
-	c, lead := newEndCase(t, "总结")
-	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": map[string]any{
-		"ci": map[string]any{"mode": "checks", "appear_timeout_s": 1, "on_missing": "fail"}}}, nil)
-	c.set(func(gh *fakeGitHub) { gh.checks["sha-thread"] = []map[string]any{} }) // no CI on the repository
-	c.update(t, map[string]any{"status": "review"})
-	v := c.waitFor(t, "missing CI recorded", func(v core.ThreadView) bool { return v.MergeError != nil })
-	if !strings.Contains(mergeError(v), "没有出现项目要求的 CI 检查") || v.Counts.Waiting != 1 {
-		t.Fatalf("merge_error %q waiting %d", mergeError(v), v.Counts.Waiting)
-	}
-	c.stays(t, "review", 800*time.Millisecond)
-	expectNone(t, c.n, protocol.TypeSessionSend, 300*time.Millisecond, func(f nodetest.Frame) bool {
-		return lead.mine(f) && strings.Contains(string(f.Body), "CI 失败")
-	})
-	var ch orchapi.ProjectChanges
-	c.b.must(200, "GET", "/api/projects/"+c.thread.ProjectID+"/changes", nil, &ch)
-	var reviews []core.FeedEntry
-	for _, it := range ch.Items {
-		if it.Kind == core.FeedThreadReview {
-			reviews = append(reviews, it)
-		}
-	}
-	if len(reviews) != 1 || reviews[0].Detail != mergeError(v) || !strings.Contains(reviews[0].Title, "合并未完成") {
-		t.Fatalf("ciMissing should record exactly 1 thread_review feed entry, got %+v", reviews)
-	}
 }
 
 // TestFinishThenNewRunDoesNotEnd (#102): the lead calls finish while the end conditions hold,

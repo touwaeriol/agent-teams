@@ -43,18 +43,18 @@ func TestPhaseOf(t *testing.T) {
 		{"asking card", running(func(v *ThreadView) { v.Counts.Waiting, v.Counts.QuestionsOpen = 1, 1 }), "asking", "等你处理：有给用户的问题或审批卡片，等用户回答"},
 		{"queued", ThreadView{Status: "queued", QueuePosition: num(2)}, "queued", "排队中：前面还有 2 个任务"},
 		{"paused", ThreadView{Status: "paused", PauseReason: "rate_limit"}, "paused", "已暂停：Claude 使用限额用完，已暂停"},
-		{"checks pr", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "none"}}, "checks", "进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
-		{"checks auto", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "none"}}, "checks", "进行中：等 PR 检查通过，通过后由组长合并并收尾"},
+		{"checks pr", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "none"}}, "checks", "进行中：PR 已开好，等组长收尾（PR 留给人合并）"},
+		{"checks auto", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "none"}}, "checks", "进行中：PR 已开好，等组长合并并收尾"},
 		{"auto by a flow", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "auto", Source: "flow"}}, "checks",
-			"进行中：等 PR 检查通过，通过后由组长合并并收尾"},
+			"进行中：PR 已开好，等组长合并并收尾"},
 		{"pr by a flow", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "flow"}}, "checks",
-			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）"},
+			"进行中：PR 已开好，等组长收尾（PR 留给人合并）"},
 		{"report delivery in review", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "report", Source: "flow"}}, "checks",
 			"进行中：等组长写最终汇报并收尾"},
 		{"checks tasks", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "none"}, Counts: ThreadCounts{TasksOpen: 1}}, "checks",
-			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务没结束，结束后才会收尾"},
+			"进行中：PR 已开好，等组长收尾（PR 留给人合并）；还有 1 个旧任务没结束，结束后才会收尾"},
 		{"checks tasks and runs", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "none"}, Counts: ThreadCounts{TasksOpen: 1, RunsOpen: 2}}, "checks",
-			"进行中：等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务、2 个子代理没结束，结束后才会收尾"},
+			"进行中：PR 已开好，等组长收尾（PR 留给人合并）；还有 1 个旧任务、2 个子代理没结束，结束后才会收尾"},
 		{"review merged", ThreadView{Status: "review", Delivery: ThreadDelivery{Value: "pr", Source: "none"}, PRState: "merged"}, "checks", "进行中：PR 已合并，等收尾"},
 		{"merged tasks", running(func(v *ThreadView) { v.PRState, v.Counts.TasksOpen = "merged", 1 }), "merged_waiting", "进行中：PR 已合并，等 1 个旧任务结束后收尾"},
 		{"merged runs", running(func(v *ThreadView) { v.PRState, v.Counts.RunsOpen = "merged", 2 }), "merged_waiting", "进行中：PR 已合并，等 2 个子代理结束后收尾"},
@@ -75,7 +75,7 @@ func TestPhaseOf(t *testing.T) {
 		// Sub-agent runs (#123): the lead spawned and its turn ended — still going, not 等你处理.
 		{"runs", running(func(v *ThreadView) { v.Counts.RunsOpen = 2 }), "runs", "进行中：等子代理完成（2 个在跑）"},
 		// merge_branch waiting on CI and pending lead wake-ups (#132) keep the thread 进行中.
-		{"merging", running(func(v *ThreadView) { v.Counts.MergesOpen = 1 }), "merging", "进行中：等 CI / 合并"},
+		{"merging", running(func(v *ThreadView) { v.Counts.MergesOpen = 1 }), "merging", "进行中：正在合并子代理的改动"},
 		{"scheduled", running(func(v *ThreadView) { v.Counts.SchedulesOpen = 1 }), "scheduled", "进行中：组长在等定时唤醒"},
 		{"card beats runs and schedules", running(func(v *ThreadView) {
 			v.Counts.Waiting, v.Counts.QuestionsOpen, v.Counts.RunsOpen, v.Counts.SchedulesOpen, v.Counts.MergesOpen = 1, 1, 1, 1, 1

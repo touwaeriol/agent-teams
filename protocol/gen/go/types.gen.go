@@ -3398,9 +3398,9 @@ func (j *FileDownload) UnmarshalJSON(value []byte) error {
 // Write the thread summary (also added to the project memory) and end the thread:
 // when its end conditions hold it ends (done) when this turn ends; otherwise the
 // result says what is missing and nothing ends it by itself. With code changes,
-// call it after open_pr once the platform reminds you ("可以收尾": checks passed or PR
-// merged); a thread delivered as auto needs merge_pr first ("可以合并"). A thread that
-// changed no repository (research, review, Q&A) needs no PR.
+// call it after open_pr, once you did what the workflow asks about GitHub CI (the
+// platform does not look at it); a thread delivered as auto needs merge_pr first.
+// A thread that changed no repository (research, review, Q&A) needs no PR.
 type FinishInput struct {
 	// Only for a thread delivered as auto whose PR the user asked not to merge now:
 	// end it with the PR left open (your final report says so).
@@ -5987,9 +5987,6 @@ type MergeBranchResult struct {
 	// Hint corresponds to the JSON schema field "hint".
 	Hint *string `json:"hint,omitempty,omitzero"`
 
-	// CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed].
-	MergeID *string `json:"merge_id,omitempty,omitzero"`
-
 	// The repository that conflicted or failed.
 	Repo *string `json:"repo,omitempty,omitzero"`
 
@@ -6005,7 +6002,6 @@ type MergeBranchResultRepos map[string]string
 
 type MergeBranchResultStatus string
 
-const MergeBranchResultStatusCiRunning MergeBranchResultStatus = "ci_running"
 const MergeBranchResultStatusConflict MergeBranchResultStatus = "conflict"
 const MergeBranchResultStatusFailed MergeBranchResultStatus = "failed"
 const MergeBranchResultStatusMerged MergeBranchResultStatus = "merged"
@@ -6013,7 +6009,6 @@ const MergeBranchResultStatusMerged MergeBranchResultStatus = "merged"
 var enumValues_MergeBranchResultStatus = []interface{}{
 	"merged",
 	"conflict",
-	"ci_running",
 	"failed",
 }
 
@@ -6057,9 +6052,10 @@ func (j *MergeBranchResult) UnmarshalJSON(value []byte) error {
 
 // Merge every open pull request of this thread (one per repository) with the
 // project's merge method. Only for a thread its workflow delivers as auto, in
-// review, once the PR checks pass ("可以合并"); otherwise it is refused and says who
-// merges. It does not end the thread: call finish afterwards. It may be called
-// again after an error: what is merged stays merged.
+// review; otherwise it is refused and says who merges. It does not look at GitHub
+// CI: when the workflow asks for checks, see them pass first. It does not end the
+// thread: call finish afterwards. It may be called again after an error: what is
+// merged stays merged.
 type MergePRInput map[string]interface{}
 
 // Send a message to a run: an idle run starts a new turn (rework, a follow-up), a
@@ -6952,8 +6948,9 @@ func (j *OpenGen) UnmarshalJSON(value []byte) error {
 
 // Open one pull request per repository the thread changed (thread branch to that
 // repository's base branch); the thread moves to review, and the result says how
-// it is delivered (its workflow; pr when none is recorded) and who merges. Only
-// for code changes: a thread that changed nothing ends with finish alone.
+// it is delivered (its workflow; pr when none is recorded), who merges and what
+// you do about GitHub CI: the platform does not wait for the checks. Only for code
+// changes: a thread that changed nothing ends with finish alone.
 type OpenPRInput struct {
 	// PR base branch for repo (or for the only repository to open); default the
 	// thread's base there.
@@ -13598,10 +13595,12 @@ func (j *UpdateMilestonesResult) UnmarshalJSON(value []byte) error {
 // one that does not wait for another.
 type UpdatePlanInput struct {
 	// The workflows (the names in "## Workflows") this thread works by, all of them:
-	// give it once you picked. They decide how the thread is delivered and who merges
-	// its PR (none recorded: the PR is left for a person to merge); the result says
-	// it. Once recorded they cannot be cleared, and other flows cannot make the
-	// delivery looser. Omit to leave them as they are.
+	// give it once you picked. They decide how the thread is delivered, who merges
+	// its PR and what you do about GitHub CI (none recorded: the PR is left for a
+	// person to merge, and nothing is asked of you about CI; a workflow without a
+	// Delivery step: finish when the work is done); the result says it. Once recorded
+	// they cannot be cleared, and other flows cannot make the delivery looser. Omit
+	// to leave them as they are.
 	Flows []string `json:"flows,omitempty,omitzero"`
 
 	// Steps corresponds to the JSON schema field "steps".

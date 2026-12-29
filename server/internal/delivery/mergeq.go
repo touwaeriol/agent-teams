@@ -2,10 +2,8 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
@@ -18,14 +16,12 @@ func orDefault(v, d string) string {
 	return v
 }
 
-// Tick processes the head entry of every thread's queue, then pull requests waiting to merge.
+// Tick follows the threads' pull requests and what their leads left undone.
 func (e *Engine) Tick(ctx context.Context) {
 	e.sweepStalePushes(ctx)
-	e.branchMergeTick(ctx)
 	e.prTick(ctx)
 	e.readyTick(ctx)
 	e.stallTick(ctx)
-	e.ciWatchTick(ctx)
 }
 
 // threadHead reads the thread branch head; a branch GitHub lost is cut again first.
@@ -93,90 +89,6 @@ func lostMergesNote(ctx context.Context, tx *core.Tx, t core.Thread, repo string
 	}
 	return fmt.Sprintf("这个仓库的 PR 还没有合并，之前合并进原来那条任务分支的改动可能不在新分支里：%s。请核对新分支；"+
 		"缺了的改动用 merge_branch 从还在的分支再合并一次，分支已经删了的只能起子代理重新做。", strings.Join(branches, "、")), nil
-}
-
-// ciGate is the CI verdict on a trial head under the project's effective rules (returned too:
-// the caller times out by them).
-func (e *Engine) ciGate(ctx context.Context, t core.Thread, repo ghops.Repo, sha string, queueID *string, waited time.Duration) (Verdict, []core.CheckView, CIRules, error) {
-	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
-	if err != nil {
-		return CIPending, nil, CIRules{}, err
-	}
-	rules := e.effectiveCIRules(d)
-	v, failed, err := e.ciVerdictWith(ctx, t, repo, rules, sha, queueID, waited)
-	return v, failed, rules, err
-}
-
-// ciVerdict reads the checks of sha, records them and evaluates the project's CI rules.
-// Without checks:read the gate degrades to off and the thread is told once.
-func (e *Engine) ciVerdict(ctx context.Context, t core.Thread, repo ghops.Repo, sha string, queueID *string, since time.Time) (Verdict, []core.CheckView, error) {
-	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
-	if err != nil {
-		return CIPending, nil, err
-	}
-	return e.ciVerdictWith(ctx, t, repo, RulesOf(d), sha, queueID, e.now().Sub(since))
-}
-
-func (e *Engine) ciVerdictWith(ctx context.Context, t core.Thread, repo ghops.Repo, rules CIRules, sha string, queueID *string,
-	waited time.Duration) (Verdict, []core.CheckView, error) {
-	if !rules.Reads() {
-		return CIPass, nil, nil
-	}
-	if !rules.Blocking() { // the CI watch reads and records the checks, and reports a failure
-		return CIPass, nil, e.core.InTx(ctx, func(tx *core.Tx) error { return watchCI(ctx, tx, t, repo.Slug, sha, watchBranch, nil) })
-	}
-	checks, err := e.gh.CheckRuns(ctx, repo, sha)
-	if errors.Is(err, ghops.ErrNoChecks) {
-		return CIPass, nil, e.degraded(ctx, t, repo)
-	}
-	if err != nil {
-		return CIPending, nil, err
-	}
-	if err := e.recordChecks(ctx, t, queueID, sha, checks); err != nil {
-		return CIPending, nil, err
-	}
-	v, failed := Evaluate(checks, rules, waited)
-	return v, failed, nil
-}
-
-func (e *Engine) recordChecks(ctx context.Context, t core.Thread, queueID *string, sha string, checks []core.CheckView) error {
-	if len(checks) == 0 {
-		return nil
-	}
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		if err := core.SaveChecks(ctx, tx, t.ProjectID, &t.ID, queueID, sha, checks); err != nil {
-			return err
-		}
-		_, err := tx.Emit(ctx, t.ProjectID, &t.ID, core.EvCI, "", map[string]any{"thread_no": t.No, "sha": sha, "checks": checks})
-		return err
-	})
-}
-
-// degradedNote is posted once per thread when CI cannot be read.
-const degradedNote = "CI 关卡已降级为 off：平台的 GitHub App 没有 checks:read 权限（请管理员在 GitHub 上给 App 加权限并批准），合并不等待检查。"
-
-// standaloneCINote is degradedNote for a standalone Git repository (plain git has no check runs).
-const standaloneCINote = "CI 关卡已降级为 off：%s 是独立 Git 仓库，平台读不到它的 CI 结果，合并不等待检查（需要时让子代理自己跑测试）。"
-
-func (e *Engine) degraded(ctx context.Context, t core.Thread, repo ghops.Repo) error {
-	note := degradedNote
-	if repo.Standalone() {
-		note = fmt.Sprintf(standaloneCINote, repo.Slug)
-	}
-	var n int64
-	err := e.core.Pool.Gorm(ctx).Model(&core.Message{}).Where("conversation_id = ? AND meta->>'notice' = 'ci_degraded'", t.ID).
-		Count(&n).Error
-	if err != nil || n > 0 {
-		return err
-	}
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: t.ID, Role: "system", Author: "platform", Kind: "note",
-			Content: note, Meta: map[string]any{"notice": "ci_degraded", "thread_no": t.No}})
-		if err != nil {
-			return err
-		}
-		return tx.EmitMessage(ctx, t.ProjectID, &t.ID, m)
-	})
 }
 
 // Hints fires when a merge hint arrives (the merge job then runs Tick at once).

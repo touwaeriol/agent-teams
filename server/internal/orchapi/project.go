@@ -2,7 +2,6 @@ package orchapi
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -218,10 +217,7 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	ov := Overview{Memory: []store.MemoryBrief{}}
-	if ov.Project, err = a.projectView(ctx, p); err != nil {
-		return nil, err
-	}
+	ov := Overview{Memory: []store.MemoryBrief{}, Project: a.projectView(ctx, p)}
 	threads, err := core.Threads(ctx, a.e.Core.Pool, p.ID, nil)
 	if err != nil {
 		return nil, err
@@ -246,16 +242,9 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	return &overviewOutput{Body: ov}, err
 }
 
-// projectView renders ProjectView with the same delivery defaults as the REST layer.
-func (a *API) projectView(ctx context.Context, p store.Project) (httpapi.ProjectView, error) {
-	d, err := core.DeliveryOf(ctx, a.e.Core.Pool, p.ID)
-	if err != nil {
-		return httpapi.ProjectView{}, err
-	}
-	var hd httpapi.Delivery
-	raw, _ := json.Marshal(d)
-	_ = json.Unmarshal(raw, &hd)
-	return httpapi.ProjectViewOf(p, hd), nil
+// projectView renders ProjectView as the REST layer does.
+func (a *API) projectView(ctx context.Context, p store.Project) httpapi.ProjectView {
+	return httpapi.ProjectViewOf(p, httpapi.ProjectDelivery(ctx, a.e.Store, p))
 }
 
 func (a *API) recentMemory(ctx context.Context, pid string) ([]store.MemoryBrief, error) {

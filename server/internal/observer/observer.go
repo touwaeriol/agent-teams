@@ -22,8 +22,6 @@ type Limits struct {
 	Waiting     time.Duration // something waits on the user
 	Quota       time.Duration // a task paused by a usage limit
 	NodeOffline time.Duration // a node with tasks on it is away
-	CIFails     int           // the latest commits of a task whose CI failed, in a row
-	CIRecent    time.Duration // older CI results do not count
 
 	CheckHour     int           // local hour of the daily goal check
 	CheckTimeout  int           // minutes a goal check may run
@@ -35,7 +33,6 @@ type Limits struct {
 // DefaultLimits are the limits in use.
 func DefaultLimits() Limits {
 	return Limits{Idle: 24 * time.Hour, NoSteps: 2 * time.Hour, Waiting: 24 * time.Hour, Quota: time.Hour, NodeOffline: 30 * time.Minute,
-		CIFails: 3, CIRecent: 72 * time.Hour,
 		CheckHour: 8, CheckTimeout: 15, ChecksPerUser: 2, ChecksRetry: time.Hour, ChecksTries: 2}
 }
 
@@ -61,7 +58,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, runs *agentrun.Engine,
 func (e *Engine) Jobs() []jobs.Job {
 	return []jobs.Job{
 		{Name: "observer-rules", Title: msg.K("观察员：规则检查"), Every: 5 * time.Minute,
-			Description: msg.K("找出长时间没推进、没有步骤、等用户太久、CI 反复失败、额度暂停和节点离线的任务，提醒用户；问题消失后自动撤下。不用模型"),
+			Description: msg.K("找出长时间没推进、没有步骤、等用户太久、额度暂停和节点离线的任务，提醒用户；问题消失后自动撤下。不用模型"),
 			Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.CheckRules(ctx) }},
 		{Name: "observer-goals", Title: msg.K("观察员：对照目标"), Every: 2 * time.Minute,
 			Description: msg.K("每天早上和里程碑完成后，起一个只读会话把项目进展和目标对照一遍（会用模型额度）；没有变化就跳过"),

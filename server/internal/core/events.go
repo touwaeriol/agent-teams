@@ -21,7 +21,6 @@ const (
 	EvStatus      = "status"
 	EvDeliverable = "deliverable"
 	EvMerge       = "merge"
-	EvCI          = "ci"
 	EvMemory      = "memory"
 	EvNode        = "node"
 	EvLayout      = "layout"
