@@ -292,11 +292,11 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             <span>{{ $t("最后可以有一步“交付”，点它选怎么交付、要不要等 CI；没有这一步，活干完就结束。") }}</span>
           </div>
         </el-popover>
+        <span v-if="!hasDelivery" class="text-xs text-muted-foreground" data-no-delivery>{{ $t("没有交付：做完就结束") }}</span>
         <div class="ml-auto hidden items-center gap-1 rounded-lg border bg-panel/90 px-2 py-1 text-[11px] backdrop-blur 2xl:flex" :aria-label="$t('步骤类型图例')">
           <span v-for="k in STEP_KINDS" :key="k.value" :class="cn('rounded px-1.5 leading-[18px]', BOX_TONE[k.value])">{{ k.label }}</span>
-          <span v-if="!hasDelivery" class="px-1.5 leading-[18px] text-muted-foreground" data-no-delivery>{{ $t("没有交付：做完就结束") }}</span>
           <button
-            v-else
+            v-if="hasDelivery"
             type="button"
             :class="cn('rounded px-1.5 font-medium leading-[18px] transition-opacity hover:opacity-80', BOX_TONE.delivery, onDelivery && 'ring-1 ring-teal-600')"
             @click="selected = DELIVERY"
@@ -335,12 +335,11 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
     >
       <template v-if="onDelivery">
         <div class="flex items-center gap-2">
-          <span class="text-sm font-semibold">{{ DELIVERY_BOX }}</span>
-          <span class="flex-1 text-xs text-muted-foreground">{{ $t("固定在最后") }}</span>
+          <span class="flex-1 text-sm font-semibold">{{ DELIVERY_BOX }}</span>
           <el-button v-if="removable" text size="small" type="danger" data-remove-delivery @click="removeDelivery"><Trash2 class="mr-1 size-3.5" />{{ $t("删除交付") }}</el-button>
           <el-button text size="small" :aria-label="$t('关闭')" @click="selected = null"><X class="size-4" /></el-button>
         </div>
-        <Field :label="$t('类型')">
+        <Field :label="$t('类型')" :hint="$t('固定在最后')">
           <el-radio-group model-value="delivery" size="small" class="[&_.el-radio-button__inner]:!px-2.5">
             <el-radio-button v-for="k in BOX_KINDS" :key="k.value" :value="k.value" :disabled="k.value !== 'delivery'">{{ k.label }}</el-radio-button>
           </el-radio-group>
