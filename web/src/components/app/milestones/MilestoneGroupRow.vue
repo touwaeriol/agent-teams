@@ -2,9 +2,11 @@
 // One milestone (or the tasks without one) that opens into its tasks. The home lists open tasks and the latest ended
 // ones only: an open milestone with more than that asks for its own. Its finished tasks fold to the latest few
 // (taskSelect.foldDone). On hover its mark is a checkbox for all its tasks, and a ⋯ shows (归档已完成的 N 个).
+// Narrow (the panel, phones): the title has the row to itself, state and count share the line under it, and the summary
+// is cut short; a click on it opens it in full while the milestone is open.
 import { $t } from "@/i18n";
 import { Archive, ChevronDown, CircleCheck, ListChecks, MoreHorizontal, RotateCcw } from "lucide-vue-next";
-import { computed, onBeforeUnmount, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { milestones as milestoneActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
@@ -12,7 +14,7 @@ import type { WaitingItem } from "@/api/views";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { markdownText } from "@/lib/markdown";
 import { cn, shortDate } from "@/lib/utils";
-import { doneToArchive, filterTasks, groupCount, isDone, MILESTONE_LABEL, taskTone, type MilestoneGroup, type MilestoneStatus, type TaskFilter } from "./milestones";
+import { barSegments, doneToArchive, filterTasks, groupCount, isDone, MILESTONE_LABEL, shortGroupCount, taskTone, type MilestoneGroup, type MilestoneStatus, type TaskFilter } from "./milestones";
 import DoneFold from "./DoneFold.vue";
 import MilestoneMark from "./MilestoneMark.vue";
 import SelectMark from "./SelectMark.vue";
@@ -29,6 +31,7 @@ const expanded = defineModel<boolean>("expanded", { required: true });
 const unfolded = defineModel<boolean>("unfolded", { default: false });
 
 const list = useTaskList();
+const narrow = list.narrow;
 const milestone = computed(() => props.group.milestone);
 const archived = computed(() => props.filter === "archived");
 /** Only finished tasks are ever left out by the page. */
@@ -49,6 +52,16 @@ const loaded = computed(() => ({ ...props.group, threads: threads.value }));
 const toArchive = computed(() => (archived.value ? 0 : doneToArchive(loaded.value)));
 
 const LABEL_TONE: Record<MilestoneStatus, string> = { done: "text-ok", doing: "text-info", todo: "text-muted-foreground" };
+const summary = computed(() => (milestone.value?.done_when ? markdownText(milestone.value.done_when) : ""));
+const summaryOpen = ref(false);
+watch(open, (on) => !on && (summaryOpen.value = false));
+/** Closed, the summary is part of the row: the click opens the milestone. */
+function clickSummary(e: MouseEvent) {
+  if (!open.value) return;
+  e.stopPropagation();
+  summaryOpen.value = !summaryOpen.value;
+}
+const showProgress = computed(() => milestone.value?.status === "doing" && !archived.value && threads.value.length > 0);
 /** The status the user can give it: a milestone is never done by itself. */
 const next = computed<MilestoneStatus>(() => (milestone.value?.status === "done" ? "doing" : "done"));
 const setStatus = useAction((v: { mid: string; status: MilestoneStatus }) => milestoneActions.setStatus(props.pid, v.mid, v.status), {
@@ -67,23 +80,40 @@ function run(command: string) {
       <button
         type="button"
         :aria-expanded="open"
-        class="flex w-full items-start gap-2.5 px-3.5 py-3 text-left transition-colors hover:bg-raised/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        :class="cn('flex w-full items-start gap-2.5 text-left transition-colors hover:bg-raised/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', narrow ? 'px-3 py-2.5' : 'px-3.5 py-3')"
         @click="expanded = !expanded"
       >
         <MilestoneMark :status="milestone?.status ?? null" :class="cn('mt-0.5', list.selectable() && shown.length && 'group-hover/milestone:invisible touch:group-hover/milestone:visible', check !== 'none' && '!invisible')" />
-        <span class="flex min-w-0 flex-1 flex-col gap-1">
+        <span v-if="narrow" class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span class="at-wrap line-clamp-2 text-[14px] font-semibold leading-5">{{ milestone?.title ?? $t("没归到里程碑的任务") }}</span>
+          <span class="flex items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+            <template v-if="milestone"><span :class="cn('shrink-0 font-medium', LABEL_TONE[milestone.status])">{{ MILESTONE_LABEL[milestone.status] }}</span><span>·</span></template>
+            <span class="shrink-0">{{ shortGroupCount(loaded) }}</span>
+            <span v-if="showProgress" class="ml-1 flex max-w-[88px] flex-1 items-center gap-0.5" aria-hidden="true">
+              <span v-for="s in barSegments(threads, milestone?.tasks_archived)" :key="s.bar" :class="cn('h-[3.5px] basis-0 rounded-full', s.bar)" :style="{ flexGrow: s.n }" />
+            </span>
+          </span>
+          <span
+            v-if="summary && (open || milestone?.status !== 'done')"
+            :class="cn('at-wrap text-xs leading-[18px] text-muted-foreground', summaryOpen ? 'whitespace-pre-line' : open ? 'line-clamp-2' : 'line-clamp-1')"
+            :title="summaryOpen ? undefined : summary"
+            data-milestone-summary
+            @click="clickSummary"
+          >{{ summary }}</span>
+        </span>
+        <span v-else class="flex min-w-0 flex-1 flex-col gap-1">
           <span class="flex flex-wrap items-center gap-x-3">
             <span class="at-wrap text-[14px] font-semibold leading-5">{{ milestone?.title ?? $t("没归到里程碑的任务") }}</span>
             <span v-if="milestone" :class="cn('text-[11px] font-medium', LABEL_TONE[milestone.status])">{{ MILESTONE_LABEL[milestone.status] }}</span>
           </span>
-          <span v-if="milestone?.done_when" class="at-wrap whitespace-pre-line text-xs leading-[18px] text-muted-foreground">{{ markdownText(milestone.done_when) }}</span>
-          <span v-if="milestone?.status === 'doing' && threads.length && !archived" class="mt-0.5 flex max-w-[180px] items-center gap-1" aria-hidden="true">
-            <span v-for="n in milestone.tasks_archived ?? 0" :key="n" class="h-[3.5px] flex-1 rounded-full bg-ok" />
+          <span v-if="summary" class="at-wrap whitespace-pre-line text-xs leading-[18px] text-muted-foreground">{{ summary }}</span>
+          <span v-if="showProgress" class="mt-0.5 flex max-w-[180px] items-center gap-1" aria-hidden="true">
+            <span v-for="n in milestone?.tasks_archived ?? 0" :key="n" class="h-[3.5px] flex-1 rounded-full bg-ok" />
             <span v-for="t in threads" :key="t.id" :class="cn('h-[3.5px] flex-1 rounded-full', taskTone(t).bar)" />
           </span>
         </span>
-        <span class="mt-0.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-          <span :class="cn('group-hover/milestone:invisible group-has-[[aria-haspopup]:focus-visible]/milestone:invisible group-has-[[aria-haspopup][aria-expanded=true]]/milestone:invisible touch:!visible touch:mr-8')"><span v-if="milestone?.done_at && !compact" class="single:hidden">{{ shortDate(milestone.done_at) }} · </span>{{ groupCount(loaded) }}</span>
+        <span :class="cn('mt-0.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground', narrow && 'ml-5')">
+          <span v-if="!narrow" :class="cn('group-hover/milestone:invisible group-has-[[aria-haspopup]:focus-visible]/milestone:invisible group-has-[[aria-haspopup][aria-expanded=true]]/milestone:invisible touch:!visible touch:mr-8')"><span v-if="milestone?.done_at">{{ shortDate(milestone.done_at) }} · </span>{{ groupCount(loaded) }}</span>
           <ChevronDown :class="cn('size-4 shrink-0 transition-transform duration-150', !open && '-rotate-90')" :stroke-width="1.8" />
         </span>
       </button>
@@ -91,12 +121,12 @@ function run(command: string) {
         v-if="list.selectable() && shown.length"
         :state="check"
         :label="$t('选择「{title}」的全部任务', { title: milestone?.title ?? $t('没归到里程碑的任务') })"
-        :class="['absolute left-1.5 top-1.5 opacity-0 focus-visible:opacity-100', check !== 'none' || list.picking.value ? 'opacity-100' : 'touch:hidden group-hover/milestone:opacity-100']"
+        :class="['absolute opacity-0 focus-visible:opacity-100', narrow ? 'left-1 top-1' : 'left-1.5 top-1.5', check !== 'none' || list.picking.value ? 'opacity-100' : 'touch:hidden group-hover/milestone:opacity-100']"
         @click="emit('pick', check !== 'all')"
       />
       <IconMenu
         :label="$t('里程碑的操作')"
-        class="absolute right-9 top-1.5 opacity-0 has-[:focus-visible]:opacity-100 group-hover/milestone:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:opacity-100"
+        :class="cn('absolute opacity-0 has-[:focus-visible]:opacity-100 group-hover/milestone:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:opacity-100', narrow ? 'right-7 top-1' : 'right-9 top-1.5')"
         popper-class="w-60"
         @command="run"
       >

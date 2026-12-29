@@ -23,7 +23,7 @@ import { toast } from "@/lib/toast";
 import { threadLook } from "@/lib/present";
 import { threadMark } from "@/lib/threadList";
 import type { ThreadView } from "@/api/views";
-import { question, thread } from "./fixtures";
+import { question, resizeWindow, thread } from "./fixtures";
 import { serverPhase } from "./server/words.mjs";
 
 function plugins() {
@@ -301,6 +301,14 @@ describe("ThreadList", () => {
     expect(compact.find("[data-node]").exists()).toBe(false);
     expect(compact.findAll("button span.truncate").map((s) => s.text())).toEqual(["#1 T1"]);
     expect(compact.get("time").text()).toBe("51分钟");
+  });
+  it("on a phone a rich row's title may take two lines, and its deliverables are only counted", () => {
+    resizeWindow(390);
+    const w = mountWith(ThreadList, { threads: [thread(2, { counts: { ...thread(2).counts, deliverables: 3 } })] });
+    expect(w.get("[data-row-title]").classes()).toContain("line-clamp-2");
+    expect(w.get("[data-deliverables]").text()).toBe("3");
+    expect(w.get("[data-deliverables]").attributes("aria-label")).toBe("3 个交付物");
+    resizeWindow(1440);
   });
   it("running, lead idle, nothing running (#132): list row, header mark, bottom line and card agree on 等组长收尾 in 进行中", () => {
     const t20 = thread(20, {
