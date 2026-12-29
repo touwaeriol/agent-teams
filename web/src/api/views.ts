@@ -55,8 +55,8 @@ export type RuntimeInfo = S["RuntimeInfo"];
 export type FlowDelivery = S["Flow"]["delivery"];
 /** What the leads that work by a workflow do about CI (older servers leave it out: the project decides there). */
 export type FlowCi = S["Flow"]["ci"];
-/** A flow's last step (交付). */
-export type FlowEnd = { delivery?: FlowDelivery; ci?: FlowCi };
+/** A flow's last step (交付). no_delivery: it has none, the work done is the end (older servers leave it out: every flow has one). */
+export type FlowEnd = { delivery?: FlowDelivery; ci?: FlowCi; no_delivery?: boolean };
 export type FlowView = Omit<S["Flow"], keyof FlowEnd> & FlowEnd;
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];

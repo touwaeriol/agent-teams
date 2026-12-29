@@ -4,7 +4,8 @@
 // beside the canvas (under it on narrow windows). Several arrows out of one step run in parallel; a step several arrows lead into shows
 // a join badge saying what it waits for (JoinScenarios). #93: a step may name an agent and model, be done by several
 // members (多人独立); 插入多人会审 spreads copies, their reviews and a merge step into plain steps.
-// The flow's delivery (its `delivery` and `ci` fields) is drawn as a fixed last box: it follows the steps, only what it says changes.
+// The flow's delivery (its `delivery` and `ci` fields) is drawn as the last box: it follows the steps and
+// cannot be moved, only taken away (`no_delivery`) and added back.
 import { $t } from "@/i18n";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
@@ -17,7 +18,7 @@ import { computed, nextTick, ref, useId, watch } from "vue";
 import type { FlowDraft, FlowEdge, FlowEnd, FlowStep, RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import RadioCards from "@/components/common/RadioCards.vue";
-import { FLOW_CIS, FLOW_DELIVERIES, ciLabel, deliveryLabel, endLabel } from "@/lib/delivery";
+import { FLOW_CIS, FLOW_DELIVERIES, NEW_END, NO_END, ciLabel, deliveryLabel, endLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import {
   BOX_KINDS,
@@ -121,7 +122,19 @@ const nodeData = (s: FlowStep): StepNodeData => ({
   cost: cost(s.id),
 });
 
-const onDelivery = computed(() => selected.value?.kind === "step" && selected.value.id === DELIVERY_ID);
+const hasDelivery = computed(() => !props.modelValue.no_delivery);
+/** An older server does not say no_delivery: there every flow keeps its delivery. */
+const removable = computed(() => props.modelValue.no_delivery !== undefined);
+const onDelivery = computed(() => hasDelivery.value && selected.value?.kind === "step" && selected.value.id === DELIVERY_ID);
+const deliveryNode = () => ({
+  id: DELIVERY_ID,
+  type: "step",
+  draggable: false,
+  connectable: false,
+  position: deliveryPosition(steps.value, dir.value),
+  selected: onDelivery.value,
+  data: { name: DELIVERY_BOX, who: "", kind: DELIVERY_BOX, tone: BOX_TONE.delivery, missing: false, optional: false, dir: dir.value, delivery: deliveryLabel(props.modelValue.delivery), ci: ciLabel(props.modelValue.ci) } satisfies StepNodeData,
+});
 const nodes = computed<Node[]>(() => [
   ...steps.value.map((s) => ({
     id: s.id,
@@ -130,15 +143,7 @@ const nodes = computed<Node[]>(() => [
     selected: selected.value?.kind === "step" && selected.value.id === s.id,
     data: nodeData(s),
   })),
-  {
-    id: DELIVERY_ID,
-    type: "step",
-    draggable: false,
-    connectable: false,
-    position: deliveryPosition(steps.value, dir.value),
-    selected: onDelivery.value,
-    data: { name: DELIVERY_BOX, who: "", kind: DELIVERY_BOX, tone: BOX_TONE.delivery, missing: false, optional: false, dir: dir.value, delivery: deliveryLabel(props.modelValue.delivery), ci: ciLabel(props.modelValue.ci) } satisfies StepNodeData,
-  },
+  ...(hasDelivery.value ? [deliveryNode()] : []),
 ]);
 
 const flowEdges = computed<Edge[]>(() => {
@@ -163,7 +168,7 @@ const flowEdges = computed<Edge[]>(() => {
       labelBgBorderRadius: 4,
     };
   });
-  const toDelivery: Edge[] = lastSteps(steps.value, edges.value).map((from) => ({
+  const toDelivery: Edge[] = (hasDelivery.value ? lastSteps(steps.value, edges.value) : []).map((from) => ({
     id: `${from}->${DELIVERY_ID}`,
     source: from,
     target: DELIVERY_ID,
@@ -205,6 +210,17 @@ function addStep() {
   selected.value = { kind: "step", id };
   fit();
 }
+
+/** Saved like any change of the delivery: the box comes or goes with the answer. */
+function addDelivery() {
+  emit("end", NEW_END);
+  selected.value = DELIVERY;
+}
+function removeDelivery() {
+  emit("end", NO_END);
+  selected.value = null;
+}
+watch(hasDelivery, fit);
 
 function deleteSelected() {
   if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id));
@@ -254,6 +270,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
     <div class="flex w-full shrink-0 flex-col xl:relative xl:h-full xl:min-w-0 xl:flex-1">
       <div class="flex flex-wrap items-center gap-1.5 border-b bg-panel/70 px-3 py-2 sm:gap-2 xl:absolute xl:inset-x-3 xl:top-3 xl:z-10 xl:border-b-0 xl:bg-transparent xl:p-0">
         <el-button size="small" @click="addStep"><Plus class="mr-1 size-3.5" />{{ $t("添加步骤") }}</el-button>
+        <el-button v-if="!hasDelivery" size="small" data-add-delivery @click="addDelivery"><Plus class="mr-1 size-3.5" />{{ $t("添加交付") }}</el-button>
         <el-button size="small" @click="tidy"><Wand2 class="mr-1 size-3.5" />{{ $t("自动排列") }}</el-button>
         <el-radio-group :model-value="dir" size="small" :aria-label="$t('布局方向')" @update:model-value="(v) => turn(v as FlowDirection)">
           <el-radio-button value="LR">{{ $t("横向") }}</el-radio-button>
@@ -272,12 +289,14 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
             <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
             <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
             <span>{{ $t("组长拆分工作时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
-            <span>{{ $t("最后固定有一步“交付”，点它选任务做完后怎么交付，由谁合并也看它；这一步不能删。") }}</span>
+            <span>{{ $t("最后可以有一步“交付”，点它选怎么交付、要不要等 CI；没有这一步，活干完就结束。") }}</span>
           </div>
         </el-popover>
         <div class="ml-auto hidden items-center gap-1 rounded-lg border bg-panel/90 px-2 py-1 text-[11px] backdrop-blur 2xl:flex" :aria-label="$t('步骤类型图例')">
           <span v-for="k in STEP_KINDS" :key="k.value" :class="cn('rounded px-1.5 leading-[18px]', BOX_TONE[k.value])">{{ k.label }}</span>
+          <span v-if="!hasDelivery" class="px-1.5 leading-[18px] text-muted-foreground" data-no-delivery>{{ $t("没有交付：做完就结束") }}</span>
           <button
+            v-else
             type="button"
             :class="cn('rounded px-1.5 font-medium leading-[18px] transition-opacity hover:opacity-80', BOX_TONE.delivery, onDelivery && 'ring-1 ring-teal-600')"
             @click="selected = DELIVERY"
@@ -317,7 +336,8 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
       <template v-if="onDelivery">
         <div class="flex items-center gap-2">
           <span class="text-sm font-semibold">{{ DELIVERY_BOX }}</span>
-          <span class="ml-auto text-xs text-muted-foreground">{{ $t("固定在最后，不能删") }}</span>
+          <span class="flex-1 text-xs text-muted-foreground">{{ $t("固定在最后") }}</span>
+          <el-button v-if="removable" text size="small" type="danger" data-remove-delivery @click="removeDelivery"><Trash2 class="mr-1 size-3.5" />{{ $t("删除交付") }}</el-button>
           <el-button text size="small" :aria-label="$t('关闭')" @click="selected = null"><X class="size-4" /></el-button>
         </div>
         <Field :label="$t('类型')">

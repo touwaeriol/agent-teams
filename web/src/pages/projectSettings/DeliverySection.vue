@@ -45,7 +45,7 @@ const MERGE = [
         <button type="button" class="text-[13px] text-brand hover:underline" data-all-flows @click="openEditor()">{{ $t("管理全部流程") }}</button>
       </template>
     </Heading>
-    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("交付形式和 CI 都写在流程图的最后一步。组长开工时选定流程，任务做完就按那一步的方式交付。改了启用的流程以后，新开的组长会话按新流程。") }}</p>
+    <p class="-mt-1 pb-3 text-[13px] leading-5 text-muted-foreground">{{ $t("流程图最后可以有“交付”步骤，写明怎么交付、要不要等 CI；没有就是做完就结束。组长开工时选定流程。改了启用的流程以后，新开的组长会话按新流程。") }}</p>
 
     <Loading v-if="flows.isLoading.value" />
     <div v-else-if="list.length" class="flex flex-col gap-2.5 pb-2">
@@ -60,7 +60,7 @@ const MERGE = [
         <FlowCard :flow="f" :roles="choices" bare :notes="false" :class="!checked.includes(f.id) && 'opacity-55'" />
       </div>
       <span class="text-xs text-muted-foreground">{{
-        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，PR 留给人合并，组长先等 CI 通过。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，PR 留给人合并，组长先等 CI 通过。")
+        checked.length ? $t("当前启用了 {n} 个流程；没选流程的任务，有代码改动时 PR 留给人合并。", { n: checked.length }) : $t("当前没有启用流程，组长自己拆分工作，有代码改动时 PR 留给人合并。")
       }}</span>
     </div>
     <p v-else class="rounded-xl border border-dashed px-4 py-5 text-center text-[13px] text-muted-foreground">{{ $t("还没有工作流程，点右上角“管理全部流程”新建一个。") }}</p>

@@ -11,7 +11,11 @@ interface Choice<T extends string> {
 
 /** What a new flow says, and a task without a flow gets. */
 export const DEFAULT_DELIVERY: FlowDelivery = "pr";
-export const DEFAULT_CI: FlowCi = "checks";
+const DEFAULT_CI: FlowCi = "checks";
+
+/** The delivery step taken away, and as it is when added (back). */
+export const NO_END = { no_delivery: true } satisfies FlowEnd;
+export const NEW_END = { no_delivery: false, delivery: DEFAULT_DELIVERY, ci: DEFAULT_CI } satisfies FlowEnd;
 
 const choices = <T extends string>(look: Record<T, Omit<Choice<T>, "value">>, order: readonly T[]): Choice<T>[] => order.map((value) => ({ value, ...look[value] }));
 

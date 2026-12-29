@@ -28,14 +28,14 @@ const TEMPLATES = [
 ];
 
 /** Templates name no member role (the lead decides), the user's flows do. */
-const templates = TEMPLATES.map((t) => ({ ...t, steps: t.steps.map((s) => ({ ...s, role: s.role === "lead" ? "lead" : "" })) }));
+const templates = TEMPLATES.map((t) => ({ ...t, no_delivery: false, steps: t.steps.map((s) => ({ ...s, role: s.role === "lead" ? "lead" : "" })) }));
 
 const PUSH = { vapid_public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", apns_configured: true };
 
 export function settingsRoutes({ json, fail, body, unread }) {
   let seq = 0;
-  const saved = (d) => ({ delivery: "pr", ci: "checks", description: "", enabled_by_default: true, edges: [], created_at: ago(0), ...d, id: `wf_${++seq}`, updated_at: ago(0) });
-  let flows = TEMPLATES.map(({ key: _, ...d }) => saved(d));
+  const saved = (d) => ({ delivery: "pr", ci: "checks", no_delivery: false, description: "", enabled_by_default: true, edges: [], created_at: ago(0), ...d, id: `wf_${++seq}`, updated_at: ago(0) });
+  let flows = [...TEMPLATES.map(({ key: _, ...d }) => saved(d)), saved({ name: "日常维护", delivery: "report", no_delivery: true, enabled_by_default: false, steps: [step("do", "work", 0, 0, "动手处理", "dev"), step("check", "review", 1, 0, "确认结果", "review")], edges: next("do", "check") })];
   let settings = {
     enabled: true,
     types: { question: true, approval: true, acceptance: true, ai_request: true, milestone_done: true, observer_drift: true },
@@ -65,7 +65,7 @@ export function settingsRoutes({ json, fail, body, unread }) {
       const f = flows.find((x) => x.id === id);
       const b = await body(req);
       if (b.name?.endsWith("失败")) return fail(res, 422, "流程没有保存", "validation");
-      json(res, 200, Object.assign(f, b, { updated_at: ago(0) }));
+      json(res, 200, Object.assign(f, b, { updated_at: ago(0) }, (b.no_delivery ?? f.no_delivery) ? { delivery: "report" } : {}));
     }],
     ["DELETE", /^\/api\/workflows\/([^/]+)$/, (req, res, [id]) => {
       flows = flows.filter((f) => f.id !== id);

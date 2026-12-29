@@ -3,7 +3,7 @@
 // suggest a role (else the lead picks who does it);
 // a project's thread leads get the project's flow in their prompt and split tasks by it (a
 // reference: the platform does not expand or block tasks). A flow 默认启用 applies to every project
-// that does not turn it off; the others only where a project ticks them. The flow's delivery is its last step, which the
+// that does not turn it off; the others only where a project ticks them. The flow's delivery is its last step, if it has one, which the
 // platform carries out. Opened from 项目设置 → 流程和交付 (?from=, ?flow=<id>&select=delivery) it goes back there.
 import { $t } from "@/i18n";
 import { Workflow as FlowIcon } from "lucide-vue-next";
@@ -18,7 +18,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
-import { DEFAULT_CI, deliveryLabel } from "@/lib/delivery";
+import { deliveryLabel } from "@/lib/delivery";
 import { cn } from "@/lib/utils";
 import BackToSettings from "@/pages/projectSettings/BackToSettings.vue";
 import { useLeaveGuard } from "./team/leaveGuard";
@@ -33,9 +33,11 @@ const templates = useWorkflowTemplates();
 const flows = computed(() => list.data.value?.workflows ?? []);
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
 const picking = ref(false);
-/** A server that knows `ci` says it in every flow and template; an older one refuses a draft that has it. */
-const knowsCi = computed(() => [...flows.value, ...(templates.data.value?.templates ?? [])].some((f) => f.ci));
-const startBlank = () => startNew(blankDraft(knowsCi.value ? DEFAULT_CI : undefined));
+/** Without a delivery, where the server knows such flows: it then says so in every template. An older one refuses the field. */
+async function startBlank() {
+  await templates.suspense();
+  startNew(blankDraft((templates.data.value?.templates ?? []).some((t) => t.no_delivery !== undefined)));
+}
 
 /** The flow being edited: a saved one (id) or a new one (id null). */
 const current = ref<{ id: string | null; draft: FlowDraft } | null>(null);
@@ -70,7 +72,7 @@ function edit(d: FlowDraft) {
 const invalidate = [keys.workflows];
 /** What a saved flow saves at once, apart from the draft. */
 type Setting = Pick<FlowDraft, "enabled_by_default"> & FlowEnd;
-const withoutSettings = ({ enabled_by_default: _, delivery: __, ci: ___, ...rest }: FlowDraft): FlowDraft => rest;
+const withoutSettings = ({ enabled_by_default: _, delivery: __, ci: ___, no_delivery: ____, ...rest }: FlowDraft): FlowDraft => rest;
 const save = useAction(
   // A saved flow keeps its 默认启用, delivery and CI (they save on their own); a new one is created with them.
   (c: { id: string | null; draft: FlowDraft }) => (c.id ? flowActions.update(c.id, withoutSettings(c.draft)) : flowActions.create(c.draft)),
@@ -126,7 +128,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       <header class="flex flex-wrap items-start gap-3">
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”决定怎么交付、由谁合并，其余步骤给组长拆分工作时参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做，步骤给组长拆分工作时参考。最后可以加一步“交付”，决定怎么交付、由谁合并；不加就是做完就结束。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>
@@ -150,7 +152,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             :class="cn('flex min-h-9 max-w-full flex-wrap items-center gap-2 rounded-lg border py-1 pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-foreground bg-background' : 'bg-panel hover:bg-accent/60')"
           >
             <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex min-w-0 items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
-              <span class="truncate">{{ f.name }}</span><span :class="cn('shrink-0 rounded px-1.5 text-[11px] font-normal leading-[18px]', BOX_TONE.delivery)">{{ deliveryLabel(f.delivery) }}</span>
+              <span class="truncate">{{ f.name }}</span><span v-if="!f.no_delivery" :class="cn('shrink-0 rounded px-1.5 text-[11px] font-normal leading-[18px]', BOX_TONE.delivery)">{{ deliveryLabel(f.delivery) }}</span>
             </button>
             <el-switch
               size="small"
