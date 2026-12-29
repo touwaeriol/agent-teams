@@ -15,6 +15,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { usePrefetchThread } from "@/api/prefetch";
 import type { QuestionView, ThreadView } from "@/api/views";
+import { useSingleColumn } from "@/components/shell/nav";
 import { ctxThread } from "@/lib/contextAttrs";
 import { cardLink, landingCard } from "@/lib/pending";
 import { threadTip } from "@/lib/titles";
@@ -42,6 +43,7 @@ const planOpen = ref(false);
 /** 去处理: the newest waiting card, and how many wait in this thread. */
 const landing = computed(() => landingCard(props.cards));
 const prefetch = usePrefetchThread(() => props.thread.id);
+const single = useSingleColumn();
 const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.5 text-[11px] leading-none text-muted-foreground";
 </script>
 
@@ -68,12 +70,12 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         <span v-if="nest?.parentElsewhere" class="shrink-0 text-[11px] text-muted-foreground" data-parent-tag="">{{ $t("#{parentElsewhere} 的子任务", { parentElsewhere: nest.parentElsewhere }) }}</span>
         <Bell v-if="thread.remind_at" class="size-3 shrink-0 text-muted-foreground" :stroke-width="1.8" :aria-label="reminder" data-reminder="" />
       </button>
-      <button v-else type="button" class="flex min-w-0 flex-1 gap-2.5 py-2 pl-2 pr-1 text-left" :title="tip" @click="emit('open', thread.no)">
+      <button v-else type="button" class="flex min-w-0 flex-1 gap-2.5 py-2 pl-2 pr-1 text-left single:py-1.5" :title="tip" @click="emit('open', thread.no)">
         <ThreadMark :thread="thread" :mark="mark" />
         <span class="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
             <Pin v-if="thread.pinned_at" class="size-3 shrink-0 rotate-45 text-muted-foreground" :stroke-width="2" :aria-label="$t('已置顶')" />
-            <span class="truncate">#{{ thread.no }} {{ thread.title }}</span>
+            <span class="truncate single:line-clamp-2 single:whitespace-normal single:leading-[19px]">#{{ thread.no }} {{ thread.title }}</span>
             <span v-if="nest?.parentElsewhere" class="shrink-0 text-[11px] font-normal text-muted-foreground" data-parent-tag="">{{ $t("#{parentElsewhere} 的子任务", { parentElsewhere: nest.parentElsewhere }) }}</span>
             <GitPullRequest v-if="thread.pr_number" class="size-3.5 shrink-0 text-muted-foreground" :stroke-width="1.8" :aria-label="$t('有 PR')" />
             <span v-if="thread.reminded_at" class="inline-flex shrink-0 items-center gap-0.5 rounded bg-warn/10 px-1 text-[11px] font-medium leading-4 text-warn">
@@ -99,7 +101,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         />
       </span>
     </div>
-    <div v-if="!compact && (progress || delivered > 0 || landing)" class="-mt-1 flex min-w-0 items-center gap-1.5 pb-2 pl-[34px] pr-2" data-tags="">
+    <div v-if="!compact && (progress || delivered > 0 || landing)" class="-mt-1 flex min-w-0 items-center gap-1.5 pb-2 pl-[34px] pr-2 single:pb-1.5" data-tags="">
       <template v-if="progress">
         <button
           v-if="thread.main_tasks.length"
@@ -127,9 +129,10 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         v-if="delivered > 0"
         :to="`/projects/${thread.project_id}/threads/${thread.no}/deliverables`"
         :class="cn(TAG, 'shrink-0 hover:border-input hover:text-foreground')"
+        :aria-label="$t('{delivered} 个交付物', { delivered })"
         data-deliverables=""
       >
-        <Package class="size-3" :stroke-width="1.8" />{{ $t("{delivered} 个交付物", { delivered }) }}
+        <Package class="size-3" :stroke-width="1.8" />{{ single ? delivered : $t("{delivered} 个交付物", { delivered }) }}
       </RouterLink>
       <span v-if="step" class="min-w-0 truncate text-xs text-muted-foreground" :title="step.title" data-current-step="">{{ step.title }}</span>
     </div>

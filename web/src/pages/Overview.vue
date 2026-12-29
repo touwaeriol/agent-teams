@@ -68,6 +68,9 @@ const editing = computed({
 /** Tasks are picked in the list: on phones their actions take the message box's place. */
 const picking = ref(false);
 const single = useSingleColumn();
+/** Phones show the start of the goal; a tap shows all of it. */
+const goalOpen = ref(false);
+watch(pid, () => (goalOpen.value = false));
 
 const pin = useAction((pinned: boolean) => projectActions.update(pid.value, { pinned }), {
   invalidate: () => [keys.projects, keys.project(pid.value), keys.home(pid.value)],
@@ -106,17 +109,26 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
         <template #action><el-button size="small" @click="query.refetch()">{{ $t("重试") }}</el-button></template>
       </EmptyState>
       <Loading v-else-if="!home" class="flex-1" />
-      <main v-else class="px-4 pb-8 pt-3.5 page-sm:px-6 page-sm:pt-5">
-        <div class="mx-auto flex max-w-[1120px] flex-col gap-4">
+      <main v-else class="px-4 pb-6 pt-2.5 page-sm:px-6 page-sm:pb-8 page-sm:pt-5">
+        <div class="mx-auto flex max-w-[1120px] flex-col gap-3 page-sm:gap-4">
           <EnablePush />
           <header class="flex flex-col gap-1">
             <h1 class="at-wrap text-xl font-semibold tracking-tight page-sm:text-[22px]">{{ home.project.name }}</h1>
-            <p v-if="home.project.goal" class="at-wrap text-[13.5px] leading-5 text-muted-foreground">{{ home.project.goal }}</p>
+            <component
+              :is="single ? 'button' : 'p'"
+              v-if="home.project.goal"
+              v-bind="single && { type: 'button', 'aria-expanded': goalOpen }"
+              :class="['at-wrap text-left text-[13.5px] leading-5 text-muted-foreground', single && !goalOpen && 'line-clamp-2']"
+              data-project-goal
+              @click="goalOpen = !goalOpen"
+            >
+              {{ home.project.goal }}
+            </component>
             <p class="at-wrap text-[13.5px] leading-5" data-overview-status>
               {{ line }}<template v-if="waitingNote !== 'none'">{{ $t("，") }}<span v-if="waitingNote === 'some'" class="font-semibold text-warn">{{ $t("有 {n} 件事等你", { n: waiting.length }) }}</span><span v-else class="text-muted-foreground">{{ $t("现在没有等你处理的事") }}</span></template>
             </p>
             <p class="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted-foreground">
-              <span class="min-w-0 break-all font-mono">{{ repos }}</span>
+              <span class="min-w-0 break-all font-mono single:max-w-[220px] single:truncate">{{ repos }}</span>
               <span>· {{ $t("工作方式") }} {{ home.project.work_mode === "worktree" ? "worktree" : $t("独立克隆") }}</span>
               <span v-if="roles.data.value?.roles" class="single:hidden">· {{ $t("团队模板：{roles}", { roles: teamSummary(roles.data.value.roles) }) }}</span>
             </p>
@@ -129,7 +141,7 @@ const openTask = (no: number) => void router.push(`/projects/${pid.value}/thread
               <p v-if="milestones.data.value?.done === undefined && endedCut(threads)" class="text-xs text-muted-foreground">{{ $t("这里只带最近结束的 {n} 个任务，更早的在统筹页的任务列表里。", { n: HOME_ENDED }) }}</p>
             </div>
             <aside v-if="!splitting" class="flex min-w-0 flex-col gap-3.5">
-              <SideBox :title="$t('值得关注')" :count="home.findings.length" :to="`/projects/${pid}/observer`" :link="$t('观察员')" data-findings-box><FindingList :pid="pid" :findings="home.findings" /></SideBox>
+              <SideBox :title="$t('值得关注')" :count="home.findings.length" :to="`/projects/${pid}/observer`" :link="$t('观察员')" :brief="home.findings.length ? undefined : $t('暂无提醒')" data-findings-box><FindingList :pid="pid" :findings="home.findings" /></SideBox>
               <ChangesBox :key="pid" :visit="visit" />
               <DeliverablesBox :pid="pid" :items="home.recent_deliverables" />
               <MemoryBox :pid="pid" />

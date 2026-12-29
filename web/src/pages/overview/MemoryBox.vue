@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// 项目记忆: the first memory files, with the way to read and edit them.
+// 项目记忆: the first memory files, with the way to read and edit them; on phones folded to how many there are.
 import { $t } from "@/i18n";
+import { computed } from "vue";
 import { useMemory } from "@/api/queries";
 import { timeAgo } from "@/lib/utils";
 import SideBox from "./SideBox.vue";
@@ -8,10 +9,11 @@ import SideBox from "./SideBox.vue";
 const props = defineProps<{ pid: string }>();
 const SHOWN = 6;
 const memory = useMemory(() => props.pid);
+const brief = computed(() => memory.data.value && $t("{n} 个文件", { n: memory.data.value.length }));
 </script>
 
 <template>
-  <SideBox :title="$t('项目记忆')" :to="`/projects/${pid}/settings/memory`" :link="$t('查看和编辑')" data-memory-box>
+  <SideBox :title="$t('项目记忆')" :to="`/projects/${pid}/settings/memory`" :link="$t('查看和编辑')" collapsible :brief="brief" data-memory-box>
     <ul v-if="memory.data.value?.length" class="flex flex-col gap-1 text-[13px] leading-[22px]">
       <li v-for="m in memory.data.value.slice(0, SHOWN)" :key="m.name" class="flex gap-2">
         <span class="shrink-0 font-mono">{{ m.name }}</span>

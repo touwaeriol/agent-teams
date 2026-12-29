@@ -122,12 +122,43 @@ export function doneToArchive({ milestone, threads, total }: MilestoneGroup): nu
   return total > threads.length ? null : threads.filter((t) => t.status === "done").length;
 }
 
-/** Done / total tasks of a group: the server's count for a milestone, the listed ones for the others (their number alone while some are not loaded). */
-export function groupCount({ milestone, threads, total: listed }: MilestoneGroup): string {
-  if (!milestone && listed > threads.length) return $t("{n} 个任务", { n: listed });
-  const total = milestone?.tasks_total ?? threads.length;
-  const done = milestone?.tasks_done ?? threads.filter(isDone).length;
+/** A group's tasks: the server's count for a milestone, the listed ones for the others (`done` null: some are not loaded, it is not known). */
+function tally({ milestone, threads, total }: MilestoneGroup): { done: number | null; total: number } {
+  if (milestone) return { done: milestone.tasks_done, total: milestone.tasks_total };
+  return total > threads.length ? { done: null, total } : { done: threads.filter(isDone).length, total: threads.length };
+}
+
+/** Done / total tasks of a group, their number alone while it is not known how many are done. */
+export function groupCount(group: MilestoneGroup): string {
+  const { done, total } = tally(group);
+  if (done === null) return $t("{n} 个任务", { n: total });
   return total ? $t("{done}/{total} 个任务", { done, total }) : $t("还没拆任务");
+}
+
+/** The same where there is little room: the numbers alone. */
+export function shortGroupCount(group: MilestoneGroup): string {
+  const { done, total } = tally(group);
+  if (done === null) return String(total);
+  return total ? `${done}/${total}` : $t("还没拆任务");
+}
+
+/** Where a narrow list puts a group: under way, to do, done but with open tasks, and last the tasks of no milestone. */
+const NARROW_ORDER: Record<MilestoneStatus, number> = { doing: 0, todo: 1, done: 2 };
+const narrowRank = (g: MilestoneGroup) => (g.milestone ? NARROW_ORDER[g.milestone.status] : 3);
+const isCompleted = (g: MilestoneGroup) => g.milestone?.status === "done" && g.threads.every(isDone);
+
+/** What a list shows, and the completed milestones a narrow one folds into one row (never one that still has open tasks). A wide or filtered list stays as it is. */
+export function partitionMilestoneGroups(groups: readonly MilestoneGroup[], narrow: boolean, filter: TaskFilter): { primary: MilestoneGroup[]; completed: MilestoneGroup[] } {
+  if (!narrow || filter !== "all") return { primary: [...groups], completed: [] };
+  const primary = groups.filter((g) => !isCompleted(g)).sort((a, b) => narrowRank(a) - narrowRank(b));
+  return { primary, completed: groups.filter(isCompleted) };
+}
+
+/** A milestone's tasks as one bar: how many there are of each colour, archived ones as finished. */
+export function barSegments(threads: ThreadView[], archived = 0): { bar: string; n: number }[] {
+  const counts = new Map<string, number>(archived ? [[MILESTONE_BAR.done, archived]] : []);
+  for (const t of threads) counts.set(taskTone(t).bar, (counts.get(taskTone(t).bar) ?? 0) + 1);
+  return [...counts].map(([bar, n]) => ({ bar, n }));
 }
 
 export interface ProjectProgress {
