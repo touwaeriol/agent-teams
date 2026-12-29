@@ -241,8 +241,9 @@ export function loadFolded(userId: string): Folded {
   }
 }
 
+/** Only what differs from the default; the deliverables' depends on where the list is (PanelList), so their choice is always kept. */
 export function saveFolded(userId: string, folded: Folded): void {
-  const diff = Object.fromEntries(Object.entries(folded).filter(([k, v]) => v !== Boolean(DEFAULT_FOLDED[k])));
+  const diff = Object.fromEntries(Object.entries(folded).filter(([k, v]) => k === "deliverables" || v !== Boolean(DEFAULT_FOLDED[k])));
   writeLocal(foldedKey(userId), Object.keys(diff).length ? JSON.stringify(diff) : null);
 }
 
