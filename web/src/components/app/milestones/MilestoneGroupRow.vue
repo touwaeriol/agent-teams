@@ -31,7 +31,7 @@ const expanded = defineModel<boolean>("expanded", { required: true });
 const unfolded = defineModel<boolean>("unfolded", { default: false });
 
 const list = useTaskList();
-const narrow = computed(() => props.compact || list.single.value);
+const narrow = list.narrow;
 const milestone = computed(() => props.group.milestone);
 const archived = computed(() => props.filter === "archived");
 /** Only finished tasks are ever left out by the page. */
@@ -61,7 +61,7 @@ function clickSummary(e: MouseEvent) {
   e.stopPropagation();
   summaryOpen.value = !summaryOpen.value;
 }
-const bar = computed(() => (milestone.value?.status === "doing" && !archived.value && threads.value.length ? barSegments(threads.value, milestone.value.tasks_archived) : []));
+const showProgress = computed(() => milestone.value?.status === "doing" && !archived.value && threads.value.length > 0);
 /** The status the user can give it: a milestone is never done by itself. */
 const next = computed<MilestoneStatus>(() => (milestone.value?.status === "done" ? "doing" : "done"));
 const setStatus = useAction((v: { mid: string; status: MilestoneStatus }) => milestoneActions.setStatus(props.pid, v.mid, v.status), {
@@ -89,13 +89,14 @@ function run(command: string) {
           <span class="flex items-center gap-1.5 text-xs leading-4 text-muted-foreground">
             <template v-if="milestone"><span :class="cn('shrink-0 font-medium', LABEL_TONE[milestone.status])">{{ MILESTONE_LABEL[milestone.status] }}</span><span>·</span></template>
             <span class="shrink-0">{{ shortGroupCount(loaded) }}</span>
-            <span v-if="bar.length" class="ml-1 flex max-w-[88px] flex-1 items-center gap-0.5" aria-hidden="true">
-              <span v-for="s in bar" :key="s.bar" :class="cn('h-[3.5px] basis-0 rounded-full', s.bar)" :style="{ flexGrow: s.n }" />
+            <span v-if="showProgress" class="ml-1 flex max-w-[88px] flex-1 items-center gap-0.5" aria-hidden="true">
+              <span v-for="s in barSegments(threads, milestone?.tasks_archived)" :key="s.bar" :class="cn('h-[3.5px] basis-0 rounded-full', s.bar)" :style="{ flexGrow: s.n }" />
             </span>
           </span>
           <span
             v-if="summary && (open || milestone?.status !== 'done')"
             :class="cn('at-wrap text-xs leading-[18px] text-muted-foreground', summaryOpen ? 'whitespace-pre-line' : open ? 'line-clamp-2' : 'line-clamp-1')"
+            :title="summaryOpen ? undefined : summary"
             data-milestone-summary
             @click="clickSummary"
           >{{ summary }}</span>
@@ -106,8 +107,8 @@ function run(command: string) {
             <span v-if="milestone" :class="cn('text-[11px] font-medium', LABEL_TONE[milestone.status])">{{ MILESTONE_LABEL[milestone.status] }}</span>
           </span>
           <span v-if="summary" class="at-wrap whitespace-pre-line text-xs leading-[18px] text-muted-foreground">{{ summary }}</span>
-          <span v-if="milestone?.status === 'doing' && threads.length && !archived" class="mt-0.5 flex max-w-[180px] items-center gap-1" aria-hidden="true">
-            <span v-for="n in milestone.tasks_archived ?? 0" :key="n" class="h-[3.5px] flex-1 rounded-full bg-ok" />
+          <span v-if="showProgress" class="mt-0.5 flex max-w-[180px] items-center gap-1" aria-hidden="true">
+            <span v-for="n in milestone?.tasks_archived ?? 0" :key="n" class="h-[3.5px] flex-1 rounded-full bg-ok" />
             <span v-for="t in threads" :key="t.id" :class="cn('h-[3.5px] flex-1 rounded-full', taskTone(t).bar)" />
           </span>
         </span>

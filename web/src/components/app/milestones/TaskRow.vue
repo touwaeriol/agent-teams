@@ -24,7 +24,7 @@ import { useTaskList } from "./useTaskList";
 
 const props = defineProps<{ thread: ThreadView; waiting?: WaitingItem; compact?: boolean }>();
 const list = useTaskList();
-const narrow = computed(() => props.compact || list.single.value);
+const narrow = list.narrow;
 const done = computed(() => isDone(props.thread));
 const line = computed(() => taskLine(props.thread, props.waiting));
 const deliverables = computed(() => deliverableCount(props.thread));

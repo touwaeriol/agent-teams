@@ -38,6 +38,8 @@ interface Options {
   visible: () => boolean;
   /** The current filter keeps this task. */
   keeps: (t: ThreadView) => boolean;
+  /** The list has little room: the panel, phones. */
+  narrow: ComputedRef<boolean>;
   /** Several can be picked (the home; not the narrow panel). */
   selectable: () => boolean;
   /** The groups in the list's order, by the key they show() under. */
@@ -301,7 +303,7 @@ export function provideTaskList(o: Options) {
   watch(picking, (on, _was, off) => on && off(pushOverlay(clear)));
 
   const list = {
-    single, order, known, picked, picking, menu, menuNo, renaming, accepting,
+    single, narrow: o.narrow, order, known, picked, picking, menu, menuNo, renaming, accepting,
     selectable: o.selectable, isPicked, toggle, pickMany, pickAll, clear, ifStill, click, hold, openMenu, planPicked, act, actPicked, menuOn, swipe, copyLinks,
     /** A group says what it shows (null: it is gone). */
     show: (group: string, s: Shown | null) => void (s ? shown.set(group, s) : shown.delete(group)),

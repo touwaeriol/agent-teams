@@ -145,14 +145,80 @@ describe("on a phone", () => {
     expect(w.findAll("[data-milestone-id=c] [data-picked]").map((t) => t.attributes("data-task")).sort()).toEqual(["1", "9"]);
   });
 
+  it("in the phone's sheet, outside [data-single], the filters are one small line to the sheet's edges; the side panel's wrap", async () => {
+    serve({});
+    const filters = async (compact: boolean) => {
+      const { w } = await open(milestones(items), inside, { compact });
+      return { row: w.get("[data-task-filters]").classes(), chip: w.get("[data-task-filters] button").classes() };
+    };
+    const sheet = await filters(true);
+    expect(sheet.row).toEqual(expect.arrayContaining(["flex-nowrap", "overflow-x-auto", "-mx-3.5", "px-3.5"]));
+    expect(sheet.chip).toContain("h-6");
+    expect((await filters(false)).row).toEqual(expect.arrayContaining(["flex-nowrap", "-mx-4", "px-4"]));
+    resizeWindow(1440);
+    const side = await filters(true);
+    expect(side.row).toContain("flex-wrap");
+    expect(side.row.filter((c) => c.startsWith("-mx"))).toEqual([]);
+    expect(side.chip).toContain("h-[26px]");
+  });
+
+  it("gives no count for completed milestones without tasks", async () => {
+    serve({});
+    const { w } = await open(milestones([milestone("e", { status: "done" }), doing]), inside);
+    expect(w.get(FOLD).text()).toBe("已完成 1 个里程碑");
+  });
+
+  it("the arrow keys pass over the tasks of the folded milestones", async () => {
+    serve({});
+    const { w } = await open(milestones(items), inside);
+    /** The tasks the focus comes by, going down past the end and back up. */
+    const walk = async () => {
+      (w.get("[data-task-row='3']").element as HTMLElement).focus();
+      const seen = new Set<string | undefined>();
+      for (const key of [...Array(4).fill("ArrowDown"), ...Array(4).fill("ArrowUp")]) {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        await flushPromises();
+        seen.add((document.activeElement as HTMLElement).dataset.taskRow);
+      }
+      return [...seen].sort();
+    };
+    await w.get(FOLD).trigger("click");
+    await w.get("[data-milestone-id=c] button").trigger("click");
+    expect(await walk()).toEqual(["1", "2", "3"]);
+    await w.get(FOLD).trigger("click");
+    expect(await walk()).toEqual(["2", "3"]);
+  });
+
+  it("查看 after a batch opens the fold and the milestone of a task it skipped, and picks it", async () => {
+    serve({ "POST /api/projects/p1/threads/batch": { done: [{ id: "t2", no: 2 }], skipped: [{ id: "t1", no: 1, code: "failed", reason: "" }] } });
+    const { w } = await open(milestones(items), inside, { selectable: true });
+    await w.get(FOLD).trigger("click");
+    const c = () => w.get("[data-milestone-id=c] button");
+    await c().trigger("click");
+    for (const no of [1, 2]) await w.get(`[data-task-row='${no}']`).trigger("click", { ctrlKey: true });
+    await c().trigger("click");
+    await w.get(FOLD).trigger("click");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true }));
+    const look = () => [...document.querySelectorAll<HTMLElement>("button")].find((x) => x.textContent?.trim() === "查看");
+    await vi.waitFor(() => expect(look()).toBeTruthy());
+    expect(w.get(FOLD).attributes("aria-expanded")).toBe("false");
+    look()!.click();
+    await flushPromises();
+    expect(w.get(FOLD).attributes("aria-expanded")).toBe("true");
+    expect(c().attributes("aria-expanded")).toBe("true");
+    expect(w.findAll("[data-picked]").map((t) => t.attributes("data-task"))).toEqual(["1"]);
+  });
+
   it("an open milestone's summary opens in full on a click; a closed one's belongs to the row", async () => {
     serve({});
     const { w } = await open(milestones(items), inside);
     const summary = () => w.get("[data-milestone-id=a] [data-milestone-summary]");
     const toggle = () => w.get("[data-milestone-id=a] button");
     expect(summary().classes()).toContain("line-clamp-2");
+    expect(summary().attributes("title")).toContain("第二行");
     await summary().trigger("click");
     expect(summary().classes()).toContain("whitespace-pre-line");
+    expect(summary().attributes("title")).toBeUndefined();
     expect(toggle().attributes("aria-expanded")).toBe("true");
     await toggle().trigger("click");
     expect(summary().classes()).toContain("line-clamp-1");
