@@ -416,8 +416,11 @@ func TestFinishWithoutDeliveryStep(t *testing.T) {
 		}
 	}
 	turnStarted(c.lead)
-	if got := text(c.lead.mustCall("finish", map[string]string{"summary": "做完了"})); !strings.Contains(got, "The end conditions hold") {
+	if got := text(c.lead.mustCall("finish", map[string]string{"summary": "做完了"})); !strings.Contains(got, "has no delivery step, so no PR is needed") || !strings.Contains(got, "The end conditions hold") {
 		t.Fatalf("finish %q", got)
+	}
+	if r := finalReports(t, c.w); len(r) != 1 || !strings.Contains(r[0], "这个任务的流程没有交付步骤，改动没有开 PR，留在任务分支 "+c.thread.Branch) {
+		t.Fatalf("final report %q", r)
 	}
 	if got := text(c.lead.mustCall("update_plan", plan("日常", "验收"))); !strings.Contains(got, `delivered as manual (by workflow "验收")`) {
 		t.Fatalf("%q", got)

@@ -306,8 +306,12 @@ func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, t core
 	}
 	switch {
 	case len(left) > 0 && report:
-		kept := fmt.Sprintf("（平台）这个任务只交付报告，改动没有开 PR，留在任务分支 %s（%s）。", t.Branch, strings.Join(left, "、"))
-		return s.requestEnd(ctx, lead, t.ID, summary+"\n\n"+kept, note+"This thread delivers a report, so no PR is needed: the changes stay on the thread branch "+t.Branch+", and your final report says so. ", false)
+		kind, why := "这个任务只交付报告", "This thread delivers a report"
+		if core.NoDeliveryStep(t) {
+			kind, why = "这个任务的流程没有交付步骤", "This thread's workflow has no delivery step"
+		}
+		kept := fmt.Sprintf("（平台）%s，改动没有开 PR，留在任务分支 %s（%s）。", kind, t.Branch, strings.Join(left, "、"))
+		return s.requestEnd(ctx, lead, t.ID, summary+"\n\n"+kept, note+why+", so no PR is needed: the changes stay on the thread branch "+t.Branch+", and your final report says so. ", false)
 	case len(left) > 0:
 		return okText(note + "The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
 			"): call open_pr(title, body), which says who merges it and what to do about GitHub CI, and then " + finishAgain + ".")

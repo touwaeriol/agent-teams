@@ -11899,8 +11899,7 @@
           "id",
           "name",
           "delivery",
-          "ci",
-          "no_delivery"
+          "ci"
         ],
         "type": "object"
       },

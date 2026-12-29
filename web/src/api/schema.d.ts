@@ -6962,7 +6962,7 @@ export interface components {
             id: string;
             name: string;
             /** @description The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing */
-            no_delivery: boolean;
+            no_delivery?: boolean;
         };
         ThreadPhase: {
             /** @enum {string} */

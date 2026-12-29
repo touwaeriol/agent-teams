@@ -58,7 +58,7 @@ type ThreadFlow struct {
 	Delivery string `json:"delivery" enum:"pr,auto,manual,report"`
 	CI       string `json:"ci" enum:"checks,background,off"` // read with DeliveryOfThread: 2.2.4 records none
 	// NoDelivery: it has no delivery step, the work done is the end. Delivery is then report, which is how 2.2.4 reads it.
-	NoDelivery bool `json:"no_delivery" doc:"The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing"`
+	NoDelivery bool `json:"no_delivery,omitempty" doc:"The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing"`
 }
 
 // ThreadDelivery is how a thread ends and what decided it.
@@ -147,6 +147,12 @@ func DeliveredAs(t Thread) string {
 		return fmt.Sprintf("%s (workflow %q delivers a report, but a PR was opened)", v, f.Name)
 	}
 	return v + " " + byFlow(f, ok)
+}
+
+// NoDeliveryStep: none of the workflows recorded on the thread has a delivery step, so it ends when the work is done.
+func NoDeliveryStep(t Thread) bool {
+	f, ok := decidingFlow(t.Flows)
+	return ok && f.NoDelivery
 }
 
 // CITreatedAs names the thread's CI mode and the workflow it comes from, which may be another than the delivery's.
