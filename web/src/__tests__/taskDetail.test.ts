@@ -236,6 +236,9 @@ describe("ThreadDetail progress-first & chat interactions", () => {
     expect(w.get("[data-task-results]").text()).toContain("设计稿、文档和 PR 会出现在这里");
     await w.setProps({ thread: thread(12, { id: "t12", delivery: { value: "report", source: "flow" } }) });
     expect(w.get("[data-task-results]").text()).toContain("做完后报告会出现在这里");
+    const flow = { id: "f", name: "日常维护", delivery: "report" as const, ci: "off" as const, no_delivery: true };
+    await w.setProps({ thread: thread(12, { id: "t12", delivery: { value: "report", source: "flow" }, flows: [flow] }) }); // no delivery step: nor a report
+    expect(w.get("[data-task-results]").text()).toContain("设计稿、文档和 PR 会出现在这里");
     w.unmount();
   });
 
