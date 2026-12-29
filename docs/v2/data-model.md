@@ -254,6 +254,7 @@ ALTER TABLE at_projects
   ADD COLUMN IF NOT EXISTS delivery JSONB NOT NULL DEFAULT '{}',
     -- {"gates":{"review":true,"decision":false,"merge_queue":true},
     --  "ci":{"mode":"checks","required":[],"appear_timeout_s":300,"timeout_s":3600,"on_missing":"pass"},
+    --     -- gates、ci 01040 起都不读，改别的设置时原样保留，留给 2.2.4 回滚用；对 CI 的要求在流程图里设（at_workflows.ci），由组长自己做
     --  "merge_method":"squash","approval_timeout_s":null,
     --  "notify_on_ask":true,            -- “成员提问时通知我”：false 时提问 / 审批只记为 suppressed，不推送
     --  "lead_review_timeout_s":120}     -- 组长判断时限
@@ -349,8 +350,8 @@ CREATE TABLE at_thread_repos (       -- 讨论串在每个仓库的状态（0007
   pr_url         TEXT,
   pr_state       TEXT NOT NULL DEFAULT '',        -- '' | open | accepting | merged | closed
   pr_opened_at   TIMESTAMPTZ,                     -- 00190：开 PR 的时间
-  pr_head_sha    TEXT,                            -- 01030：平台最近看到的 PR head 提交
-  pr_head_seen_at TIMESTAMPTZ,                    -- 01030：第一次看到这个 head 的时间，它的 check 从这时起等（architecture.md §8.4）
+  pr_head_sha    TEXT,                            -- 01030：平台最近看到的 PR head 提交；#188 起停用，留给 2.2.4 回滚
+  pr_head_seen_at TIMESTAMPTZ,                    -- 01030：第一次看到这个 head 的时间；同上，停用
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (thread_id, repo)
@@ -600,7 +601,7 @@ CREATE INDEX at_session_holds_thread ON at_session_holds (thread_id);
 ### 2.8 交付
 
 ```sql
--- #119 起合并队列循环已删除：新行只由 merge_branch 写（handle = mg<n>，00820），作审计和 CI 关卡回填；没有 handle 的旧条目只读历史。
+-- #119 起合并队列循环已删除：新行只由 merge_branch 写（handle = mg<n>，00820），作审计；ci_running、ci_failed 只有 2.2.4 及以前会写（#188），没有 handle 的旧条目只读历史。
 CREATE TABLE at_merge_queue (
   id          TEXT PRIMARY KEY,                    -- mq_…
   thread_id   TEXT NOT NULL REFERENCES at_threads(id) ON DELETE CASCADE,
@@ -620,6 +621,7 @@ CREATE TABLE at_merge_queue (
 );
 CREATE INDEX at_merge_queue_active ON at_merge_queue (thread_id, position) WHERE status IN ('queued','merging','ci_running');
 
+-- #188 起停用（不读不写，留给 2.2.4 回滚）
 CREATE TABLE at_ci_runs (
   id          BIGSERIAL PRIMARY KEY,
   project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
@@ -636,7 +638,7 @@ CREATE TABLE at_ci_runs (
   UNIQUE (sha, check_name, queue_id)
 );
 
--- ci.mode = background 时后台跟踪的提交（00720，#104）：合并循环读到结论为止，失败每个提交只通知一次
+-- #188 起停用（不读不写，留给 2.2.4 回滚）。以前是项目的 CI 为 background 时后台跟踪的提交（00720，#104）
 -- （进行中通知组长；讨论串结束后或 kind=merged 通知统筹）。sha '' = 已合并 PR 的合并提交还没查到（pr_number）。
 CREATE TABLE at_ci_watch (
   id          BIGSERIAL PRIMARY KEY,
@@ -1195,6 +1197,8 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 `01010_redesign.sql`（#175）：项目目标和里程碑、任务的目标 / 流程 / 交付方式、`at_feed`、观察员的检查和发现、通知的摘要和补发。每张表和列的含义、保留期见 [redesign.md](redesign.md) §1。
 
 `01030_flow_delivery.sql`（#183）：交付方式只在流程图里设。`at_workflows.delivery = 'follow'` 改成该用户未归档项目里最严的 `merge_policy`（没有项目为 `pr`），列默认改为 `pr`；`at_threads.flows` 快照里的 `follow` 改成所属项目的 `merge_policy`。`at_projects.merge_policy` 停用但保留，CHECK 里也保留 `follow`，都是为了能只换镜像回滚到 2.2.3。`at_thread_repos` 加 `pr_head_sha`、`pr_head_seen_at`（可空，旧镜像不碰）。Down 退列默认、删这两列，不还原 `follow`。升级和回滚的检查见 [redesign.md](redesign.md) §5。
+
+`01040_flow_ci.sql`（#188）：对 GitHub CI 的要求也只在流程图里设，由组长自己做，平台不执行。`at_workflows.ci`（checks / background / off，默认 checks）取该用户未归档项目里最严的；`at_workflows.no_delivery`（默认 false）= 流程没有交付步骤；`at_threads.flows` 快照补上 `ci` = 所属项目当时的值，已有的不覆盖。`at_projects.delivery` 里的 `ci`、`gates` 停用但保留，为了能只换镜像回滚到 2.2.4。Down 删掉这两列和快照里的 `ci`、`no_delivery`。
 
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 

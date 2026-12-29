@@ -62,7 +62,7 @@ INSERT INTO at_project_repos (project_id, repo, git_connection_id) VALUES ('p1',
 		}
 	}
 	blocked := func(tx *core.Tx, th core.Thread) error {
-		b, err := e.endBlocker(ctx, tx, th, false, false)
+		b, err := e.endBlocker(ctx, tx, th, false)
 		if err == nil && b == "" {
 			err = errors.New("nothing blocks")
 		}

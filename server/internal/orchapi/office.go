@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -25,7 +24,7 @@ type OfficeSnapshot struct {
 	Threads     []core.ThreadView           `json:"threads"`
 	Employees   []core.EmployeeBrief        `json:"employees"`
 	Nodes       []NodeBrief                 `json:"nodes"`
-	CI          map[string][]core.CheckView `json:"ci" doc:"By thread number"`
+	CI          map[string][]core.CheckView `json:"ci" deprecated:"true" doc:"Always empty (older clients read it): the platform does not follow GitHub CI"`
 	Runs        []AgentRunView              `json:"runs" doc:"Open sub-agent runs and runs finished in the last 24h (newest first, up to 200)"`
 	LastEventID int64                       `json:"last_event_id"`
 }
@@ -88,9 +87,6 @@ func (a *API) snapshot(ctx context.Context, q core.DB, p store.Project) (OfficeS
 	if s.Employees, err = a.e.Core.EmployeeBriefs(ctx, q, p.ID, nil); err != nil {
 		return s, err
 	}
-	if err := a.threadChecks(ctx, q, threads, &s); err != nil {
-		return s, err
-	}
 	runs, err := core.OfficeAgentRuns(ctx, q, p.UserID, p.ID, time.Now().Add(-officeFinishedWindow), maxOfficeRuns)
 	if err != nil {
 		return s, err
@@ -104,19 +100,6 @@ func (a *API) snapshot(ctx context.Context, q core.DB, p store.Project) (OfficeS
 
 func (a *API) threadsIn(ctx context.Context, q core.DB, threads []core.Thread) ([]core.ThreadView, error) {
 	return a.e.Core.ThreadViewsOf(ctx, q, threads)
-}
-
-func (a *API) threadChecks(ctx context.Context, q core.DB, threads []core.Thread, s *OfficeSnapshot) error {
-	for _, t := range threads {
-		_, checks, err := core.LatestChecks(ctx, q, t.ID)
-		if err != nil {
-			return err
-		}
-		if len(checks) > 0 {
-			s.CI[strconv.Itoa(t.No)] = checks
-		}
-	}
-	return nil
 }
 
 func (a *API) employeeCard(ctx context.Context, in *employeeInput) (*employeeOutput, error) {

@@ -633,8 +633,7 @@ func (a *API) listChecks(ctx context.Context, in *tidInput) (*checksOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	_, checks, err := core.LatestChecks(ctx, a.e.Core.Pool, t.ID)
-	return &checksOutput{Body: checks}, err
+	return &checksOutput{Body: a.e.Delivery.PRChecks(ctx, t)}, nil
 }
 
 func (a *API) openPR(ctx context.Context, in *openPRInput) (*threadOutput, error) {

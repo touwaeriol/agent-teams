@@ -24,10 +24,6 @@ type ThreadRepo struct {
 	PRURL         *string    `gorm:"column:pr_url"`
 	PRState       string     `gorm:"column:pr_state"`
 	PROpenedAt    *time.Time `gorm:"column:pr_opened_at"`
-	// PRHeadSHA is the pull request's head commit the platform saw last, PRHeadSeenAt when it first saw
-	// that one: its checks are waited for from then on (SeePRHead).
-	PRHeadSHA    *string    `gorm:"column:pr_head_sha"`
-	PRHeadSeenAt *time.Time `gorm:"column:pr_head_seen_at"`
 	// DeliveredSHA is the thread branch head handed over in a standalone Git repository, which
 	// has no pull requests: the thread's work there ends on its branch (git-repos.md §7).
 	DeliveredSHA *string `gorm:"column:delivered_sha"`
@@ -156,22 +152,6 @@ func SetThreadRepoPR(ctx context.Context, q DB, threadID, repo string, number in
 		return RecordPROpened(ctx, tx, threadID, repo, number, url)
 	}
 	return nil
-}
-
-// SeePRHead records the head commit of the row's pull request as seen at now and returns since when that
-// commit has been the head: the first time it was seen, or the pull request's opening when that is later.
-func SeePRHead(ctx context.Context, q DB, tr ThreadRepo, sha string, now time.Time) (time.Time, error) {
-	since := now
-	if tr.PRHeadSHA != nil && *tr.PRHeadSHA == sha && tr.PRHeadSeenAt != nil {
-		since = *tr.PRHeadSeenAt
-	} else if err := threadRepoRow(ctx, q, tr.ThreadID, tr.Repo).
-		UpdateColumns(map[string]any{"pr_head_sha": sha, "pr_head_seen_at": now.UTC()}).Error; err != nil {
-		return since, err
-	}
-	if tr.PROpenedAt != nil && tr.PROpenedAt.After(since) {
-		since = *tr.PROpenedAt
-	}
-	return since, nil
 }
 
 // UpdateThreadRepo applies column changes to one repository row of a thread.

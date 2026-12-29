@@ -264,7 +264,7 @@ export const activity = {
 export const mergeQueue = {
   t12: [
     { id: "mq1", thread_no: 12, task_id: "t1", employee: "dev-1", head_branch: "thread/12/dev-1", status: "merged", attempts: 1, error: "", created_at: ago(40), updated_at: ago(35) },
-    { id: "mq2", thread_no: 12, task_id: "t5", employee: "dev-2", head_branch: "thread/12/dev-2", status: "ci_running", attempts: 1, error: "", created_at: ago(10), updated_at: ago(2) },
+    { id: "mq2", thread_no: 12, task_id: "t5", employee: "dev-2", head_branch: "thread/12/dev-2", status: "merging", attempts: 1, error: "", created_at: ago(10), updated_at: ago(2) },
   ],
 };
 

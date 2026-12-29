@@ -411,7 +411,6 @@ describe("office live status events", () => {
         { id: "l128", name: "lead-128", tier: "lead", role: "lead", title: "组长", runtime: "claude", node: null, look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null }, status: { state: "idle" }, thread_no: 128 },
       ],
       nodes: [],
-      ci: {},
       runs: [],
       last_event_id: 1,
     };
@@ -491,7 +490,6 @@ describe("Office.vue big office, machine room and session pane", () => {
             { id: "n2", name: "dmit-1", online: true, active_sessions: 1, parked_sessions: 0, queued: 0, slots: 4 },
             { id: "n3", name: "mac-mini", online: false, active_sessions: 0, parked_sessions: 0, queued: 0, slots: 2 },
           ],
-          ci: {},
           runs: [r1, rOther, rDone],
           last_event_id: 1,
         };

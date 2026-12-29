@@ -27,9 +27,9 @@
     "id": "checks",
     "group": "active",
     "label": "进行中",
-    "note": "等 PR 检查通过，通过后由组长合并并收尾",
+    "note": "PR 已开好，等组长合并并收尾",
     "note_text": {
-      "key": "等 PR 检查通过，通过后由组长合并并收尾"
+      "key": "PR 已开好，等组长合并并收尾"
     }
   },
   "bg tasks beat the stalled mark": {
@@ -72,34 +72,34 @@
     "id": "checks",
     "group": "active",
     "label": "进行中",
-    "note": "等 PR 检查通过，通过后由组长合并并收尾",
+    "note": "PR 已开好，等组长合并并收尾",
     "note_text": {
-      "key": "等 PR 检查通过，通过后由组长合并并收尾"
+      "key": "PR 已开好，等组长合并并收尾"
     }
   },
   "checks pr": {
     "id": "checks",
     "group": "active",
     "label": "进行中",
-    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+    "note": "PR 已开好，等组长收尾（PR 留给人合并）",
     "note_text": {
-      "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+      "key": "PR 已开好，等组长收尾（PR 留给人合并）"
     }
   },
   "checks tasks": {
     "id": "checks",
     "group": "active",
     "label": "进行中",
-    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务没结束，结束后才会收尾",
+    "note": "PR 已开好，等组长收尾（PR 留给人合并）；还有 1 个旧任务没结束，结束后才会收尾",
     "note_text": {
       "key": "{note}；还有 {work}没结束，结束后才会收尾",
       "params": {
-        "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+        "note": "PR 已开好，等组长收尾（PR 留给人合并）",
         "work": "1 个旧任务"
       },
       "nested": {
         "note": {
-          "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+          "key": "PR 已开好，等组长收尾（PR 留给人合并）"
         },
         "work": {
           "key": "{n} 个旧任务",
@@ -114,16 +114,16 @@
     "id": "checks",
     "group": "active",
     "label": "进行中",
-    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）；还有 1 个旧任务、2 个子代理没结束，结束后才会收尾",
+    "note": "PR 已开好，等组长收尾（PR 留给人合并）；还有 1 个旧任务、2 个子代理没结束，结束后才会收尾",
     "note_text": {
       "key": "{note}；还有 {work}没结束，结束后才会收尾",
       "params": {
-        "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+        "note": "PR 已开好，等组长收尾（PR 留给人合并）",
         "work": "1 个旧任务、2 个子代理"
       },
       "nested": {
         "note": {
-          "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+          "key": "PR 已开好，等组长收尾（PR 留给人合并）"
         },
         "work": {
           "key": "{tasks} 个旧任务、{runs} 个子代理",
@@ -441,9 +441,9 @@
     "id": "merging",
     "group": "active",
     "label": "进行中",
-    "note": "等 CI / 合并",
+    "note": "正在合并子代理的改动",
     "note_text": {
-      "key": "等 CI / 合并"
+      "key": "正在合并子代理的改动"
     }
   },
   "paused": {
@@ -468,9 +468,9 @@
     "id": "checks",
     "group": "active",
     "label": "进行中",
-    "note": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）",
+    "note": "PR 已开好，等组长收尾（PR 留给人合并）",
     "note_text": {
-      "key": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）"
+      "key": "PR 已开好，等组长收尾（PR 留给人合并）"
     }
   },
   "queued": {

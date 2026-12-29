@@ -257,10 +257,11 @@ export function projectTint(name: string): [string, string] {
   return TINTS[h % TINTS.length];
 }
 
+const MERGING: Look = { tone: INK.merge, label: $t("合并中"), spin: true };
 const MERGE_LOOK: Record<string, Look> = {
   queued: { tone: INK.gray, label: $t("排队") },
-  merging: { tone: INK.merge, label: $t("合并中"), spin: true },
-  ci_running: { tone: INK.doing, label: $t("跑 CI") },
+  merging: MERGING,
+  ci_running: MERGING, // only an older server still waits for CI here
   conflict: { tone: INK.wait, label: $t("有冲突") },
   ci_failed: { tone: INK.bad, label: $t("CI 失败") },
   merged: { tone: INK.done, label: $t("已合并") },

@@ -306,12 +306,13 @@ func TestThreadGoalSection(t *testing.T) {
 func TestLeadGuideDelivery(t *testing.T) {
 	g := guide(core.Employee{Tier: "lead"}, &core.Thread{})
 	for _, want := range []string{"the last step of its recorded workflows, or pr when none is recorded", "you merge the PR yourself with merge_pr",
-		"leave_pr_open=true", "any other PR (or several), spawn a run", "Delivered as a report, it needs no PR"} {
+		"leave_pr_open=true", "any other PR (or several), spawn a run", "Delivered as a report, it needs no PR",
+		"what you do about GitHub CI (nothing when none is recorded"} {
 		if !strings.Contains(g, want) {
 			t.Errorf("lead guide lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"merge_policy", "the user's choice for it", "else the project's setting", "the platform to merge it after the checks"} {
+	for _, gone := range []string{"merge_policy", "the user's choice for it", "else the project's setting", "the platform to merge it after the checks", "checks when none is recorded"} {
 		if strings.Contains(g, gone) {
 			t.Errorf("lead guide still says %q", gone)
 		}

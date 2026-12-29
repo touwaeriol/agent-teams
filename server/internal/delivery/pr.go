@@ -31,7 +31,7 @@ func (e *Engine) OpenPR(ctx context.Context, threadID string, req PRRequest) (co
 }
 
 // OpenOrResubmit is OpenPR; a thread back in running whose pull requests are all open already
-// (failed checks, a reject) is resubmitted for review instead of refused with ErrPRExists
+// (a conflict, a reject) is resubmitted for review instead of refused with ErrPRExists
 // (resubmitted = true).
 func (e *Engine) OpenOrResubmit(ctx context.Context, threadID string, req PRRequest) (core.Thread, bool, error) {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
@@ -240,9 +240,6 @@ func (e *Engine) recordPR(ctx context.Context, t core.Thread, repo string, pr gh
 		if err := core.SetThreadRepoPR(ctx, tx, t.ID, repo, pr.Number, pr.HTMLURL); err != nil {
 			return err
 		}
-		if err := e.sawHead(ctx, tx, core.ThreadRepo{ThreadID: t.ID, Repo: repo}, pr.Head.SHA); err != nil {
-			return err
-		}
 		// A new pull request: an end requested, or a reminder sent, before it no longer counts.
 		set := map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil, "finish_nudged_at": nil, "finish_escalated_at": nil}
 		if cur.PRNumber == nil {
@@ -330,81 +327,49 @@ func (e *Engine) Reject(ctx context.Context, userID, threadID, reason string) (c
 	return core.ThreadByID(ctx, e.core.Pool, t.ID)
 }
 
-// prChecks is what the CI rules say about a thread's open pull requests.
-type prChecks struct {
-	verdict Verdict
-	failed  []core.CheckView
-	heads   map[string]string // repository → the head commit judged: the only one that may be merged (mergePRs)
+// openHeads is what was read of a thread's open pull requests before anything is done with them.
+type openHeads struct {
+	shas      map[string]string // repository → head commit: the only one that may be merged (mergePRs)
+	conflicts []string          // repositories whose pull request conflicts with its base
 }
 
-// prCheck evaluates the CI rules on every open pull request of the thread: pass when all pass,
-// fail (with every failed check, named by repository) when one fails, else pending.
-func (e *Engine) prCheck(ctx context.Context, t core.Thread) (prChecks, error) {
-	out := prChecks{verdict: CIPass, heads: map[string]string{}}
+// readHeads reads the thread's open pull requests; one found merged is recorded (recordMerged).
+func (e *Engine) readHeads(ctx context.Context, t core.Thread) (openHeads, error) {
+	out := openHeads{shas: map[string]string{}}
 	prs, repos, err := e.openPRs(ctx, t)
 	if err != nil {
-		return prChecks{}, err
+		return openHeads{}, err
 	}
 	for i, tr := range prs {
-		sha, v, failed, err := e.prCheckOne(ctx, t, repos[i], tr)
-		if err != nil {
-			return prChecks{}, err
+		pr, err := e.gh.GetPR(ctx, repos[i], *tr.PRNumber)
+		if err == nil && pr.Merged {
+			err = e.recordMerged(ctx, t.ID, tr.Repo)
 		}
-		out.heads[tr.Repo] = sha
-		out.verdict = worse(out.verdict, v)
-		for _, c := range failed {
-			c.Name = tr.Repo + " · " + c.Name
-			out.failed = append(out.failed, c)
+		if err != nil {
+			return openHeads{}, err
+		}
+		if pr.Merged {
+			continue
+		}
+		out.shas[tr.Repo] = pr.Head.SHA
+		if pr.Mergeable != nil && !*pr.Mergeable {
+			out.conflicts = append(out.conflicts, tr.Repo)
 		}
 	}
 	return out, nil
 }
 
-// worse combines two verdicts: fail/missing beat pending, pending beats pass.
-func worse(a, b Verdict) Verdict {
-	rank := map[Verdict]int{CIPass: 0, CIPending: 1, CIMissing: 2, CIFail: 3}
-	if rank[b] > rank[a] {
-		return b
+// conflictText says which pull requests cannot be merged ("" when none conflicts).
+func (h openHeads) conflictText() string {
+	if len(h.conflicts) == 0 {
+		return ""
 	}
-	return a
-}
-
-// prCheckOne evaluates one pull request and returns the head commit it judged. The checks of a head are
-// waited for since it was first seen: new commits start the wait again.
-func (e *Engine) prCheckOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo) (string, Verdict, []core.CheckView, error) {
-	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
-	if err != nil {
-		return "", CIPending, nil, err
-	}
-	if pr.Merged {
-		return "", CIPass, nil, e.recordMerged(ctx, t.ID, tr.Repo)
-	}
-	since, err := core.SeePRHead(ctx, e.core.Pool, tr, pr.Head.SHA, e.now())
-	if err != nil {
-		return "", CIPending, nil, err
-	}
-	v, failed, err := e.ciVerdict(ctx, t, repo, pr.Head.SHA, nil, since)
-	if err == nil && v == CIPass && pr.Mergeable != nil && !*pr.Mergeable {
-		v, failed = CIFail, []core.CheckView{{Name: "mergeable", Status: "completed", Conclusion: "conflict",
-			Summary: "PR 与基准分支有冲突"}}
-	}
-	return pr.Head.SHA, v, failed, err
-}
-
-// sawHead records a head commit learned outside the checks (the pull request's opening, a push webhook),
-// so the wait for its checks does not only start with the first check read (a thread that waits for the
-// user's acceptance has none).
-func (e *Engine) sawHead(ctx context.Context, q core.DB, tr core.ThreadRepo, sha string) error {
-	if sha == "" {
-		return nil
-	}
-	_, err := core.SeePRHead(ctx, q, tr, sha, e.now())
-	return err
+	return "PR 与基准分支有冲突，无法合并：" + strings.Join(h.conflicts, "、")
 }
 
 // recordMerged records a pull request found merged on GitHub (a person merged it; the webhook
 // may be missing or late): the poll alone must be enough to record it, and the thread once none is
-// left open (Merged), so a finish reading the checks first is not blocked by a stale pr_state.
+// left open (Merged), so a finish is not blocked by a stale pr_state.
 func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error {
 	err := e.core.InTx(ctx, func(tx *core.Tx) error {
 		if err := core.SetThreadRepoPRState(ctx, tx, threadID, repo, "merged"); err != nil {
@@ -419,7 +384,7 @@ func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error 
 }
 
 // mergePRs merges every open pull request with the project's merge method, then records it
-// (Merged). heads are the commits prCheck judged, the only ones merged: errHeadMoved when a pull request
+// (Merged). heads are the commits readHeads saw, the only ones merged: errHeadMoved when a pull request
 // has another head by now. want is the pr_state the merge started from ("accepting", or "open" for the lead's
 // merge_pr of a thread delivered as auto): errStopped once the thread left it.
 func (e *Engine) mergePRs(ctx context.Context, t core.Thread, heads map[string]string, want string) error {
@@ -439,8 +404,8 @@ func (e *Engine) mergePRs(ctx context.Context, t core.Thread, heads map[string]s
 	return e.Merged(ctx, t.ID)
 }
 
-// errHeadMoved: commits were pushed to a pull request after its checks were read; they are checked first.
-var errHeadMoved = errors.New("PR 的分支在检查之后有了新提交")
+// errHeadMoved: commits were pushed to a pull request after it was looked at.
+var errHeadMoved = errors.New("PR 的分支刚刚有了新提交")
 
 func (e *Engine) mergeOne(ctx context.Context, t core.Thread, repo ghops.Repo, tr core.ThreadRepo, sha, method, want string) error {
 	pr, err := e.gh.GetPR(ctx, repo, *tr.PRNumber)
@@ -527,19 +492,16 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 				t.FinishNudgedAt, t.FinishEscalatedAt = nil, nil
 			}
 		}
-		if err := watchMergedPRs(ctx, tx, t); err != nil {
-			return err
-		}
 		t.PRState, t.MergeError = "merged", nil
 		if err := tx.EmitThread(ctx, t.ID); err != nil || core.ThreadEnded(t.Status) {
 			return err
 		}
 		if accepted {
-			if blocker, err := e.requestEnd(ctx, tx, t, false, false); err != nil || blocker == "" {
+			if blocker, err := e.requestEnd(ctx, tx, t, false); err != nil || blocker == "" {
 				return errors.Join(err, e.endIfIdleTx(ctx, tx, t.ID))
 			}
 		}
-		return e.readyTx(ctx, tx, t, false)
+		return e.readyTx(ctx, tx, t)
 	})
 }
 
@@ -549,28 +511,6 @@ func deliveryOf(t core.Thread) string { return core.DeliveryOfThread(t).Value }
 // ReportOnly reports a thread whose report is its result: changes on its thread branch stay there,
 // without a pull request.
 func ReportOnly(t core.Thread) bool { return deliveryOf(t) == core.DeliverReport }
-
-// checksPassed reminds the lead of a thread nobody accepts whose pull requests passed their
-// checks: delivered as pr it can wrap up (the PRs stay open for a person to merge; Merged records
-// it later), as auto it can merge them (merge_pr). It ends and merges nothing.
-func (e *Engine) checksPassed(ctx context.Context, threadID string) error {
-	return e.checkReady(ctx, threadID, true)
-}
-
-// checksNoLongerPass drops the reminder that relied on passing checks (new commits made them run
-// again): the lead is reminded again once they pass.
-func (e *Engine) checksNoLongerPass(ctx context.Context, t core.Thread) error {
-	if t.FinishNudgedAt == nil && t.FinishEscalatedAt == nil {
-		return nil
-	}
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		t, err := core.LockThread(ctx, tx, t.ID)
-		if err != nil {
-			return ignoreMissing(err)
-		}
-		return e.clearReady(ctx, tx, t)
-	})
-}
 
 func anyOpenPR(ctx context.Context, q core.DB, threadID string) (bool, error) {
 	rows, err := core.ThreadRepos(ctx, q, threadID)
@@ -582,8 +522,8 @@ func anyOpenPR(ctx context.Context, q core.DB, threadID string) (bool, error) {
 	return false, err
 }
 
-// prTick acts on PRs whose checks passed — merges accepted ones, reminds the leads of those
-// delivered as pr or auto (prStep) — and reports failures to the lead.
+// prTick follows open PRs: it merges accepted ones and reminds the leads of those delivered as pr or auto
+// (prStep). GitHub checks play no part: the lead sees to them as its workflow says (core.CIHow).
 func (e *Engine) prTick(ctx context.Context) {
 	var ids []string
 	err := e.core.Pool.Gorm(ctx).Table("at_threads t").
@@ -608,47 +548,33 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	if err != nil {
 		return err
 	}
-	checks, err := e.prCheck(ctx, t)
-	v := checks.verdict
-	if err == nil && v == CIPass {
-		open, err := anyOpenPR(ctx, e.core.Pool, t.ID)
-		if err != nil || !open {
-			return errors.Join(err, e.mergedOnGitHub(ctx, t, open || err != nil))
-		}
-	}
-	if err == nil && v == CIPass && t.PRState == "open" {
-		if waiting, err := e.questionsOpen(ctx, t); err != nil || waiting {
-			return err // the user still has to answer: remind the lead on a later tick
-		}
-	}
-	switch {
-	case err != nil:
+	heads, err := e.readHeads(ctx, t)
+	if err != nil {
 		return e.loopFailed(ctx, t, "读取 PR 状态失败", err)
-	case v == CIPass:
-		return e.passed(ctx, t, checks.heads)
-	case v == CIMissing:
-		return e.ciMissing(ctx, t.ID)
-	case v == CIFail:
-		return e.prFailed(ctx, t, checks)
-	case v == CIPending && t.PRState == "open":
-		return e.checksNoLongerPass(ctx, t)
 	}
-	return nil
+	if open, err := anyOpenPR(ctx, e.core.Pool, t.ID); err != nil || !open {
+		return errors.Join(err, e.mergedOnGitHub(ctx, t, open || err != nil))
+	}
+	if why := heads.conflictText(); why != "" {
+		return e.prConflict(ctx, t, why)
+	}
+	if t.PRState == "accepting" {
+		return e.mergeAccepted(ctx, t, heads)
+	}
+	if waiting, err := e.questionsOpen(ctx, t); err != nil || waiting || deliveryOf(t) == core.DeliverManual {
+		return err // an open question: remind the lead on a later tick
+	}
+	return e.checkReady(ctx, t.ID)
 }
 
-// passed carries out a thread whose pull requests passed their checks: only one the user accepted
-// is merged (with commits pushed meanwhile it stays accepted: the next tick reads their checks), the lead
-// of any other but manual is reminded.
-func (e *Engine) passed(ctx context.Context, t core.Thread, heads map[string]string) error {
-	switch {
-	case t.PRState == "accepting":
-		if err := e.mergePRs(ctx, t, heads, t.PRState); !errors.Is(err, errStopped) && !errors.Is(err, errHeadMoved) {
-			return e.loopFailed(ctx, t, "合并失败", err)
-		}
-	case t.PRState == "open" && deliveryOf(t) != core.DeliverManual:
-		return e.checksPassed(ctx, t.ID)
+// mergeAccepted merges pull requests the user accepted; with commits pushed meanwhile the thread stays
+// accepting, for the next tick.
+func (e *Engine) mergeAccepted(ctx context.Context, t core.Thread, heads openHeads) error {
+	err := e.mergePRs(ctx, t, heads.shas, t.PRState)
+	if errors.Is(err, errStopped) || errors.Is(err, errHeadMoved) {
+		return nil
 	}
-	return nil
+	return e.loopFailed(ctx, t, "合并失败", err)
 }
 
 // mergedOnGitHub records a thread whose pull requests were all merged outside the platform
@@ -661,7 +587,7 @@ func (e *Engine) mergedOnGitHub(ctx context.Context, t core.Thread, skip bool) e
 }
 
 // questionsOpen reports whether question cards in the thread still wait on the user. A thread
-// whose PRs passed is then not reported ready while the user still has to decide. An acceptance (pr_state accepting) is the user's own decision and
+// whose PRs are open is then not reported ready while the user still has to decide. An acceptance (pr_state accepting) is the user's own decision and
 // goes ahead.
 func (e *Engine) questionsOpen(ctx context.Context, t core.Thread) (bool, error) {
 	n, err := core.ThreadQuestionsWaiting(ctx, e.core.Pool, t.ID)
@@ -680,66 +606,24 @@ func (e *Engine) loopFailed(ctx context.Context, t core.Thread, label string, er
 	return e.mergeFailed(ctx, t.ID, mergeErrorText(label, err))
 }
 
-// ciMissing keeps a thread whose pull requests never got the checks the project requires
-// (on_missing = block) in review with merge_error saying so: the lead cannot fix a missing CI, so
-// the user decides (it counts as waiting for the user); nothing goes to the lead.
-func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
-	reason := checksText(prChecks{verdict: CIMissing})
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		t, err := core.LockThread(ctx, tx, threadID)
-		if err != nil || t.Status != "review" {
-			return ignoreMissing(err)
-		}
-		if t.PRState == "open" && deref(t.MergeError) == reason && t.DonePendingAt == nil && t.FinishNudgedAt == nil {
-			return nil // already recorded: no event every tick
-		}
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": reason, "done_pending_at": nil,
-			"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
-			return err
-		}
-		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
-			return err
-		}
-		if err := core.RecordThreadMergeError(ctx, tx, t, reason); err != nil {
-			return err
-		}
-		return tx.EmitThread(ctx, t.ID)
-	})
-}
-
-func (e *Engine) prFailed(ctx context.Context, t core.Thread, checks prChecks) error {
+// prConflict sends a thread whose pull requests conflict with their base back to its lead.
+func (e *Engine) prConflict(ctx context.Context, t core.Thread, why string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, t.ID)
-		if err != nil || t.Status != "review" { // archived or rejected while the checks were read
+		if err != nil || t.Status != "review" { // archived or rejected while the PRs were read
 			return ignoreMissing(err)
 		}
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(checks),
-			"done_pending_at": nil}); err != nil {
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": why, "done_pending_at": nil}); err != nil {
 			return err
 		}
 		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
 			return err
 		}
-		if err := e.orch.NotifyLead(ctx, tx, t, ciFailedText(t, "PR 的检查没有通过，请安排修复", checks.failed)); err != nil {
+		if err := e.orch.NotifyLead(ctx, tx, t, fmt.Sprintf("[Thread #%d · PR 有冲突] %s。请安排解决，再调用 open_pr 重新提交。", t.No, why)); err != nil {
 			return err
 		}
 		return e.orch.SetStatus(ctx, tx, t, "running", "")
 	})
-}
-
-// ciFailedText is the lead's "[Thread #n · CI 失败]" note (failedList after the header).
-func ciFailedText(t core.Thread, what string, failed []core.CheckView) string {
-	return fmt.Sprintf("[Thread #%d · CI 失败] %s", t.No, failedList(what, failed))
-}
-
-// failedList says what failed, then one line per failed check.
-func failedList(what string, failed []core.CheckView) string {
-	var b strings.Builder
-	b.WriteString(what + "：\n")
-	for _, c := range failed {
-		fmt.Fprintf(&b, "- %s：%s %s\n", c.Name, orDefault(c.Conclusion, c.Status), c.URL)
-	}
-	return b.String()
 }
 
 func deref(p *string) string {
@@ -749,16 +633,12 @@ func deref(p *string) string {
 	return *p
 }
 
-// GitHubEvent reacts to verified webhooks: check results wake the loop, a push to a PR (its new head) and
-// a merged PR (Merged) are recorded.
+// GitHubEvent records a pull request merged or closed on GitHub (a verified webhook).
 func (e *Engine) GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error {
-	switch event {
-	case "check_run", "check_suite", "status":
-		e.Kick(ctx)
-	case "pull_request":
-		return e.pullRequestEvent(ctx, payload)
+	if event != "pull_request" {
+		return nil
 	}
-	return nil
+	return e.pullRequestEvent(ctx, payload)
 }
 
 func (e *Engine) pullRequestEvent(ctx context.Context, payload json.RawMessage) error {
@@ -767,20 +647,14 @@ func (e *Engine) pullRequestEvent(ctx context.Context, payload json.RawMessage) 
 		PullRequest struct {
 			HTMLURL string `json:"html_url"`
 			Merged  bool   `json:"merged"`
-			Head    struct {
-				SHA string `json:"sha"`
-			} `json:"head"`
 		} `json:"pull_request"`
 	}
-	if err := json.Unmarshal(payload, &ev); err != nil || (ev.Action != "closed" && ev.Action != "synchronize") {
+	if err := json.Unmarshal(payload, &ev); err != nil || ev.Action != "closed" {
 		return err
 	}
 	tr, err := core.ThreadRepoByPR(ctx, e.core.Pool, ev.PullRequest.HTMLURL)
 	if err != nil {
 		return ignoreMissing(err)
-	}
-	if ev.Action == "synchronize" {
-		return e.sawHead(ctx, e.core.Pool, tr, ev.PullRequest.Head.SHA)
 	}
 	state := map[bool]string{true: "merged", false: "closed"}[ev.PullRequest.Merged]
 	err = e.core.InTx(ctx, func(tx *core.Tx) error {

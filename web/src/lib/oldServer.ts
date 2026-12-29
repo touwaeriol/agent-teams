@@ -10,6 +10,7 @@ const UNKNOWN_FIELD = "unexpected property";
 const NAMES = (): Record<string, string> => ({
   goal: $t("项目目标"),
   delivery: $t("交付方式"),
+  ci: $t("检查（CI）"),
   observer: $t("项目观察员"),
   digest: $t("每日摘要"),
   roles_disabled: $t("停用岗位"),

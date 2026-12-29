@@ -200,7 +200,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 1030 {
+	if migrations.Latest() != 1040 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -4289,6 +4289,94 @@ func TestFlowDeliveryMigration(t *testing.T) {
 	if _, err := p.UpTo(ctx, 1030); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
+}
+
+// TestFlowCIMigration: 01040 gives a workflow the strictest CI mode of its user's unarchived projects (the
+// admin default for one without its own, checks without a project or for a mode it does not know) and a
+// thread's recorded flows their own project's; the projects keep theirs, and Down takes it all out again.
+func TestFlowCIMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 1030); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO at_settings (key, value) VALUES ('delivery_default', '{"ci": {"mode": "background"}}')`)
+	projects := 0
+	user := func(id string, modes ...string) { // mode[:archived|:session], - = the project has none
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_users (id, email, password_hash) VALUES ('%s', '%s@example.com', 'x')`, id, id))
+		for _, m := range modes {
+			projects++
+			mode, mark, _ := strings.Cut(m, ":")
+			delivery := map[bool]string{true: `{}`, false: fmt.Sprintf(`{"ci": {"mode": %q, "required": ["verify"]}}`, mode)}[mode == "-"]
+			kind := map[bool]string{true: "session", false: "project"}[mark == "session"]
+			mustExec(t, db, fmt.Sprintf(`INSERT INTO at_projects (id, user_id, name, delivery, kind, archived)
+				VALUES ('p%d', '%s', 'p%d', '%s', '%s', %v)`, projects, id, projects, delivery, kind, mark == "archived"))
+		}
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_workflows (id, user_id, name, steps, edges) VALUES ('%s', '%s', 'f', '[]', '[]')`, id, id))
+	}
+	user("hidden", "off", "checks:archived", "background:session") // p1 p2 p3
+	user("loose", "off", "background", "off")                      // p4 p5 p6
+	user("none")                                                   //
+	user("several", "off", "checks", "-")                          // p7 p8 p9
+	user("unknown", "off", "later")                                // p10 p11
+	user("unset", "off", "-")                                      // p12 p13
+	thread := func(no int, project, status, flows string) {
+		id := fmt.Sprintf("th%d", no)
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('%s', 'several', 't', '%s', 'thread')`, id, project))
+		mustExec(t, db, fmt.Sprintf(`INSERT INTO at_threads (id, project_id, user_id, no, title, status, flows, updated_at) VALUES ('%s', '%s', 'several', %d, 't', '%s', '%s', '2026-01-01')`,
+			id, project, no, status, flows))
+	}
+	thread(1, "p7", "running", `[{"id": "w1", "name": "z", "delivery": "pr"}, {"id": "w2", "name": "a", "delivery": "auto", "ci": "checks"}, {"id": "w3", "name": "b", "delivery": "pr", "later": 1}]`)
+	thread(2, "p9", "done", `[{"id": "w1", "name": "z", "delivery": "pr"}]`)
+	thread(3, "p2", "running", `[{"id": "w1", "name": "z", "delivery": "pr"}]`)
+	thread(4, "p11", "running", `[{"id": "w1", "name": "z", "delivery": "pr"}]`)
+	thread(5, "p7", "running", `[]`)
+	is := func(when, q, want string) {
+		t.Helper()
+		var got string
+		if err := db.QueryRow(q).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s: %s = %q %v, want %q", when, q, got, err, want)
+		}
+	}
+	var before string
+	const all = `SELECT string_agg(delivery::text, ' ' ORDER BY id) FROM at_projects`
+	if err := db.QueryRow(all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	const flows = `SELECT string_agg(t.no || (f->>'name') || ':' || COALESCE(f->>'ci', '') || COALESCE(f->>'later', ''), ' ' ORDER BY t.no, n) FROM at_threads t, jsonb_array_elements(flows) WITH ORDINALITY x(f, n)`
+	up := func(when, a string) {
+		t.Helper()
+		if _, err := p.UpTo(ctx, 1040); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		is(when, `SELECT string_agg(id || ':' || ci, ' ' ORDER BY id) FROM at_workflows`, "hidden:off loose:background none:checks several:checks unknown:checks unset:background")
+		is(when, flows, "1z:off 1a:"+a+" 1b:off1 2z:background 3z:checks 4z:checks")
+		is(when, `SELECT flows::text FROM at_threads WHERE no = 5`, "[]")
+		is(when, `SELECT count(*)::text FROM at_threads WHERE updated_at <> '2026-01-01'`, "0")
+		is(when, all, before)
+		is(when, `SELECT count(*)::text FROM at_workflows WHERE no_delivery`, "0")
+	}
+	up("up", "checks")
+	// The previous image writes a workflow without ci.
+	mustExec(t, db, `INSERT INTO at_workflows (id, user_id, name, steps, edges, delivery) VALUES ('old', 'none', 'old', '[]', '[]', 'pr')`)
+	is("rolled back", `SELECT ci || no_delivery FROM at_workflows WHERE id = 'old'`, "checksfalse")
+	mustExec(t, db, `DELETE FROM at_workflows WHERE id = 'old'`)
+	if _, err := db.Exec(`UPDATE at_workflows SET ci = 'later'`); err == nil {
+		t.Fatal("an unknown ci is stored")
+	}
+	mustExec(t, db, `UPDATE at_threads SET flows = jsonb_set(flows, '{0,no_delivery}', 'true') WHERE no = 2`)
+	if _, err := p.DownTo(ctx, 1030); err != nil {
+		t.Fatal(err)
+	}
+	is("down", `SELECT flows::text FROM at_threads WHERE no = 2`, `[{"id": "w1", "name": "z", "delivery": "pr"}]`)
+	is("down", flows, "1z: 1a: 1b:1 2z: 3z: 4z:")
+	is("down", `SELECT count(*)::text FROM information_schema.columns WHERE table_name = 'at_workflows' AND column_name IN ('ci', 'no_delivery')`, "0")
+	is("down", all, before)
+	up("up again", "off")
 }
 
 func mustExec(t *testing.T, db *sql.DB, q string) {

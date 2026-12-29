@@ -196,12 +196,6 @@ func (e *Engine) threadRules(now time.Time) []threadRule {
 		{key: "no_steps", title: msg.K("任务 {task}一直没有步骤"), detail: msg.K("已经在进行，但组长还没列出要做的步骤，看不出进度"),
 			query: hitCols + running + `AND NOT ` + steps + ` AND COALESCE(t.started_at, t.created_at) < $1`,
 			args:  []any{now.Add(-e.Limits.NoSteps)}},
-		{key: "ci", title: msg.K("任务 {task}的 CI 反复失败"), detail: msg.K("最近几次提交的 CI 都没有通过"),
-			query: hitCols + ` FROM at_threads t` + watched + `JOIN LATERAL (SELECT bool_and(failed) AS failing, count(*) AS n, max(at) AS at
-				FROM (SELECT bool_or(c.conclusion IN ('failure', 'timed_out')) AS failed, max(c.updated_at) AS at FROM at_ci_runs c
-					WHERE c.thread_id = t.id AND c.status = 'completed' GROUP BY c.sha ORDER BY 2 DESC LIMIT $1) shas) ci ON TRUE
-				WHERE t.status IN ('running', 'waiting', 'review') AND ci.failing AND ci.n >= $1 AND ci.at > $2`,
-			args: []any{e.Limits.CIFails, now.Add(-e.Limits.CIRecent)}},
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 )
 
-// defaultAcceptTimeout bounds one background merge after the user accepted (checks + merges + finish).
+// defaultAcceptTimeout bounds one background merge after the user accepted (reads, merges and the finish).
 const defaultAcceptTimeout = 3 * time.Minute
 
 // finishTimeout bounds the write that records how a background merge ended.
@@ -37,8 +37,7 @@ var errAsked = errors.New("merge stopped: a question waits for the user")
 //
 // Otherwise pr_state becomes "accepting" and merge_error is cleared (thread event). A thread already
 // accepting is left as it is: repeated clicks start no second merge. Delivered as manual the
-// merge loop merges once the checks pass; under pr and auto ("merge now, don't wait") the PRs are
-// checked and merged now, in the background (mergeInBackground). When that cannot merge, pr_state goes back to "open" and
+// merge loop merges on its next tick; under pr and auto the PRs are merged now, in the background (mergeInBackground). When that cannot merge, pr_state goes back to "open" and
 // merge_error says why; the user accepts again to retry.
 func (e *Engine) Accept(ctx context.Context, userID, threadID string) (core.Thread, error) {
 	t, err := core.ThreadOfUser(ctx, e.core.Pool, userID, threadID)
@@ -92,7 +91,7 @@ func (e *Engine) startAccepting(ctx context.Context, threadID string) (bool, err
 	return started, err
 }
 
-// mergeInBackground checks and merges an accepted thread's pull requests outside the request
+// mergeInBackground merges an accepted thread's pull requests outside the request
 // (delivered as pr or auto), on a context of its own (AcceptTimeout).
 //
 // e.accepting only deduplicates within this process: the merge loop here skips the thread while
@@ -126,13 +125,12 @@ func (e *Engine) mergeInBackground(ctx context.Context, threadID string) {
 	}()
 }
 
-// acceptNow merges right away when every check passed; anything else is recorded on the thread.
+// acceptNow merges right away; what keeps it from that is recorded on the thread.
 //
 // Error handling (delivered as pr or auto): GitHub rate limits (429, a 403 saying "rate limit")
-// leave the thread accepting and end the background merge, and so do commits pushed after the checks were
-// read (errHeadMoved); the merge loop picks accepting threads up on its next tick and retries (merging
-// once the checks pass). Every other error — a
-// 4xx, and also a GitHub 5xx or a network error — ends the attempt: pr_state back to "open"
+// leave the thread accepting and end the background merge, and so do commits pushed meanwhile
+// (errHeadMoved); the merge loop picks accepting threads up on its next tick and retries. Every other
+// error — a 4xx, and also a GitHub 5xx or a network error — ends the attempt: pr_state back to "open"
 // with merge_error, and the user accepts again to retry.
 func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
@@ -142,17 +140,17 @@ func (e *Engine) acceptNow(ctx context.Context, threadID string) error {
 	if t.PRState != "accepting" {
 		return nil // rejected (or merged by a webhook) meanwhile
 	}
-	checks, err := e.prCheck(ctx, t)
+	heads, err := e.readHeads(ctx, t)
 	if err != nil {
 		return e.acceptFailed(ctx, t.ID, "读取 PR 状态失败", err)
 	}
-	if checks.verdict != CIPass {
-		return e.mergeFailed(ctx, t.ID, checksText(checks))
+	if why := heads.conflictText(); why != "" {
+		return e.mergeFailed(ctx, t.ID, why)
 	}
 	if t, err = core.ThreadByID(ctx, e.core.Pool, threadID); err != nil || t.PRState != "accepting" {
-		return ignoreMissing(err) // rejected while the checks were read
+		return ignoreMissing(err) // rejected while the PRs were read
 	}
-	err = e.mergePRs(ctx, t, checks.heads, "accepting")
+	err = e.mergePRs(ctx, t, heads.shas, "accepting")
 	if errors.Is(err, errStopped) || errors.Is(err, errHeadMoved) {
 		return nil
 	}
@@ -247,7 +245,7 @@ func mergeErrorText(label string, err error) string {
 	case s == 404:
 		hint = "找不到 PR 或仓库（404）：PR 可能已被删除，或凭据看不到这个仓库"
 	case s == 405:
-		hint = "GitHub 拒绝合并（405）：PR 现在不可合并（有冲突、分支保护要求的检查或审查未满足，或不允许这种合并方式）"
+		hint = "GitHub 拒绝合并（405）：PR 现在不可合并（有冲突、GitHub 分支保护要求的检查或审查未满足，或不允许这种合并方式）"
 	case s == 409:
 		hint = "合并冲突（409）：PR 的分支在合并时变了，或与基准分支有冲突"
 	case s == 422:
@@ -262,26 +260,4 @@ func mergeErrorText(label string, err error) string {
 		return label + "：" + msg
 	}
 	return label + "：" + hint + "。详情：" + msg
-}
-
-// checksText says why the checks keep the pull requests from merging.
-func checksText(c prChecks) string {
-	switch c.verdict {
-	case CIPending:
-		return "PR 的检查还没有全部通过（仍在运行），等检查完成后再合并"
-	case CIMissing:
-		return "PR 上没有出现项目要求的 CI 检查，无法合并"
-	}
-	parts := make([]string, 0, len(c.failed))
-	for _, c := range c.failed {
-		s := c.Name + "：" + orDefault(c.Conclusion, c.Status)
-		if c.Summary != "" {
-			s += "（" + c.Summary + "）"
-		}
-		parts = append(parts, s)
-	}
-	if len(parts) == 0 {
-		return "PR 的检查没有通过，无法合并"
-	}
-	return "PR 的检查没有通过，无法合并：" + strings.Join(parts, "；")
 }

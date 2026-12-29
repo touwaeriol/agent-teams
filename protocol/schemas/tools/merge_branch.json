@@ -48,7 +48,6 @@
           "enum": [
             "merged",
             "conflict",
-            "ci_running",
             "failed"
           ]
         },
@@ -75,10 +74,6 @@
         },
         "hint": {
           "type": "string"
-        },
-        "merge_id": {
-          "type": "string",
-          "description": "CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed]."
         }
       }
     }

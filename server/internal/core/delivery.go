@@ -189,13 +189,13 @@ func (tx *Tx) EmitDeliverable(ctx context.Context, d Deliverable) error {
 }
 
 // activeMerge selects queue entries still to process.
-const activeMerge = "status IN ('queued','merging','ci_running')"
+const activeMerge = "status IN ('queued','merging')"
 
 func deliverables(ctx context.Context, q DB) *gorm.DB {
 	return q.Gorm(ctx).Table("at_deliverables d").Select("d.*")
 }
 
-// MergeQueue lists a thread's queue (activeOnly = queued/merging/ci_running).
+// MergeQueue lists a thread's queue (activeOnly = queued/merging).
 func MergeQueue(ctx context.Context, q DB, threadID string, activeOnly bool) ([]MergeEntry, error) {
 	g := q.Gorm(ctx).Where("thread_id = ?", threadID)
 	if activeOnly {
@@ -215,43 +215,6 @@ func CancelActiveMerges(ctx context.Context, tx *Tx, threadID, reason string) ([
 func (tx *Tx) EmitMerge(ctx context.Context, t Thread, m MergeEntry) error {
 	_, err := tx.Emit(ctx, t.ProjectID, &t.ID, EvMerge, "", map[string]any{"thread_no": t.No, "entry": MergeViewOf(m, t.No)})
 	return err
-}
-
-// SaveChecks upserts CI checks of a sha for a queue entry (or a PR head when queueID is nil).
-func SaveChecks(ctx context.Context, tx *Tx, projectID string, threadID, queueID *string, sha string, checks []CheckView) error {
-	for _, c := range checks {
-		if queueID == nil {
-			if _, err := store.Exec(ctx, tx, `DELETE FROM at_ci_runs WHERE sha = $1 AND check_name = $2 AND queue_id IS NULL`,
-				sha, c.Name); err != nil {
-				return err
-			}
-		}
-		_, err := store.Exec(ctx, tx, `INSERT INTO at_ci_runs (project_id, thread_id, queue_id, sha, check_name, status, conclusion, url, summary)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-			ON CONFLICT (sha, check_name, queue_id) DO UPDATE SET status = EXCLUDED.status, conclusion = EXCLUDED.conclusion,
-			url = EXCLUDED.url, summary = EXCLUDED.summary, updated_at = now()`,
-			projectID, threadID, queueID, sha, c.Name, c.Status, c.Conclusion, c.URL, c.Summary)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// LatestChecks returns the checks of the thread's most recent sha.
-func LatestChecks(ctx context.Context, q DB, threadID string) (string, []CheckView, error) {
-	latest, err := take[struct{ Sha string }](q.Gorm(ctx).Table("at_ci_runs").Select("sha").Where("thread_id = ?", threadID).
-		Order("updated_at DESC"))
-	if err == ErrNotFound {
-		return "", []CheckView{}, nil
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	checks, err := find[CheckView](q.Gorm(ctx).Table("at_ci_runs").
-		Select("check_name AS name, status, conclusion, url, summary").
-		Where("thread_id = ? AND sha = ?", threadID, latest.Sha).Order("check_name"))
-	return latest.Sha, checks, err
 }
 
 // NextMergeHandle allocates merge_branch's thread-local mg<n> (shared by the rows of one merge).

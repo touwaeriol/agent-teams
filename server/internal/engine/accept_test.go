@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -68,21 +69,27 @@ func newAcceptCaseWith(t *testing.T, delivery, status string, tune func(*engine.
 	return c
 }
 
-// flowsJSON is at_threads.flows with one flow per delivery, named after it.
-func flowsJSON(deliveries ...string) string {
+// flowsJSON is at_threads.flows with one flow per spec, "delivery" or "delivery/ci" (checks), or "none" without a
+// delivery step, named after it.
+func flowsJSON(specs ...string) string {
 	fs := []core.ThreadFlow{}
-	for _, d := range deliveries {
-		fs = append(fs, core.ThreadFlow{ID: "wf_" + d, Name: d, Delivery: d})
+	for _, s := range specs {
+		delivery, ci, _ := strings.Cut(s, "/")
+		f := core.ThreadFlow{ID: "wf_" + s, Name: s, Delivery: delivery, CI: cmp.Or(ci, "checks")}
+		if s == "none" {
+			f.Delivery, f.CI, f.NoDelivery = "report", "off", true
+		}
+		fs = append(fs, f)
 	}
 	raw, _ := json.Marshal(fs)
 	return string(raw)
 }
 
-// recordFlows writes the thread's recorded flows directly, one per delivery.
-func recordFlows(t *testing.T, w *world, threadID string, deliveries ...string) {
+// recordFlows writes the thread's recorded flows directly (specs: flowsJSON).
+func recordFlows(t *testing.T, w *world, threadID string, specs ...string) {
 	t.Helper()
 	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
-		return core.UpdateThread(w.ctx, tx, threadID, map[string]any{"flows": flowsJSON(deliveries...)})
+		return core.UpdateThread(w.ctx, tx, threadID, map[string]any{"flows": flowsJSON(specs...)})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,19 +245,6 @@ func TestAcceptRebaseFails(t *testing.T) {
 	}
 }
 
-// TestAcceptChecksPending: checks still running are reported (no 409); nothing merges the PR later by itself.
-func TestAcceptChecksPending(t *testing.T) {
-	c := newAcceptCase(t, "auto", "review")
-	c.set(func(gh *fakeGitHub) {
-		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
-	})
-	c.accept(t)
-	v := c.waitFor(t, "pending reported", func(v core.ThreadView) bool { return v.PRState == "open" })
-	if !strings.Contains(mergeError(v), "等检查完成后再合并") || c.mergeCalls() != 0 {
-		t.Fatalf("pending: %q", mergeError(v))
-	}
-}
-
 // TestAcceptRateLimited: a rate-limited merge (429) is no failure: the thread stays accepting
 // without merge_error, the merge loop retries and merges once GitHub lets it.
 func TestAcceptRateLimited(t *testing.T) {
@@ -269,7 +263,7 @@ func TestAcceptRateLimited(t *testing.T) {
 	}
 }
 
-// TestAcceptRejectStopsMerge: a reject while the background merge reads the checks stops it
+// TestAcceptRejectStopsMerge: a reject while the background merge reads the PR stops it
 // before anything is merged.
 func TestAcceptRejectStopsMerge(t *testing.T) {
 	c := newAcceptCase(t, "auto", "review")
@@ -278,7 +272,7 @@ func TestAcceptRejectStopsMerge(t *testing.T) {
 	if v := c.reject(t); v.Status != "running" || v.PRState != "open" {
 		t.Fatalf("reject: %s %q", v.Status, v.PRState)
 	}
-	time.Sleep(3 * time.Second) // the background merge and a loop step in flight both get past their checks
+	time.Sleep(3 * time.Second) // the background merge and a loop step in flight both get past their reads
 	v := c.view(t)
 	if n := c.mergeCalls(); n != 0 || v.Status != "running" || v.PRState != "open" || v.MergeError != nil {
 		t.Fatalf("after reject: merges %d, %s %q %q", n, v.Status, v.PRState, mergeError(v))
@@ -342,21 +336,8 @@ func TestAcceptLoopMergeFails(t *testing.T) {
 	}
 }
 
-// TestAcceptLoopChecksFail: delivered as manual failed checks reach the user too.
-func TestAcceptLoopChecksFail(t *testing.T) {
-	c := newAcceptCase(t, "manual", "review")
-	c.set(func(gh *fakeGitHub) {
-		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure"}}
-	})
-	c.accept(t)
-	v := c.waitFor(t, "checks failure reported", func(v core.ThreadView) bool { return v.PRState == "open" })
-	if !strings.Contains(mergeError(v), "verify：failure") || c.mergeCalls() != 0 {
-		t.Fatalf("checks failure: %q", mergeError(v))
-	}
-}
-
 // TestDeliveredAsPR: delivered as pr a thread in review waits on nobody: once
-// its PR's checks pass its lead is reminded to wrap up (finish_ready_at) with the PR left open and
+// its PR is open its lead is reminded to wrap up (finish_ready_at) with the PR left open and
 // unmerged; nothing ends the thread by itself (#103), and a person merging the PR on GitHub only
 // records pr_state merged.
 func TestDeliveredAsPR(t *testing.T) {
@@ -378,7 +359,7 @@ func TestDeliveredAsPR(t *testing.T) {
 	}
 }
 
-// TestReadyWaitsForQuestions: a thread whose PR passed its checks is not reported ready while a
+// TestReadyWaitsForQuestions: a thread whose PR is open is not reported ready while a
 // question card waits on the user; once it is answered it is (the thread itself does not end, and
 // nothing is merged).
 func TestReadyWaitsForQuestions(t *testing.T) {
@@ -418,15 +399,12 @@ func TestReadyWaitsForQuestions(t *testing.T) {
 	}
 }
 
-// TestReviewChecksPending: while the checks run, a pr thread stays in review without
+// TestReviewWaiting: a pr thread stays in review without
 // waiting on the user; manual counts the acceptance as waiting.
-func TestReviewChecksPending(t *testing.T) {
+func TestReviewWaiting(t *testing.T) {
 	for policy, waiting := range map[string]int{"pr": 0, "auto": 0, "manual": 1} {
 		t.Run(policy, func(t *testing.T) {
 			c := newAcceptCase(t, policy, "running")
-			c.set(func(gh *fakeGitHub) {
-				gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
-			})
 			if err := c.w.e.Core.InTx(c.w.ctx, func(tx *core.Tx) error {
 				return core.UpdateThread(c.w.ctx, tx, c.thread.ID, map[string]any{"status": "review"})
 			}); err != nil {

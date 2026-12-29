@@ -68,7 +68,7 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 		return "", err
 	}
 	t.Flows = flows
-	return fmt.Sprintf(". This thread is delivered as %s. %s", core.DeliveredAs(t), core.DeliveryHow[core.DeliveryOfThread(t).Value]), nil
+	return fmt.Sprintf(". This thread is delivered as %s. %s %s", core.DeliveredAs(t), core.DeliveryHow[core.DeliveryOfThread(t).Value], core.CISays(t)), nil
 }
 
 // flowsNamed resolves the names, each once. One recorded before stays as it was then, also when
@@ -76,14 +76,14 @@ func (s *Service) recordFlows(ctx context.Context, tx *core.Tx, t core.Thread, n
 func flowsNamed(names []string, recorded []core.ThreadFlow, followed []workflows.Flow) ([]core.ThreadFlow, error) {
 	known := slices.Clone(recorded)
 	for _, w := range followed {
-		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery})
+		known = append(known, core.ThreadFlow{ID: w.ID, Name: w.Name, Delivery: w.Delivery, CI: w.CI, NoDelivery: w.NoDelivery})
 	}
 	flows := make([]core.ThreadFlow, 0, len(names))
 	for _, name := range names {
 		byName := func(f core.ThreadFlow) bool { return f.Name == strings.TrimSpace(name) }
 		i := slices.IndexFunc(known, byName)
 		if i < 0 {
-			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr: the PR is left for a person to merge", name, cmp.Or(flowNames(known), "none"))
+			return nil, refuse("the plan was not saved: this project follows no workflow %q (it follows: %s). Without a recorded workflow the thread is delivered as pr (the PR is left for a person to merge), and nothing is asked about GitHub CI (off)", name, cmp.Or(flowNames(known), "none"))
 		}
 		if !slices.ContainsFunc(flows, byName) {
 			flows = append(flows, known[i])
@@ -126,10 +126,10 @@ func (s *Service) openPR(ctx context.Context, tx *core.Tx, c *call) (Result, err
 		if err != nil {
 			return failure(err)
 		}
-		next := fmt.Sprintf(". The thread is delivered as %s: %s.", core.DeliveredAs(th), s.deliv.ReviewWait(ctx, s.core.Pool, th))
+		next := fmt.Sprintf(". The thread is delivered as %s: %s. %s", core.DeliveredAs(th), delivery.ReviewWait(th), core.CISays(th))
 		out := protocol.OpenPRResult{PRNumber: deref0(th.PRNumber), PRURL: deref(th.PRURL), Prs: repoPRs(repos)}
 		if again {
-			return okJSON("the PR was already open; the thread is resubmitted for acceptance (review) and the checks are evaluated again: "+prLinks(out.Prs)+next, out)
+			return okJSON("the PR was already open; the thread is resubmitted for acceptance (review): "+prLinks(out.Prs)+next, out)
 		}
 		return okJSON("PR opened: "+prLinks(out.Prs)+next, out)
 	}}, nil
@@ -213,7 +213,7 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	}
 	answer := ""
 	if end == finishWithPR {
-		// A thread back in running with its PRs open (failed checks, a reject) is resubmitted
+		// A thread back in running with its PRs open (a conflict, a reject) is resubmitted
 		// for review; refused (nothing recorded) while work is still open.
 		if answer, err = s.deliv.FinishWithPR(ctx, tx, t); err != nil {
 			return Result{}, err
@@ -306,11 +306,15 @@ func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, t core
 	}
 	switch {
 	case len(left) > 0 && report:
-		kept := fmt.Sprintf("（平台）这个任务只交付报告，改动没有开 PR，留在任务分支 %s（%s）。", t.Branch, strings.Join(left, "、"))
-		return s.requestEnd(ctx, lead, t.ID, summary+"\n\n"+kept, note+"This thread delivers a report, so no PR is needed: the changes stay on the thread branch "+t.Branch+", and your final report says so. ", false)
+		kind, why := "这个任务只交付报告", "This thread delivers a report"
+		if core.NoDeliveryStep(t) {
+			kind, why = "这个任务的流程没有交付步骤", "This thread's workflow has no delivery step"
+		}
+		kept := fmt.Sprintf("（平台）%s，改动没有开 PR，留在任务分支 %s（%s）。", kind, t.Branch, strings.Join(left, "、"))
+		return s.requestEnd(ctx, lead, t.ID, summary+"\n\n"+kept, note+why+", so no PR is needed: the changes stay on the thread branch "+t.Branch+", and your final report says so. ", false)
 	case len(left) > 0:
 		return okText(note + "The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
-			"): call open_pr(title, body), which says who merges it, and once it is ready " + finishAgain + ".")
+			"): call open_pr(title, body), which says who merges it and what to do about GitHub CI, and then " + finishAgain + ".")
 	}
 	return s.requestEnd(ctx, lead, t.ID, summary, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ", false)
 }

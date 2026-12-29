@@ -83,7 +83,7 @@ legend      侧栏图例
 | --- | --- | --- |
 | `taskBoard` | 任务池可领数量（聚焦时只算该讨论串）；项目队列 `board.queue` | `sprite`、`text.value` 模板变量 `{claimable}`（只算已就绪的）和 `{waiting}`（等依赖的；模板里没写 `{waiting}` 时，有等依赖的任务会自动在后面加“· 等依赖 M”）；可选 `cards`：把队列里待领的任务画成卡片（`at` 板内位置、`size`、`gap`、`columns`、`max`，卡片用讨论串颜色，等依赖的带锁（悬浮提示写出卡在哪个上游、上游在什么状态，如“等 t3（审查中）”），返工预留的写“→dev-1”，放不下时最后一张变成 `+N`；`text.value` 变量 `{taskId} {threadNo} {role} {reservedFor}`，默认 `{taskId}`）；点击打开任务池 |
 | `nodeRacks` | 该项目用到的节点：名字、在线、`max_active_sessions`、活跃/停放/排队会话数 | 按 `grid`（列数、步长、最多几台）重复 `sprite`；每台按 `slot` 重复槽位灯（最多 `slot.max` 个，超过的合并到最后一盏），每盏灯按状态取 `slotColors`（active/parked/queued/empty/offline，可指定哪颗灯闪）；`label` 模板变量 `{name} {active} {capacity}`；超过 `maxItems` 时显示 `overflowLabel`（`{rest}`） |
-| `pipelinePanel` | 合并队列条目、最近一次 CI 的 checks | `sections`：`mergeQueue`（`row` 模板 `{threadNo} {employee} {taskId}`，状态文案与颜色）、`ci`（每个 check 一盏灯，按结论取色，`blink` 列表里的状态闪烁） |
+| `pipelinePanel` | 合并队列条目；CI 的 checks（#188 起平台不读检查，固定为空） | `sections`：`mergeQueue`（`row` 模板 `{threadNo} {employee} {taskId}`，状态文案与颜色）、`ci`（每个 check 一盏灯，按结论取色，`blink` 列表里的状态闪烁） |
 
 小部件的类型是固定的一小组（新增类型需要改渲染器代码）；位置、外观、文案、颜色全部在 JSON 里。
 
@@ -224,7 +224,7 @@ nav.ts        A* 与路径插值
 director.ts   状态 → 规则匹配 → 目标位置/动画/屏幕色/气泡；序列播放；锚点占位分配
 render.ts     Canvas 2D：静态层（地板、墙、家具）离屏绘制一次；动态层每帧画桌面屏幕、灯、人物
 overlay.tsx   DOM 叠加层（Vue JSX）：房间名、门牌、名牌、气泡、计时器、工位上的 `#18 · t5`、任务板卡片、可点区域（人物、门牌、任务板、机柜）
-Office.tsx    渲染组件（Vue JSX）；数据在 pages/Office.vue：GET /api/projects/{pid}/office 首屏快照 + 项目 SSE（topics=status,thread,task,merge,ci,node,layout）
+Office.tsx    渲染组件（Vue JSX）；数据在 pages/Office.vue：GET /api/projects/{pid}/office 首屏快照 + 项目 SSE（topics=status,thread,task,merge,node,layout）
 replay.ts     回放：GET …/office/replay 的快照 + 事件，按时间轴驱动 director（1× / 4× / 16×、拖动进度条）
 ```
 

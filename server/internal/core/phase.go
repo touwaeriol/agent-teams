@@ -52,8 +52,8 @@ var workingStates = map[string]bool{"typing": true, "reading": true, "running": 
 	"walking_to_board": true, "returning": true}
 
 var reviewNotes = map[string]msg.Text{
-	DeliverPR:     msg.T("等 PR 检查通过（通过后组长收尾，PR 留给人合并）"),
-	DeliverAuto:   msg.T("等 PR 检查通过，通过后由组长合并并收尾"),
+	DeliverPR:     msg.T("PR 已开好，等组长收尾（PR 留给人合并）"),
+	DeliverAuto:   msg.T("PR 已开好，等组长合并并收尾"),
 	DeliverManual: msg.T("等你验收"),
 	DeliverReport: msg.T("等组长写最终汇报并收尾"),
 }
@@ -63,7 +63,7 @@ var pauseNotes = map[string]msg.Text{"user": msg.T("你暂停了它"), "rate_lim
 // PhaseOf works out a thread's phase in threadPhase's order. A session's thread (Solo) is
 // resolved (已解决) when done and finished (已完成) instead of reading / idle. A thread whose PRs
 // are merged but that still waits for its tasks, sub-agent runs or merge queue says so; while
-// running, open merges (merge_branch waiting on CI) and active lead wake-ups keep it 进行中; an
+// running, open merges (merge_branch) and active lead wake-ups keep it 进行中; an
 // idle lead with nothing open reads 等组长收尾 when the plan is done, 进行中 while the plan is open
 // (the platform reminds it, stallTx) and 等你处理 once it stayed stalled after the reminder.
 func PhaseOf(v ThreadView) ThreadPhase {
@@ -169,7 +169,7 @@ func PhaseOf(v ThreadView) ThreadPhase {
 		return ph("runs", "进行中", msg.T("等子代理完成（{n} 个在跑）", "n", v.Counts.RunsOpen))
 	}
 	if v.Counts.MergesOpen > 0 {
-		return ph("merging", "进行中", msg.T("等 CI / 合并"))
+		return ph("merging", "进行中", msg.T("正在合并子代理的改动"))
 	}
 	if v.Counts.SchedulesOpen > 0 {
 		return ph("scheduled", "进行中", msg.T("组长在等定时唤醒"))

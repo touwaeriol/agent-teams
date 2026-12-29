@@ -76,7 +76,7 @@ const NOTE = "rounded-xl border border-dashed bg-panel p-6 text-center text-[13p
 
         <Callout v-if="!o.enabled" data-observer-off>
           <p>{{ $t("观察员关着，不会对照目标检查。开启后每天早上 8 点和里程碑完成时检查一次，会用你的模型额度；没有变化就跳过。") }}</p>
-          <p>{{ $t("没推进、CI 失败、节点离线这类问题仍会提示，它们不用模型。") }}</p>
+          <p>{{ $t("没推进、节点离线这类问题仍会提示，它们不用模型。") }}</p>
           <el-button type="primary" size="small" class="mt-2" :loading="enable.isPending.value" data-observer-enable @click="enable.mutate(pid)">{{ $t("开启观察员") }}</el-button>
         </Callout>
 

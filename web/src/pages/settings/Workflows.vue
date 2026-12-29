@@ -3,7 +3,7 @@
 // suggest a role (else the lead picks who does it);
 // a project's thread leads get the project's flow in their prompt and split tasks by it (a
 // reference: the platform does not expand or block tasks). A flow 默认启用 applies to every project
-// that does not turn it off; the others only where a project ticks them. The flow's delivery is its last step, which the
+// that does not turn it off; the others only where a project ticks them. The flow's delivery is its last step, if it has one, which the
 // platform carries out. Opened from 项目设置 → 流程和交付 (?from=, ?flow=<id>&select=delivery) it goes back there.
 import { $t } from "@/i18n";
 import { Workflow as FlowIcon } from "lucide-vue-next";
@@ -11,8 +11,8 @@ import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { workflows as flowActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useRoles, useWorkflows } from "@/api/queries";
-import type { FlowDraft, FlowView } from "@/api/views";
+import { keys, useRoles, useWorkflowTemplates, useWorkflows } from "@/api/queries";
+import type { FlowDraft, FlowEnd, FlowView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
@@ -29,9 +29,15 @@ import { BOX_TONE, blankDraft, draftOf, freeName, looseSteps, roleChoices, unlab
 const route = useRoute();
 const list = useWorkflows();
 const roles = useRoles();
+const templates = useWorkflowTemplates();
 const flows = computed(() => list.data.value?.workflows ?? []);
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
 const picking = ref(false);
+/** Without a delivery, where the server knows such flows: it then says so in every template. An older one refuses the field. */
+async function startBlank() {
+  await templates.suspense();
+  startNew(blankDraft((templates.data.value?.templates ?? []).some((t) => t.no_delivery !== undefined)));
+}
 
 /** The flow being edited: a saved one (id) or a new one (id null). */
 const current = ref<{ id: string | null; draft: FlowDraft } | null>(null);
@@ -65,10 +71,10 @@ function edit(d: FlowDraft) {
 
 const invalidate = [keys.workflows];
 /** What a saved flow saves at once, apart from the draft. */
-type Setting = Pick<FlowDraft, "enabled_by_default" | "delivery">;
-const withoutSettings = ({ enabled_by_default: _, delivery: __, ...rest }: FlowDraft): FlowDraft => rest;
+type Setting = Pick<FlowDraft, "enabled_by_default"> & FlowEnd;
+const withoutSettings = ({ enabled_by_default: _, delivery: __, ci: ___, no_delivery: ____, ...rest }: FlowDraft): FlowDraft => rest;
 const save = useAction(
-  // A saved flow keeps its 默认启用 and delivery (they save on their own); a new one is created with them.
+  // A saved flow keeps its 默认启用, delivery and CI (they save on their own); a new one is created with them.
   (c: { id: string | null; draft: FlowDraft }) => (c.id ? flowActions.update(c.id, withoutSettings(c.draft)) : flowActions.create(c.draft)),
   {
     invalidate,
@@ -89,8 +95,8 @@ const remove = useAction((id: string) => flowActions.remove(id), {
   },
 });
 
-/** 默认启用 and the delivery save at once (the saved flow with only that changed); an open draft of it keeps its edits. */
-const saveSetting = useAction((c: { flow: FlowView; set: Setting }) => flowActions.update(c.flow.id, { ...draftOf(c.flow), ...c.set }), {
+/** 默认启用, the delivery and CI save at once, each alone (what is left out stays, so two quick changes both hold); an open draft of the flow keeps its edits. */
+const saveSetting = useAction((c: { flow: FlowView; set: Setting }) => flowActions.update(c.flow.id, { ...withoutSettings(draftOf(c.flow)), ...c.set }), {
   invalidate,
   success: $t("已保存"),
   onSuccess: (saved, { set }) => {
@@ -122,7 +128,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       <header class="flex flex-wrap items-start gap-3">
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做、最后怎么交付：最后一步“交付”决定怎么交付、由谁合并，其余步骤给组长拆分工作时参考。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一类事怎么做，步骤给组长拆分工作时参考。最后可以加一步“交付”，决定怎么交付、由谁合并；不加就是做完就结束。打开“默认启用”的流程所有项目自动带上，其他的在“项目设置 → 流程和交付”里手动打开。") }}</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>
@@ -133,7 +139,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         <template #action>
           <div class="flex flex-wrap justify-center gap-2">
             <el-button type="primary" @click="picking = true">{{ $t("从模板新建") }}</el-button>
-            <el-button @click="startNew(blankDraft())">{{ $t("从空白开始") }}</el-button>
+            <el-button @click="startBlank">{{ $t("从空白开始") }}</el-button>
           </div>
         </template>
       </EmptyState>
@@ -146,7 +152,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             :class="cn('flex min-h-9 max-w-full flex-wrap items-center gap-2 rounded-lg border py-1 pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-foreground bg-background' : 'bg-panel hover:bg-accent/60')"
           >
             <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex min-w-0 items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
-              <span class="truncate">{{ f.name }}</span><span :class="cn('shrink-0 rounded px-1.5 text-[11px] font-normal leading-[18px]', BOX_TONE.delivery)">{{ deliveryLabel(f.delivery) }}</span>
+              <span class="truncate">{{ f.name }}</span><span v-if="!f.no_delivery" :class="cn('shrink-0 rounded px-1.5 text-[11px] font-normal leading-[18px]', BOX_TONE.delivery)">{{ deliveryLabel(f.delivery) }}</span>
             </button>
             <el-switch
               size="small"
@@ -191,7 +197,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             </Field>
           </div>
 
-          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" :open-delivery="route.query.select === 'delivery'" @update:model-value="edit" @delivery="(delivery) => change({ delivery })" />
+          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" :open-delivery="route.query.select === 'delivery'" @update:model-value="edit" @end="change" />
 
           <p v-if="loose.length" class="text-[13px] text-amber-700 dark:text-amber-300">{{ $t("这些步骤还没连线：{loose}。组长会把它们当作和别的步骤无关、可以单独做的事。", { loose: loose.join("、") }) }}</p>
 
@@ -211,7 +217,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         </template>
       </div>
     </div>
-    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startNew(blankDraft())" @added="onAdded" />
+    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startBlank" @added="onAdded" />
     <ConfirmAction v-model:open="asking" :title="$t('放弃未保存的更改？')" :description="$t('流程的改动还没有保存，离开这个页面就没了。')" :confirm-label="$t('放弃更改')" @confirm="leave" />
   </main>
   </ScrollPage>

@@ -83,7 +83,7 @@ describe("events → cache", () => {
     expect(qc.getQueryData<QuestionView[]>(keys.questions("t12"))!.map((q) => q.id)).toEqual(["q1"]);
     expect(qc.getQueryData<QuestionView[]>(keys.questions("c0"))!.map((q) => q.id)).toEqual(["q2"]);
   });
-  it("tasks, main tasks, memory, ci, merge", () => {
+  it("tasks, main tasks, memory, merge; an older server's ci is ignored", () => {
     const qc = seeded();
     qc.setQueryData(keys.tasks("t12"), [task("a")]);
     applyProjectEvent(qc, "p1", "task", { thread_no: 12, task: task("a", { status: "done" }) });
@@ -95,12 +95,10 @@ describe("events → cache", () => {
     applyProjectEvent(qc, "p1", "memory", { op: "write", name: "MEMORY.md" });
     expect(qc.getQueryState(keys.memory("p1"))?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.memoryFile("p1", "MEMORY.md"))?.isInvalidated).toBe(true);
-    qc.setQueryData<Partial<OfficeSnapshot>>(keys.office("p1"), { threads: [], ci: {} });
+    qc.setQueryData<Partial<OfficeSnapshot>>(keys.office("p1"), { threads: [] });
     applyProjectEvent(qc, "p1", "ci", { thread_no: 12, checks: [{ name: "verify" }] });
     applyProjectEvent(qc, "p1", "merge", { thread_no: 12, entry: { id: "mq" } });
-    const office = qc.getQueryData<OfficeSnapshot>(keys.office("p1"))!;
-    expect(office.ci["12"]).toHaveLength(1);
-    expect(qc.getQueryData(keys.checks("t12"))).toHaveLength(1);
+    expect(qc.getQueryData(keys.office("p1"))).toEqual({ threads: [] });
   });
   it("task events refetch the office once per window, per project", () => {
     vi.useFakeTimers();

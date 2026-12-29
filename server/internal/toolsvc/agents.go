@@ -31,7 +31,7 @@ type Runs interface {
 	Blocker(ctx context.Context, q core.DB, t core.Thread) (string, error)
 }
 
-// runsBlocker is why open runs (or a merge_branch in CI) keep the thread from ending; "" when none
+// runsBlocker is why open runs (or a merge_branch) keep the thread from ending; "" when none
 // do or no run engine is wired.
 func (s *Service) runsBlocker(ctx context.Context, tx *core.Tx, t core.Thread) (string, error) {
 	if s.Runs == nil {
@@ -204,7 +204,7 @@ func (s *Service) mergeBranch(ctx context.Context, tx *core.Tx, c *call) (Result
 		if err != nil {
 			return failText("merge_branch: %v", err)
 		}
-		return Result{OK: res.Status == protocol.MergeBranchResultStatusMerged || res.Status == protocol.MergeBranchResultStatusCiRunning,
+		return Result{OK: res.Status == protocol.MergeBranchResultStatusMerged,
 			Text: mergeText(res), Structured: res}
 	}}, nil
 }
@@ -273,11 +273,8 @@ func (s *Service) sourceRepos(ctx context.Context, tx *core.Tx, t core.Thread, s
 
 // mergeText is merge_branch's answer for the model.
 func mergeText(res protocol.MergeBranchResult) string {
-	switch res.Status {
-	case protocol.MergeBranchResultStatusMerged:
+	if res.Status == protocol.MergeBranchResultStatusMerged {
 		return "merged"
-	case protocol.MergeBranchResultStatusCiRunning:
-		return fmt.Sprintf("trial merge is waiting for CI; the outcome arrives as [Merge %s · merged|ci_failed]", deref(res.MergeID))
 	}
 	text := fmt.Sprintf("%s: %s", res.Status, deref(res.Error))
 	if len(res.Files) > 0 {

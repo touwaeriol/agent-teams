@@ -165,7 +165,7 @@ type Hooks interface {
 	RolesSaved(ctx context.Context, userID string) error
 	// ProjectUpdated runs after PATCH /api/projects/{pid} (its limits may have changed).
 	ProjectUpdated(ctx context.Context, projectID string)
-	// GitHubEvent receives verified webhook deliveries (check_run, pull_request, …).
+	// GitHubEvent receives verified webhook deliveries (only pull_request is used).
 	GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error
 	// SessionCreated runs after POST /api/sessions stored the session (a project of kind
 	// session): it opens its thread with the employee, which gets the first message.

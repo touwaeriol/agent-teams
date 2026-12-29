@@ -347,8 +347,17 @@ func (e *Engine) KickUser(ctx context.Context, userID string) {
 // restart cut off are failed (the lead is told) and results whose delivery job was lost go out.
 func (e *Engine) Recover(ctx context.Context) {
 	e.KickUser(ctx, "")
-	if err := e.cs.InTx(ctx, func(tx *core.Tx) error { return e.failInterruptedMerges(ctx, tx) }); err != nil {
+	var merges []core.BranchMerge
+	err := e.cs.InTx(ctx, func(tx *core.Tx) (err error) {
+		merges, err = e.failInterruptedMerges(ctx, tx)
+		return err
+	})
+	if err != nil {
 		e.log.Warn("fail interrupted merges", "err", err)
+	} else if e.DropTrials != nil {
+		for _, m := range merges {
+			e.DropTrials(ctx, m)
+		}
 	}
 	threads, err := core.UndeliveredRunThreads(ctx, e.cs.Pool)
 	if err != nil {
@@ -362,25 +371,34 @@ func (e *Engine) Recover(ctx context.Context) {
 	}
 }
 
-func (e *Engine) failInterruptedMerges(ctx context.Context, tx *core.Tx) error {
+const (
+	cutMerge = "平台重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看任务分支的现状，再按需重新 merge_branch。"
+	noCIWait = "平台不再等 GitHub CI，这次合并还没有完成（多仓库时可能只合了一部分）。请重新调用 merge_branch，没有冲突就会立即合并。"
+)
+
+// failInterruptedMerges ends the merges cut off by the restart and tells their leads.
+func (e *Engine) failInterruptedMerges(ctx context.Context, tx *core.Tx) ([]core.BranchMerge, error) {
 	merges, err := core.FailInterruptedMerges(ctx, tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, m := range merges {
 		t, err := core.ThreadByID(ctx, tx, m.ThreadID)
 		if err != nil || core.ThreadEnded(t.Status) {
 			if err = ignoreMissing(err); err != nil {
-				return err
+				return nil, err
 			}
 			continue
 		}
-		text := fmt.Sprintf("[Merge %s · failed] 控制面重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看任务分支的现状，再按需重新 merge_branch。", m.Handle)
-		if err := e.notifyLead(ctx, tx, t, "", nil, text); err != nil {
-			return err
+		why := cutMerge
+		if m.WaitedForCI {
+			why = noCIWait
+		}
+		if err := e.notifyLead(ctx, tx, t, "", nil, fmt.Sprintf("[Merge %s · failed] %s", m.Handle, why)); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return merges, nil
 }
 
 func deref[T any](p *T) T {

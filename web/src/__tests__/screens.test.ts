@@ -46,8 +46,8 @@ describe("thread panel", () => {
     expect(typingLine(t("paused", "idle"))).toEqual({ text: "任务已暂停", spin: false });
     expect(typingLine(t("queued", null))).toEqual({ text: "排队中，等节点空出来", spin: true });
     expect(typingLine(t("waiting", "idle"))).toBeNull();
-    expect(typingLine(t("review", "idle", { delivery: { value: "pr", source: "flow" }, pr_number: 7 }))).toEqual({ text: "PR #7 等 PR 检查通过（通过后组长收尾，PR 留给人合并）", spin: true });
-    expect(typingLine(t("review", "idle", { delivery: { value: "auto", source: "flow" } }))).toEqual({ text: "等 PR 检查通过，通过后由组长合并并收尾", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "pr", source: "flow" }, pr_number: 7 }))).toEqual({ text: "PR #7 PR 已开好，等组长收尾（PR 留给人合并）", spin: true });
+    expect(typingLine(t("review", "idle", { delivery: { value: "auto", source: "flow" } }))).toEqual({ text: "PR 已开好，等组长合并并收尾", spin: true });
     expect(typingLine(t("review", "idle", { delivery: { value: "manual", source: "flow" } }))).toBeNull();
     expect(typingLine(t("done", null))).toBeNull();
   });
@@ -94,6 +94,8 @@ describe("交付物 view", () => {
     const t = thread(12, { branch: "thread/12" });
     const q = queueLines(t, [{ id: "mq", head_branch: "thread/12/dev-1", employee: "dev-1", task_id: "t1", error: "conflict", status: "merged", repo: "a/b" }]);
     expect(q[0]).toMatchObject({ branch: "a/b · thread/12/dev-1 → thread/12", what: "dev-1 · t1 · conflict" });
+    const waiting = queueLines(t, [{ id: "mq", head_branch: "b", employee: "dev-1", task_id: "t1", status: "ci_running" }]); // an older server's
+    expect(waiting[0]!.look.label).toBe("合并中");
     expect(prLines(t)).toEqual([expect.objectContaining({ branch: "thread/12 → 基准分支", what: "任务 PR" })]);
     expect(prLines(thread(12, { branch: "", })).at(0)?.branch).toBe("任务分支 → 基准分支");
     const opened = prLines(thread(12, { pr_number: 41, pr_url: "https://github.com/a/b/pull/41", pr_state: "open" }));

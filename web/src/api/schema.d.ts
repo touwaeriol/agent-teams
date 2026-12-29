@@ -3721,7 +3721,7 @@ export interface components {
             /** Format: int64 */
             appear_timeout_s: number;
             /** @enum {string} */
-            mode: "checks" | "off" | "background";
+            mode?: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing: "pass" | "fail";
             required: string[] | null;
@@ -4067,7 +4067,15 @@ export interface components {
         Delivery: {
             /** Format: int64 */
             approval_timeout_s: number | null;
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): what a lead does about GitHub CI is set in the workflows
+             */
             ci: components["schemas"]["CISettings"];
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): the platform has no gates
+             */
             gates: components["schemas"]["Gates"];
             /**
              * Format: int64
@@ -4081,7 +4089,15 @@ export interface components {
         DeliveryPatch: {
             /** Format: int64 */
             approval_timeout_s?: number;
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): what a lead does about GitHub CI is set in the workflows
+             */
             ci?: components["schemas"]["CIPatch"];
+            /**
+             * @deprecated
+             * @description Ignored and unused (older clients send and show it): the platform has no gates
+             */
             gates?: components["schemas"]["GatesPatch"];
             /** Format: int64 */
             lead_review_timeout_s?: number;
@@ -4380,10 +4396,15 @@ export interface components {
             status: "handed" | "ignored" | "open";
         };
         Flow: {
+            /**
+             * @description What the lead of a thread that works by this flow does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look
+             * @enum {string}
+             */
+            ci: "checks" | "background" | "off";
             /** Format: date-time */
             created_at: string;
             /**
-             * @description The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result
+             * @description The flow's last step (交付): how a thread that works by it ends. pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result
              * @enum {string}
              */
             delivery: "pr" | "auto" | "manual" | "report";
@@ -4393,11 +4414,18 @@ export interface components {
             enabled_by_default: boolean;
             id: string;
             name: string;
+            /** @description The flow has no delivery step: a thread that works by it ends when the work is done. delivery is then report and ci off, and neither counts */
+            no_delivery: boolean;
             steps: components["schemas"]["FlowStep"][] | null;
             /** Format: date-time */
             updated_at: string;
         };
         FlowDraft: {
+            /**
+             * @description What the lead does about GitHub CI (see the flow); not given = checks on create, unchanged on update
+             * @enum {string}
+             */
+            ci?: "checks" | "background" | "off";
             /**
              * @description The last step (交付); not given = pr on create, unchanged on update. follow is deprecated (older clients send it) and reads as not given
              * @enum {string}
@@ -4408,6 +4436,8 @@ export interface components {
             /** @description Followed by projects that did not turn it off; not given = true on create, unchanged on update */
             enabled_by_default?: boolean;
             name: string;
+            /** @description true takes the delivery step away, whatever delivery and ci say. Not given = false on create; on update unchanged, but false when delivery is pr, auto or manual (older clients) */
+            no_delivery?: boolean;
             steps: components["schemas"]["FlowStep"][] | null;
         };
         FlowEdge: {
@@ -5378,7 +5408,10 @@ export interface components {
             turns: number;
         };
         OfficeSnapshot: {
-            /** @description By thread number */
+            /**
+             * @deprecated
+             * @description Always empty (older clients read it): the platform does not follow GitHub CI
+             */
             ci: {
                 [key: string]: components["schemas"]["CheckView"][] | null;
             };
@@ -6676,6 +6709,8 @@ export interface components {
         };
         Template: {
             /** @enum {string} */
+            ci: "checks" | "background" | "off";
+            /** @enum {string} */
             delivery: "pr" | "auto" | "manual" | "report";
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
@@ -6684,6 +6719,8 @@ export interface components {
             /** @description feature / bugfix / research / security */
             key: string;
             name: string;
+            /** @description The flow has no delivery step (see the flow) */
+            no_delivery: boolean;
             steps: components["schemas"]["FlowStep"][] | null;
         };
         TestGitRepoInputBody: {
@@ -6739,7 +6776,7 @@ export interface components {
             main_total: number;
             /**
              * Format: int64
-             * @description Merge queue entries still running or waiting on CI (queued, merging or ci_running)
+             * @description merge_branch calls still running (queued or merging)
              */
             merges_open: number;
             /** Format: int64 */
@@ -6768,12 +6805,17 @@ export interface components {
         };
         ThreadDelivery: {
             /**
-             * @description flow = its recorded workflows (the strictest of several); none = no workflow recorded, always pr
+             * @description What the lead does about GitHub CI (the platform enforces none of it): checks = it waits for the PR's checks to pass before it merges or wraps up; background = it does not wait, and looks at them once before it wraps up; off = it does not look
+             * @enum {string}
+             */
+            ci: "checks" | "background" | "off";
+            /**
+             * @description flow = its recorded workflows (for value and ci each the strictest of several); none = no workflow recorded, always pr and off
              * @enum {string}
              */
             source: "flow" | "none";
             /**
-             * @description pr = the PR is left for a person to merge; auto = the thread's lead merges it once the checks pass; manual = merged once the user accepts; report = no pull request, the report is the result
+             * @description pr = the PR is left for a person to merge; auto = the thread's lead merges it; manual = merged once the user accepts; report = no pull request, the report is the result
              * @enum {string}
              */
             value: "pr" | "auto" | "manual" | "report";
@@ -6914,9 +6956,13 @@ export interface components {
         };
         ThreadFlow: {
             /** @enum {string} */
+            ci: "checks" | "background" | "off";
+            /** @enum {string} */
             delivery: "pr" | "auto" | "manual" | "report";
             id: string;
             name: string;
+            /** @description The workflow has no delivery step: the thread ends when the work is done, and delivery and ci count for nothing */
+            no_delivery?: boolean;
         };
         ThreadPhase: {
             /** @enum {string} */

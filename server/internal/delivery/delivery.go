@@ -58,19 +58,24 @@ type Engine struct {
 	hub  *fanout.Hub
 	log  *slog.Logger
 
-	// PollInterval is how often waiting CI is polled (§8.3: 15 s).
+	// PollInterval is how often open pull requests are looked at.
 	PollInterval time.Duration
-	// CITimeout bounds ci_running when a project's ci.timeout_s <= 0 (DefaultCITimeout).
-	CITimeout time.Duration
 	// PushTimeout bounds waiting on a node's git.push job when no git.result arrives (DefaultPushTimeout).
 	PushTimeout time.Duration
 	// Now overrides the clock in tests (nil = time.Now).
 	Now func() time.Time
 	// AcceptTimeout bounds a background merge after accept (delivered as pr or auto).
 	AcceptTimeout time.Duration
+	// ChecksTimeout bounds reading a thread's checks for the page (PRChecks).
+	ChecksTimeout time.Duration
+	// ChecksTTL is how long a thread's checks are answered from memory (PRChecks).
+	ChecksTTL time.Duration
+	checks    checksCache
 	// FinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
 	// coordinator is told (DefaultFinishEscalate).
 	FinishEscalate time.Duration
+	// LeadWaitMax bounds how long a wait for the checks holds the reminder and the report (DefaultLeadWaitMax).
+	LeadWaitMax time.Duration
 	// StallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
 	// before it is reminded, and again before the coordinator is told (DefaultStallGrace).
 	StallGrace time.Duration
@@ -88,8 +93,8 @@ type Engine struct {
 func New(cs *core.Store, orch *orchestrator.Orchestrator, gh *ghops.GitHub, gw *nodegw.Gateway,
 	hub *fanout.Hub, log *slog.Logger) *Engine {
 	return &Engine{core: cs, orch: orch, gh: gh, gw: gw, hub: hub, log: log,
-		PollInterval: 15 * time.Second, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
-		AcceptTimeout: defaultAcceptTimeout, FinishEscalate: DefaultFinishEscalate, StallGrace: DefaultStallGrace,
+		PollInterval: 15 * time.Second, PushTimeout: DefaultPushTimeout,
+		AcceptTimeout: defaultAcceptTimeout, ChecksTimeout: defaultChecksTimeout, ChecksTTL: defaultChecksTTL, FinishEscalate: DefaultFinishEscalate, StallGrace: DefaultStallGrace,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
 }
 

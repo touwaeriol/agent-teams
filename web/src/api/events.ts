@@ -10,7 +10,6 @@ import { withMessage } from "@/lib/turns";
 import { fetchThread, keys, type MessagePages } from "./queries";
 import type {
   ActivityView,
-  CheckView,
   CoordinatorView,
   DeliverableView,
   EmployeeBrief,
@@ -41,7 +40,6 @@ export const PROJECT_EVENTS = [
   "status",
   "deliverable",
   "merge",
-  "ci",
   "memory",
   "session_controls",
   "conversation_model",
@@ -319,12 +317,6 @@ function onMerge(qc: QueryClient, pid: string, d: { thread_no: number; entry: Me
   refreshOffice(qc, pid);
 }
 
-function onCi(qc: QueryClient, pid: string, d: { thread_no: number; checks: CheckView[] }) {
-  const t = threadOf(qc, pid, d.thread_no);
-  if (t) liveWrite(qc, keys.checks(t.id), () => d.checks);
-  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, ci: { ...s.ci, [d.thread_no]: d.checks } } : s));
-}
-
 /** A memory file was written or deleted: refetch the list, the open files and the overview box. */
 function onMemory(qc: QueryClient, pid: string, _d: { op: "write" | "delete"; name: string }) {
   qc.invalidateQueries({ queryKey: keys.memory(pid) });
@@ -461,7 +453,6 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   status: onStatus,
   deliverable: onDeliverable,
   merge: onMerge,
-  ci: onCi,
   memory: onMemory,
   session_controls: onSessionControls,
   conversation_model: onConversationModel,

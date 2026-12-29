@@ -35,7 +35,7 @@
 | `status` | `{employee: EmployeeRef, status: EmployeeStatusView}` | 员工状态变化（办公室、讨论串“进度”页；来自 `at_status_events`，**不在 `at_events` 里**，与其他事件同一序号） |
 | `deliverable` | `{deliverable: DeliverableView}`；删除时是 `{deliverable: {id}, op: "delete"}` | 交付物登记 / 更新 / 删除（网页据此直接改缓存里的交付物列表，删除时把这个 id 移出各列表） |
 | `merge` | `{thread_no, entry: MergeEntryView}` | merge_branch 的合并记录变化（`at_merge_queue`） |
-| `ci` | `{thread_no, sha, checks: CheckView[]}` | CI 结果变化 |
+| `ci` | `{thread_no, sha, checks: CheckView[]}` | 不再发（#188） |
 | `memory` | `{op: "write"|"delete", name}` | 记忆文件变了（网页重新拉列表和打开的文件） |
 | `server` | `{server, server_id, employee, session_id, conn_id, duration_ms, commands, bytes_in, bytes_out, reason, last_command?, exit_code?, summary}` | 员工一条到远程服务器的 SSH 连接结束（architecture.md §10.6）；`last_command` 已脱敏、最多 200 字；`summary` 是给讨论串动态的一句话 |
 | `session_controls` | `{thread_id, applied, error?}` | 会话（多仓库会话）的权限模式、模型或思考强度变了：`applied: false` 是切换已发出、等节点回音，`true` 是节点回了（`error` 为失败原因，这次切换一项都没生效）；网页重新拉 `GET /api/projects/{pid}/session-controls`（sessions.md） |
@@ -85,8 +85,8 @@ RepoRef         = {repo: "owner/name", git_connection_id: string|null}
                                             //   attention = 员工的节点离线、会话出错或没有节点能跑它（等你处理）；queued = 等节点空位；
                                             //   其余是讨论串状态（queued/waiting/review/paused/failed）。待处理卡片算在 waiting 数字里
                    created_at, updated_at}
-DeliverySettings = {gates: {review, decision, merge_queue},   // #119 起不再生效（平台不审查、没有合并队列），只为兼容旧客户端保留
-                   ci: {mode, required, appear_timeout_s, timeout_s, on_missing},
+DeliverySettings = {gates: {review, decision, merge_queue},   // deprecated，没有作用（#119、#188）：接受并忽略，返回存着的值
+                   ci: {required, appear_timeout_s, timeout_s, on_missing},  // deprecated，没有作用（#188）：同上，还有 mode。对 CI 的要求在流程图里设（at_workflows.ci）
                    merge_method: "squash"|"merge"|"rebase", approval_timeout_s: number|null,
                    notify_on_ask: boolean,          // “成员提问时通知我”（默认 true）；关掉后这个项目的提问 / 审批不发 `notification` send 帧和系统推送（notify 引擎记为 suppressed），卡片、待处理计数和角标照常；notify_user 和验收不受影响
                    lead_review_timeout_s: number}   // 组长判断时限，10–3600，默认 120；到期转给用户
@@ -265,7 +265,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | GET | `/api/threads/{tid}/mail?before=` | → 分页 `MailView` |
 | GET | `/api/threads/{tid}/activity?before=&actor=` | → 分页 activity（来自 `at_events`，v1 不落库；`actor` 只看一个员工或 run，run 的 actor = handle）。“进度”页的动态列表先拉这里，之后由 SSE `activity` 追加 |
 | GET | `/api/threads/{tid}/merge-queue` | → `MergeEntryView[]`（merge_branch 的合并记录和历史讨论串的合并队列条目） |
-| GET | `/api/threads/{tid}/checks` | → 最近一次合并的 `CheckView[]` |
+| GET | `/api/threads/{tid}/checks` | → `CheckView[]`：现查 GitHub 上每个 PR 当前提交的检查（最多等 5 秒，同一任务缓存 15 秒）；没有 PR、没有 `checks: read`、单独添加的仓库、出错或超时 → `[]` |
 | POST | `/api/threads/{tid}/open-pr` | `{title?, body?, force?: bool}` → `ThreadView`（Thread 页“开 PR”按钮；每个已有讨论串分支、还没有 PR 的仓库各开一个，base 为本讨论串在该仓库的基准分支，409 `nothing_to_pr` = 还没有合并进任何仓库的改动；前提同组长 `open_pr`：无 `merging` 条目、主任务全部 done（`force` 可跳过这一条）；标题/正文缺省时平台由讨论串标题、主任务和小任务总结生成；409 `pr_exists`、409 `merge_in_progress`） |
 | POST | `/api/threads/{tid}/accept` | → 200 `ThreadView`，立即返回，不在请求里调 GitHub：讨论串必须是自己的、在 `review`、有未合并的 PR（没有 PR → 409 `no_pr`；不在 review 或 PR 已合并/关闭 → 409 `not_in_review`），然后 `pr_state` 置为 `accepting`、清空 `merge_error`（推 `thread` 事件）。已经是 `accepting` 时原样返回，不会重复合并（同一进程内去重；跨副本靠讨论串行锁，合并前在锁里再确认一次 `pr_state`，已被别处合并的 PR 算成功）。交付方式是 `manual`：合并循环等 PR 必需 check 通过后按 `merge_method` 合并 → `pr_state = merged`、讨论串 done；GitHub 4xx（无权限、405 不可合并、409 冲突等）→ `pr_state` 回到 `open` 并写 `merge_error`；限流和 5xx / 网络错误下一轮自动重试。`pr` / `auto`：accept = “不等了，现在合并”，平台在后台（最长 3 分钟）检查并合并：check 还在跑或没通过、GitHub 4xx、5xx 或网络错误、超时 → `pr_state` 回到 `open`、原因写进 `merge_error`，由用户再点 accept 重试；GitHub 限流（429，或正文含 rate limit 的 403）不算失败，讨论串保持 `accepting`，交给合并循环下一轮接着重试。合并前若用户已 reject，合并停止，失败也不会覆盖 reject 的结果。check 失败时组长也会收到通知、讨论串回到 running（组长修好后用 finish / open_pr 重新提交到 review）；PR 上没有出现要求的 check（on_missing=fail）时讨论串留在 review，只写 merge_error、不通知组长 |
 | POST | `/api/threads/{tid}/reject` | `{reason}` → `ThreadView`（原因发给组长，回到 running，清空 `merge_error`；不在 review → 409 `not_in_review`；`pr` / `auto` 下也可用，在完成或合并前拦下） |
@@ -582,7 +582,7 @@ SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/office/layouts/{id}` | → 布局 JSON（`ETag` = 内容 hash；`If-None-Match` 304）。`id` 省略规则：项目设置 → 全局默认 → `default` |
-| GET | `/api/projects/{pid}/office` | → 首屏快照 `{layout_id, layout_version, threads: ThreadView[] (活跃的), employees: [EmployeeBrief + {thread_no, status}], board: {claimable, waiting, by_thread: {...}, pool: {thread_no: {claimable, waiting}}, queue: [{thread_no, id, role, assignee, locked, reserved_for, upstream?}]}, nodes: [NodeView 简版 + slots], merge_queue: MergeEntryView[], ci: {thread_no: CheckView[]}, last_event_id}`。`last_event_id` = 快照读取时（同一个 `REPEATABLE READ` 事务内）的 `at_projects.event_seq`，快照里的一切都反映到这个序号为止。之后用 `GET /api/projects/{pid}/events?topics=status,thread,task,merge,ci,node,layout` 并带 `Last-Event-ID: <last_event_id>` 增量更新。`board.queue` 只列成员领取中的讨论串（运行中 / 等待中 / 待验收）里 `pending` 的任务（排队、暂停的讨论串只在 `by_thread` 里计数）；其中 `board.claimable` 只算已就绪（`ready_at` 非空）的，`board.waiting` 是还在等依赖的，`pool` 按讨论串分开给这两个数。`board.queue` 按讨论串号、再按领取顺序（`priority` 小的先，同优先级下游多的先：`downstream`，再等得久的先：`ready_at`，没有时用创建时间）排，每个讨论串最多 12 个、总共最多 120 个，后面的讨论串不会被前面的长队列挤掉：`locked` = 还不能领（`ready_at` 为空，即还有依赖没 `done`，和领取用同一个判断），`upstream` = 带锁卡片没完成的依赖 `[{id, state}]`（按 `depends_on` 顺序；`state`：pending / running / reviewing 审查中 / deciding 决策中 / awaiting_merge 审查已过待入合并队列 / merging / merge_failed 合并冲突或 CI 失败而 blocked / blocked / failed / cancelled / missing），`reserved_for` = 返工预留给谁（预留过期后为空），`assignee` = 点名的在职成员（岗位池、或点名的实例已撤编时为空）；网页在 `task` 事件后重新取快照（同一项目节流约 750 ms） |
+| GET | `/api/projects/{pid}/office` | → 首屏快照 `{layout_id, layout_version, threads: ThreadView[] (活跃的), employees: [EmployeeBrief + {thread_no, status}], board: {claimable, waiting, by_thread: {...}, pool: {thread_no: {claimable, waiting}}, queue: [{thread_no, id, role, assignee, locked, reserved_for, upstream?}]}, nodes: [NodeView 简版 + slots], merge_queue: MergeEntryView[], ci: {}（deprecated，固定为空）, last_event_id}`。`last_event_id` = 快照读取时（同一个 `REPEATABLE READ` 事务内）的 `at_projects.event_seq`，快照里的一切都反映到这个序号为止。之后用 `GET /api/projects/{pid}/events?topics=status,thread,task,merge,ci,node,layout` 并带 `Last-Event-ID: <last_event_id>` 增量更新。`board.queue` 只列成员领取中的讨论串（运行中 / 等待中 / 待验收）里 `pending` 的任务（排队、暂停的讨论串只在 `by_thread` 里计数）；其中 `board.claimable` 只算已就绪（`ready_at` 非空）的，`board.waiting` 是还在等依赖的，`pool` 按讨论串分开给这两个数。`board.queue` 按讨论串号、再按领取顺序（`priority` 小的先，同优先级下游多的先：`downstream`，再等得久的先：`ready_at`，没有时用创建时间）排，每个讨论串最多 12 个、总共最多 120 个，后面的讨论串不会被前面的长队列挤掉：`locked` = 还不能领（`ready_at` 为空，即还有依赖没 `done`，和领取用同一个判断），`upstream` = 带锁卡片没完成的依赖 `[{id, state}]`（按 `depends_on` 顺序；`state`：pending / running / reviewing 审查中 / deciding 决策中 / awaiting_merge 审查已过待入合并队列 / merging / merge_failed 合并冲突或 CI 失败而 blocked / blocked / failed / cancelled / missing），`reserved_for` = 返工预留给谁（预留过期后为空），`assignee` = 点名的在职成员（岗位池、或点名的实例已撤编时为空）；网页在 `task` 事件后重新取快照（同一项目节流约 750 ms） |
 | GET | `/api/projects/{pid}/office/replay?from=&to=&thread=` | → `{snapshot: (同上，取 from 时刻), events: [{id, at, type, data}]}`；单次最多 6 h，超出 422 |
 | GET | `/api/employees/{id}` | → `EmployeeBrief + {recent_activity: [...], session: {state, node}}`（点人物弹出的卡片） |
 
@@ -612,7 +612,7 @@ v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/
 | `/projects/:pid/deliverables` | Deliverables |
 | `/projects/:pid/files` | ProjectFiles（侧栏“共享文件”，旧地址 `/shared-files` 跳转过来）：浏览项目文件（§3.5.1），面包屑进出文件夹（`?dir=`）；上传文件或文件夹到当前目录（保留子目录，`.DS_Store`、`.git` 等系统文件跳过），同名替换先确认一次；新建文件夹、下载、删除（文件夹连同内容）；共享文件夹没开时提示并链接到 设置 → 共享文件夹 |
 | `/projects/:pid/office` | Office |
-| `/projects/:pid/settings` · `/projects/:pid/settings/:section` | ProjectSettings：Main 上打开的设置对话框，两组 8 个分区：完成项目必需 = `general`（目标和名称：项目目标 `goal`、名称图标、项目指令 = `context`、归档删除）· `environment`（代码和环境：仓库、工作树开关 = `work_mode`、服务器授权）· `delivery`（流程和交付：启用的流程和各自的交付方式、GitHub CI、合并方式、分支说明）· `notifications`（通知和确认：本项目推送、提问通知、观察员 `observer`、每日摘要 `digest`、审批）；增强 = `models`（模型、子代理上限、自动继续）· `roles`（本项目停用的岗位 `roles_disabled`）· `memory`（自动记忆）· `usage`（用量和服务器访问记录）。旧地址 `advanced` 转到 `delivery`；手机上不带分区是列表，关闭回到 `/projects/:pid` |
+| `/projects/:pid/settings` · `/projects/:pid/settings/:section` | ProjectSettings：Main 上打开的设置对话框，两组 8 个分区：完成项目必需 = `general`（目标和名称：项目目标 `goal`、名称图标、项目指令 = `context`、归档删除）· `environment`（代码和环境：仓库、工作树开关 = `work_mode`、服务器授权）· `delivery`（流程和交付：启用的流程和各自的交付方式与 CI、合并方式、分支说明）· `notifications`（通知和确认：本项目推送、提问通知、观察员 `observer`、每日摘要 `digest`、审批）；增强 = `models`（模型、子代理上限、自动继续）· `roles`（本项目停用的岗位 `roles_disabled`）· `memory`（自动记忆）· `usage`（用量和服务器访问记录）。旧地址 `advanced` 转到 `delivery`；手机上不带分区是列表，关闭回到 `/projects/:pid` |
 | `/settings/team` · `/settings/nodes` · `/settings/git` · `/settings/appearance` | Team · Nodes · GitHub · 外观（用户端设置，侧栏里没有管理入口） |
 | `/admin` → `/admin/users` | 管理后台（只给管理员；独立侧栏，顶部“管理后台”，“返回用户端”回 `/projects`）。非管理员访问任何 `/admin/*` 看到 404 页，地址不变，不加载管理后台也不请求管理接口 |
 | `/admin/users` · `/admin/platform` · `/admin/library` · `/admin/feedback` · `/admin/github-app` · `/admin/audit` | 用户 · 平台设置（注册、限额、语音输入）· 内置命令和插件（内置命令、插件、技能）· 反馈 · GitHub App（创建和状态；服务端的 manifest 回调直接跳到这里，带 `?github_app=<slug>` 或 `?error=…`）· 审计日志 |
