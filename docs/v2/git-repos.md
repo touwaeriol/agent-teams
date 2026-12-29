@@ -371,7 +371,7 @@ merge_branch（run 分支 → 讨论串分支；#119 前是合并队列）在通
 
 - **节点直连上游**（§5，2026-11-20 用户改定，取代最初的中转）：`delivery/cred.go` 的 `upstreamCredential` 按会话 / 作业下发上游令牌或私钥（30 分钟有效）；节点 `cred/helper.ts`（HTTPS 主机的凭证助手）、`cred/gitssh.ts`（git-ssh 包装 + 一次性 agent）、`git/jobs.ts`（作业的 askpass / git-ssh）。SSH 仓库必须先在设置里测试连接、固定主机密钥，否则不下发私钥。
 - **主节点镜像**：`server/internal/gitrelay`，只给 merge_branch 和讨论串分支用。`GIT_MIRROR_DIR`（compose 命名卷 `git-mirrors`，镜像里默认 `/var/lib/agent-teams/git-mirrors`）；没配置时独立仓库的合并会失败。合并用 `merge-tree --write-tree` + `commit-tree`，冲突照常回到组长。
-- **交付**：独立仓库没有 PR / CI / 验收合并。`open_pr` 告诉组长直接 `finish`；`finish` 把讨论串分支当前的提交记为 `delivered_sha`，讨论串结束在分支上，用户自己去托管平台合并。合并队列的 CI 一律按“没有 CI”处理。§8 的交付方式降级和验收 diff 接口留到后面。
+- **交付**：独立仓库没有 PR / CI / 验收合并。`open_pr` 告诉组长直接 `finish`；`finish` 把讨论串分支当前的提交记为 `delivered_sha`，讨论串结束在分支上，用户自己去托管平台合并。平台读不到它的 CI：流程的 CI 是 checks 时也按“没有 CI”处理，不等检查。§8 的交付方式降级和验收 diff 接口留到后面。
 - **节点要升级**：`git.prepare` / `git.push` 的 `remote_url`、`session.open` 的 `git_hosts`、`cred.response` 的 `ssh_key` 都是新字段，节点要升级到这个版本才能用独立仓库；GitHub 仓库不受影响。SSH 仓库要求节点装有 OpenSSH 客户端（节点镜像里有）。
 - **还没做**：PAT 连接转换、令牌到期提醒、镜像配额界面（第二期）；GitLab/Gitea 的 MR 与流水线（第三期）；独立仓库的“CI 配置 PR”。
 

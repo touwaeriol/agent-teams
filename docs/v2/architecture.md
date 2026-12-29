@@ -385,13 +385,14 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 
 1. `source` 是 run 的 handle（`a3` → `thread/<no>/agent/a3`）或任意分支；`into` 默认讨论串分支，也可以是收集分支（`panel/<no>/<name>`）。该仓库还没有讨论串分支时先按 §8.1 创建。
 2. 每个仓库建试合并分支 = 目标当前 head，再 `POST /repos/{o}/{r}/merges`。**任何一个仓库冲突，全部不动**，返回冲突文件和提示（让 run 把讨论串分支合进自己的分支解决，或起一个合并 run）。
-3. 没有阻塞的 CI 关卡（`ci.mode` 为 `off` / `background`）时立即快进目标分支；有关卡（`checks`）时同步返回 `{status: "ci_running", merge_id: "mgN"}`，复用 ciwatch 等试合并 head 的检查，绿了再快进，结果以 `[Merge mgN · merged]` / `[Merge mgN · ci_failed] …` 送达组长（先落库再投递，和结果事件同一通道）。
+3. 讨论串不等 CI（登记的流程是 `background` / `off`，或项目关了 `gates.merge_queue`）时立即快进目标分支；等（`checks`）时同步返回 `{status: "ci_running", merge_id: "mgN"}`，复用 ciwatch 等试合并 head 的检查，绿了再快进，结果以 `[Merge mgN · merged]` / `[Merge mgN · ci_failed] …` 送达组长（先落库再投递，和结果事件同一通道）。
 4. 合并后删除远端 run 分支；每次合并在 `at_merge_queue` 记一行（`handle` = `mgN`，状态 merged / conflict / ci_failed）作审计。没有修复任务、没有重试循环：失败都交回组长决定。
 
 ### 8.3 CI（GitHub Checks）
 
-- 项目设置 `ci`: `{mode: off|checks|background, required: ["verify", "integration"], appear_timeout_s: 300, timeout_s: 3600}`。`required` 为空 = 所有 check 都要通过。
-- `mode`：`checks` merge_branch 和 PR 都等检查通过（默认）；`off` 不读检查；`background` 后台兜底：merge_branch 不等试合并分支的检查、直接合进讨论串分支，PR 也不因检查挡住收尾和合并，检查照常记录（`at_ci_runs`、`ci` 事件）。合并留下的讨论串分支头和已合并 PR 的合并提交记在 `at_ci_watch`，合并循环读到结论为止；失败时每个提交只通知一次：讨论串进行中通知组长，讨论串已结束或是 PR 的合并提交则通知统筹。
+- **等不等 CI** 在流程图的最后一步设（`at_workflows.ci`，#188），取讨论串登记的流程里最严的（checks > background > off），没登记流程固定是 `checks`；规则见 [redesign.md](redesign.md) §2。项目设置里的 `ci.mode` 从 01040 起停用。
+- **怎么读检查**是项目设置 `ci`: `{required: ["verify", "integration"], appear_timeout_s: 300, timeout_s: 3600}`。`required` 为空 = 所有 check 都要通过。
+- 取值：`checks` merge_branch 和 PR 都等检查通过（默认）；`off` 不读检查；`background` 后台兜底：merge_branch 不等试合并分支的检查、直接合进讨论串分支，PR 也不因检查挡住收尾和合并，检查照常记录（`at_ci_runs`、`ci` 事件）。合并留下的讨论串分支头和已合并 PR 的合并提交记在 `at_ci_watch`，合并循环读到结论为止；失败时每个提交只通知一次：讨论串进行中通知组长，讨论串已结束或是 PR 的合并提交则通知统筹。
 - 结果来源：**轮询**为基线（`GET /repos/{o}/{r}/commits/{sha}/check-runs`，带 ETag，15 s 一次，只对等待中的 sha），**webhook** 为加速（配置了才用）。
 - 试合并分支上要有 CI 跑：workflows 需要 `on: push` 覆盖 `mq/**` 和 `thread/**`。项目设置页检测不到时提示，并提供“帮我开一个 PR 加上触发条件”的按钮（由平台生成一个修改 workflow 的 PR，用户自己合）。
 - `appear_timeout_s` 内没有任何 check 出现（PR 从平台第一次看到当前 head 提交算起，见 §8.4；试合并从合并时算起）→ 视为“该仓库没有 CI”，按设置 `on_missing: pass|block` 处理（默认 pass 并在面板标“无 CI”）。
@@ -405,7 +406,7 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 - **等检查的时间按提交算**：`at_thread_repos.pr_head_sha` / `pr_head_seen_at`（01030）记平台最近看到的 head 和第一次看到它的时间（开 PR、webhook 的 `synchronize`、读检查时），`appear_timeout_s` 和 `timeout_s` 从这时算起（不早于开 PR），所以新推的提交不会因为 PR 开得早就当作没有 CI。时间存在库里，重启不重置；提交自带的时间不可信，不用。
 - **交付方式**只在流程图的最后一步设（`at_workflows.delivery`，#183），取讨论串登记的流程里最严的（manual > pr > auto > report），没登记流程固定是 `pr`；规则见 [redesign.md](redesign.md) §2。项目设置 `merge_policy`（00250）从 01030 起停用。开了 PR 的三种共用：讨论串开出 PR 后进入 `review`，delivery 引擎轮询 PR head 的 check（与 §8.3 同一套规则：`required`、`appear_timeout_s`、`on_missing`）；check 失败 → 给组长发 `[Thread #12 · CI 失败]`（附失败 check），讨论串回 `running`，由员工修好后再走一遍：组长再调用 `finish(summary)` 或 `open_pr` 把讨论串**重新提交**到 `review`（PR 已存在时不再报“已经开过 PR”；`pr_state` 回到 `open`、清空 `merge_error`、检查重新评估；前提和开 PR 相同：没有在等 CI 的 merge_branch、主任务全部完成、没有排队或运行的 run，否则拒绝并说明还差什么）。用户 reject 退回 `running` 后同样这样重新提交。PR 上一直没有出现项目要求的 check（`on_missing = fail`，`CIMissing`）不算 CI 失败：讨论串留在 `review`，`merge_error` 写“PR 上没有出现项目要求的 CI 检查，无法合并”，算“等你处理”，不通知组长（组长修不了）。
   - **`pr`（“开出 PR 就算完成”）**：check 全部通过 → 提醒组长收尾（PR 保持打开，`pr_state = open`），组长 `finish` 后 `done`；PR 留在 GitHub 上由人合并，之后 webhook 收到合并只把 `pr_state` 记为 `merged`。整个过程不等用户，`review` 期间不算“等你处理”。
-  - **`auto`（“组长合并”，存储值沿用旧名）**：check 全部通过后平台只给组长发一次 `[Thread #n · 可以合并]`，**不合并**。组长调用 `merge_pr`（`delivery.MergeByLead`）按 `merge_method` 合并全部未合并的 PR，记 `pr_state = merged`，再 `finish`。检查没过、没跑完或缺失时按项目 CI 规则拒绝（`background` / `off` 不等），有未回答的问题卡片时也拒绝；冲突、没权限等作为工具错误返回，写明仓库和原因，多仓库时列出已合并和没合并的，可以重复调用。发给 GitHub 之前在讨论串行锁内再确认一次状态、交付方式和有没有等回答的问题卡片。用户要求先不合并的，组长用 `finish(leave_pr_open=true)`：按 `pr` 的条件结束，最终汇报末尾由平台注明“PR 未合并，按要求留着”。`review` 期间不算“等你处理”。
+  - **`auto`（“组长合并”，存储值沿用旧名）**：check 全部通过后平台只给组长发一次 `[Thread #n · 可以合并]`，**不合并**。组长调用 `merge_pr`（`delivery.MergeByLead`）按 `merge_method` 合并全部未合并的 PR，记 `pr_state = merged`，再 `finish`。检查没过、没跑完或缺失时按检查规则（§8.3）拒绝（流程的 CI 是 `background` / `off` 时不等），有未回答的问题卡片时也拒绝；冲突、没权限等作为工具错误返回，写明仓库和原因，多仓库时列出已合并和没合并的，可以重复调用。发给 GitHub 之前在讨论串行锁内再确认一次状态、交付方式和有没有等回答的问题卡片。用户要求先不合并的，组长用 `finish(leave_pr_open=true)`：按 `pr` 的条件结束，最终汇报末尾由平台注明“PR 未合并，按要求留着”。`review` 期间不算“等你处理”。
   - **`report`（“交报告，不开 PR”）**：`finish` 直接结束，改动留在讨论串分支；开了 PR 就按 `pr`。
   - **`manual`（“等我验收”）**：讨论串停在 `review` 等用户，算“等你处理”，对话底部是验收卡片。用户 `POST /api/threads/{id}/accept` → 平台等 PR head 上的必需 check 通过后合并 PR（`PUT /pulls/{n}/merge`，方法按 `delivery.merge_method` squash|merge|rebase，默认 squash），→ `done`。`reject {reason}` → 原因作为消息发给组长，→ `running`。
   - accept / reject 接口三档都可用：`pr` / `auto` 下 accept 是“不等了，现在合并”，reject 在完成或合并前拦下。合并失败（`merge_error`）的讨论串三档都算“等你处理”。
