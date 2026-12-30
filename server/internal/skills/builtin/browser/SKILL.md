@@ -8,7 +8,7 @@ description: Operate web pages in a real browser - click, fill forms, take scree
 - Act: `click|check|hover <target>`, `fill <target> "text"`, `press Enter`, `select <target> <value>`. A target is a @ref or a CSS selector (use selectors in loops and scripts).
 - Check: `get text <target>`, `eval "(()=>{...})()"`, `wait <target>`. Chain known steps with &&.
 - `screenshot x.png`: view the image only when the layout matters.
-- Download: `click <target>`, then `wait --download` without a path; it prints where the file is.
+- Download: `click <target>`, then `wait --download` without a path; it prints the path of the file (in `.browser-downloads/` of your session directory).
 - Debugging: `errors` (uncaught exceptions), `console`, `network requests`; look after loading and again after each action you test.
 - Login, CAPTCHA or a confirmation only the user can give: call the platform tool `request_browser_help(reason, what)`. When it returns, snapshot or read the page again first, then go on in the same tab. Never guess or ask for passwords.
 - Platform tool `use_browser`: `incognito` for a clean start without sign-ins, `task` for a browser of this task alone, `project` for the shared one that stays signed in. Not needed otherwise.
