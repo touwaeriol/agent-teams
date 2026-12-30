@@ -27,6 +27,10 @@ const (
 	CDPSocket    = "run/cdp.sock"
 	EgressSocket = "egress.sock"
 	DataDir      = "/data"
+	Downloads    = "files/down"
+
+	// DownloadDir is the downloadPath for Browser.setDownloadBehavior (allowAndName).
+	DownloadDir = Root + "/" + Downloads
 )
 
 // Environment variables that configure Chrome.

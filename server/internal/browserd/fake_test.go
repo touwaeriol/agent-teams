@@ -21,6 +21,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/egress"
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 // fakeDocker is the Docker API behind a unix socket. A started container is a fake Chrome
@@ -380,10 +381,10 @@ func (b *bench) do(t *testing.T, method, path, body string) (int, string) {
 	return resp.StatusCode, string(raw)
 }
 
-func (b *bench) open(t *testing.T, id, body string) Info {
+func (b *bench) open(t *testing.T, id, body string) browsers.Instance {
 	t.Helper()
 	code, raw := b.do(t, "PUT", "/browsers/"+id, body)
-	var info Info
+	var info browsers.Instance
 	if err := json.Unmarshal([]byte(raw), &info); code != 200 || err != nil {
 		t.Fatalf("PUT %s: %d %s", id, code, raw)
 	}

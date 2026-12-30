@@ -68,7 +68,7 @@ func (s *Service) egressBrowsers() []egress.Browser {
 	list := []egress.Browser{}
 	for _, e := range s.browsers {
 		if !e.stopped {
-			list = append(list, egress.Browser{ID: e.id, Proxy: e.proxy, Blocked: e.proxied && e.proxy == ""})
+			list = append(list, egress.Browser{ID: e.id, Proxy: e.proxy, Blocked: e.lostProxy()})
 		}
 	}
 	return list

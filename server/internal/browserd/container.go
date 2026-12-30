@@ -6,6 +6,7 @@ import (
 	"path"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 // chromeSeccomp is Docker's default profile plus clone, unshare and chroot, which Chrome's own sandbox needs.
@@ -66,14 +67,14 @@ type logConfig struct {
 
 // container is how browser e runs: no network, no capabilities, nothing writable but its own files
 // (measured on the production machine, #191).
-func (c Config) container(e *entry, s Spec) containerSpec {
+func (c Config) container(e *entry, s browsers.Spec) containerSpec {
 	memory := c.MemoryMB << 20
 	spec := containerSpec{
 		Image:      c.Image,
 		User:       fmt.Sprintf("%d:%d", BrowserUID, BrowserUID),
 		Entrypoint: []string{"/atctl"},
 		Cmd:        []string{"browser-shim"},
-		Env:        s.env(),
+		Env:        env(s),
 		Labels:     map[string]string{labelService: c.Name, labelID: e.id, labelProfile: s.Profile},
 		HostConfig: hostConfig{
 			NetworkMode:    "none",
@@ -108,19 +109,19 @@ func volume(name, target, subpath string) mount {
 	return mount{Type: "volume", Source: name, Target: target, VolumeOptions: volumeOptions{Subpath: subpath}}
 }
 
-func (s Spec) env() []string {
-	var env []string
+func env(s browsers.Spec) []string {
+	var out []string
 	if s.TZ != "" {
-		env = append(env, "TZ="+s.TZ)
+		out = append(out, "TZ="+s.TZ)
 	}
 	if s.Lang != "" {
-		env = append(env, shim.EnvLang+"="+s.Lang)
+		out = append(out, shim.EnvLang+"="+s.Lang)
 	}
 	if s.Width != 0 {
-		env = append(env, fmt.Sprintf("%s=%d,%d", shim.EnvSize, s.Width, s.Height))
+		out = append(out, fmt.Sprintf("%s=%d,%d", shim.EnvSize, s.Width, s.Height))
 	}
 	if s.Mobile {
-		env = append(env, shim.EnvMobile+"=1")
+		out = append(out, shim.EnvMobile+"=1")
 	}
-	return env
+	return out
 }

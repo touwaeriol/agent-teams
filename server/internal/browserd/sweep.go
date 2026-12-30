@@ -80,7 +80,7 @@ func (s *Service) reapFailed() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range s.browsers {
-		if e.phase == PhaseFailed && time.Since(e.failedAt) >= keepFailed {
+		if e.phase == phaseFailed && time.Since(e.failedAt) >= keepFailed {
 			s.beginClose(e, "crashed")
 		}
 	}
@@ -88,17 +88,17 @@ func (s *Service) reapFailed() {
 
 // checkDisk measures the live browsers and closes those over the limit: volumes have no quota.
 func (s *Service) checkDisk() {
-	for _, e := range s.withPhase(PhaseLive) {
+	for _, e := range s.withPhase(phaseLive) {
 		dirs := []string{s.browserDir(e.id)}
 		if e.profile != "" {
 			dirs = append(dirs, s.profileDir(e.profile))
 		}
 		used := diskUsage(dirs...)
-		s.mu.Lock()
-		e.disk = used
-		if used > s.cfg.DiskMB<<20 {
-			s.beginClose(e, "over the disk limit")
+		if used <= s.cfg.DiskMB<<20 {
+			continue
 		}
+		s.mu.Lock()
+		s.beginClose(e, "over the disk limit")
 		s.mu.Unlock()
 	}
 }

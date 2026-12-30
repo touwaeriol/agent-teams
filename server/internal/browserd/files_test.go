@@ -16,6 +16,7 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 func TestUpload(t *testing.T) {
@@ -38,7 +39,7 @@ func TestUpload(t *testing.T) {
 			t.Errorf("%q: %d", name, code)
 		}
 	}
-	if code, _ := b.do(t, "POST", "/browsers/br_2/files?name=x", "x"); code != 404 {
+	if code, body := b.do(t, "POST", "/browsers/br_2/files?name=x", "x"); code != 404 || !strings.Contains(body, `"code":"not_running"`) {
 		t.Errorf("unknown browser: %d", code)
 	}
 }
@@ -67,7 +68,7 @@ func TestDownload(t *testing.T) {
 	plant("fifo", syscall.Mkfifo(filepath.Join(down, "fifo"), 0o600))
 	plant("dir", os.Mkdir(filepath.Join(down, "dir"), 0o700))
 	for _, name := range []string{"absolute", "relative", "fifo", "dir", "missing"} {
-		if code, body := b.do(t, "GET", "/browsers/br_1/files/"+name, ""); code != 404 {
+		if code, body := b.do(t, "GET", "/browsers/br_1/files/"+name, ""); code != 404 || !strings.Contains(body, `"code":"not_found"`) {
 			t.Errorf("%s: %d %s", name, code, body)
 		}
 	}
@@ -134,7 +135,7 @@ func TestCDPRelay(t *testing.T) {
 	}
 	tooBig := dial()
 	defer tooBig.CloseNow()
-	_ = tooBig.Write(t.Context(), websocket.MessageText, make([]byte, maxCDPMessage+1))
+	_ = tooBig.Write(t.Context(), websocket.MessageText, make([]byte, browsers.MaxMessage+1))
 	if _, _, err := tooBig.Read(t.Context()); err == nil {
 		t.Error("a message over the limit was passed on")
 	}

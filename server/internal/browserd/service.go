@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -18,8 +17,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 const (
@@ -60,7 +59,6 @@ type entry struct {
 	proxy    string // empty and proxied: lost in a restart
 	err      error  // why it did not start
 	failedAt time.Time
-	disk     int64
 	stopped  bool // its container is gone
 
 	cancel  context.CancelFunc
@@ -130,11 +128,11 @@ func (s *Service) adopt(ctx context.Context) error {
 			continue // the sweep removes it
 		}
 		e := &entry{
-			id: id, profile: c.Labels[labelProfile], startedAt: time.Unix(c.Created, 0), phase: PhaseLive,
+			id: id, profile: c.Labels[labelProfile], startedAt: time.Unix(c.Created, 0), phase: phaseLive,
 			proxied: c.Labels[labelProxied] != "", cancel: func() {}, settled: settled, gone: make(chan struct{}),
 		}
 		if c.State != "running" {
-			e.phase, e.failedAt = PhaseFailed, time.Now()
+			e.phase, e.failedAt = phaseFailed, time.Now()
 		}
 		s.browsers[id] = e
 	}
@@ -143,29 +141,29 @@ func (s *Service) adopt(ctx context.Context) error {
 }
 
 // Open starts browser id, or returns it when it is there already. It answers once Chrome does.
-func (s *Service) Open(ctx context.Context, id string, spec Spec) (Info, error) {
-	if err := spec.validate(); err != nil {
-		return Info{}, err
+func (s *Service) Open(ctx context.Context, id string, spec browsers.Spec) (browsers.Instance, error) {
+	if err := validate(spec); err != nil {
+		return browsers.Instance{}, err
 	}
 	for {
 		s.mu.Lock()
 		e, blocker, err := s.reserve(id, spec)
 		s.mu.Unlock()
 		if err != nil {
-			return Info{}, err
+			return browsers.Instance{}, err
 		}
 		if blocker == nil {
 			return s.await(ctx, e, spec.Proxy)
 		}
 		if err := waitFor(ctx, blocker.gone); err != nil {
-			return Info{}, err
+			return browsers.Instance{}, err
 		}
 	}
 }
 
 // reserve finds or adds the entry of id under the lock, so that concurrent calls cannot exceed the
 // limit or share a profile. A blocker is an entry on its way out that has to be waited for.
-func (s *Service) reserve(id string, spec Spec) (e, blocker *entry, err error) {
+func (s *Service) reserve(id string, spec browsers.Spec) (e, blocker *entry, err error) {
 	if e = s.browsers[id]; e != nil {
 		if s.leaving(e) {
 			return nil, e, nil
@@ -180,7 +178,7 @@ func (s *Service) reserve(id string, spec Spec) (e, blocker *entry, err error) {
 	}
 	used := 0
 	for _, other := range s.browsers {
-		if other.phase != PhaseFailed {
+		if other.phase != phaseFailed {
 			used++
 		}
 	}
@@ -189,7 +187,7 @@ func (s *Service) reserve(id string, spec Spec) (e, blocker *entry, err error) {
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, startTimeout)
 	e = &entry{
-		id: id, profile: spec.Profile, startedAt: time.Now(), phase: PhaseStarting,
+		id: id, profile: spec.Profile, startedAt: time.Now(), phase: phaseStarting,
 		proxied: spec.Proxy != "", proxy: spec.Proxy,
 		cancel: cancel, settled: make(chan struct{}), gone: make(chan struct{}),
 	}
@@ -203,10 +201,10 @@ func (s *Service) reserve(id string, spec Spec) (e, blocker *entry, err error) {
 
 // leaving reports that e is being closed; a crashed browser is closed on the way.
 func (s *Service) leaving(e *entry) bool {
-	if e.phase == PhaseFailed {
+	if e.phase == phaseFailed {
 		s.beginClose(e, "replaced after a crash")
 	}
-	return e.phase == PhaseClosing
+	return e.phase == phaseClosing
 }
 
 func (s *Service) profileHolder(profile string) *entry {
@@ -222,9 +220,9 @@ func (s *Service) profileHolder(profile string) *entry {
 }
 
 // await waits for the start of e and hands on its proxy, which a repeated PUT may change.
-func (s *Service) await(ctx context.Context, e *entry, proxy string) (Info, error) {
+func (s *Service) await(ctx context.Context, e *entry, proxy string) (browsers.Instance, error) {
 	if err := waitFor(ctx, e.settled); err != nil {
-		return Info{}, err
+		return browsers.Instance{}, err
 	}
 	s.mu.Lock()
 	err, changed := e.err, proxy != "" && e.proxy != proxy
@@ -236,7 +234,7 @@ func (s *Service) await(ctx context.Context, e *entry, proxy string) (Info, erro
 		err = s.openEgress(ctx, e.id)
 	}
 	if err != nil {
-		return Info{}, err
+		return browsers.Instance{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -252,13 +250,13 @@ func waitFor(ctx context.Context, done <-chan struct{}) error {
 	}
 }
 
-func (s *Service) start(ctx context.Context, e *entry, spec Spec) {
+func (s *Service) start(ctx context.Context, e *entry, spec browsers.Spec) {
 	err := s.launch(ctx, e, spec)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(e.settled)
-	if err == nil && e.phase == PhaseStarting {
-		e.phase = PhaseLive
+	if err == nil && e.phase == phaseStarting {
+		e.phase = phaseLive
 		s.log.Info("browser started", "browser", e.id, "took", time.Since(e.startedAt).Round(time.Millisecond))
 		return
 	}
@@ -278,7 +276,7 @@ func startError(err error) error {
 	return &Error{http.StatusBadGateway, "start_failed", "the browser did not start; see the log of browserd"}
 }
 
-func (s *Service) launch(ctx context.Context, e *entry, spec Spec) error {
+func (s *Service) launch(ctx context.Context, e *entry, spec browsers.Spec) error {
 	if e.profile != "" && diskUsage(s.profileDir(e.profile)) > s.cfg.DiskMB<<20 {
 		return errProfileFull
 	}
@@ -329,10 +327,10 @@ func (s *Service) Close(ctx context.Context, id string) error {
 
 // beginClose (under the lock) is the only way an entry leaves.
 func (s *Service) beginClose(e *entry, reason string) {
-	if e.phase == PhaseClosing {
+	if e.phase == phaseClosing {
 		return
 	}
-	e.phase = PhaseClosing
+	e.phase = phaseClosing
 	e.cancel()
 	s.log.Info("closing browser", "browser", e.id, "reason", reason)
 	s.work.Go(func() {
@@ -375,7 +373,7 @@ func (s *Service) removeContainer(name string) error {
 	return s.docker.remove(ctx, name)
 }
 
-// DeleteProfile deletes a saved profile that no browser has open.
+// DeleteProfile deletes a saved profile, closing the browser that has it open.
 func (s *Service) DeleteProfile(ctx context.Context, profile string) error {
 	for {
 		blocker, trash, err := s.discard(profile)
@@ -396,10 +394,8 @@ func (s *Service) discard(profile string) (blocker *entry, trash string, err err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if holder := s.profileHolder(profile); holder != nil {
-		if s.leaving(holder) {
-			return holder, "", nil
-		}
-		return nil, "", errProfileBusy
+		s.beginClose(holder, "its profile is deleted")
+		return holder, "", nil
 	}
 	trash = filepath.Join(s.trashDir(), rand.Text())
 	if err := os.Rename(s.profileDir(profile), trash); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -409,24 +405,26 @@ func (s *Service) discard(profile string) (blocker *entry, trash string, err err
 }
 
 // List returns all browsers, checked against Docker, oldest first.
-func (s *Service) List(ctx context.Context) ([]Info, error) {
+func (s *Service) List(ctx context.Context) ([]browsers.Instance, error) {
 	if _, err := s.refresh(ctx); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	out := make([]Info, 0, len(s.browsers))
+	out := make([]browsers.Instance, 0, len(s.browsers))
 	for _, e := range s.browsers {
-		out = append(out, e.info())
+		if e.phase != phaseClosing {
+			out = append(out, e.info())
+		}
 	}
 	s.mu.Unlock()
-	slices.SortFunc(out, func(a, b Info) int {
+	slices.SortFunc(out, func(a, b browsers.Instance) int {
 		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.ID, b.ID))
 	})
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var g errgroup.Group
 	for i := range out {
-		if out[i].Phase == PhaseLive {
+		if out[i].Phase == phaseLive {
 			g.Go(func() error {
 				out[i].Mem, _ = s.docker.memory(ctx, s.containerName(out[i].ID)) // 0 = unknown
 				return nil
@@ -437,23 +435,28 @@ func (s *Service) List(ctx context.Context) ([]Info, error) {
 	return out, nil
 }
 
-func (e *entry) info() Info {
-	return Info{
-		ID: e.id, Phase: e.phase, StartedAt: e.startedAt.UTC(), Disk: e.disk,
-		NeedsProxy: e.proxied && e.proxy == "", DownloadDir: path.Join(shim.Root, downloadDir),
+func (e *entry) info() browsers.Instance {
+	out := browsers.Instance{ID: e.id, Phase: e.phase, StartedAt: e.startedAt.UTC()}
+	if e.lostProxy() {
+		out.Phase = phaseFailed
 	}
+	return out
 }
+
+// lostProxy: browserd restarted and no longer knows the proxy this browser has to use. Nothing goes
+// out, and to the control plane it does not run, until a PUT names the proxy again.
+func (e *entry) lostProxy() bool { return e.proxied && e.proxy == "" }
 
 func (s *Service) live(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.browsers[id]
-	return e != nil && e.phase == PhaseLive
+	return e != nil && e.phase == phaseLive && !e.lostProxy()
 }
 
 // refresh marks browsers whose container has stopped, and returns the containers it saw.
 func (s *Service) refresh(ctx context.Context) ([]container, error) {
-	before := s.withPhase(PhaseLive) // only these are sure to be in the list
+	before := s.withPhase(phaseLive) // only these are sure to be in the list
 	list, err := s.containers(ctx)
 	if err != nil {
 		return nil, err
@@ -467,8 +470,8 @@ func (s *Service) refresh(ctx context.Context) ([]container, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range before {
-		if !running[e.id] && e.phase == PhaseLive {
-			e.phase, e.failedAt = PhaseFailed, time.Now()
+		if !running[e.id] && e.phase == phaseLive {
+			e.phase, e.failedAt = phaseFailed, time.Now()
 			s.log.Warn("browser stopped by itself", "browser", e.id)
 		}
 	}

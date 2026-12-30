@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 // Users that share the socket directory. The control plane owns it; the egress proxy has only its
@@ -38,10 +39,9 @@ const (
 // What the container wrote is hostile: it is only opened through os.Root and never followed out.
 const (
 	uploadDir   = "files/up"
-	downloadDir = "files/down"
+	downloadDir = shim.Downloads
 
-	maxUpload = 512 << 20
-	maxName   = 200
+	maxName = 200
 )
 
 type dirSpec struct {
@@ -134,14 +134,14 @@ func diskUsage(dirs ...string) int64 {
 func (s *Service) upload(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	if !s.live(id) {
-		return errNotFound
+		return errNotRunning
 	}
 	name, err := fileName(r.URL.Query().Get("name"))
 	if err != nil {
 		return err
 	}
 	folder := path.Join(uploadDir, rand.Text())
-	if err := s.saveUpload(id, folder, name, http.MaxBytesReader(w, r.Body, maxUpload)); err != nil {
+	if err := s.saveUpload(id, folder, name, http.MaxBytesReader(w, r.Body, browsers.MaxFile)); err != nil {
 		_ = os.RemoveAll(filepath.Join(s.browserDir(id), folder))
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
@@ -149,7 +149,7 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	return writeJSON(w, map[string]string{"path": path.Join(shim.Root, folder, name)})
+	return writeJSON(w, browsers.UploadedFile{Path: path.Join(shim.Root, folder, name)})
 }
 
 func (s *Service) saveUpload(id, folder, name string, body io.Reader) error {
@@ -179,7 +179,11 @@ func fileName(name string) (string, error) {
 }
 
 func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
-	f, err := s.openIn(r.PathValue("id"), path.Join(downloadDir, r.PathValue("guid")), os.O_RDONLY|syscall.O_NONBLOCK, fs.FileMode.IsRegular)
+	id := r.PathValue("id")
+	if !s.live(id) {
+		return errNotRunning
+	}
+	f, err := s.openIn(id, path.Join(downloadDir, r.PathValue("guid")), os.O_RDONLY|syscall.O_NONBLOCK, fs.FileMode.IsRegular)
 	if err != nil {
 		return err
 	}
@@ -195,7 +199,11 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) deleteDownload(w http.ResponseWriter, r *http.Request) error {
-	root, err := os.OpenRoot(s.browserDir(r.PathValue("id")))
+	id := r.PathValue("id")
+	if !s.live(id) {
+		return errNotRunning
+	}
+	root, err := os.OpenRoot(s.browserDir(id))
 	if err == nil {
 		defer root.Close()
 		err = root.RemoveAll(path.Join(downloadDir, r.PathValue("guid")))

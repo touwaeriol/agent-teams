@@ -32,7 +32,7 @@ IPv6 只写一个地址即可，会按整个 /64 拒绝。Docker 网段不用填
 
 改 `.env` 里的 `BROWSER_IMAGE`，然后 `docker compose up -d`。正在用的浏览器不会断：browserd 按 label
 认回它们，它们继续用旧镜像直到关闭。上网代理重启的几秒里网页打不开。带上级代理的浏览器在 browserd
-重启后不能上网（`needs_proxy`），直到控制面重新 `PUT` 一次——代理密码只在内存里，不落盘。
+重启后不能用，直到控制面重新 `PUT` 一次——代理密码只在内存里，不落盘。
 
 回滚就是换回旧镜像标签再 `up -d`；没有数据格式变化。
 
@@ -57,22 +57,13 @@ docker ps -aq --filter label=agent-teams.browser.service=agent-teams-browser | x
 
 ## 接口
 
-HTTP，unix socket `/run/agent-teams-browser/browserd.sock`。出错时返回 `{"error": 代码, "message": …}`。
+请求、类型和错误见 `docs/v2/browser.md` §4（Go 侧是 `browsers.Service`）。这里只写实现上的补充：
 
-| 请求 | 说明 |
-|---|---|
-| `GET /healthz` | `{"ok":true,"max":8}`，也算心跳 |
-| `GET /browsers` | `{"browsers":[{id, phase, started_at, mem, disk, needs_proxy?, download_dir}]}`；phase：starting、live、failed、closing |
-| `PUT /browsers/{id}` | body：`profile, lang, tz, width, height, mobile, proxy`，都可省。Chrome 能用了才返回，内容同上面的一项。已经开着就原样返回，只有 `proxy` 会更新 |
-| `DELETE /browsers/{id}` | 清理干净才返回 204；不存在也是 204 |
-| `DELETE /profiles/{profile}` | 删登录数据；正被用着返回 409 `profile_busy` |
-| `GET /browsers/{id}/cdp` | WebSocket，Chrome 的浏览器级端点，单条消息上限 64 MiB |
-| `POST /browsers/{id}/files?name=报告.pdf` | body 是文件内容，上限 512 MiB；返回 `{"path": 容器内路径}`，直接给 `DOM.setFileInputFiles` |
-| `GET\|DELETE /browsers/{id}/files/{guid}` | 下载的文件。先用 `Browser.setDownloadBehavior`：`allowAndName`，`downloadPath` = `download_dir` |
-
-- id 形如 `br_…`，profile 形如 `p-…`。
-- 错误代码：`invalid` 400，`not_found` 404，`full` / `profile_busy` / `closed` 409，`too_large` 413，`not_ready` / `start_failed` 502，`profile_full` 507。
-- 崩溃的浏览器显示 `failed`，不占名额，5 分钟后清理；再 `PUT` 同一个 id 会重新生成。
+- `PUT` 等 Chrome 能用才返回，最长约 60 秒，回一个 `Instance`。`DELETE` 等清理干净才返回；删 profile 时先关掉正用着它的浏览器。
+- §4 之外的错误码：`invalid` 400，`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）409，`too_large` 413，`not_ready`、`start_failed` 502，`profile_full` 507。
+- 崩溃的浏览器显示 `failed`，不占名额，5 分钟后清理；再 `PUT` 同一个 id 会重新生成。正在关闭的不列出。
+- browserd 重启后，带上级代理的浏览器显示 `failed`、按 `not_running` 处理；带着 `proxy` 再 `PUT` 一次就原样恢复，容器不重建。
+- 下载：`Browser.setDownloadBehavior` 用 `allowAndName`，`downloadPath` 用 Go 常量 `shim.DownloadDir`（`/s/files/down`）。
 - `mobile` 只管 User-Agent 和触摸；视口缩放要控制面自己用 `Emulation.setDeviceMetricsOverride`。
 - 上级代理支持 `http`、`https`、`socks5`（域名在本机解析）、`socks5h`（域名由代理解析）。
 

@@ -118,11 +118,10 @@ compose restart browserd > /dev/null 2>&1
 compose up -d --wait --no-build > /dev/null 2>&1
 same "browserd takes its browsers over" "$(api GET /browsers | grep -o '"phase":"live"' | wc -l)" 2
 same "the browser was not restarted" "$(docker inspect -f '{{.State.StartedAt}}' "$b")" "$started"
-same "a profile in use cannot be deleted" "$(status DELETE /profiles/p-verify)" 409
 same "close" "$(status DELETE /browsers/br_v1) $(status DELETE /browsers/br_v2)" "204 204"
 same "no container is left" "$(docker ps -aq --filter "label=agent-teams.browser.service=$BROWSER_NAME")" ""
 same "the saved profile opens again" "$(status PUT /browsers/br_v4 -d '{"profile":"p-verify"}')" 200
-same "close and delete the profile" "$(status DELETE /browsers/br_v4) $(status DELETE /profiles/p-verify)" "204 204"
+same "deleting the profile closes its browser" "$(status DELETE /profiles/p-verify) $(api GET /browsers | head -n1)" "204 []"
 same "other containers were left alone" "$(others)" "$before"
 
 if [ "$failed" = 0 ]; then echo "PASSED"; else echo "FAILED"; compose logs --tail 40; fi

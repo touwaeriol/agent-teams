@@ -9,10 +9,9 @@ import (
 	"net/url"
 
 	"github.com/coder/websocket"
-)
 
-// maxCDPMessage bounds one CDP message; snapshots and screenshots of long pages take several MB.
-const maxCDPMessage = 64 << 20
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
+)
 
 func (s *Service) chrome(id string) *http.Client {
 	return &http.Client{Transport: &http.Transport{
@@ -50,7 +49,7 @@ func (s *Service) cdpPath(ctx context.Context, id string) (string, error) {
 func (s *Service) relayCDP(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	if !s.live(id) {
-		return errNotFound
+		return errNotRunning
 	}
 	path, err := s.cdpPath(r.Context(), id)
 	if err != nil {
@@ -78,7 +77,7 @@ func (s *Service) relayCDP(w http.ResponseWriter, r *http.Request) error {
 
 // copyMessages passes messages on until one side ends, and closes the other with the same code.
 func copyMessages(ctx context.Context, dst, src *websocket.Conn) {
-	src.SetReadLimit(maxCDPMessage)
+	src.SetReadLimit(browsers.MaxMessage)
 	for {
 		kind, data, err := src.Read(ctx)
 		if err != nil {

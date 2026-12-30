@@ -15,7 +15,7 @@ import (
 func TestContainerIsIsolated(t *testing.T) {
 	b := newBench(t)
 	info := b.open(t, "br_1", `{"profile":"p-7","lang":"zh-CN","tz":"Asia/Shanghai","width":390,"height":844,"mobile":true,"proxy":"http://u:hunter2@proxy.example:3128"}`)
-	if info.Phase != PhaseLive || info.DownloadDir != "/s/files/down" || info.NeedsProxy {
+	if info.Phase != phaseLive {
 		t.Errorf("%+v", info)
 	}
 	raw := b.docker.created[0]
@@ -78,7 +78,7 @@ func TestLifecycle(t *testing.T) {
 	if _, ok := b.egress.browser("br_1"); ok {
 		t.Error("its way out is still open")
 	}
-	if _, list := b.do(t, "GET", "/browsers", ""); list != "{\"browsers\":[]}\n" {
+	if _, list := b.do(t, "GET", "/browsers", ""); list != "[]\n" {
 		t.Error(list)
 	}
 }
@@ -91,7 +91,7 @@ func TestLimitHoldsUnderConcurrency(t *testing.T) {
 	for i := range 12 {
 		wg.Go(func() {
 			code, body := b.do(t, "PUT", fmt.Sprintf("/browsers/br_%d", i), `{}`)
-			if code == 409 && !strings.Contains(body, `"error":"full"`) {
+			if code == 409 && !strings.Contains(body, `"code":"full"`) {
 				t.Error(body)
 			}
 			mu.Lock()
@@ -145,19 +145,17 @@ func TestProfiles(t *testing.T) {
 	if code, body := b.do(t, "PUT", "/browsers/br_2", `{"profile":"p-1"}`); code != 409 || !strings.Contains(body, "profile_busy") {
 		t.Errorf("%d %s", code, body)
 	}
-	if code, body := b.do(t, "DELETE", "/profiles/p-1", ""); code != 409 || !strings.Contains(body, "profile_busy") {
-		t.Errorf("%d %s", code, body)
-	}
 	b.do(t, "DELETE", "/browsers/br_1", "")
 	if !exists(saved) {
 		t.Fatal("closing deleted the profile")
 	}
+	b.open(t, "br_2", `{"profile":"p-1"}`) // deleting the profile closes it
 	for range 2 {
 		if code, body := b.do(t, "DELETE", "/profiles/p-1", ""); code != 204 {
 			t.Errorf("%d %s", code, body)
 		}
 	}
-	if exists(b.profileDir("p-1")) {
+	if exists(b.profileDir("p-1")) || b.has("br_2") {
 		t.Error("the profile is still there")
 	}
 	if left, _ := os.ReadDir(b.trashDir()); len(left) != 0 {
@@ -251,11 +249,15 @@ func TestRestartTakesOver(t *testing.T) {
 	if e, _ := b.egress.browser("br_2"); !e.Blocked {
 		t.Error("br_2 would go out without its proxy")
 	}
-	if info := b.open(t, "br_2", `{}`); !info.NeedsProxy {
+	started := len(b.docker.created)
+	if info := b.open(t, "br_2", `{}`); info.Phase != phaseFailed {
 		t.Error("the control plane is not told")
 	}
-	if info := b.open(t, "br_2", `{"proxy":"socks5h://u:p@proxy.example"}`); info.NeedsProxy {
-		t.Error("still asking for the proxy")
+	if code, body := b.do(t, "GET", "/browsers/br_2/cdp", ""); code != 404 || !strings.Contains(body, `"code":"not_running"`) {
+		t.Errorf("%d %s", code, body)
+	}
+	if info := b.open(t, "br_2", `{"proxy":"socks5h://u:p@proxy.example"}`); info.Phase != phaseLive || len(b.docker.created) != started {
+		t.Errorf("%+v, %d new containers", info, len(b.docker.created)-started)
 	}
 	if e, _ := b.egress.browser("br_2"); e.Blocked || e.Proxy == "" {
 		t.Errorf("%+v", e)
