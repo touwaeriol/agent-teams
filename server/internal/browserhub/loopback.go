@@ -230,7 +230,7 @@ func (p *loopback) forward(w http.ResponseWriter, r *http.Request, to place) {
 		return
 	}
 	l.touch()
-	p.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, route{browser: to.browser, label: label, port: to.port})))
+	p.proxy.ServeHTTP(w, r.WithContext(contextWith(r, route{browser: to.browser, label: label, port: to.port})))
 }
 
 // askingLabel is the host label of the page that asks, by its Origin or Referer.
@@ -269,6 +269,10 @@ type routeKey struct{}
 type route struct {
 	browser, label string
 	port           int
+}
+
+func contextWith(r *http.Request, to route) context.Context {
+	return context.WithValue(r.Context(), routeKey{}, to)
 }
 
 func (r route) host() string { return fmt.Sprintf("%s.%s:%d", r.label, r.browser, r.port) }

@@ -209,3 +209,19 @@ func TestNodeURL(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserSettings(t *testing.T) {
+	env := map[string]string{"DATABASE_URL": "postgres://x", "PUBLIC_URL": "https://a.example"}
+	c, err := Load(func(k string) string { return env[k] })
+	if err != nil || c.BrowserDir != "/run/agent-teams-browser" || len(c.BrowserDeny) != 0 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	env["AGENT_TEAMS_BROWSER_DIR"], env["BROWSER_DENY"] = "/b", "51.81.1.2"
+	if c, err = Load(func(k string) string { return env[k] }); err != nil || c.BrowserDir != "/b" || len(c.BrowserDeny) != 1 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	env["BROWSER_DENY"] = "x"
+	if _, err = Load(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("a bad BROWSER_DENY passed")
+	}
+}

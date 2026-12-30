@@ -119,7 +119,7 @@ func TestAgentBrowser(t *testing.T) {
 			run("", "snapshot", "-i")
 			run("", "screenshot", filepath.Join(home, name+".png"))
 			run("api of "+name, "eval", `fetch("http://localhost:8080/api").then(r=>r.text())`)
-			run(name, "tab", "list")
+			run(HostLabel(nodesOf[map[string]string{"one": "s1", "two": "s2"}[name]]), "tab", "list")
 		})
 	}
 	both.Wait()
@@ -144,13 +144,10 @@ func TestAgentBrowser(t *testing.T) {
 	w.hub.running(id).cdp.close() // the console lost the browser for a moment
 	eventually(t, "the console to be back", func() bool { return w.hub.running(id) != nil })
 	two("two", "get", "title")
-	if out := w.log.String(); strings.Contains(out, "command refused") {
-		var refused []string
-		for _, l := range strings.Split(out, "\n") {
-			if strings.Contains(l, "command refused") {
-				refused = append(refused, l)
-			}
+	for _, l := range strings.Split(w.log.String(), "\n") {
+		// session.status is no CDP: the tool asks whether a hosted browser is behind the address.
+		if strings.Contains(l, "command refused") && !strings.Contains(l, "session.status") {
+			t.Errorf("agent-browser needs a command the relay refuses: %s", l)
 		}
-		t.Errorf("agent-browser needs commands the relay refuses:\n%s", strings.Join(refused, "\n"))
 	}
 }
