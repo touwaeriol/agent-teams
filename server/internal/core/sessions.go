@@ -129,12 +129,22 @@ func BumpOpenGen(ctx context.Context, tx *Tx, id string) (int, error) {
 	if err != nil {
 		return gen, MapErr(err)
 	}
-	return gen, tx.revokeSSHCerts(ctx, id, gen, "open_gen_advanced")
+	return gen, tx.cutSession(ctx, id, gen, "open_gen_advanced")
 }
 
 // SSHRevokeChannel is the pub/sub channel (relayed through Valkey) that tells every replica's SSH
 // gateway to re-check its connections now; the message is informative only (sshgw re-reads PG).
 const SSHRevokeChannel = "ssh:revoke"
+
+// SessionCutPrefix starts the pub/sub channels (one per session, the message is its id) that say a
+// session closed, crashed or went on in a new generation: what was opened for it ends now.
+const SessionCutPrefix = "session:cut:"
+
+// cutSession ends what the session's node may still do with it (of generations before gen when gen > 0).
+func (tx *Tx) cutSession(ctx context.Context, id string, gen int, reason string) error {
+	tx.hint(SessionCutPrefix+id, id)
+	return tx.revokeSSHCerts(ctx, id, gen, reason)
+}
 
 // revokeSSHCerts revokes a session's live SSH certificates (of generations before gen when gen > 0)
 // and, after the commit, tells the gateways to re-check their connections.
@@ -173,7 +183,7 @@ func SetSessionState(ctx context.Context, tx *Tx, id, state string) error {
 		return err
 	}
 	if state == "crashed" {
-		return tx.revokeSSHCerts(ctx, id, 0, "session_crashed")
+		return tx.cutSession(ctx, id, 0, "session_crashed")
 	}
 	return nil
 }
@@ -214,7 +224,7 @@ func CloseSession(ctx context.Context, tx *Tx, id, reason string) error {
 	if err != nil {
 		return err
 	}
-	if err := tx.revokeSSHCerts(ctx, id, 0, "session_closed"); err != nil {
+	if err := tx.cutSession(ctx, id, 0, "session_closed"); err != nil {
 		return err
 	}
 	return unackedCommands(ctx, tx, id).Where("type NOT IN ('session.close','tool.result')").Update("status", "superseded").Error
