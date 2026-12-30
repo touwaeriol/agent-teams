@@ -291,7 +291,11 @@
           }
         }
       },
-      "platform_tools": []
+      "platform_tools": [],
+      "browser": {
+        "enabled": true,
+        "host_label": "n7f3a"
+      }
     }
   },
   {
@@ -2057,6 +2061,29 @@
       "mode": "daemon",
       "name": "atu-0123456789abcdef",
       "generation": 1
+    }
+  },
+  {
+    "v": 2,
+    "type": "browser.dial",
+    "id": "c_01JD3V0000000000000000B01",
+    "ts": "2026-12-30T12:00:00.000Z",
+    "body": {
+      "stream_id": "bst_01jd3v0000000000000000b001",
+      "session_id": "s_01JD3T0000000000000000000A",
+      "port": 3000
+    }
+  },
+  {
+    "v": 2,
+    "type": "browser.dial_result",
+    "id": "n_01JD3V0000000000000000B02",
+    "ts": "2026-12-30T12:00:00.050Z",
+    "body": {
+      "stream_id": "bst_01jd3v0000000000000000b001",
+      "session_id": "s_01JD3T0000000000000000000A",
+      "error": "refused",
+      "message": "connect ECONNREFUSED 127.0.0.1:3000, ::1:3000"
     }
   }
 ]

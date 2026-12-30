@@ -110,6 +110,52 @@
     {
       "properties": {
         "type": {
+          "const": "browser.dial"
+        },
+        "body": {
+          "$ref": "browser.dial.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^c_"
+        }
+      },
+      "required": [
+        "type",
+        "body"
+      ],
+      "not": {
+        "required": [
+          "seq"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "browser.dial_result"
+        },
+        "body": {
+          "$ref": "browser.dial_result.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^n_"
+        }
+      },
+      "required": [
+        "type",
+        "body"
+      ],
+      "not": {
+        "required": [
+          "seq"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "type": {
           "const": "cred.request"
         },
         "body": {

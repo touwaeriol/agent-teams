@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/config"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
@@ -199,6 +200,12 @@ func reseal(ctx context.Context, db *store.Store) error {
 		creds, hostKeys, err := resealGit(ctx, tx, vault)
 		fmt.Printf("rewrapped %d git credentials, %d git host key MACs\n", creds, hostKeys)
 		if err != nil || !vault.Ready() {
+			return err
+		}
+		// On its own connection: a rewrapped address opens with the old keys too, so it need not roll back with the rest.
+		addresses, err := browsers.Reseal(ctx, tx.Pool, vault)
+		fmt.Printf("rewrapped %d browser addresses\n", addresses)
+		if err != nil {
 			return err
 		}
 		push, err := notify.ResealKeys(ctx, tx, vault)

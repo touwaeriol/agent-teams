@@ -19,14 +19,14 @@ const EXPECTED_TYPES = {
     "session.close", "session.watch", "approval.resolve", "tool.result", "file.download", "git.prepare", "git.status", "git.push",
     "git.cleanup", "git.purge", "cred.response", "node.config", "node.upgrade", "node.drain", "node.usage_refresh", "node.runtimes_refresh",
     "ssh.cert_response", "ssh.servers_update", "session.export", "session.transcript", "session.context_refresh", "fs.mount", "fs.unmount",
-    "session.archive",
+    "session.archive", "browser.dial",
   ],
   node_to_console: [
     "hello", "sessions.report", "session.opened", "session.delivered", "session.compacted", "session.interrupted", "session.mode_set", "session.closed",
     "session.event", "session.state", "stream.delta", "approval.request", "approval.ack", "approval.cancel",
     "tool.call", "tool.cancel", "file.chunk", "git.result", "cred.request", "node.stats", "node.usage", "node.runtimes", "node.upgrade_result", "log",
     "ssh.cert_request", "session.exported", "session.transcribed", "session.digest", "session.context", "fs.status",
-    "session.entries", "session.archived", "session.text_delta",
+    "session.entries", "session.archived", "session.text_delta", "browser.dial_result",
   ],
   both: ["ack", "error"],
 };
@@ -35,7 +35,8 @@ const EXPECTED_TYPES = {
 const EXPECTED_TOOLS = {
   coordinator: ["open_thread", "update_milestones", "list_threads", "thread_status", "close_thread", "message_thread", "forward_to_thread", "ask_user", "close_question", "notify_user", "remember", "set_status",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
-    "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_attachment"],
+    "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_attachment",
+    "request_browser_help", "use_browser"],
   lead: [
     "update_plan", "reply_to", "review_permission", "broadcast", "send_message", "ask_user", "close_question",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
@@ -44,6 +45,7 @@ const EXPECTED_TOOLS = {
     "read_attachment",
     "open_subthread", "close_subthread", "list_threads", "thread_status", "message_thread", "message_coordinator",
     "spawn_agent", "get_agent", "message_agent", "cancel_agent", "wait_agents", "merge_branch",
+    "request_browser_help", "use_browser",
   ],
   member: [
     "push_branch", "report_progress", "ask_lead", "ask_user", "send_message", "read_messages",
@@ -52,9 +54,10 @@ const EXPECTED_TOOLS = {
     "read_attachment", "server_git_access",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "report_result",
+    "request_browser_help", "use_browser",
   ],
 };
-const BLOCKING = { member: ["ask_lead", "ask_user"], lead: [], coordinator: [] };
+const BLOCKING = { member: ["ask_lead", "ask_user", "request_browser_help"], lead: ["request_browser_help"], coordinator: ["request_browser_help"] };
 
 function sorted(list) {
   return [...list].sort();
@@ -81,7 +84,7 @@ test("message types and directions match protocol.md", () => {
 test("reliability matches protocol.md 2.1", () => {
   const unreliable = ["hello", "welcome", "ack", "error", "stream.delta", "log", "node.stats", "node.usage", "node.usage_refresh", "node.runtimes", "node.runtimes_refresh", "cred.request", "cred.response",
     "ssh.cert_request", "ssh.cert_response", "session.digest", "session.context", "session.context_refresh", "session.entries", "session.text_delta",
-    "fs.mount", "fs.unmount", "fs.status"];
+    "fs.mount", "fs.unmount", "fs.status", "browser.dial", "browser.dial_result"];
   for (const m of messageSchemas()) assert.equal(m.schema["x-reliable"], !unreliable.includes(m.type), m.type);
 });
 

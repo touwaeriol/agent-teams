@@ -1494,6 +1494,148 @@ func (j *BroadcastInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A page in the session's browser opened a localhost address (docs/v2/browser.md
+// §5): connect to that port on this node (127.0.0.1, then ::1), then join it to
+// GET /nodes/browser/streams/{stream_id} (WebSocket, binary frames, the session
+// key). A connection that fails answers browser.dial_result. Best effort: not in
+// the outbox, a lost one times out on the console. Only sent to daemons with the
+// browser feature.
+type BrowserDial struct {
+	// Port corresponds to the JSON schema field "port".
+	Port int `json:"port"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// StreamID corresponds to the JSON schema field "stream_id".
+	StreamID BrowserStreamID `json:"stream_id"`
+}
+
+// browser.dial failed; a connection that works sends none, it opens the stream
+// instead.
+type BrowserDialResult struct {
+	// refused: nothing listens on the port; timeout: no answer; unknown_session: not
+	// a live session of this node; failed: anything else.
+	Error BrowserDialResultError `json:"error"`
+
+	// Details for the log.
+	Message *string `json:"message,omitempty,omitzero"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// StreamID corresponds to the JSON schema field "stream_id".
+	StreamID BrowserStreamID `json:"stream_id"`
+}
+
+type BrowserDialResultError string
+
+const BrowserDialResultErrorFailed BrowserDialResultError = "failed"
+const BrowserDialResultErrorRefused BrowserDialResultError = "refused"
+const BrowserDialResultErrorTimeout BrowserDialResultError = "timeout"
+const BrowserDialResultErrorUnknownSession BrowserDialResultError = "unknown_session"
+
+var enumValues_BrowserDialResultError = []interface{}{
+	"refused",
+	"timeout",
+	"unknown_session",
+	"failed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BrowserDialResultError) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_BrowserDialResultError {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_BrowserDialResultError, v)
+	}
+	*j = BrowserDialResultError(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BrowserDialResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["error"]; raw != nil && !ok {
+		return fmt.Errorf("field error in BrowserDialResult: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in BrowserDialResult: required")
+	}
+	if _, ok := raw["stream_id"]; raw != nil && !ok {
+		return fmt.Errorf("field stream_id in BrowserDialResult: required")
+	}
+	type Plain BrowserDialResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Message != nil && utf8.RuneCountInString(string(*plain.Message)) > 500 {
+		return fmt.Errorf("field %s length: must be <= %d", "message", 500)
+	}
+	*j = BrowserDialResult(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BrowserDial) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["port"]; raw != nil && !ok {
+		return fmt.Errorf("field port in BrowserDial: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in BrowserDial: required")
+	}
+	if _, ok := raw["stream_id"]; raw != nil && !ok {
+		return fmt.Errorf("field stream_id in BrowserDial: required")
+	}
+	type Plain BrowserDial
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 65535 < plain.Port {
+		return fmt.Errorf("field %s: must be <= %v", "port", 65535)
+	}
+	if 1 > plain.Port {
+		return fmt.Errorf("field %s: must be >= %v", "port", 1)
+	}
+	*j = BrowserDial(plain)
+	return nil
+}
+
+// One localhost connection of a browser: random, used once.
+type BrowserStreamID string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BrowserStreamID) UnmarshalJSON(value []byte) error {
+	type Plain BrowserStreamID
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^bst_[0-9a-z]{16,64}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^bst_[0-9a-z]{16,64}$`)
+	}
+	*j = BrowserStreamID(plain)
+	return nil
+}
+
 type BubbleKind string
 
 const BubbleKindAsk BubbleKind = "ask"
@@ -4925,7 +5067,8 @@ type Hello struct {
 	// session.open.fs), agent_spec (session.open.agent instead of the per-runtime
 	// options block), transcript (session.transcript, session.transcribed,
 	// /nodes/transcripts), run_entries (session.open.run, session.entries,
-	// session.archive, session.archived, /nodes/runs/{id}/transcript).
+	// session.archive, session.archived, /nodes/runs/{id}/transcript), browser
+	// (session.open.browser, browser.dial, browser.dial_result, /nodes/browser).
 	Features []string `json:"features,omitempty,omitzero"`
 
 	// Host corresponds to the JSON schema field "host".
@@ -8573,6 +8716,136 @@ func (j *ReportResultResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Ask the user to do one step in the browser tab you are on (sign in, a captcha, a
+// confirmation you must not make yourself) and wait. They see the page live next
+// to your reason and answer done or skipped. Never ask for a password in the
+// conversation, use this. Afterwards take a new snapshot before you go on: the
+// page has changed.
+type RequestBrowserHelpInput struct {
+	// What the user should do and why, in their language, one or two sentences.
+	Reason string `json:"reason"`
+
+	// The kind of step (default other).
+	What *RequestBrowserHelpInputWhat `json:"what,omitempty,omitzero"`
+}
+
+type RequestBrowserHelpInputWhat string
+
+const RequestBrowserHelpInputWhatCaptcha RequestBrowserHelpInputWhat = "captcha"
+const RequestBrowserHelpInputWhatConfirm RequestBrowserHelpInputWhat = "confirm"
+const RequestBrowserHelpInputWhatLogin RequestBrowserHelpInputWhat = "login"
+const RequestBrowserHelpInputWhatOther RequestBrowserHelpInputWhat = "other"
+
+var enumValues_RequestBrowserHelpInputWhat = []interface{}{
+	"login",
+	"captcha",
+	"confirm",
+	"other",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RequestBrowserHelpInputWhat) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_RequestBrowserHelpInputWhat {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_RequestBrowserHelpInputWhat, v)
+	}
+	*j = RequestBrowserHelpInputWhat(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RequestBrowserHelpInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in RequestBrowserHelpInput: required")
+	}
+	type Plain RequestBrowserHelpInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) > 500 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 500)
+	}
+	*j = RequestBrowserHelpInput(plain)
+	return nil
+}
+
+type RequestBrowserHelpResult struct {
+	// done: the user says it is done; skipped: go on without it.
+	Outcome RequestBrowserHelpResultOutcome `json:"outcome"`
+
+	// QuestionID corresponds to the JSON schema field "question_id".
+	QuestionID string `json:"question_id"`
+}
+
+type RequestBrowserHelpResultOutcome string
+
+const RequestBrowserHelpResultOutcomeDone RequestBrowserHelpResultOutcome = "done"
+const RequestBrowserHelpResultOutcomeSkipped RequestBrowserHelpResultOutcome = "skipped"
+
+var enumValues_RequestBrowserHelpResultOutcome = []interface{}{
+	"done",
+	"skipped",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RequestBrowserHelpResultOutcome) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_RequestBrowserHelpResultOutcome {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_RequestBrowserHelpResultOutcome, v)
+	}
+	*j = RequestBrowserHelpResultOutcome(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RequestBrowserHelpResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["outcome"]; raw != nil && !ok {
+		return fmt.Errorf("field outcome in RequestBrowserHelpResult: required")
+	}
+	if _, ok := raw["question_id"]; raw != nil && !ok {
+		return fmt.Errorf("field question_id in RequestBrowserHelpResult: required")
+	}
+	type Plain RequestBrowserHelpResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = RequestBrowserHelpResult(plain)
+	return nil
+}
+
 type ResumeRef struct {
 	// CodexThreadID corresponds to the JSON schema field "codex_thread_id".
 	CodexThreadID *string `json:"codex_thread_id,omitempty,omitzero"`
@@ -10932,6 +11205,12 @@ type SessionOpen struct {
 	// Set when runtime = antigravity.
 	Antigravity *AntigravitySessionOptions `json:"antigravity,omitempty,omitzero"`
 
+	// The employee may use a browser (docs/v2/browser.md §5): the daemon gets a
+	// session key (POST /nodes/browser/keys), opens its local CDP address and sets
+	// the AGENT_BROWSER_* environment. Only sent to daemons with the browser feature
+	// while the console has a browser service; omitted = no browser.
+	Browser *SessionOpenBrowser `json:"browser,omitempty,omitzero"`
+
 	// Set when runtime = claude.
 	Claude *ClaudeSessionOptions `json:"claude,omitempty,omitzero"`
 
@@ -11031,6 +11310,44 @@ type SessionOpen struct {
 
 	// SshServers corresponds to the JSON schema field "ssh_servers".
 	SshServers SshServers `json:"ssh_servers,omitempty,omitzero"`
+}
+
+// The employee may use a browser (docs/v2/browser.md §5): the daemon gets a
+// session key (POST /nodes/browser/keys), opens its local CDP address and sets the
+// AGENT_BROWSER_* environment. Only sent to daemons with the browser feature while
+// the console has a browser service; omitted = no browser.
+type SessionOpenBrowser struct {
+	// Enabled corresponds to the JSON schema field "enabled".
+	Enabled bool `json:"enabled"`
+
+	// This node's name in the browser: its localhost pages are
+	// http://<host_label>.localhost:<port>, so nodes sharing a browser keep apart.
+	// The same for every session of the node.
+	HostLabel string `json:"host_label"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionOpenBrowser) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["enabled"]; raw != nil && !ok {
+		return fmt.Errorf("field enabled in SessionOpenBrowser: required")
+	}
+	if _, ok := raw["host_label"]; raw != nil && !ok {
+		return fmt.Errorf("field host_label in SessionOpenBrowser: required")
+	}
+	type Plain SessionOpenBrowser
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[a-z][a-z0-9-]{0,30}$`, string(plain.HostLabel)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "HostLabel", `^[a-z][a-z0-9-]{0,30}$`)
+	}
+	*j = SessionOpenBrowser(plain)
+	return nil
 }
 
 // Context management of the role (#157): the runtime compacts by itself once the
@@ -13746,6 +14063,148 @@ func (j *UsageWindow) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "window_minutes", 0)
 	}
 	*j = UsageWindow(plain)
+	return nil
+}
+
+// Choose the browser your next browser commands run in. project: the project's,
+// shared by its tasks, stays signed in. task: this task's own, forgotten when it
+// closes (in a session: the session's browser). incognito: a new empty one. Or the
+// id of a browser of this task. Your tabs in the browser you leave stay open. You
+// need this only to switch: a browser is ready without it.
+type UseBrowserInput struct {
+	// project, task, incognito, or a browser id (br_…).
+	Browser string `json:"browser"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UseBrowserInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["browser"]; raw != nil && !ok {
+		return fmt.Errorf("field browser in UseBrowserInput: required")
+	}
+	type Plain UseBrowserInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^(project|task|incognito|br_[0-9a-z]+)$`, string(plain.Browser)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Browser", `^(project|task|incognito|br_[0-9a-z]+)$`)
+	}
+	*j = UseBrowserInput(plain)
+	return nil
+}
+
+type UseBrowserResult struct {
+	// BrowserID corresponds to the JSON schema field "browser_id".
+	BrowserID string `json:"browser_id"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind UseBrowserResultKind `json:"kind"`
+
+	// Name corresponds to the JSON schema field "name".
+	Name string `json:"name"`
+
+	// queued: every browser is in use, commands work once one is free.
+	Phase UseBrowserResultPhase `json:"phase"`
+}
+
+type UseBrowserResultKind string
+
+const UseBrowserResultKindIncognito UseBrowserResultKind = "incognito"
+const UseBrowserResultKindProject UseBrowserResultKind = "project"
+const UseBrowserResultKindSession UseBrowserResultKind = "session"
+const UseBrowserResultKindTask UseBrowserResultKind = "task"
+
+var enumValues_UseBrowserResultKind = []interface{}{
+	"project",
+	"task",
+	"session",
+	"incognito",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UseBrowserResultKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_UseBrowserResultKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_UseBrowserResultKind, v)
+	}
+	*j = UseBrowserResultKind(v)
+	return nil
+}
+
+type UseBrowserResultPhase string
+
+const UseBrowserResultPhaseFailed UseBrowserResultPhase = "failed"
+const UseBrowserResultPhaseIdle UseBrowserResultPhase = "idle"
+const UseBrowserResultPhaseLive UseBrowserResultPhase = "live"
+const UseBrowserResultPhaseQueued UseBrowserResultPhase = "queued"
+const UseBrowserResultPhaseStarting UseBrowserResultPhase = "starting"
+
+var enumValues_UseBrowserResultPhase = []interface{}{
+	"starting",
+	"queued",
+	"live",
+	"idle",
+	"failed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UseBrowserResultPhase) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_UseBrowserResultPhase {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_UseBrowserResultPhase, v)
+	}
+	*j = UseBrowserResultPhase(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UseBrowserResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["browser_id"]; raw != nil && !ok {
+		return fmt.Errorf("field browser_id in UseBrowserResult: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in UseBrowserResult: required")
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in UseBrowserResult: required")
+	}
+	if _, ok := raw["phase"]; raw != nil && !ok {
+		return fmt.Errorf("field phase in UseBrowserResult: required")
+	}
+	type Plain UseBrowserResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = UseBrowserResult(plain)
 	return nil
 }
 

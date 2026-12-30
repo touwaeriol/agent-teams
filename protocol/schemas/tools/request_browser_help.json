@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/request_browser_help.json",
+  "title": "RequestBrowserHelpInput",
+  "description": "Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.",
+  "x-tool": {
+    "tiers": [
+      "coordinator",
+      "lead",
+      "member"
+    ],
+    "blocking": [
+      "coordinator",
+      "lead",
+      "member"
+    ],
+    "requires": "browser"
+  },
+  "type": "object",
+  "required": [
+    "reason"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "description": "What the user should do and why, in their language, one or two sentences.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "what": {
+      "description": "The kind of step (default other).",
+      "type": "string",
+      "enum": [
+        "login",
+        "captcha",
+        "confirm",
+        "other"
+      ]
+    }
+  },
+  "$defs": {
+    "RequestBrowserHelpResult": {
+      "title": "RequestBrowserHelpResult",
+      "type": "object",
+      "required": [
+        "question_id",
+        "outcome"
+      ],
+      "properties": {
+        "question_id": {
+          "type": "string"
+        },
+        "outcome": {
+          "description": "done: the user says it is done; skipped: go on without it.",
+          "type": "string",
+          "enum": [
+            "done",
+            "skipped"
+          ]
+        }
+      }
+    }
+  }
+}

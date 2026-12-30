@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/browser.dial.json",
+  "title": "BrowserDial",
+  "description": "A page in the session's browser opened a localhost address (docs/v2/browser.md §5): connect to that port on this node (127.0.0.1, then ::1), then join it to GET /nodes/browser/streams/{stream_id} (WebSocket, binary frames, the session key). A connection that fails answers browser.dial_result. Best effort: not in the outbox, a lost one times out on the console. Only sent to daemons with the browser feature.",
+  "x-direction": "console_to_node",
+  "x-key": [
+    "stream_id"
+  ],
+  "x-reliable": false,
+  "type": "object",
+  "required": [
+    "stream_id",
+    "session_id",
+    "port"
+  ],
+  "properties": {
+    "stream_id": {
+      "$ref": "common.json#/$defs/BrowserStreamId"
+    },
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    }
+  }
+}

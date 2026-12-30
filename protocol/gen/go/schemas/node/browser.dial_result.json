@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/browser.dial_result.json",
+  "title": "BrowserDialResult",
+  "description": "browser.dial failed; a connection that works sends none, it opens the stream instead.",
+  "x-direction": "node_to_console",
+  "x-key": [
+    "stream_id"
+  ],
+  "x-reliable": false,
+  "type": "object",
+  "required": [
+    "stream_id",
+    "session_id",
+    "error"
+  ],
+  "properties": {
+    "stream_id": {
+      "$ref": "common.json#/$defs/BrowserStreamId"
+    },
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "error": {
+      "description": "refused: nothing listens on the port; timeout: no answer; unknown_session: not a live session of this node; failed: anything else.",
+      "type": "string",
+      "enum": [
+        "refused",
+        "timeout",
+        "unknown_session",
+        "failed"
+      ]
+    },
+    "message": {
+      "description": "Details for the log.",
+      "type": "string",
+      "maxLength": 500
+    }
+  }
+}

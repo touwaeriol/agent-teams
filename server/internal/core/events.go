@@ -35,6 +35,7 @@ const (
 	// switch saved, answered, waiting, done or failed; {conversation_id}, #143).
 	EvConversationModel = "conversation_model"
 	EvMilestones        = "milestones" // the project's milestones changed (the page refetches them)
+	EvBrowser           = "browser"    // a browser, its tabs or the project's settings changed ({browser_id?, conversation_id?}; refetch)
 	EvObserver          = "observer"   // the observer's findings or check changed (refetch)
 )
 

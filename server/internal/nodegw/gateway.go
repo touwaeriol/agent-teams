@@ -45,8 +45,12 @@ const MaxFrame = 4 << 20
 // sends input/output/thinking in session.event.
 const FeatureRunEntries = "run_entries"
 
+// FeatureBrowser: the daemon takes session.open.browser and browser.dial and gives its employees a
+// browser (docs/v2/browser.md §5).
+const FeatureBrowser = "browser"
+
 // Features the console supports (welcome.features is the intersection with hello.features).
-var Features = []string{"sessions", "codex_app_server", "git_worktree", "git_sync", "cred_helper", "upgrade", "file_download", "usage", "ssh_gateway", "self_update", FeatureRuntimeStatus, FeatureContextDetail, "fs_s3_mount", "fs_external", FeatureRunEntries, FeatureTextDelta}
+var Features = []string{"sessions", "codex_app_server", "git_worktree", "git_sync", "cred_helper", "upgrade", "file_download", "usage", "ssh_gateway", "self_update", FeatureRuntimeStatus, FeatureContextDetail, "fs_s3_mount", "fs_external", FeatureRunEntries, FeatureTextDelta, FeatureBrowser}
 
 // Handler receives the messages of authenticated links, one at a time per link.
 type Handler interface {
