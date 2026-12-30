@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
@@ -58,16 +59,19 @@ func (h *Hub) serveLoopback(ctx context.Context) {
 	proxy := h.newLoopback()
 	defer proxy.close()
 	var stop func()
+	said := "" // the failure in the log already
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
-		if _, err := os.Stat(path); err != nil {
+		if _, err := os.Stat(path); err != nil || stop == nil { // a killed console leaves its socket behind
 			if stop != nil {
 				stop()
 				stop = nil
 			}
 			if _, err := os.Stat(h.cfg.Dir); err == nil {
-				if stop, err = proxy.listen(path); err != nil {
+				stop, err = proxy.listen(path)
+				if err != nil && err.Error() != said {
+					said = err.Error()
 					h.Log.Warn("localhost of the browsers' pages is not served", "err", err)
 				}
 			}
@@ -111,17 +115,16 @@ func (p *loopback) close() {
 }
 
 func (p *loopback) listen(path string) (stop func(), err error) {
-	_ = os.Remove(path)
-	l, err := net.Listen("unix", path)
+	l, err := sock.Listen(path, 0o660) // the proxy shares the directory's group
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o660); err != nil { // the proxy shares the directory's group
-		_ = l.Close()
-		return nil, err
-	}
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
-	go func() { _ = srv.Serve(l) }()
+	go func() {
+		if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+			p.hub.Log.Warn("localhost of the browsers' pages is no longer served", "err", err)
+		}
+	}()
 	return func() { _ = srv.Close() }, nil
 }
 
@@ -225,7 +228,7 @@ func (p *loopback) forward(w http.ResponseWriter, r *http.Request, to place) {
 		http.Error(w, "no employee on that machine uses this browser", http.StatusBadGateway)
 		return
 	}
-	if crossSite(r.Header, label) {
+	if crossSite(r, label) {
 		http.Error(w, "blocked: a page of another site may not call a local service", http.StatusForbidden)
 		return
 	}
@@ -244,17 +247,20 @@ func askingLabel(h http.Header) string {
 }
 
 // crossSite reports a request a page outside the node's local pages may not make: anything but
-// going there (a link, a sign-in coming back). WebSockets carry no Sec-Fetch headers, only an Origin.
-func crossSite(h http.Header, label string) bool {
-	origin := h.Get("Origin")
+// going there (a link, a sign-in coming back). A form or a frame would let any web page post to the
+// machine's services. WebSockets carry no Sec-Fetch headers, only an Origin.
+func crossSite(r *http.Request, label string) bool {
+	h, origin := r.Header, r.Header.Get("Origin")
 	from := labelOf(hostOf(origin))
 	if h.Get("Upgrade") != "" {
 		return from != label
 	}
-	if h.Get("Sec-Fetch-Mode") == "navigate" {
+	navigates := h.Get("Sec-Fetch-Mode") == "navigate"
+	if navigates && h.Get("Sec-Fetch-Dest") == "document" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		return false
 	}
-	if origin != "" {
+	redirected := navigates && origin == "null" // a form to bare localhost (rewrite.go): its Referer tells
+	if origin != "" && !redirected {
 		return from != label
 	}
 	switch h.Get("Sec-Fetch-Site") {

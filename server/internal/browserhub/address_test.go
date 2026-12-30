@@ -1,6 +1,7 @@
 package browserhub
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +51,13 @@ func TestCrossSite(t *testing.T) {
 		{"own page's fetch", headers("Origin", own, "Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "cors"), false},
 		{"own image", headers("Referer", own+"/", "Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "no-cors"), false},
 		{"address bar", headers("Sec-Fetch-Site", "none", "Sec-Fetch-Mode", "navigate"), false},
-		{"sign-in coming back", headers("Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Origin", public), false},
+		{"sign-in coming back", headers("Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"), false},
+		{"framed by a public page", headers("Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe"), true},
+		{"framed by its own page", headers("Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe", "Referer", own+"/"), false},
+		{"public form", headers("Method", "POST", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "Origin", public), true},
+		{"public form, sent on from bare localhost", headers("Method", "POST", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "Origin", "null", "Referer", public+"/"), true},
+		{"own form", headers("Method", "POST", "Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "Origin", own), false},
+		{"own form, sent on from bare localhost", headers("Method", "POST", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "Origin", "null", "Referer", own+"/"), false},
 		{"public fetch", headers("Origin", public, "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "cors"), true},
 		{"public image", headers("Referer", public+"/", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "no-cors"), true},
 		{"sandboxed page", headers("Origin", "null", "Sec-Fetch-Mode", "cors"), true},
@@ -61,7 +68,8 @@ func TestCrossSite(t *testing.T) {
 		{"WebSocket without an origin", headers("Upgrade", "websocket"), true},
 		{"WebSocket that claims to navigate", headers("Upgrade", "websocket", "Origin", public, "Sec-Fetch-Mode", "navigate"), true},
 	} {
-		if got := crossSite(c.h, "nx"); got != c.want {
+		r := &http.Request{Method: cmp.Or(c.h.Get("Method"), "GET"), Header: c.h}
+		if got := crossSite(r, "nx"); got != c.want {
 			t.Errorf("%s: blocked = %v", c.name, got)
 		}
 	}

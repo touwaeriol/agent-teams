@@ -79,7 +79,7 @@ func TestAgentBrowserCommands(t *testing.T) {
 		"cookies", "cookies set a b", "storage local set k v", "storage local", "storage local clear", "storage session",
 		"tab new " + page, "tab list", "tab keep live", "tab t1", "tab close", "frame iframe", "frame main", "dialog status",
 		"diff screenshot --baseline " + at("a.png"), "console", "errors", "highlight #b", "vitals", "a11y", "webmcp list", "state save " + at("s.json"), "state load " + at("s.json"),
-		"record start " + at("v.webm"), "?record stop", "highlight h1", "removeinitscript 1", "stream status", "--ignore-https-errors open " + page, "--color-scheme dark open " + page,
+		"?record start " + at("v.webm"), "?record stop", "highlight h1", "removeinitscript 1", "stream status", "--ignore-https-errors open " + page, "--color-scheme dark open " + page,
 		"--init-script " + at("init.js") + " open " + page, "click #dlg", "?dialog accept", "click #dl", "?wait --download " + at("d.txt"), "cookies clear", "close",
 	} {
 		c, mayFail := strings.CutPrefix(c, "?") // for want of ffmpeg, a dialog, the daemon that fetches downloads
