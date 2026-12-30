@@ -466,6 +466,25 @@ func (o *Orchestrator) SetStatus(ctx context.Context, tx *core.Tx, t core.Thread
 	return o.setStatus(ctx, tx, t, next, reason)
 }
 
+// RefreshThread moves a thread between running and waiting after one of its cards opened or closed.
+func (o *Orchestrator) RefreshThread(ctx context.Context, tx *core.Tx, threadID *string) error {
+	if threadID == nil {
+		return nil
+	}
+	next, err := core.RefreshWaiting(ctx, tx, *threadID)
+	if err != nil {
+		return err
+	}
+	if next == "" {
+		return tx.EmitThread(ctx, *threadID)
+	}
+	t, err := core.ThreadByID(ctx, tx, *threadID)
+	if err != nil {
+		return err
+	}
+	return o.setStatus(ctx, tx, t, next, "")
+}
+
 // stopsAsking are the statuses in which a thread's lead no longer waits for the user's reply.
 var stopsAsking = []string{"done", "failed", "archived", "paused"}
 

@@ -56,7 +56,7 @@ func (s *Service) requestBrowserHelp(ctx context.Context, tx *core.Tx, c *call) 
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Wait: true}, s.refreshThread(ctx, tx, q.ThreadID)
+	return Result{Wait: true}, s.orch.RefreshThread(ctx, tx, q.ThreadID)
 }
 
 // helpRequest is the browsers.HelpRequest of the session's tab; without one, of its browser.

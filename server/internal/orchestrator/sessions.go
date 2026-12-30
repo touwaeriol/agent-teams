@@ -1115,19 +1115,7 @@ func (o *Orchestrator) sessionEnded(ctx context.Context, tx *core.Tx, id, reason
 	if err := o.cancelOpenCards(ctx, tx, tx.Gorm(ctx).Where("session_id = ? AND jsonb_exists(detail, ?)", id, core.BrowserHelpKey), "system:session_ended"); err != nil {
 		return err
 	}
-	t := open[0].ThreadID
-	if t == nil {
-		return nil
-	}
-	next, err := core.RefreshWaiting(ctx, tx, *t)
-	if err != nil || next == "" {
-		return err
-	}
-	th, err := core.ThreadByID(ctx, tx, *t)
-	if err != nil {
-		return err
-	}
-	return o.setStatus(ctx, tx, th, next, "")
+	return o.RefreshThread(ctx, tx, open[0].ThreadID)
 }
 
 // CloseSession exposes closeSession.

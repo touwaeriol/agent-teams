@@ -27,10 +27,9 @@ var (
 	// passThroughSites pass a status they did not write as a literal (never "done" of their own).
 	passThroughSites = []string{
 		"orchestrator.setStatus", "orchestrator.setStatusLine", "orchestrator.changeStatus", "orchestrator.SetStatus", // the setters themselves
-		"orchestrator.reopenThread", // running or queued
-		"orchestrator.Unarchive",    // back to the status the user archived it from
-		"approvals.refreshThread",   // running ↔ waiting
-		"toolsvc.refreshThread",     // running ↔ waiting
+		"orchestrator.reopenThread",  // running or queued
+		"orchestrator.Unarchive",     // back to the status the user archived it from
+		"orchestrator.RefreshThread", // running ↔ waiting
 	}
 	// endThreadCallers are the only callers of endThread: settling an explicit end request.
 	endThreadCallers = []string{"delivery.settleEnd"}

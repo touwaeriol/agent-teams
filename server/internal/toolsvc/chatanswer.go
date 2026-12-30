@@ -99,7 +99,7 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return Result{}, err
 	}
-	if err := s.refreshThread(ctx, tx, closed.ThreadID); err != nil {
+	if err := s.orch.RefreshThread(ctx, tx, closed.ThreadID); err != nil {
 		return Result{}, err
 	}
 	return okText("closed " + q.ID), s.releaseCall(ctx, tx, closed, "card closed: "+answer)

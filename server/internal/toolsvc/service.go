@@ -490,7 +490,7 @@ func (s *Service) cancelQuestionOf(ctx context.Context, tx *core.Tx, sessionID, 
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return err
 	}
-	return s.refreshThread(ctx, tx, closed.ThreadID)
+	return s.orch.RefreshThread(ctx, tx, closed.ThreadID)
 }
 
 // Reconcile cancels the session's pending calls the daemon no longer has (sessions.report);
@@ -498,25 +498,6 @@ func (s *Service) cancelQuestionOf(ctx context.Context, tx *core.Tx, sessionID, 
 func (s *Service) Reconcile(ctx context.Context, tx *core.Tx, sessionID string, pending []string) error {
 	return tx.Gorm(ctx).Table("at_tool_calls").Where("session_id = ? AND NOT (call_id = ANY(?))", sessionID,
 		store.TextArray(pending)).Where(liveCall).Updates(cancelled()).Error
-}
-
-// refreshThread recomputes running ↔ waiting after a question opened or closed.
-func (s *Service) refreshThread(ctx context.Context, tx *core.Tx, threadID *string) error {
-	if threadID == nil {
-		return nil
-	}
-	next, err := core.RefreshWaiting(ctx, tx, *threadID)
-	if err != nil {
-		return err
-	}
-	if next == "" {
-		return tx.EmitThread(ctx, *threadID)
-	}
-	t, err := core.ThreadByID(ctx, tx, *threadID)
-	if err != nil {
-		return err
-	}
-	return s.orch.SetStatus(ctx, tx, t, next, "")
 }
 
 func requireThread(c *call) (core.Thread, error) {

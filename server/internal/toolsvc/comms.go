@@ -76,7 +76,7 @@ func (s *Service) askUser(ctx context.Context, tx *core.Tx, c *call) (Result, er
 	if err != nil {
 		return Result{}, err
 	}
-	if err := s.refreshThread(ctx, tx, q.ThreadID); err != nil {
+	if err := s.orch.RefreshThread(ctx, tx, q.ThreadID); err != nil {
 		return Result{}, err
 	}
 	if blocking {
@@ -229,7 +229,7 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return err
 	}
-	if err := s.refreshThread(ctx, tx, closed.ThreadID); err != nil {
+	if err := s.orch.RefreshThread(ctx, tx, closed.ThreadID); err != nil {
 		return err
 	}
 	asker, err := askerOf(ctx, tx, closed)
