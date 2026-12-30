@@ -1,4 +1,5 @@
 // The live view's wire format (docs/v2/browser.md §7): pictures as binary messages with a fixed header, the rest as JSON text.
+import type { ServerText } from "@/i18n";
 
 export const VIEW_PROTOCOL = "agent-teams-browser";
 export const viewPath = (browser: string, tab: string): string => `/api/browsers/${encodeURIComponent(browser)}/tabs/${encodeURIComponent(tab)}/view`;
@@ -59,12 +60,13 @@ export interface ViewState {
   canBack: boolean;
   canForward: boolean;
 }
-export type ViewMessage = { type: "state"; state: ViewState } | { type: "error"; code: string; message: string } | { type: "closed"; code: string };
+export type ViewMessage = { type: "state"; state: ViewState } | { type: "error"; code: string; message: string; text?: ServerText } | { type: "closed"; code: string };
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const words = (v: unknown): ServerText | undefined => (v && typeof v === "object" && "key" in v ? (v as ServerText) : undefined);
 const READ: Record<string, (m: Record<string, unknown>) => ViewMessage> = {
   state: (m) => ({ type: "state", state: { url: text(m.url), title: text(m.title), loading: m.loading === true, canBack: m.can_back === true, canForward: m.can_forward === true } }),
-  error: (m) => ({ type: "error", code: text(m.code), message: text(m.message) }),
+  error: (m) => ({ type: "error", code: text(m.code), message: text(m.message), text: words(m.text) }),
   closed: (m) => ({ type: "closed", code: text(m.code) }),
 };
 

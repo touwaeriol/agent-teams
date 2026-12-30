@@ -105,14 +105,25 @@ func (v *view) dialog(ctx context.Context, params json.RawMessage) {
 	if !v.opts.OwnTab || json.Unmarshal(params, &p) != nil {
 		return
 	}
+	said := clip(p.Message)
 	accept := p.Type == "alert" || p.Type == "beforeunload"
 	go v.call(ctx, "Page.handleJavaScriptDialog", map[string]bool{"accept": accept})
 	switch p.Type {
 	case "alert":
-		v.refuse("dialog", msg.T("网页提示：{text}", "text", p.Message))
+		v.refuse("dialog", msg.T("网页提示：{text}", "text", said))
 	case "confirm", "prompt":
-		v.refuse("dialog", msg.T("网页要你确认，这里还不能回答，已经取消：{text}", "text", p.Message))
+		v.refuse("dialog", msg.T("网页要你确认，这里还不能回答，已经取消：{text}", "text", said))
 	}
+}
+
+// maxDialogText is how much of a dialog's text the user is told.
+const maxDialogText = 300
+
+func clip(s string) string {
+	if r := []rune(s); len(r) > maxDialogText {
+		return string(r[:maxDialogText]) + "…"
+	}
+	return s
 }
 
 // resize restarts the screencast for the size the picture is shown at.

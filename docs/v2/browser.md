@@ -127,7 +127,7 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 
 ## 7. 画面 WebSocket
 
-`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，和 `/api/voice/stream` 相同。
+`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，桌面和手机客户端没有 cookie，改带 `bearer.<会话令牌>`，和 `/api/voice/stream` 相同（`httpapi/socket.go`）。
 
 ### 下行：画面（二进制）
 
@@ -161,7 +161,7 @@ y = py * device_width / width - offset_top
 | `type` | 字段 | 说明 |
 | --- | --- | --- |
 | `state` | `url`、`title`、`loading`、`can_back`、`can_forward` | 连上先发一条，之后变了就发，每次都是全部字段；没带的是空或 false |
-| `error` | `code`、`message` | 连接还在。`bad_url`：地址不允许；`bad_input`：看不懂的消息；`dialog`：网页弹了提示框 |
+| `error` | `code`、`message`、`text` | 连接还在。`message` 是中文；`text` 是同一句的 `key` 和 `params`，网页用它翻译。`bad_url`：地址不允许；`bad_input`：看不懂的消息；`dialog`：网页弹了提示框 |
 | `closed` | `code` | 关闭前的最后一条：`tab_closed`、`browser_closed` |
 
 连上以后才发现标签页或浏览器不在，也用 `closed` 说明。用户自己开的标签页弹出提示框时，控制面替他关掉（alert 确认，confirm 和 prompt 取消）；员工的标签页留给员工处理。

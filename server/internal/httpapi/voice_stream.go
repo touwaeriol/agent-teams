@@ -2,11 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"strings"
 	"time"
 
@@ -18,15 +16,12 @@ import (
 )
 
 // GET /api/voice/stream: the browser streams microphone audio here (WebSocket) and the server
-// relays it to the routed channel with its sealed key (voice.Relay). Browsers can't set headers on a
-// WebSocket, so the CSRF token rides in the subprotocol list: ["agent-teams-voice",
-// "csrf.<agent_teams_csrf cookie>"]; the server answers with "agent-teams-voice". The Origin must
-// match the host (coder/websocket's default check).
+// relays it to the routed channel with its sealed key (voice.Relay). Subprotocol "agent-teams-voice";
+// who the user is: socket.go.
 
 const (
 	voiceStreamPath     = "/api/voice/stream"
 	voiceStreamProtocol = "agent-teams-voice"
-	socketCSRFPrefix    = "csrf."
 	// voiceMaxStreams is how many recordings one user may relay at the same time.
 	voiceMaxStreams = 2
 	// voiceStreamsPerMinute is how many recordings one user may start per minute.
@@ -37,42 +32,7 @@ const (
 var voiceStreamOptions = voice.RelayOptions{}
 
 func (s *Server) registerVoiceStream(r gin.IRoutes) {
-	r.GET(voiceStreamPath, s.voiceStream)
-}
-
-func wsSubprotocolToken(r *http.Request, prefix string) string {
-	for _, h := range r.Header.Values("Sec-WebSocket-Protocol") {
-		for _, p := range strings.Split(h, ",") {
-			if tok, ok := strings.CutPrefix(strings.TrimSpace(p), prefix); ok && tok != "" {
-				return tok
-			}
-		}
-	}
-	return ""
-}
-
-// SocketAccess checks the user behind a WebSocket request (signed in, and csrf.<token> among the
-// subprotocols it offers unless it came with a bearer token) and returns how to accept it.
-func SocketAccess(r *http.Request, protocol string) (*websocket.AcceptOptions, error) {
-	p, err := requireUser(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	accept := &websocket.AcceptOptions{Subprotocols: []string{protocol}}
-	if p.Bearer {
-		accept.OriginPatterns = []string{"*"}
-		return accept, nil
-	}
-	if !socketCSRF(r, p.Session.CSRFSecret) {
-		return nil, fail(http.StatusForbidden, "csrf", "安全校验失败，请刷新页面后重试")
-	}
-	return accept, nil
-}
-
-// socketCSRF finds csrf.<token> among the offered subprotocols and checks it against the session.
-func socketCSRF(r *http.Request, secret string) bool {
-	tok := wsSubprotocolToken(r, socketCSRFPrefix)
-	return secret != "" && tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
+	Socket(r, voiceStreamPath, s.voiceStream)
 }
 
 func (s *Server) voiceStream(c *gin.Context) {

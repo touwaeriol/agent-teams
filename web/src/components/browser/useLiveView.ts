@@ -43,7 +43,7 @@ export function useLiveView(target: () => LiveTarget | null, onLost: () => void)
         onFrame: paint.show,
         onMessage: (m) => {
           if (m.type === "state") page.value = m.state;
-          if (m.type === "error") toast.error(serverText({ key: m.message }, m.message));
+          if (m.type === "error") toast.error(serverText(m.text, m.message));
         },
         onState: (s) => {
           link.value = s;

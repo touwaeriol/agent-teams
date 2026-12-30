@@ -301,7 +301,12 @@ func TestVoiceStreamAuth(t *testing.T) {
 	}
 	if _, _, _, sessions, _, _ := fake.snapshot(); len(sessions) != 0 {
 		t.Fatalf("refused streams reached OpenAI: %d", len(sessions))
+	}	// The desktop and mobile clients have no cookie, only the token, also as a subprotocol.
+	bearer := socketBearerPrefix + user.cookie(SessionCookie)
+	if _, _, err := anon.voiceWS(t, "", []string{voiceStreamProtocol, bearer}, http.Header{"Origin": {"app://bundle"}}); err != nil {
+		t.Fatalf("bearer subprotocol: %v", err)
 	}
+
 }
 
 func TestVoiceStreamLimits(t *testing.T) {
