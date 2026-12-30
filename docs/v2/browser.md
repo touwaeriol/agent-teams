@@ -43,7 +43,7 @@
 
 ## 3. 数据（迁移 01050）
 
-- `at_browsers`：每个浏览器一行。`setup` 是用户选的项（`BrowserSetup`）。代理地址带密码时，整条地址用 credvault 加密存 `proxy_sealed`，`setup.proxy` 只留去掉密码的写法。用户写的代理协议原样传给 Chrome，不改写。
+- `at_browsers`：每个浏览器一行。`setup` 是用户选的项（`BrowserSetup`）。代理地址带密码时，整条地址用 credvault 加密存 `proxy_sealed`，`setup.proxy` 只留去掉密码的写法。代理地址只交给上网代理使用，Chrome 和容器参数里都看不到；用户写的协议不改写。
 - `at_browser_tabs`：标签页归谁（`target_id` → 会话）。`session_id` 为空是用户自己开的。要落库，控制面重启后还认得；容器停了 `target_id` 就失效，用 `browsers.DropTabs` 清掉。
 - `at_browser_sites`：项目浏览器登录过的主机名和时间，不存 cookie。用户答完登录类协助时记下标签页当时的主机名（`browserhub.SignedIn`），所以只是「在这里登录过」的提示：员工自己登录的不会出现，网站自己让登录过期也不会消失。
 - `at_projects.browser_default`（`project` / `task`）、`browser_external_sealed`、`browser_external_at`：默认用哪种，以及项目自己的浏览器地址（加密，接口只回存没存、什么时候存的）。
@@ -61,21 +61,25 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 | --- | --- |
 | `GET /healthz` | 200 = 可用 |
 | `GET /browsers` | `Instance` 数组：`id`、`phase`、`started_at`、`mem`（字节） |
-| `PUT /browsers/{id}` | 请求体 `Spec`：`profile`（空 = 放内存，关掉就没了）、`lang`、`tz`、`width`、`height`、`mobile`、`proxy`。已在运行就什么都不做；满了 409 `full` |
+| `PUT /browsers/{id}` | 请求体 `Spec`：`profile`（空 = 放内存，关掉就没了）、`lang`、`tz`、`width`、`height`、`mobile`、`proxy`。已在运行就什么都不做（代理不能中途换，见下）；满了 409 `full` |
 | `DELETE /browsers/{id}`、`DELETE /profiles/{profile}` | 没有也算成功 |
 | `GET /browsers/{id}/cdp` | WebSocket，原样接到 Chrome 的浏览器级端点，单条消息上限 64 MiB（`MaxMessage`） |
 | `POST /browsers/{id}/files?name=` | 请求体是文件内容，回 `path`（容器内路径） |
-| `GET`、`DELETE /browsers/{id}/files/{guid}` | 页面下载的文件，`guid` 是 CDP 的下载 guid |
+| `GET`、`DELETE /browsers/{id}/files/{guid}` | 页面下载的文件，`guid` 是 CDP 的下载 guid；超过 200 MB 回 413 `too_large` |
 
-错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。
+错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。其他错误码：`invalid` 400；`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）、`proxy_fixed`（想给运行中的浏览器加代理或换代理）409；`too_large` 413；`not_ready`、`start_failed` 502；`profile_full`（登录数据超过磁盘上限）、`disk_low`（整机磁盘不足，恢复后自动放开）507。
+
+`PUT`（`Start`）等 Chrome 能用才返回，最长约 60 秒。
+
+代理地址（含密码）browserd 只放在内存里，所以它重启后，带上级代理的浏览器会断网，`phase` 显示 `failed`，CDP 和文件接口回 `not_running`。带着 `proxy` 再 `PUT` 一次就恢复，容器不重建。除此之外运行中的浏览器不能加代理或换代理，否则重启后会变成直连；不要先 `DELETE`，否则不保留登录的浏览器会丢掉里面的内容。
 
 **隔离**
 - 容器 `--network none`，到不了宿主机、同机服务和其他容器；只挂自己的 `browsers/<id>/` 子目录，看不到 `browserd.sock` 和 `loopback.sock`。
-- Chrome 的全部流量（包括 `localhost`）走 egress。egress 解析域名后逐个检查 IP，再连检查过的那个 IP（防 DNS 重绑定）；只放行公网单播，另外拒绝本机的公网 IPv4、IPv6 /64 和所有 Docker 网段（定时从 docker 读，读不到就全部拒绝）。用户填的代理地址也要过这套检查。
+- Chrome 的全部流量（包括 `localhost`）走 egress。egress 解析域名后逐个检查 IP，再连检查过的那个 IP（防 DNS 重绑定）；只放行公网单播，不通 25、465、587 端口，另外拒绝本机的公网 IPv4、IPv6 /64 和所有 Docker 网段（定时从 docker 读，读不到就全部拒绝）。用户填的代理地址也要过这套检查。
 - `*.localhost` 和环回地址由 egress 转到控制面监听的 `loopback.sock`，带 `X-AT-Browser: <id>`；id 由 socket 所在目录得出，不信容器自报。
-- 共享卷固定名 `agent-teams-browser-sock`，socket 用组权限放行控制面（uid 65532），不用 0666。
+- 共享卷固定名 `agent-teams-browser-sock`，`browserd.sock` 属主是控制面（uid 65532），权限 0600。不用组权限，因为 egress 要靠同一个组（65532）连 `loopback.sock`，给了组权限它就也能打开 `browserd.sock`。
 
-**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
+**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。每个浏览器的登录数据加上传下载最多 5 GB（`BROWSER_DISK_MB`）、20 万个文件（`BROWSER_MAX_FILES`），约每 10 秒量一次，超了就关掉。卷所在磁盘剩余低于 20 GB 或 5% inode 时（每 3 秒查一次）不再打开新的，并关掉写得最快或占用最大的浏览器。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
 
 ## 5. 节点
 
@@ -91,12 +95,18 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 
 - 会话密钥放在 `Authorization: Bearer`，只在守护进程内存里。每次连接都再查会话还有效；会话结束，密钥作废，连接断开。单个文件上限 200 MB（`MaxFile`）。
 - 员工的环境变量由守护进程注入（agy 每条命令是独立子 shell，不能靠 source）：`AGENT_BROWSER_CDP=ws://127.0.0.1:<端口>/<本机随机串>/devtools/browser/<会话>`、`AGENT_BROWSER_SESSION`、`AGENT_BROWSER_PIN_TAB=1`、`AGENT_BROWSER_NO_VERSION_CHECK=1`。`NO_PROXY` 必须包含 `127.0.0.1` 和 `localhost`，有的节点给员工配了代理。
+- 另外注入 `AGENT_BROWSER_SOCKET_DIR=/tmp/at-browser-<uid>-<哈希>/s-<随机>`：Codex 的 workspace-write 沙箱里 `~/.agent-browser` 不可写，路径也要短（unix socket 约 100 字节）。会话结束时先 `agent-browser close --all` 收掉常驻进程，再删目录。
+- `agent-browser` 命令在 `<platform>/browser-bin`，只有带浏览器的会话把它放进 PATH；第一次使用时由守护进程下载固定版本并校验哈希（`node/src/browser/install.ts`）。Codex 用 `bash -lc` 也找得到：PATH 写在 `shell_environment_policy.set` 里，和 gh、ssh 一样。
+- 平台拒绝连接时，原因作为第一条 CDP 命令的错误返回，agent-browser 只显示这一种。控制面的 `code` 有固定的英文说明，其余显示 `detail` 或响应正文，请写成英文。
+- 下载的文件放在会话工作目录的 `.browser-downloads/`（自带 `.gitignore`），`wait --download` 会打印路径。客户端自己设的下载目录不采用，免得守护进程替它写到沙箱外面；目录被中途换成链接也不会写出去。每个会话同时取 2 个，累计上限 2 GB（休眠后继续累计）。没存下来的下载报成取消，原因写进页面控制台，用 `agent-browser console` 看。
+- 文件传输允许 5 分钟没有字节往来（上传传完后，控制面还要放进浏览器）；密钥和建立连接是 60 秒，控制面要在这之内答复。
+- 开了 Bash 沙箱的 Claude 会话不给浏览器（沙箱里连不到本机地址），和远程服务器一样。会话休眠时断开连接、丢弃密钥，本机地址和 agent-browser 的状态保留，醒来接着用原来的标签页。
 - `localhost`：员工的页面在浏览器里是 `http://<host_label>.localhost:<端口>`，`host_label` 按节点固定，所以换了会话本地登录还在。
 
 ### 工具
 
 两个工具都带 `requires: "browser"`，只有会话有浏览器时才下发（`protocol.PlatformTools` 的 `browser` 标记）。
-- `request_browser_help`：阻塞，和 `ask_user` 同一套卡片、推送和回答；结果的 `outcome` 是 `done` 或 `skipped`。
+- `request_browser_help`：阻塞，和 `ask_user` 同一套卡片、推送和回答；结果的 `outcome` 是 `done` 或 `skipped`。还没有标签页也能请求，这时 `target_id` 是空串。员工的会话或任务结束，卡片跟着取消。
 - `use_browser`：切换这个会话后面的命令用哪个浏览器。切换时断开旧的 CDP 连接，agent-browser 自己会重连。普通会话里 `task` 指会话自己的浏览器。
 
 ## 6. 网页接口
@@ -118,7 +128,9 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 
 - 员工在一个会话里第一次有了自己的标签页，会话里多一条 `kind="browser"` 的消息：`role=system`，`author` 是员工名，`meta.browser = {browser_id, target_id}`。每个员工每个会话只写一次，换标签页、换浏览器或重开会话都不再写；用户自己开的标签页不写。它只是网页上的小卡片：不通知、不计未读、不投递，也不进给模型的历史。标签页可能已经关了，网页要能处理。
 - 错误码：`browser_unavailable`（503）、`browser_full`（409）、`browser_not_running`（409）。
-- 协助的回答走现有问题接口。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
+- 项目浏览器在第一次列出时就建好那一行（`idle`，不启动容器），用户可以先于员工打开它。普通会话没有项目浏览器。
+- 标签页地址里的 `<host_label>.localhost` 显示成 `localhost`。
+- 协助的回答走现有问题接口，`answer` 只收 `done` 和 `skipped`，也按这两个值存，文字由网页翻译。组长按用户在对话里的回复关卡片时：有文字算 `done`，原文一起带给员工；没有文字算 `skipped`。`GET /api/me/waiting` 的协助项带 `browser`（`HelpRequest`）。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
 
 ## 7. 画面 WebSocket
 
@@ -156,8 +168,10 @@ y = py * device_width / width - offset_top
 | `type` | 字段 | 说明 |
 | --- | --- | --- |
 | `state` | `url`、`title`、`loading`、`can_back`、`can_forward` | 连上先发一条，之后变了就发，每次都是全部字段；没带的是空或 false |
-| `error` | `code`、`message` | 上一个输入被拒绝，例如地址不允许；连接还在 |
+| `error` | `code`、`message` | 连接还在。`bad_url`：地址不允许；`bad_input`：看不懂的消息；`dialog`：网页弹了提示框 |
 | `closed` | `code` | 关闭前的最后一条：`tab_closed`、`browser_closed` |
+
+连上以后才发现标签页或浏览器不在，也用 `closed` 说明。用户自己开的标签页弹出提示框时，控制面替他关掉（alert 确认，confirm 和 prompt 取消）；员工的标签页留给员工处理。
 
 ### 上行（JSON 文本）
 
@@ -173,7 +187,7 @@ y = py * device_width / width - offset_top
 | `back`、`forward`、`reload` | 无 |
 | `size` | `width`、`height`：画面显示的大小，设备像素（CSS 像素 × `devicePixelRatio`）。只影响画面清晰度，不改页面窗口 |
 
-`modifiers` 是位的和：Alt 1、Ctrl 2、Meta 4、Shift 8。能产生文字的按键只发 `key`，不要再发一次 `text`；输入法组字期间的按键不发。
+`modifiers` 是位的和：Alt 1、Ctrl 2、Meta 4、Shift 8。能产生文字的按键只发 `key`，不要再发一次 `text`；输入法组字期间的按键不发。浏览器跑在 Linux 上，Mac 的 ⌘ 由控制面换成 Ctrl。地址栏输入的 `localhost` 打开的是当前标签页所在节点的。
 
 ## 8. CDP 转发规则
 

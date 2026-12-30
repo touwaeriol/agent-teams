@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 /** Field 22 of /proc/<pid>/stat (start time, ticks since boot); the command name in field 2 may hold spaces, so count after its ")". Undefined off Linux or when gone. */
@@ -72,4 +73,13 @@ function statFields(pid: number): string[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Runs a program in place of this one (same stdio) and returns its exit code; 127 when it cannot start. */
+export function runInherited(bin: string, argv: string[], env: NodeJS.ProcessEnv, cwd = process.cwd()): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(bin, argv, { stdio: "inherit", env, cwd });
+    child.on("close", (code) => resolve(code ?? 1));
+    child.on("error", () => resolve(127));
+  });
 }

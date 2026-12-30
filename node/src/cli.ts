@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { agentBrowserMain } from "./browser/wrapper.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { gitSshMain } from "./cred/gitssh.js";
 import { ghMain, gitCredentialMain } from "./cred/helper.js";
@@ -18,7 +19,7 @@ usage:
 Defaults come from ~/.config/agent-teams/node.env (AGENT_TEAMS_CONSOLE, AGENT_TEAMS_NODE_TOKEN,
 AGENT_TEAMS_ROOT, AGENT_TEAMS_MAX_SESSIONS, AGENT_TEAMS_PASS_ENV). Prefer AGENT_TEAMS_NODE_TOKEN over --token
 (visible in the process list). The console URL must be https:// unless it is localhost or
-AGENT_TEAMS_ALLOW_INSECURE=1 is set. Internal helpers: git-credential, git-ssh, gh, ssh-proxy.
+AGENT_TEAMS_ALLOW_INSECURE=1 is set. Internal helpers: git-credential, git-ssh, gh, ssh-proxy, agent-browser.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -30,6 +31,8 @@ async function main(argv: string[]): Promise<number> {
       return gitCredential(rest);
     case "gh":
       return ghMain(rest, process.env);
+    case "agent-browser":
+      return agentBrowserMain(rest, process.env);
     case "git-ssh":
       return gitSshMain(rest, process.env);
     case "ssh-proxy":

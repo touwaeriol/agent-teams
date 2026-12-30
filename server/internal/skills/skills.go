@@ -36,6 +36,9 @@ var (
 	pathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`)
 )
 
+// Browser is the built-in skill of the employees' browser; only a session with one gets it.
+const Browser = "browser"
+
 //go:embed builtin
 var builtinFS embed.FS
 

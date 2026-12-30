@@ -262,7 +262,7 @@ func (o *Orchestrator) NodeRemoved(ctx context.Context, tx *core.Tx, nodeID stri
 		return err
 	}
 	for _, s := range live {
-		if err := core.CloseSession(ctx, tx, s.ID, "node_removed"); err != nil {
+		if err := o.sessionEnded(ctx, tx, s.ID, "node_removed"); err != nil {
 			return err
 		}
 	}
@@ -1099,7 +1099,7 @@ func (o *Orchestrator) resumedNote(ctx context.Context, tx *core.Tx, e core.Empl
 // imageRefs turns message attachments into session.send images.
 // closeSession marks the session closed and tells its node.
 func (o *Orchestrator) closeSession(ctx context.Context, tx *core.Tx, s core.AgentSession, reason string) error {
-	if err := core.CloseSession(ctx, tx, s.ID, reason); err != nil {
+	if err := o.sessionEnded(ctx, tx, s.ID, reason); err != nil {
 		return err
 	}
 	if s.NodeID == nil {
@@ -1113,6 +1113,22 @@ func (o *Orchestrator) closeSession(ctx context.Context, tx *core.Tx, s core.Age
 		tx.AfterCommit(func(context.Context) { o.status.Forget(s.EmployeeID) })
 	}
 	return err
+}
+
+// sessionEnded records a closed session. Its open requests for help in the browser end with it: the
+// tabs they are about close too, so an answer would help nobody.
+func (o *Orchestrator) sessionEnded(ctx context.Context, tx *core.Tx, id, reason string) error {
+	if err := core.CloseSession(ctx, tx, id, reason); err != nil {
+		return err
+	}
+	open, err := core.OpenBrowserHelp(ctx, tx, id)
+	if err != nil || len(open) == 0 {
+		return err
+	}
+	if err := o.cancelOpenCards(ctx, tx, tx.Gorm(ctx).Where("session_id = ? AND jsonb_exists(detail, ?)", id, core.BrowserHelpKey), "system:session_ended"); err != nil {
+		return err
+	}
+	return o.RefreshThread(ctx, tx, open[0].ThreadID)
 }
 
 // CloseSession exposes closeSession.

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"slices"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
@@ -17,15 +18,24 @@ const skillTool = "Skill"
 // its own to add). Legacy blocks: Claude gets the bundles (a local plugin) plus the Skill tool;
 // Codex and Antigravity get the skill text appended to their instructions.
 func (o *Orchestrator) addSkills(ctx context.Context, q core.DB, userID string, e core.Employee, open *protocol.SessionOpen) error {
-	if len(e.Spec.Skills) == 0 {
+	names := sessionSkills(e.Spec.Skills, open)
+	if len(names) == 0 {
 		return nil
 	}
-	bundles, err := skills.Bundles(ctx, q, userID, e.Spec.Skills)
+	bundles, err := skills.Bundles(ctx, q, userID, names)
 	if err != nil || len(bundles) == 0 {
 		return err
 	}
 	applySkills(open, bundles)
 	return nil
+}
+
+// sessionSkills leaves out what the session cannot use: the browser skill without a browser.
+func sessionSkills(names []string, open *protocol.SessionOpen) []string {
+	if open.Browser != nil {
+		return names
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == skills.Browser })
 }
 
 func applySkills(open *protocol.SessionOpen, bundles []protocol.SkillBundle) {

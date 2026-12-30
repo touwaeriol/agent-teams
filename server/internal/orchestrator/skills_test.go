@@ -2,11 +2,13 @@ package orchestrator
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
+	"github.com/touwaeriol/agent-teams/server/internal/skills"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -64,5 +66,25 @@ func TestApplySkillsAntigravity(t *testing.T) {
 	if len(o.Skills) != 0 || !strings.Contains(*o.Antigravity.SystemAppend, "# Design rules") ||
 		!strings.HasPrefix(*o.Antigravity.SystemAppend, "sys") {
 		t.Fatalf("antigravity %+v", o.Antigravity)
+	}
+}
+
+// TestBrowserOnlyWithOne: a session without a browser gets neither the browser skill nor the
+// browser's tools; with one, every tier and a run gets the tools, the observer does not.
+func TestBrowserOnlyWithOne(t *testing.T) {
+	names := []string{"docs", skills.Browser}
+	without := sessionSkills(names, &protocol.SessionOpen{})
+	with := sessionSkills(names, &protocol.SessionOpen{Browser: &protocol.SessionOpenBrowser{Enabled: true}})
+	if !slices.Equal(without, []string{"docs"}) || !slices.Equal(with, names) {
+		t.Fatalf("skills without %v, with %v", without, with)
+	}
+	for _, tool := range []string{protocol.ToolRequestBrowserHelp, protocol.ToolUseBrowser} {
+		if protocol.Tools[tool].Requires != "browser" || !slices.Contains(soloTools, tool) || !slices.Contains(RunTools, tool) || slices.Contains(observerTools, tool) {
+			t.Errorf("%s is offered to the wrong sessions", tool)
+		}
+	}
+	tools, err := platformTools(emp("lead", "lead", store.Role{}))
+	if err != nil || slices.ContainsFunc(tools, func(p protocol.PlatformToolSpec) bool { return p.Name == protocol.ToolUseBrowser }) {
+		t.Fatalf("offered without a browser: %v", err)
 	}
 }

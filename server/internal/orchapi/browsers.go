@@ -1,7 +1,6 @@
 package orchapi
 
 import (
-	"context"
 	"net/http"
 	"time"
 
@@ -9,7 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
-	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 )
 
 // The employees' browsers (docs/v2/browser.md §6): what a conversation's page shows and does, the
@@ -131,36 +129,32 @@ func (a *API) registerBrowsers(api huma.API, r gin.IRoutes) {
 	t := "browsers"
 	gone := status(http.StatusNoContent)
 	huma.Register(api, op("conversation-browsers", "GET", "/api/conversations/{cid}/browsers", t,
-		summary("The browsers a conversation can use, with its tabs (503 browser_unavailable: this console has none)")), notYet[cidInput, conversationBrowsersOutput])
+		summary("The browsers a conversation can use, with its tabs (503 browser_unavailable: this console has none)")), a.listBrowsers)
 	huma.Register(api, op("create-browser", "POST", "/api/conversations/{cid}/browsers", t, status(http.StatusCreated),
-		summary("A separate or incognito browser for the conversation; phase queued when every slot is taken")), notYet[createBrowserInput, browserOutput])
+		summary("A separate or incognito browser for the conversation; phase queued when every slot is taken")), a.createBrowser)
 	huma.Register(api, op("open-browser", "POST", "/api/browsers/{id}/open", t,
-		summary("Start an idle or failed browser again (one that runs: nothing)")), notYet[browserIDInput, browserOutput])
+		summary("Start an idle or failed browser again (one that runs: nothing)")), a.openBrowser)
 	huma.Register(api, op("close-browser", "DELETE", "/api/browsers/{id}", t, gone,
-		summary("Close a browser and its tabs; only the project's keeps its sign-ins")), notYet[browserIDInput, struct{}])
+		summary("Close a browser and its tabs; only the project's keeps its sign-ins")), a.closeBrowser)
 	huma.Register(api, op("create-browser-tab", "POST", "/api/browsers/{id}/tabs", t, status(http.StatusCreated),
-		summary("Open a tab of the user's own (409 browser_not_running)")), notYet[createBrowserTabInput, browserTabOutput])
+		summary("Open a tab of the user's own (409 browser_not_running)")), a.createBrowserTab)
 	huma.Register(api, op("close-browser-tab", "DELETE", "/api/browsers/{id}/tabs/{tab}", t, gone,
-		summary("Close a tab")), notYet[browserTabInput, struct{}])
-	r.GET("/api/browsers/:id/tabs/:tab/view", notYetRaw) // WebSocket, browsers/view.go
+		summary("Close a tab")), a.closeBrowserTab)
+	r.GET("/api/browsers/:id/tabs/:tab/view", a.viewBrowserTab) // WebSocket, browsers/view.go
 
 	huma.Register(api, op("project-browser", "GET", "/api/projects/{pid}/browser", t,
-		summary("The project's browser settings")), notYet[pidInput, projectBrowserOutput])
+		summary("The project's browser settings")), a.projectBrowser)
 	huma.Register(api, op("save-project-browser", "PUT", "/api/projects/{pid}/browser", t,
-		summary("Change the project's browser settings; running browsers keep theirs")), notYet[saveProjectBrowserInput, projectBrowserOutput])
+		summary("Change the project's browser settings; running browsers keep theirs")), a.saveProjectBrowser)
 	huma.Register(api, op("test-project-browser", "POST", "/api/projects/{pid}/browser/test", t,
-		summary("Try the address of the project's own browser")), notYet[testProjectBrowserInput, browserTestOutput])
+		summary("Try the address of the project's own browser")), a.testProjectBrowser)
 	huma.Register(api, op("forget-browser-site", "DELETE", "/api/projects/{pid}/browser/sites/{site}", t, gone,
-		summary("Sign the project's browser out of a host")), notYet[browserSiteInput, struct{}])
+		summary("Sign the project's browser out of a host")), a.forgetBrowserSite)
 	huma.Register(api, op("forget-browser-sites", "DELETE", "/api/projects/{pid}/browser/sites", t, gone,
-		summary("Sign the project's browser out everywhere")), notYet[pidInput, struct{}])
+		summary("Sign the project's browser out everywhere")), a.forgetBrowserSites)
 
 	a.registerBrowserNodes(r)
 }
 
-var errNotYet = httpapi.Fail(http.StatusNotImplemented, "not_implemented", "not implemented")
-
-// notYet and notYetRaw stand in for the handlers until they exist (#191).
-func notYet[I, O any](context.Context, *I) (*O, error) { return nil, errNotYet }
-
+// notYetRaw stands in for the daemon's handlers until they exist (#191).
 func notYetRaw(c *gin.Context) { c.String(http.StatusNotImplemented, "not implemented") }

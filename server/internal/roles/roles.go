@@ -611,7 +611,7 @@ func Defaults(looks Looks) []store.Role {
 		withTierDefaults(store.Role{Tier: Lead, Role: "lead", Title: "组长", Runtime: Claude,
 			Description: "拆分工作、审查、合并、开 PR", CanDelegate: true}),
 		{Tier: Member, Role: "dev", Title: "开发", Runtime: Claude,
-			Description: "改代码、跑测试"},
+			Description: "改代码、跑测试", Skills: []string{"browser"}},
 	}
 	for i := range roles {
 		roles[i].Sort = i // as PUT /api/roles numbers them, so saving the defaults back changes nothing
@@ -620,27 +620,27 @@ func Defaults(looks Looks) []store.Role {
 	return roles
 }
 
-// Presets are ready-made member roles the Team page offers ("从预设添加"); the designer
-// gets the built-in design and docs skills.
+// Presets are ready-made member roles the Team page offers ("从预设添加"), with the browser skill as
+// every member role; the designer also gets the built-in design and docs skills.
 func Presets(looks Looks) []store.Role {
 	presets := []store.Role{
 		{Tier: Member, Role: "designer", Title: "设计师", Runtime: Claude,
 			Description: "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物",
 			Instructions: "你是设计师。按 design 技能做单文件 HTML 原型或示意图（SVG 内嵌在 HTML 里，不单独发布），按 docs 技能写设计文档；" +
 				"做完用 publish_file 发布，收到批注后改稿并用同一个 deliverable_id 发布新版本；改已有的稿（包括别人做的）先 read_deliverable 取回文件，在原处修改后再发布。不要改产品代码，除非任务明确要求。",
-			TaskKinds: []string{"design", "doc"}, Skills: []string{"design", "docs"},
+			TaskKinds: []string{"design", "doc"}, Skills: []string{"design", "docs", "browser"},
 			Look: store.Look{Accessory: "glasses"}},
 		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude,
 			Description: "审查每个开发任务的改动，不改被审代码",
 			Instructions: "你是审查子代理，不要改被审的代码（可以跑测试、写临时文件来验证）。按组长的说明审查被审分支的改动（diff）：核对是否满足原任务和验收方式，有没有补上相应的测试，" +
 				"有没有明显的 bug、遗漏或越界改动；有代码改动时核对作者交付里写的检查结果（跑了什么、结果如何），没写或没通过就驳回。" +
 				"用 report_result 交结论：summary 写通过或驳回及理由（驳回写清要改的点），data 可以按组长给的 output_schema 写。",
-			Look: store.Look{Accessory: "headset"}},
+			Skills: []string{"browser"}, Look: store.Look{Accessory: "headset"}},
 		{Tier: Member, Role: "helper", Title: "助手", Runtime: Claude,
 			Description: "做简单、机械的杂活：跑命令收集信息、批量改文案或配置、格式化、更新文档",
 			Instructions: "你是助手，只做明确、机械的事：跑命令收集信息、批量改文案或配置、格式化、更新文档。" +
 				"不做设计决定，不扩大改动范围；拿不准就用 ask_lead 问组长。做完写清改了什么、结果如何。",
-			Look: store.Look{Accessory: "cap"}},
+			Skills: []string{"browser"}, Look: store.Look{Accessory: "cap"}},
 	}
 	Normalize(presets, looks)
 	return presets

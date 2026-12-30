@@ -188,6 +188,8 @@ var errorMap = []struct {
 	{browsers.ErrFull, 409, "browser_full"},
 	{browsers.ErrNotRunning, 409, "browser_not_running"},
 	{browsers.ErrBadProxy, 422, "validation"},
+	{browsers.ErrBadURL, 422, "validation"},
+	{browsers.ErrBadExternal, 422, "validation"},
 	{core.ErrMilestonesStale, 409, "stale"},
 	{core.ErrMilestoneUnknown, 422, "validation"},
 	{core.ErrMilestoneTitle, 422, "validation"},

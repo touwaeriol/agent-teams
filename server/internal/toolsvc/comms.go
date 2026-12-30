@@ -76,7 +76,7 @@ func (s *Service) askUser(ctx context.Context, tx *core.Tx, c *call) (Result, er
 	if err != nil {
 		return Result{}, err
 	}
-	if err := s.refreshThread(ctx, tx, q.ThreadID); err != nil {
+	if err := s.orch.RefreshThread(ctx, tx, q.ThreadID); err != nil {
 		return Result{}, err
 	}
 	if blocking {
@@ -198,6 +198,9 @@ func (s *Service) AnswerQuestion(ctx context.Context, user store.User, convID, q
 
 // recordChoices stores a structured card's answers in detail.answers and returns the answer text.
 func (s *Service) recordChoices(ctx context.Context, tx *core.Tx, q core.Question, answer string, choices []AnswerChoice) (string, error) {
+	if core.BrowserHelp(q) != nil {
+		return helpAnswer(answer)
+	}
 	qs := structuredQuestions(q)
 	if qs == nil {
 		if strings.TrimSpace(answer) == "" {
@@ -223,10 +226,11 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	if err != nil {
 		return err
 	}
+	s.helpClosed(tx, closed)
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return err
 	}
-	if err := s.refreshThread(ctx, tx, closed.ThreadID); err != nil {
+	if err := s.orch.RefreshThread(ctx, tx, closed.ThreadID); err != nil {
 		return err
 	}
 	asker, err := askerOf(ctx, tx, closed)
@@ -236,6 +240,9 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	s.orch.Touch(tx, asker.ID, "question.answered:"+closed.ID)
 	if done, err := s.answerCall(ctx, tx, closed, answer, by); err != nil || done {
 		return err
+	}
+	if core.BrowserHelp(closed) != nil {
+		answer = helpResult(closed).Text // the call is gone: the same words come as a message
 	}
 	text := fmt.Sprintf("[Answer to %s] %s", closed.ID, answer)
 	deliver := text
@@ -281,6 +288,9 @@ func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, 
 	}
 	if serverGitRequest(q) != nil {
 		return true, s.serverGitAnswered(ctx, tx, q, answer, by)
+	}
+	if core.BrowserHelp(q) != nil {
+		return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, helpResult(q))
 	}
 	res := okJSON(answer, protocol.AskUserResult{QuestionID: protocol.QuestionID(q.ID), Answer: &answer, Answers: storedAnswers(q)})
 	return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, res)
