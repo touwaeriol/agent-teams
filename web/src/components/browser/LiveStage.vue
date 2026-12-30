@@ -24,6 +24,7 @@ watch(() => [props.width, props.height], () => props.view.fit(props.width, props
 
 /** Fingers type through the bar above the keyboard (TypeBar): a tap must not bring the keyboard up. */
 let finger = false;
+const touched = (e: PointerEvent) => (finger = e.pointerType !== "mouse");
 function down(e: MouseEvent) {
   if (!pointer.down(e)) return;
   window.addEventListener("mousemove", pointer.move);
@@ -76,7 +77,7 @@ onBeforeUnmount(() => {
     :class="['relative shrink-0 overflow-hidden bg-white ring-1 ring-border transition-[opacity,filter] focus-within:ring-2 focus-within:ring-info/60 dark:bg-[#E9E8E5]', dim && 'opacity-45', !pan && 'touch-none']"
     :style="{ width: `${width}px`, height: `${height}px` }"
     data-browser-stage
-    @pointerdown="finger = $event.pointerType !== 'mouse'"
+    @pointerdown="touched"
     @mousedown.prevent="down"
     @mousemove="hover"
     @wheel.prevent="pointer.wheel"

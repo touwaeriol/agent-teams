@@ -364,8 +364,8 @@ export interface TodoItem {
   active_form?: string;
 }
 
-export type ConversationBrowsers = S["ConversationBrowsers"];
-export type BrowserView = S["BrowserView"];
+export type ConversationBrowsers = Omit<S["ConversationBrowsers"], "browsers"> & { browsers: BrowserView[] | null };
+export type BrowserView = Omit<S["BrowserView"], "tabs"> & { tabs: BrowserTab[] | null };
 /** asking is null while nobody waits (the schema cannot say so). */
 export type BrowserTab = Omit<S["BrowserTabView"], "asking"> & { asking: S["BrowserTabView"]["asking"] | null };
 export type BrowserSetup = S["BrowserSetup"];

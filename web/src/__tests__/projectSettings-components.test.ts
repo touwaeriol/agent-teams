@@ -10,6 +10,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { keys, useProject } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
 import EnablePush from "@/components/app/EnablePush.vue";
+import { service } from "@/lib/browser/service";
 import { flushDrafts, resetDraftMemory } from "@/lib/persist";
 import { sectionOf, SETTINGS_GROUPS } from "@/lib/projectSettings";
 import { permission } from "@/lib/pushDevice";
@@ -107,11 +108,26 @@ describe("项目设置 dialog", () => {
     api([]);
     const { path } = await mountWith(Board, "/projects/p1/settings");
     expect(nav()).toEqual(["general", "environment", "delivery", "notifications", "models", "roles", "memory", "usage"]);
-    expect(SETTINGS_GROUPS.map((g) => g.items.length)).toEqual([4, 4]);
+    expect(SETTINGS_GROUPS.map((g) => g.items.length)).toEqual([4, 5]);
     expect(content()?.textContent).toContain("项目目标");
     await click(document.querySelector("[data-settings-nav='models']"));
     expect(path()).toBe("/projects/p1/settings/models");
     expect(content()?.textContent).toContain("单任务子代理上限");
+  });
+
+  it("has 浏览器 only where there is a browser service", async () => {
+    api([["GET", /\/browser$/, { default: "project", external_saved: false, external_saved_at: null, sites: [] }]]);
+    await mountWith(Board, "/projects/p1/settings/browser");
+    expect(nav()).toContain("browser");
+    expect(content()?.textContent).toContain("还没有登录过网站");
+  });
+  it("leaves 浏览器 for the first section where there is none", async () => {
+    api([["GET", /\/browser$/, { error: "没有启用", code: "browser_unavailable" }, 503]]);
+    const { path } = await mountWith(Board, "/projects/p1/settings/browser");
+    await flushPromises();
+    expect(nav()).not.toContain("browser");
+    expect(path()).toBe("/projects/p1/settings/general");
+    service.heard();
   });
 
   it("sends an old address to the section that has its settings now", async () => {
