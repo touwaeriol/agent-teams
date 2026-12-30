@@ -113,7 +113,7 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 - 错误码：`browser_unavailable`（503）、`browser_full`（409）、`browser_not_running`（409）。
 - 项目浏览器在第一次列出时就建好那一行（`idle`，不启动容器），用户可以先于员工打开它。普通会话没有项目浏览器。
 - 标签页地址里的 `<host_label>.localhost` 显示成 `localhost`。
-- 协助的回答走现有问题接口，只收 `done`（或「完成了」）和 `skipped`（或「跳过」），存的是中文。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
+- 协助的回答走现有问题接口，`answer` 只收 `done` 和 `skipped`，也按这两个值存，文字由网页翻译。组长按用户在对话里的回复关卡片时：有文字算 `done`，原文一起带给员工；没有文字算 `skipped`。`GET /api/me/waiting` 的协助项带 `browser`（`HelpRequest`）。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
 
 ## 7. 画面 WebSocket
 

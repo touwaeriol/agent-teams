@@ -13,21 +13,31 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
-// The user's two answers to a request for help in the browser, as the card shows them.
+// The two answers to a request for help in the browser, as clients send them and the card keeps
+// them; the pages have the words for them.
 const (
-	helpDone    = "完成了"
-	helpSkipped = "跳过"
+	helpDone    = string(protocol.RequestBrowserHelpResultOutcomeDone)
+	helpSkipped = string(protocol.RequestBrowserHelpResultOutcomeSkipped)
+	helpWords   = "answer_words" // question detail: what the user wrote in the chat instead
 )
 
-// helpAnswers are the answers a client may send.
-var helpAnswers = map[string]string{helpDone: helpDone, helpSkipped: helpSkipped,
-	string(protocol.RequestBrowserHelpResultOutcomeDone): helpDone, string(protocol.RequestBrowserHelpResultOutcomeSkipped): helpSkipped}
-
 func helpAnswer(answer string) (string, error) {
-	if text, ok := helpAnswers[strings.TrimSpace(answer)]; ok {
-		return text, nil
+	if answer != helpDone && answer != helpSkipped {
+		return "", ErrBadAnswer
 	}
-	return "", ErrBadAnswer
+	return answer, nil
+}
+
+// helpFromChat is the answer of a card closed because of what the user wrote in the chat: words
+// count as done and go to the asker, none as skipped.
+func helpFromChat(words string) (answer string, detail map[string]any) {
+	switch words {
+	case "", helpSkipped:
+		return helpSkipped, nil
+	case helpDone:
+		return helpDone, nil
+	}
+	return helpDone, map[string]any{helpWords: words}
 }
 
 // switchTimeout bounds starting the browser use_browser switches to.
@@ -75,18 +85,17 @@ func (s *Service) helpRequest(ctx context.Context, sessionID string) (map[string
 	return h, err
 }
 
-// helpResult is what the asking call gets. close_question may bring other words than the two
-// answers: they count as done and are passed on.
-func helpResult(q core.Question, answer string) Result {
-	out := protocol.RequestBrowserHelpResult{QuestionID: q.ID, Outcome: protocol.RequestBrowserHelpResultOutcomeDone}
-	switch answer {
-	case helpDone:
-		return okJSON("The user says it is done. The page has changed: take a new snapshot before you go on.", out)
-	case helpSkipped:
-		out.Outcome = protocol.RequestBrowserHelpResultOutcomeSkipped
+// helpResult is what the asking call gets for an answered card.
+func helpResult(q core.Question) Result {
+	out := protocol.RequestBrowserHelpResult{QuestionID: q.ID, Outcome: protocol.RequestBrowserHelpResultOutcome(deref(q.Answer))}
+	if deref(q.Answer) == helpSkipped {
 		return okJSON("The user skipped this step. Go on without it, or say what cannot be done.", out)
 	}
-	return okJSON("Answered: "+answer+"\nTake a new snapshot before you go on.", out)
+	text := "The user says it is done."
+	if words, ok := q.Detail[helpWords].(string); ok {
+		text = "The user answered: " + words
+	}
+	return okJSON(text+"\nThe page may have changed: take a new snapshot before you go on.", out)
 }
 
 // useBrowser switches the browser of the session's next commands; starting one is network work, so

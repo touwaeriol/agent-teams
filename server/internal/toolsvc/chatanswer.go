@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -82,10 +83,15 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if serverGitRequest(q) != nil {
 		return Result{}, refuse("question %s asks the user to allow a credential on a server: only the user can answer it", q.ID)
 	}
-	if err := core.MergeQuestionDetail(ctx, tx, q, map[string]any{"answered_in_chat": true}); err != nil {
+	answer, detail := strings.TrimSpace(deref(in.Answer)), map[string]any{"answered_in_chat": true}
+	if core.BrowserHelp(q) != nil {
+		var words map[string]any
+		answer, words = helpFromChat(answer)
+		maps.Copy(detail, words)
+	}
+	if err := core.MergeQuestionDetail(ctx, tx, q, detail); err != nil {
 		return Result{}, err
 	}
-	answer := strings.TrimSpace(deref(in.Answer))
 	if q.Asker != e.Name {
 		return okText("closed " + q.ID + "; the answer goes to " + q.Asker), s.answer(ctx, tx, q, answer, "employee:"+e.Name)
 	}

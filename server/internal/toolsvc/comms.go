@@ -240,6 +240,9 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	if done, err := s.answerCall(ctx, tx, closed, answer, by); err != nil || done {
 		return err
 	}
+	if core.BrowserHelp(closed) != nil {
+		answer = helpResult(closed).Text // the call is gone: the same words come as a message
+	}
 	text := fmt.Sprintf("[Answer to %s] %s", closed.ID, answer)
 	deliver := text
 	if len(files) > 0 {
@@ -286,7 +289,7 @@ func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, 
 		return true, s.serverGitAnswered(ctx, tx, q, answer, by)
 	}
 	if core.BrowserHelp(q) != nil {
-		return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, helpResult(q, answer))
+		return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, helpResult(q))
 	}
 	res := okJSON(answer, protocol.AskUserResult{QuestionID: protocol.QuestionID(q.ID), Answer: &answer, Answers: storedAnswers(q)})
 	return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, res)

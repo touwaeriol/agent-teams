@@ -103,7 +103,7 @@ func TestBrowserHelp(t *testing.T) {
 	ask := tm.dev.startCall("request_browser_help", `{"reason":"请登录统计后台","what":"login"}`)
 	tm.dev.noResult(ask)
 	cards := tm.openCards()
-	if len(cards) != 1 || !cards[0].Blocking || cards[0].Text != "请登录统计后台" || !slices.Equal(cards[0].Options, []string{"完成了", "跳过"}) {
+	if len(cards) != 1 || !cards[0].Blocking || cards[0].Text != "请登录统计后台" || !slices.Equal(cards[0].Options, []string{"done", "skipped"}) {
 		t.Fatalf("cards %+v", cards)
 	}
 	detail := map[string]any{"browser_id": b.ID, "target_id": tab.TargetID, "what": "login"}
@@ -124,13 +124,20 @@ func TestBrowserHelp(t *testing.T) {
 	}
 
 	answer := "/api/conversations/" + tm.thread.ID + "/questions/"
-	tm.b.must(422, "POST", answer+cards[0].ID+"/answer", map[string]string{"answer": "我没有账号"}, nil)
+	for _, bad := range []string{"我没有账号", "完成了", ""} {
+		tm.b.must(422, "POST", answer+cards[0].ID+"/answer", map[string]string{"answer": bad}, nil)
+	}
+	var me struct{ Items []core.WaitingItem }
+	tm.b.must(200, "GET", "/api/me/waiting", nil, &me)
+	if len(me.Items) != 1 || me.Items[0].Browser == nil || *me.Items[0].Browser != (browsers.HelpRequest{BrowserID: b.ID, TargetID: tab.TargetID, What: "login"}) {
+		t.Fatalf("waiting %+v", me.Items)
+	}
 	tm.b.must(200, "POST", answer+cards[0].ID+"/answer", map[string]string{"answer": "done"}, nil)
 	res := tm.dev.result(ask)
 	if out := helpOutcome(t, res); out.Outcome != "done" || out.QuestionID != cards[0].ID || !strings.Contains(text(res), "snapshot") {
 		t.Fatalf("done: %+v %s", out, text(res))
 	}
-	stream.wait(t, "question", `"status":"answered"`, `"answer":"完成了"`, `"browser_id":"`+b.ID+`"`, `"target_id":"`+tab.TargetID+`"`)
+	stream.wait(t, "question", `"status":"answered"`, `"answer":"done"`, `"browser_id":"`+b.ID+`"`, `"target_id":"`+tab.TargetID+`"`)
 	stream.wait(t, "browser", b.ID, tm.thread.ID)
 	if v := tm.browsers().Browsers[0].Tabs[0]; v.Asking != nil {
 		t.Fatalf("still asking %+v", v.Asking)
@@ -145,7 +152,7 @@ func TestBrowserHelp(t *testing.T) {
 	if got, _ := cards[0].Detail["browser"].(map[string]any); len(cards) != 1 || got["target_id"] != "" || got["browser_id"] != b.ID || got["what"] != "other" {
 		t.Fatalf("without a tab: %+v", cards)
 	}
-	tm.b.must(200, "POST", answer+cards[0].ID+"/answer", map[string]string{"answer": "跳过"}, nil)
+	tm.b.must(200, "POST", answer+cards[0].ID+"/answer", map[string]string{"answer": "skipped"}, nil)
 	if out := helpOutcome(t, tm.lead.result(other)); out.Outcome != "skipped" {
 		t.Fatalf("skipped: %+v", out)
 	}
@@ -174,6 +181,36 @@ func TestBrowserHelpEnds(t *testing.T) {
 	tm.b.must(200, "POST", "/api/threads/"+tm.thread.ID+"/archive", nil, nil)
 	if cards := tm.openCards(); len(cards) != 0 {
 		t.Fatalf("after the thread: %+v", cards)
+	}
+}
+
+// TestBrowserHelpInChat: a card the lead closes for what the user wrote is done and brings the
+// asker the user's words; closed without any it is skipped. Other cards name no browser.
+func TestBrowserHelpInChat(t *testing.T) {
+	tm, hub := browserTeam(t)
+	tm.openTabOf(hub, tm.dev, "a1")
+	for _, c := range []struct{ words, outcome, told string }{{"登录好了，用的是测试账号", "done", "用的是测试账号"}, {"", "skipped", "skipped"}} {
+		ask := tm.dev.startCall("request_browser_help", `{"reason":"请登录"}`)
+		tm.dev.noResult(ask)
+		id := tm.openCards()[0].ID
+		args := map[string]string{"question_id": id}
+		if c.words != "" {
+			args["answer"] = c.words
+		}
+		tm.lead.mustCall("close_question", args)
+		res := tm.dev.result(ask)
+		if out := helpOutcome(t, res); string(out.Outcome) != c.outcome || !strings.Contains(text(res), c.told) {
+			t.Fatalf("%q: %+v %s", c.words, out, text(res))
+		}
+		if q, err := core.QuestionByID(tm.w.ctx, tm.w.db.Pool, tm.thread.ID, id); err != nil || q.Answer == nil || *q.Answer != c.outcome {
+			t.Fatalf("stored %+v %v", q.Answer, err)
+		}
+	}
+	tm.lead.mustCall("ask_user", map[string]any{"question": "要不要暗色模式？"})
+	var me struct{ Items []core.WaitingItem }
+	tm.b.must(200, "GET", "/api/me/waiting", nil, &me)
+	if len(me.Items) != 1 || me.Items[0].Browser != nil {
+		t.Fatalf("a plain question: %+v", me.Items)
 	}
 }
 
