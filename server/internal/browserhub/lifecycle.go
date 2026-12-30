@@ -37,19 +37,20 @@ func (h *Hub) Ensure(ctx context.Context, b browsers.Browser) (browsers.Browser,
 	if err != nil {
 		return b, err
 	}
+	work := h.bringUp
 	if !b.External {
 		waiting, err := browsers.Queued(ctx, h.Store.Pool)
 		if err != nil {
 			return b, err
 		}
 		if len(waiting) > 0 { // others were first
-			return h.queue(ctx, b)
+			work = h.queue
 		}
 	}
 	t := time.NewTimer(h.cfg.EnsureWait)
 	defer t.Stop()
 	select {
-	case <-h.start(b):
+	case <-h.single(b, work):
 	case <-t.C:
 	case <-ctx.Done():
 		return b, ctx.Err()
@@ -71,22 +72,29 @@ func (h *Hub) placed(ctx context.Context, b browsers.Browser) (browsers.Browser,
 	return b, browsers.SetExternalUse(ctx, h.Store.Pool, b.ID, b.External)
 }
 
-func (h *Hub) queue(ctx context.Context, b browsers.Browser) (browsers.Browser, error) {
-	defer h.kick()
-	if b.Phase == browsers.PhaseQueued {
-		return b, nil
+// queue puts a browser at the end of the queue; one that waits already keeps its place.
+func (h *Hub) queue(b browsers.Browser) {
+	if b.Phase != browsers.PhaseQueued {
+		h.enqueue(b, time.Now())
 	}
-	b.Phase, b.Error, b.LastUsedAt = browsers.PhaseQueued, "", time.Now()
-	err := browsers.Queue(ctx, h.Store.Pool, b.ID, b.LastUsedAt)
+	h.kick()
+}
+
+func (h *Hub) enqueue(b browsers.Browser, since time.Time) {
+	ctx, cancel := background()
+	defer cancel()
+	if err := browsers.Queue(ctx, h.Store.Pool, b.ID, since); err != nil {
+		h.Log.Warn("browser not queued", "browser_id", b.ID, "err", err)
+	}
 	h.changed(b, "", true)
-	return b, err
 }
 
 // start starts a browser unless it is being started; the channel closes when that has settled.
 func (h *Hub) start(b browsers.Browser) <-chan struct{} { return h.single(b, h.bringUp) }
 
 // single runs work on a browser that is not connected, one at a time per browser: who comes
-// meanwhile waits for the same.
+// meanwhile waits for the same. work gets the row as it is by then: the caller's may be from the
+// middle of another try.
 func (h *Hub) single(b browsers.Browser, work func(browsers.Browser)) <-chan struct{} {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -96,8 +104,8 @@ func (h *Hub) single(b browsers.Browser, work func(browsers.Browser)) <-chan str
 	done := make(chan struct{})
 	h.starts[b.ID] = done
 	go func() {
-		if h.running(b.ID) == nil {
-			work(b)
+		if now, ok := h.stopped(b.ID); ok {
+			work(now)
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -107,6 +115,20 @@ func (h *Hub) single(b browsers.Browser, work func(browsers.Browser)) <-chan str
 		h.settled = make(chan struct{})
 	}()
 	return done
+}
+
+// stopped is the row of an open browser that is not connected.
+func (h *Hub) stopped(id string) (browsers.Browser, bool) {
+	if h.running(id) != nil {
+		return browsers.Browser{}, false
+	}
+	ctx, cancel := background()
+	defer cancel()
+	b, err := browsers.ByID(ctx, h.Store.Pool, id)
+	if err != nil && !errors.Is(err, browsers.ErrNotFound) {
+		h.Log.Warn("browser not read", "browser_id", id, "err", err)
+	}
+	return b, err == nil
 }
 
 // bringUp starts the container, connects to it and records what came of it.
@@ -128,12 +150,7 @@ func (h *Hub) bringUp(b browsers.Browser) {
 	case err == nil:
 		err = h.connect(ctx, b)
 	case errors.Is(err, browsers.ErrFull):
-		dctx, cancel := background()
-		defer cancel()
-		if err := browsers.Queue(dctx, h.Store.Pool, b.ID, since); err != nil {
-			h.Log.Warn("browser not queued", "browser_id", b.ID, "err", err)
-		}
-		h.changed(b, "", true)
+		h.enqueue(b, since)
 		return
 	}
 	if err == nil {

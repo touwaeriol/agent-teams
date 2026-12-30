@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers/browserstest"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
@@ -43,7 +44,7 @@ func withChromes(t *testing.T, tune func(*Deps)) (*world, *chromes) {
 			tune(d)
 		}
 	})
-	w.svc.Dial = cs.dial
+	w.svc.Set(func(f *browserstest.Fake) { f.Dial = cs.dial })
 	return w, cs
 }
 
@@ -120,7 +121,7 @@ func TestSessionChoice(t *testing.T) {
 // TestQueue: with every slot taken browsers wait and start in the order they came.
 func TestQueue(t *testing.T) {
 	w, _ := withChromes(t, nil)
-	w.svc.Max = 1
+	w.svc.Set(func(f *browserstest.Fake) { f.Max = 1 })
 	var bs []browsers.Browser
 	for range 4 {
 		b, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
@@ -137,11 +138,41 @@ func TestQueue(t *testing.T) {
 		ok(t, w.hub.Close(w.ctx, w.browser(bs[i].ID)))
 		w.phase(bs[i+1].ID, browsers.PhaseLive)
 		for _, later := range bs[i+2:] {
-			if p := w.browser(later.ID).Phase; p != browsers.PhaseQueued {
-				t.Fatalf("%s is %s before its turn", later.ID, p)
+			if _, runs := w.svc.Running(later.ID); runs {
+				t.Fatalf("%s runs before its turn", later.ID)
 			}
 		}
 	}
+}
+
+// TestQueuePlace: a try in between that finds no slot costs a browser nothing, however often its employee asks.
+func TestQueuePlace(t *testing.T) {
+	w, _ := withChromes(t, nil)
+	w.svc.Set(func(f *browserstest.Fake) { f.Max = 1 })
+	var ids []string
+	for range 3 {
+		b, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
+		ok(t, err)
+		ids = append(ids, b.ID)
+	}
+	var asking sync.WaitGroup
+	for range 4 {
+		asking.Go(func() {
+			for range 25 {
+				if _, err := w.hub.Ensure(w.ctx, browsers.Browser{ID: ids[1]}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	asking.Wait()
+	waiting, err := browsers.Queued(w.ctx, w.db.Pool)
+	ok(t, err)
+	if len(waiting) != 0 && waiting[0].ID == ids[2] && w.browser(ids[1]).Phase == browsers.PhaseQueued {
+		t.Fatal("asking again moved it back")
+	}
+	ok(t, w.hub.Close(w.ctx, w.browser(ids[0])))
+	w.phase(ids[1], browsers.PhaseLive)
 }
 
 // TestIdle: only a browser nobody watches, works in or waits for goes idle, and it starts again.

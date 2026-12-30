@@ -16,7 +16,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
-// Fake is a browsers.Service whose containers are map entries. Set the fields before use.
+// Fake is a browsers.Service whose containers are map entries. Set the fields before use, later with Set.
 type Fake struct {
 	Max  int   // slots; 0 = no limit
 	Down error // what every call fails with (browsers.ErrUnavailable), nil = up
@@ -36,6 +36,13 @@ type Container struct {
 	Spec      browsers.Spec
 	StartedAt time.Time
 	Files     map[string][]byte // uploads by container path
+}
+
+// Set changes the fields of a service in use.
+func (f *Fake) Set(change func(*Fake)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
 }
 
 // Running returns the container of a browser.
@@ -64,7 +71,11 @@ func (f *Fake) PutDownload(id, guid string, data []byte) {
 }
 
 // Healthy implements browsers.Service.
-func (f *Fake) Healthy(context.Context) error { return f.Down }
+func (f *Fake) Healthy(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Down
+}
 
 // List implements browsers.Service.
 func (f *Fake) List(context.Context) ([]browsers.Instance, error) {
@@ -140,15 +151,15 @@ func (f *Fake) up(id string) error {
 // CDP implements browsers.Service.
 func (f *Fake) CDP(ctx context.Context, id string) (*websocket.Conn, error) {
 	f.mu.Lock()
-	err := f.up(id)
+	err, dial := f.up(id), f.Dial
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	if f.Dial == nil {
+	if dial == nil {
 		return nil, browsers.ErrUnavailable
 	}
-	return f.Dial(ctx, id)
+	return dial(ctx, id)
 }
 
 // Upload implements browsers.Service.

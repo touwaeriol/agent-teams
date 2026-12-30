@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers/browserstest"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
@@ -249,13 +250,12 @@ func TestKeys(t *testing.T) {
 // TestNotReady: an employee whose browser cannot start is told so in the answer to the command.
 func TestNotReady(t *testing.T) {
 	w, _ := withChromes(t, func(d *Deps) { d.Cfg.ReadyWait = 300 * time.Millisecond })
-	w.svc.Max = 1
+	w.svc.Set(func(f *browserstest.Fake) { f.Max = 1 })
 	_, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
 	ok(t, err)
 	w.agent("s1").refused("", "Target.getTargets", nil, "slots are in use")
 
-	w.svc.Max = 0
-	w.svc.Dial = nil
+	w.svc.Set(func(f *browserstest.Fake) { f.Max, f.Dial = 0, nil })
 	w.agent("s2").refused("", "Target.getTargets", nil, "The browser")
 }
 
