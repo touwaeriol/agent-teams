@@ -204,7 +204,7 @@ func (e *Engine) showCard(ctx context.Context, tx *core.Tx, sc core.SessionConte
 	if err := tx.EmitQuestion(ctx, q); err != nil {
 		return err
 	}
-	if err := e.refreshThread(ctx, tx, q); err != nil {
+	if err := e.orch.RefreshThread(ctx, tx, q.ThreadID); err != nil {
 		return err
 	}
 	e.orch.Touch(tx, sc.Employee.ID, "approval.open:"+deref(q.ApprovalID))
@@ -218,25 +218,6 @@ func deref(p *string) string {
 	return *p
 }
 
-// refreshThread recomputes the thread's waiting state after a card opened or closed.
-func (e *Engine) refreshThread(ctx context.Context, tx *core.Tx, q core.Question) error {
-	if q.ThreadID == nil {
-		return nil
-	}
-	next, err := core.RefreshWaiting(ctx, tx, *q.ThreadID)
-	if err != nil {
-		return err
-	}
-	if next == "" {
-		return tx.EmitThread(ctx, *q.ThreadID)
-	}
-	t, err := core.ThreadByID(ctx, tx, *q.ThreadID)
-	if err != nil {
-		return err
-	}
-	return e.orch.SetStatus(ctx, tx, t, next, "")
-}
-
 // resolve closes the card with a decision and queues approval.resolve.
 func (e *Engine) resolve(ctx context.Context, tx *core.Tx, q core.Question, decision, decidedBy, message string) error {
 	answer := decision
@@ -247,7 +228,7 @@ func (e *Engine) resolve(ctx context.Context, tx *core.Tx, q core.Question, deci
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return err
 	}
-	if err := e.refreshThread(ctx, tx, closed); err != nil {
+	if err := e.orch.RefreshThread(ctx, tx, closed.ThreadID); err != nil {
 		return err
 	}
 	if err := e.sendResolve(ctx, tx, closed, decision, decidedBy, message); err != nil {
@@ -499,7 +480,7 @@ func (e *Engine) cancelCard(ctx context.Context, tx *core.Tx, q core.Question, b
 	if emp, err := askerOf(ctx, tx, closed); err == nil {
 		e.orch.Touch(tx, emp.ID, "approval.cancelled")
 	}
-	return e.refreshThread(ctx, tx, closed)
+	return e.orch.RefreshThread(ctx, tx, closed.ThreadID)
 }
 
 // SessionGone cancels the session's open cards that are not in keep (crash, close).

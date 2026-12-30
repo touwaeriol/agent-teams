@@ -99,7 +99,7 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 ### 工具
 
 两个工具都带 `requires: "browser"`，只有会话有浏览器时才下发（`protocol.PlatformTools` 的 `browser` 标记）。
-- `request_browser_help`：阻塞，和 `ask_user` 同一套卡片、推送和回答；结果的 `outcome` 是 `done` 或 `skipped`。
+- `request_browser_help`：阻塞，和 `ask_user` 同一套卡片、推送和回答；结果的 `outcome` 是 `done` 或 `skipped`。还没有标签页也能请求，这时 `target_id` 是空串。员工的会话或任务结束，卡片跟着取消。
 - `use_browser`：切换这个会话后面的命令用哪个浏览器。切换时断开旧的 CDP 连接，agent-browser 自己会重连。普通会话里 `task` 指会话自己的浏览器。
 
 ## 6. 网页接口
@@ -120,7 +120,9 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 | `DELETE /api/projects/{pid}/browser/sites`、`…/sites/{site}` | 退出全部或一个网站的登录 |
 
 - 错误码：`browser_unavailable`（503）、`browser_full`（409）、`browser_not_running`（409）。
-- 协助的回答走现有问题接口。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
+- 项目浏览器在第一次列出时就建好那一行（`idle`，不启动容器），用户可以先于员工打开它。普通会话没有项目浏览器。
+- 标签页地址里的 `<host_label>.localhost` 显示成 `localhost`。
+- 协助的回答走现有问题接口，`answer` 只收 `done` 和 `skipped`，也按这两个值存，文字由网页翻译。组长按用户在对话里的回复关卡片时：有文字算 `done`，原文一起带给员工；没有文字算 `skipped`。`GET /api/me/waiting` 的协助项带 `browser`（`HelpRequest`）。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
 
 ## 7. 画面 WebSocket
 
@@ -158,8 +160,10 @@ y = py * device_width / width - offset_top
 | `type` | 字段 | 说明 |
 | --- | --- | --- |
 | `state` | `url`、`title`、`loading`、`can_back`、`can_forward` | 连上先发一条，之后变了就发，每次都是全部字段；没带的是空或 false |
-| `error` | `code`、`message` | 上一个输入被拒绝，例如地址不允许；连接还在 |
+| `error` | `code`、`message` | 连接还在。`bad_url`：地址不允许；`bad_input`：看不懂的消息；`dialog`：网页弹了提示框 |
 | `closed` | `code` | 关闭前的最后一条：`tab_closed`、`browser_closed` |
+
+连上以后才发现标签页或浏览器不在，也用 `closed` 说明。用户自己开的标签页弹出提示框时，控制面替他关掉（alert 确认，confirm 和 prompt 取消）；员工的标签页留给员工处理。
 
 ### 上行（JSON 文本）
 
@@ -175,7 +179,7 @@ y = py * device_width / width - offset_top
 | `back`、`forward`、`reload` | 无 |
 | `size` | `width`、`height`：画面显示的大小，设备像素（CSS 像素 × `devicePixelRatio`）。只影响画面清晰度，不改页面窗口 |
 
-`modifiers` 是位的和：Alt 1、Ctrl 2、Meta 4、Shift 8。能产生文字的按键只发 `key`，不要再发一次 `text`；输入法组字期间的按键不发。
+`modifiers` 是位的和：Alt 1、Ctrl 2、Meta 4、Shift 8。能产生文字的按键只发 `key`，不要再发一次 `text`；输入法组字期间的按键不发。浏览器跑在 Linux 上，Mac 的 ⌘ 由控制面换成 Ctrl。地址栏输入的 `localhost` 打开的是当前标签页所在节点的。
 
 ## 8. CDP 转发规则
 

@@ -5100,6 +5100,32 @@
         ],
         "type": "object"
       },
+      "HelpRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "browser_id": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "what": {
+            "enum": [
+              "login",
+              "captcha",
+              "confirm",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "browser_id",
+          "target_id",
+          "what"
+        ],
+        "type": "object"
+      },
       "Item": {
         "additionalProperties": false,
         "properties": {
@@ -13921,6 +13947,10 @@
             "description": "Since when it waits",
             "format": "date-time",
             "type": "string"
+          },
+          "browser": {
+            "$ref": "#/components/schemas/HelpRequest",
+            "description": "question: the browser and tab an employee wants help in, answered done or skipped (absent on any other)"
           },
           "conversation_id": {
             "description": "Where to answer it",

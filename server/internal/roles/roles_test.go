@@ -165,7 +165,7 @@ func TestSkillsValidation(t *testing.T) {
 	if len(roles[2].Skills) != 2 {
 		t.Fatalf("skills not deduplicated: %v", roles[2].Skills)
 	}
-	known := map[string]bool{"design": true, "docs": true}
+	known := map[string]bool{"design": true, "docs": true, "browser": true}
 	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}))
 	if got != "roles[2].skills" {
 		t.Fatalf("problems %q", got)
@@ -204,13 +204,22 @@ func TestServersValidation(t *testing.T) {
 	}
 }
 
+// TestMembersGetBrowser: every ready-made member role has the browser skill, coordinator and lead do not.
+func TestMembersGetBrowser(t *testing.T) {
+	for _, r := range append(Defaults(looks), Presets(looks)...) {
+		if got := slices.Contains(r.Skills, "browser"); got != (r.Tier == Member) {
+			t.Errorf("%s: browser skill %v", r.Role, got)
+		}
+	}
+}
+
 func TestDesignerPreset(t *testing.T) {
 	p := Presets(looks)
-	if len(p) == 0 || p[0].Role != "designer" || p[0].Title != "设计师" || strings.Join(p[0].Skills, ",") != "design,docs" {
+	if len(p) == 0 || p[0].Role != "designer" || p[0].Title != "设计师" || strings.Join(p[0].Skills, ",") != "design,docs,browser" {
 		t.Fatalf("presets %+v", p)
 	}
 	roles := append(Defaults(looks), p[0])
-	known := map[string]bool{"design": true, "docs": true}
+	known := map[string]bool{"design": true, "docs": true, "browser": true}
 	if probs := Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}); len(probs) != 0 {
 		t.Fatalf("designer preset invalid: %v", probs)
 	}
@@ -219,7 +228,7 @@ func TestDesignerPreset(t *testing.T) {
 		t.Fatalf("yaml %v %s", err, text)
 	}
 	parsed, err := FromYAML(text, nil)
-	if err != nil || strings.Join(parsed.Roles[3].Skills, ",") != "design,docs" {
+	if err != nil || strings.Join(parsed.Roles[3].Skills, ",") != "design,docs,browser" {
 		t.Fatalf("yaml round trip %+v %v", parsed.Roles, err)
 	}
 }
@@ -388,7 +397,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 		}
 	}
 	roles := append(Defaults(looks), p...)
-	known := map[string]bool{"design": true, "docs": true}
+	known := map[string]bool{"design": true, "docs": true, "browser": true}
 	if probs := Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}); len(probs) != 0 {
 		t.Fatalf("presets invalid: %v", probs)
 	}

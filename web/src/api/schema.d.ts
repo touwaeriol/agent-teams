@@ -4976,6 +4976,12 @@ export interface components {
             ok: boolean;
             version: string;
         };
+        HelpRequest: {
+            browser_id: string;
+            target_id: string;
+            /** @enum {string} */
+            what: "login" | "captcha" | "confirm" | "other";
+        };
         Item: {
             roles: string[] | null;
             server_id: string;
@@ -7779,6 +7785,8 @@ export interface components {
              * @description Since when it waits
              */
             at: string;
+            /** @description question: the browser and tab an employee wants help in, answered done or skipped (absent on any other) */
+            browser?: components["schemas"]["HelpRequest"];
             /** @description Where to answer it */
             conversation_id: string;
             /** @description Who waits, or why */
