@@ -200,7 +200,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 1040 {
+	if migrations.Latest() != 1050 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -4377,6 +4377,71 @@ func TestFlowCIMigration(t *testing.T) {
 	is("down", `SELECT count(*)::text FROM information_schema.columns WHERE table_name = 'at_workflows' AND column_name IN ('ci', 'no_delivery')`, "0")
 	is("down", all, before)
 	up("up again", "off")
+}
+
+// TestBrowsersMigration: 01050 adds the browser tables, a project's browser settings and the browser
+// skill of every member role with room for it; Down takes them back.
+func TestBrowsersMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 1040); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`)
+	mustExec(t, db, `INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'p')`)
+	mustExec(t, db, `INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('c1', 'u1', 't', 'p1', 'thread')`)
+	mustExec(t, db, `INSERT INTO at_roles (id, user_id, tier, role, skills) VALUES
+		('coord', 'u1', 'coordinator', 'coordinator', '{}'), ('lead', 'u1', 'lead', 'lead', '{docs}'),
+		('none', 'u1', 'member', 'dev', '{}'), ('some', 'u1', 'member', 'designer', '{design,docs}'), ('has', 'u1', 'member', 'qa', '{browser,docs}'),
+		('full', 'u1', 'member', 'full', (SELECT array_agg('s' || n) FROM generate_series(1, 16) n))`)
+	is := func(when, q, want string) {
+		t.Helper()
+		var got string
+		if err := db.QueryRow(q).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s: %s = %q %v, want %q", when, q, got, err, want)
+		}
+	}
+	const skills = `SELECT string_agg(id || ':' || array_to_string(skills, ','), ' ' ORDER BY id) FROM at_roles WHERE id <> 'full'`
+	const full = `SELECT cardinality(skills)::text || ('browser' = ANY (skills))::text FROM at_roles WHERE id = 'full'`
+	for _, when := range []string{"up", "up again"} {
+		if _, err := p.UpTo(ctx, 1050); err != nil {
+			t.Fatal(err)
+		}
+		has := map[string]string{"up": "browser,docs", "up again": "docs,browser"}[when]
+		is(when, skills, "coord: has:"+has+" lead:docs none:browser some:design,docs,browser")
+		is(when, full, "16false")
+		is(when, `SELECT browser_default FROM at_projects`, "project")
+
+		mustExec(t, db, `INSERT INTO at_browsers (id, user_id, project_id, kind) VALUES ('b1', 'u1', 'p1', 'project')`)
+		mustExec(t, db, `INSERT INTO at_browsers (id, user_id, project_id, conversation_id, kind) VALUES ('b2', 'u1', 'p1', 'c1', 'session')`)
+		mustExec(t, db, `INSERT INTO at_browsers (id, user_id, project_id, conversation_id, kind) VALUES ('b3', 'u1', 'p1', 'c1', 'task'), ('b4', 'u1', 'p1', 'c1', 'task')`)
+		for _, q := range []string{
+			`INSERT INTO at_browsers (id, user_id, project_id, kind) VALUES ('x', 'u1', 'p1', 'project')`,
+			`INSERT INTO at_browsers (id, user_id, project_id, conversation_id, kind) VALUES ('x', 'u1', 'p1', 'c1', 'session')`,
+			`INSERT INTO at_browsers (id, user_id, project_id, kind) VALUES ('x', 'u1', 'p1', 'task')`,
+			`INSERT INTO at_browsers (id, user_id, project_id, conversation_id, kind) VALUES ('x', 'u1', 'p1', 'c1', 'project')`,
+			`UPDATE at_projects SET browser_default = 'session'`,
+		} {
+			if _, err := db.Exec(q); err == nil {
+				t.Fatalf("%s: accepted: %s", when, q)
+			}
+		}
+		// A closed one makes room for the next.
+		mustExec(t, db, `UPDATE at_browsers SET closed_at = now() WHERE id IN ('b1', 'b2')`)
+		mustExec(t, db, `INSERT INTO at_browsers (id, user_id, project_id, kind) VALUES ('b5', 'u1', 'p1', 'project')`)
+		mustExec(t, db, `INSERT INTO at_browsers (id, user_id, project_id, conversation_id, kind) VALUES ('b6', 'u1', 'p1', 'c1', 'session')`)
+
+		if _, err := p.DownTo(ctx, 1040); err != nil {
+			t.Fatal(err)
+		}
+		is("down", skills, "coord: has:docs lead:docs none: some:design,docs")
+		is("down", `SELECT count(*)::text FROM information_schema.tables WHERE table_name LIKE 'at_browser%'`, "0")
+		is("down", `SELECT count(*)::text FROM information_schema.columns WHERE table_name = 'at_projects' AND column_name LIKE 'browser%'`, "0")
+	}
 }
 
 func mustExec(t *testing.T, db *sql.DB, q string) {

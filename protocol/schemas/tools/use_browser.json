@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/use_browser.json",
+  "title": "UseBrowserInput",
+  "description": "Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.",
+  "x-tool": {
+    "tiers": [
+      "coordinator",
+      "lead",
+      "member"
+    ],
+    "blocking": [],
+    "requires": "browser"
+  },
+  "type": "object",
+  "required": [
+    "browser"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "browser": {
+      "description": "project, task, incognito, or a browser id (br_…).",
+      "type": "string",
+      "pattern": "^(project|task|incognito|br_[0-9a-z]+)$"
+    }
+  },
+  "$defs": {
+    "UseBrowserResult": {
+      "title": "UseBrowserResult",
+      "type": "object",
+      "required": [
+        "browser_id",
+        "kind",
+        "name",
+        "phase"
+      ],
+      "properties": {
+        "browser_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "project",
+            "task",
+            "session",
+            "incognito"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "phase": {
+          "description": "queued: every browser is in use, commands work once one is free.",
+          "type": "string",
+          "enum": [
+            "starting",
+            "queued",
+            "live",
+            "idle",
+            "failed"
+          ]
+        }
+      }
+    }
+  }
+}

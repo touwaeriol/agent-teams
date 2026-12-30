@@ -8,6 +8,8 @@ export interface MessageBodies {
   "approval.cancel": T.ApprovalCancel;
   "approval.request": T.ApprovalRequest;
   "approval.resolve": T.ApprovalResolve;
+  "browser.dial": T.BrowserDial;
+  "browser.dial_result": T.BrowserDialResult;
   "cred.request": T.CredRequest;
   "cred.response": T.CredResponse;
   "error": T.ProtocolError;
@@ -87,6 +89,8 @@ export const MESSAGE_META: { readonly [K in MessageType]: MessageMeta } = {
   "approval.cancel": { direction: "node_to_console", reliable: true, key: ["approval_id"] },
   "approval.request": { direction: "node_to_console", reliable: true, key: ["approval_id"] },
   "approval.resolve": { direction: "console_to_node", reliable: true, key: ["approval_id"] },
+  "browser.dial": { direction: "console_to_node", reliable: false, key: ["stream_id"] },
+  "browser.dial_result": { direction: "node_to_console", reliable: false, key: ["stream_id"] },
   "cred.request": { direction: "node_to_console", reliable: false, key: ["req_id"] },
   "cred.response": { direction: "console_to_node", reliable: false, key: ["req_id"] },
   "error": { direction: "both", reliable: false, key: [] },
@@ -189,6 +193,7 @@ export interface ToolInputs {
   reply_to: T.ReplyToInput;
   report_progress: T.ReportProgressInput;
   report_result: T.ReportResultInput;
+  request_browser_help: T.RequestBrowserHelpInput;
   review_permission: T.ReviewPermissionInput;
   schedule_cancel: T.ScheduleCancelInput;
   schedule_create: T.ScheduleCreateInput;
@@ -202,6 +207,7 @@ export interface ToolInputs {
   thread_status: T.ThreadStatusInput;
   update_milestones: T.UpdateMilestonesInput;
   update_plan: T.UpdatePlanInput;
+  use_browser: T.UseBrowserInput;
   wait_agents: T.WaitAgentsInput;
 }
 
@@ -244,6 +250,7 @@ export interface ToolResults {
   reply_to: unknown;
   report_progress: unknown;
   report_result: T.ReportResultResult;
+  request_browser_help: T.RequestBrowserHelpResult;
   review_permission: unknown;
   schedule_cancel: unknown;
   schedule_create: unknown;
@@ -257,6 +264,7 @@ export interface ToolResults {
   thread_status: T.ThreadStatusResult;
   update_milestones: T.UpdateMilestonesResult;
   update_plan: unknown;
+  use_browser: T.UseBrowserResult;
   wait_agents: T.WaitAgentsResult;
 }
 
@@ -530,6 +538,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     description: "Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.",
     input_schema: {"description":"Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.","type":"object","required":["summary"],"additionalProperties":false,"properties":{"summary":{"type":"string","minLength":1,"maxLength":4000},"status":{"type":"string","enum":["completed","failed"],"default":"completed"},"data":{"description":"Structured result; must match the output_schema of the spawn when it gave one."},"checks":{"type":"array","maxItems":50,"items":{"description":"One local check the sub-agent ran.","type":"object","required":["command","ok"],"additionalProperties":false,"properties":{"command":{"type":"string","minLength":1,"maxLength":500},"ok":{"type":"boolean"},"summary":{"type":"string","maxLength":2000}}}},"deliverables":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^dl_"}}}},
   },
+  request_browser_help: {
+    tiers: ["coordinator","lead","member"],
+    blocking: ["coordinator","lead","member"],
+    requires: "browser",
+    description: "Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.",
+    input_schema: {"description":"Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.","type":"object","required":["reason"],"additionalProperties":false,"properties":{"reason":{"description":"What the user should do and why, in their language, one or two sentences.","type":"string","minLength":1,"maxLength":500},"what":{"description":"The kind of step (default other).","type":"string","enum":["login","captcha","confirm","other"]}}},
+  },
   review_permission: {
     tiers: ["lead"],
     blocking: [],
@@ -620,6 +635,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
     input_schema: {"description":"Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.","type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string","minLength":1},"status":{"type":"string","enum":["todo","doing","done"]}}}},"flows":{"description":"The workflows (the names in \"## Workflows\") this thread works by, all of them: give it once you picked. They decide how the thread is delivered, who merges its PR and what you do about GitHub CI (none recorded: the PR is left for a person to merge, and nothing is asked of you about CI; a workflow without a Delivery step: finish when the work is done); the result says it. Once recorded they cannot be cleared, and other flows cannot make the delivery looser. Omit to leave them as they are.","type":"array","maxItems":10,"items":{"type":"string","minLength":1,"maxLength":40}}}},
+  },
+  use_browser: {
+    tiers: ["coordinator","lead","member"],
+    blocking: [],
+    requires: "browser",
+    description: "Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.",
+    input_schema: {"description":"Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.","type":"object","required":["browser"],"additionalProperties":false,"properties":{"browser":{"description":"project, task, incognito, or a browser id (br_…).","type":"string","pattern":"^(project|task|incognito|br_[0-9a-z]+)$"}}},
   },
   wait_agents: {
     tiers: ["lead"],

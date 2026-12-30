@@ -1200,6 +1200,8 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 
 `01040_flow_ci.sql`（#188）：对 GitHub CI 的要求也只在流程图里设，由组长自己做，平台不执行。`at_workflows.ci`（checks / background / off，默认 checks）取该用户未归档项目里最严的；`at_workflows.no_delivery`（默认 false）= 流程没有交付步骤；`at_threads.flows` 快照补上 `ci` = 所属项目当时的值，已有的不覆盖。`at_projects.delivery` 里的 `ci`、`gates` 停用但保留，为了能只换镜像回滚到 2.2.4。Down 删掉这两列和快照里的 `ci`、`no_delivery`。
 
+`01050_browsers.sql`（#191）：员工浏览器的 `at_browsers`、`at_browser_tabs`、`at_browser_sites`，`at_projects` 的 `browser_default`、`browser_external_sealed`、`browser_external_at`，并给 member 岗位的 `skills` 加 `browser`（满 16 个的跳过）。含义和回滚见 [browser.md](browser.md) §3、§10。Down 删表删列，并从所有岗位去掉 `browser` 技能。
+
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 
 `00680_task_agents_meetings.sql`（#93）：`at_tasks` 加 `agent`、`model`、`task_group`、`meeting_id`、`target_branch`、`verdict`（见上）；新表 `at_meetings`（会议：议题、主任务、`refs`/`dropped`/`wait_for`、参会者/执笔人/主持人/落地人、`state` waiting→gathering→open→closing→done/cancelled/timeout、时长/发言次数/开会前等待上限、`opened_at`/`deadline`/`last_said_at`、`result`、会审记录交付物 `record_id`，主键 `(conversation_id, id m<n>)`）和 `at_panels`（汇总分支：`branch`、`meeting_id`、吸收的 `groups`、`state` open/merged/dropped、远端分支建好的 `ready`、空吸收进度 `absorb` ''/pending/queued、`remote_err`、`attempts`，主键 `(conversation_id, branch)`）。设计见交付物 dl_01m8se9k7c6wp4q45kyr10yyjd（§2.1、§4.5、§5.2）。Down 删两张表和六列。

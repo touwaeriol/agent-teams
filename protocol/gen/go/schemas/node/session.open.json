@@ -260,6 +260,24 @@
       "additionalProperties": {
         "$ref": "#/$defs/McpServer"
       }
+    },
+    "browser": {
+      "description": "The employee may use a browser (docs/v2/browser.md §5): the daemon gets a session key (POST /nodes/browser/keys), opens its local CDP address and sets the AGENT_BROWSER_* environment. Only sent to daemons with the browser feature while the console has a browser service; omitted = no browser.",
+      "type": "object",
+      "required": [
+        "enabled",
+        "host_label"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "host_label": {
+          "description": "This node's name in the browser: its localhost pages are http://<host_label>.localhost:<port>, so nodes sharing a browser keep apart. The same for every session of the node.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,30}$"
+        }
+      }
     }
   },
   "allOf": [

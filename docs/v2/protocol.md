@@ -31,8 +31,8 @@
 
 | 方向 | 可靠（有 `seq`，需 ACK，可重放） | 不可靠（无 `seq`，丢了无所谓） |
 | --- | --- | --- |
-| 控制台 → 守护进程 | 所有命令（`session.*`、`approval.resolve`、`tool.result`、`git.*`、`node.*`（`node.usage_refresh`、`node.runtimes_refresh` 除外）、`run.*`） | `ack`、`pong` 类、`node.usage_refresh`、`node.runtimes_refresh`、`session.context_refresh`（§4.10）、`cred.response`（§8：带令牌，不进发件箱，靠 `req_id` 配对，丢了守护进程会重试 `cred.request`） |
-| 守护进程 → 控制台 | 会话事件、命令结果、审批请求/取消、工具调用、git 结果 | `ack`、`stream.delta`（逐字输出，可选）、`session.text_delta`（统筹/组长回复的逐字草稿，§4.8）、`session.entries`（子代理条目，§4.13）、`session.digest`（§4.11）、`session.context`（§4.10）、`log`、`node.stats`、`node.usage`、`node.runtimes`、`cred.request`（§8） |
+| 控制台 → 守护进程 | 所有命令（`session.*`、`approval.resolve`、`tool.result`、`git.*`、`node.*`（`node.usage_refresh`、`node.runtimes_refresh` 除外）、`run.*`） | `ack`、`pong` 类、`node.usage_refresh`、`node.runtimes_refresh`、`session.context_refresh`（§4.10）、`cred.response`（§8：带令牌，不进发件箱，靠 `req_id` 配对，丢了守护进程会重试 `cred.request`）、`browser.dial`（§8.2） |
+| 守护进程 → 控制台 | 会话事件、命令结果、审批请求/取消、工具调用、git 结果 | `ack`、`stream.delta`（逐字输出，可选）、`session.text_delta`（统筹/组长回复的逐字草稿，§4.8）、`session.entries`（子代理条目，§4.13）、`session.digest`（§4.11）、`session.context`（§4.10）、`log`、`node.stats`、`node.usage`、`node.runtimes`、`cred.request`（§8）、`browser.dial_result`（§8.2） |
 
 - **ACK**：`{type:"ack", body:{seq: N}}` 表示“seq ≤ N 的可靠消息我已持久处理”。接收方至少每 200 ms 或每 50 条发一次累计 ACK。
 - **守护进程发件箱**：可靠消息先追加写入 `state/outbox/<epoch>.jsonl` 再发送；收到 ACK 后推进游标，游标之前的文件可删除。守护进程重启后 `seq` 从文件里的最大值继续（`epoch` 只在状态目录被清空时变化）。
@@ -109,6 +109,8 @@
 `features` 含 `runtime_status` 表示守护进程会持续检测各 CLI 的安装和登录状态并发 `node.runtimes`，也能处理 `node.runtimes_refresh`（§9.2）；控制台以 `node.runtimes` 为准，`hello.runtimes` 只作为没有这个特性的旧守护进程的兜底。
 
 `features` 含 `ssh_gateway` 表示守护进程能接远程服务器（§8.1）：认得 `session.open` 的 `ssh_servers`，会发 `ssh.cert_request`，能处理 `ssh.servers_update`。这样的守护进程还可以带 `"ssh_client": {"version": "OpenSSH_9.6p1"}`（`ssh -V` 的结果，找不到 ssh 就不带）。
+
+`features` 含 `browser` 表示守护进程能给员工接浏览器（§8.2）：认得 `session.open` 的 `browser`，能处理 `browser.dial`。
 
 `hello.runtimes` 里的 `auth` 是守护进程最近一次检测的结果（启动时探测，之后的变化走 §9.2 的 `node.runtimes`，重连时的 hello 也带最新结果）（Claude：起一次 SDK `query()` 读 `initializationResult().account` 后关闭；Codex：不起进程，看 `OPENAI_API_KEY` 和 `$CODEX_HOME/auth.json` 的结构，见 §9.2；Antigravity：先看环境变量（`GEMINI_API_KEY` + `modelProvider:"gemini"` 为 `api_key`，`AGY_ADC_AUTH` 为 `adc`），再看 token 文件，有 token 文件时用 `agy -p /usage --output-format json` 确认——result ERROR 且是认证错误才为 `none`，其他失败（网络、额度接口）保留 token 文件的结论；没有 token 文件时不跑 `agy -p`，未登录时它会挂 60 秒等 OAuth）；hello 和 `node.runtimes` 不上报邮箱等个人信息（订阅登录的邮箱只在 `node.usage` 里，见 §9.1）。
 
@@ -624,6 +626,28 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
 ```
 
 项目选用的服务器或岗位授权变了，控制台给受影响的存活会话发；节点重连后也给每个存活会话补发一次。`version` 按会话递增，守护进程忽略比已应用的旧的版本。守护进程原子重写 ssh_config、丢弃当前证书（下次用时按新列表重签），`servers` 为空就删掉 ssh_config。控制台侧吊销证书（会话关闭、`open_gen` 前进、服务器删除、授权撤销）是唯一依据，这条只是让节点更快跟上。
+
+### 8.2 员工浏览器（`hello.features` 含 `browser`，browser.md）
+
+浏览器在平台上，CDP、`localhost` 的字节流和文件走 `/nodes/browser/*`（不是协议消息，browser.md §5）。下面几条只在双方 `features` 都含 `browser` 时发。
+
+- `session.open` 的 `browser: {enabled, host_label}`：这个员工能用浏览器；控制台没有浏览器服务时不带。`host_label` 是本节点在浏览器里的名字，本节点的 `localhost` 页面地址是 `http://<host_label>.localhost:<端口>`。
+
+#### `browser.dial`（控制台 → 守护进程，不可靠）
+
+```json
+{"stream_id": "bst_01jd3v0000000000000000b001", "session_id": "s_01JD…", "port": 3000}
+```
+
+浏览器里打开了本节点的 `localhost` 页面。守护进程先连 `127.0.0.1:<port>`，不通再连 `[::1]:<port>`，连上后用该会话的密钥打开 `GET /nodes/browser/streams/{stream_id}` 对接两边的字节流。`stream_id` 随机，只能用一次。不进发件箱：丢了由控制台超时处理。
+
+#### `browser.dial_result`（守护进程 → 控制台，不可靠）
+
+```json
+{"stream_id": "bst_01jd3v0000000000000000b001", "session_id": "s_01JD…", "error": "refused", "message": "connect ECONNREFUSED"}
+```
+
+只在失败时发，成功就直接打开流。`error`：`refused|timeout|unknown_session|failed`。
 
 ## 9. 节点管理
 
