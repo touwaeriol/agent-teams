@@ -3326,6 +3326,7 @@
   "输入 {formatTokens} · 输出 {output} tokens": "Input {formatTokens} · output {output} tokens",
   "输入 {lastIn}（缓存读 {cache_read}）· 输出 {output} tokens": "Input {lastIn} (cache read {cache_read}) · output {output} tokens",
   "输入到网页": "Type into the page",
+  "输入到网页，按 Shift+Esc 离开": "Type into the page; press Shift+Esc to leave",
   "输入当前密码，再点「提交申请」。审核前你可以随时撤销。": "Enter your current password, then press Submit request. You can withdraw it any time before it is handled.",
   "输入框里未发送的内容会保留，取消归档后还在。": "Unsent text in the input box is kept and will be there after unarchiving.",
   "输入网址": "Enter an address",

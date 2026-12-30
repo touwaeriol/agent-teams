@@ -18,24 +18,23 @@ function column(): { left: number; right: number } {
   return { left, right: task && task.left - left > 480 ? task.left : innerWidth };
 }
 
-let held = false;
-/** Follows the pointer from a pointerdown until it is let go. */
-function dragging(e: PointerEvent, onMove: (dx: number, dy: number) => void, onEnd: () => void): void {
-  if (e.button !== 0) return;
-  const el = e.currentTarget as HTMLElement;
+/** Follows the pointer from a pointerdown until it is let go, also when the window under it is gone by then. Returns what stops it. */
+function dragging(e: PointerEvent, onMove: (dx: number, dy: number) => void, onEnd: () => void): () => void {
   const move = (m: PointerEvent) => onMove(m.clientX - e.clientX, m.clientY - e.clientY);
+  const stop = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+  };
   const end = () => {
-    el.removeEventListener("pointermove", move);
-    el.removeEventListener("pointerup", end);
-    el.removeEventListener("pointercancel", end);
-    held = false;
+    stop();
     onEnd();
   };
-  held = true;
-  el.setPointerCapture(e.pointerId);
-  el.addEventListener("pointermove", move);
-  el.addEventListener("pointerup", end);
-  el.addEventListener("pointercancel", end);
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  return stop;
 }
 
 export interface Left {
@@ -49,6 +48,16 @@ const SETTLE_MS = 80;
 export function useFloating(left: () => Left, keep: (at: Left) => void) {
   const rect = ref<Rect>({ x: 0, y: 0, w: 0 });
   const icon = ref<Spot>({ x: 0, y: 0 });
+  /** Stops the drag under way. */
+  let held: (() => void) | null = null;
+  function drag(e: PointerEvent, onMove: (dx: number, dy: number) => void, onEnd: () => void) {
+    if (e.button !== 0) return;
+    held?.();
+    held = dragging(e, onMove, () => {
+      held = null;
+      onEnd();
+    });
+  }
   function settle() {
     if (held) return;
     const { window: at, icon: spot } = left();
@@ -67,6 +76,7 @@ export function useFloating(left: () => Left, keep: (at: Left) => void) {
     document.addEventListener("input", later);
   });
   onBeforeUnmount(() => {
+    held?.();
     window.removeEventListener("resize", settle);
     document.removeEventListener("input", later);
   });
@@ -82,16 +92,16 @@ export function useFloating(left: () => Left, keep: (at: Left) => void) {
     later,
     move(e: PointerEvent) {
       const from = { ...rect.value };
-      dragging(e, (dx, dy) => (rect.value = clampRect({ ...from, x: from.x + dx, y: from.y + dy }, room())), drop);
+      drag(e, (dx, dy) => (rect.value = clampRect({ ...from, x: from.x + dx, y: from.y + dy }, room())), drop);
     },
     resize(e: PointerEvent, side: "l" | "r") {
       const from = { ...rect.value };
-      dragging(e, (dx) => (rect.value = resized(from, dx, side, room())), drop);
+      drag(e, (dx) => (rect.value = resized(from, dx, side, room())), drop);
     },
     moveIcon(e: PointerEvent) {
       moved = false;
       const from = { ...icon.value };
-      dragging(
+      drag(
         e,
         (dx, dy) => {
           moved ||= Math.hypot(dx, dy) > 4;

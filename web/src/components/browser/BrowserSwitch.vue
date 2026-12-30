@@ -27,7 +27,8 @@ const name = computed(() => nameOf(props.browser));
 /** A session has its one browser; the others are a task's. */
 const extra = computed(() => props.browser?.kind !== "session");
 
-const COMMANDS: Record<string, () => void> = { new: () => (creating.value = true), incognito: () => emit("create", "incognito") };
+const COMMANDS: Record<string, () => void> = { new: () => (creating.value = true), incognito: () => emit("create", "incognito"), close: () => closable.value && remove(closable.value) };
+const closable = computed(() => (props.browser && removable(props.browser) ? props.browser : undefined));
 const command = (c: string) => (Object.hasOwn(COMMANDS, c) ? COMMANDS[c]!() : emit("select", c));
 /** One an employee is at asks first. */
 function remove(b: BrowserView) {
@@ -55,6 +56,7 @@ function remove(b: BrowserView) {
       <template v-if="extra">
         <el-dropdown-item :divided="list.length > 0" command="new" data-browser-new><span class="flex items-center gap-2.5"><Plus class="!size-[17px]" :stroke-width="1.8" />{{ $t("新建独立浏览器…") }}</span></el-dropdown-item>
         <el-dropdown-item command="incognito" data-browser-incognito><span class="flex items-center gap-2.5"><HatGlasses class="!size-[17px]" :stroke-width="1.8" />{{ $t("新建无痕浏览器") }}</span></el-dropdown-item>
+        <el-dropdown-item v-if="closable" command="close"><span class="flex items-center gap-2.5" data-browser-close-own><X class="!size-[17px]" :stroke-width="1.8" />{{ $t("关闭{name}", { name }) }}</span></el-dropdown-item>
       </template>
     </template>
   </DropdownMenu>

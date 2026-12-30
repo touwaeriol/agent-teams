@@ -61,7 +61,7 @@ describe("what comes back after a reload", () => {
 });
 
 it("puts a picture that takes the screen in the address", () => {
-  expect(readAddress(addressOf({ cid: "t14", key: "T~1" }))).toEqual({ cid: "t14", key: "T~1" });
-  expect(readAddress(addressOf({ cid: "t14", key: "" }))).toEqual({ cid: "t14", key: "" });
-  for (const bad of [undefined, "", "x", "~x", ["a~b"]]) expect(readAddress(bad)).toBeNull();
+  expect(readAddress(addressOf({ pid: "p1", cid: "t14", key: "T~1" }))).toEqual({ pid: "p1", cid: "t14", key: "T~1" });
+  expect(readAddress(addressOf({ pid: "p1", cid: "t14", key: "" }))).toEqual({ pid: "p1", cid: "t14", key: "" });
+  for (const bad of [undefined, "", "x", "~x", "p1~t1", "~t1~x", "../p~t1~x", ["a~b~c"]]) expect(readAddress(bad)).toBeNull();
 });

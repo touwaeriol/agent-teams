@@ -47,6 +47,13 @@ describe("the pointer on the picture", () => {
     vi.advanceTimersByTime(100);
     expect(sent).toMatchObject([{ type: "wheel", dx: 0, dy: 80 }]);
   });
+  it("lets a button go whose release went missing, so that the next click works", () => {
+    const s = stage();
+    s.down(mouse(260, 150, { buttons: 1 }));
+    s.move(mouse(180, 100, { buttons: 0 }));
+    expect(sent.filter((m) => m.type === "mouse" && m.action === "up")).toMatchObject([{ x: 320, y: 200, button: "left" }]);
+    expect(s.down(mouse(180, 100, { buttons: 1 }))).toBe(true);
+  });
   it("does nothing before the first picture", () => {
     const s = stage(false);
     expect(s.down(mouse(260, 150))).toBe(false);

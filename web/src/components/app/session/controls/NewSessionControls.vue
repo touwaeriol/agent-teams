@@ -12,6 +12,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useSessionOptions } from "@/api/queries";
 import { runtimeLabel } from "@/lib/runtimes";
 import { MODE_LOOK, TONE_CLASS, appliesNote, appliesNow, effortLabel, isMode, modeRows, noAutoNote, rowForKey } from "@/lib/sessionControls";
+import { appKey } from "@/lib/shortcuts";
 import ModeIcon from "./ModeIcon.vue";
 import ModeMenuBody from "./ModeMenuBody.vue";
 
@@ -48,7 +49,7 @@ function pick(id: string) {
   modeOpen.value = false;
 }
 function onKey(e: KeyboardEvent) {
-  if (!modeOpen.value || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!modeOpen.value || !appKey(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   const row = rowForKey(rows.value, e.key);
   if (!row) return;
   e.preventDefault();

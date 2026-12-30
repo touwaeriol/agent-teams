@@ -3334,6 +3334,7 @@
   "输入 {formatTokens} · 输出 {output} tokens": "输入 {formatTokens} · 输出 {output} tokens",
   "输入 {lastIn}（缓存读 {cache_read}）· 输出 {output} tokens": "输入 {lastIn}（缓存读 {cache_read}）· 输出 {output} tokens",
   "输入到网页": "输入到网页",
+  "输入到网页，按 Shift+Esc 离开": "输入到网页，按 Shift+Esc 离开",
   "输入当前密码，再点「提交申请」。审核前你可以随时撤销。": "输入当前密码，再点「提交申请」。审核前你可以随时撤销。",
   "输入框里未发送的内容会保留，取消归档后还在。": "输入框里未发送的内容会保留，取消归档后还在。",
   "输入网址": "输入网址",

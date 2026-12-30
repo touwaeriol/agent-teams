@@ -44,6 +44,10 @@ export function stagePointer({ picture, send, mac }: StageDeps) {
       return true;
     },
     move(e: MouseEvent) {
+      if (held && e.buttons === 0) {
+        press(e, "up", held); // its release went to nobody (a menu of the system, another window)
+        held = undefined;
+      }
       const p = at(e);
       if (p) moves.push({ type: "mouse", action: "move", ...p, ...(held && { button: held }), modifiers: modifiersOf(e, mac) });
     },

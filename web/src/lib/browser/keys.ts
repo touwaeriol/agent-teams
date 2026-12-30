@@ -23,10 +23,13 @@ function keyInput(e: Key, action: KeyInput["action"], mac: boolean): KeyInput {
   return { type: "key", action, ...own, modifiers: modifiersOf(e, mac) & (writes ? MOD.shift : ~0) };
 }
 
+/** Shortcuts go by the letter on the key; by its place where the layout has no Latin letters. */
+const isLetter = (e: Key, letter: string): boolean => (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === letter : e.code === `Key${letter.toUpperCase()}`);
+
 /** Keys of the browser around the picture, as what they do to the page in it. */
 function pageCommand(e: Key, mac: boolean): ViewInput | null {
   const mod = mac ? e.metaKey : e.ctrlKey;
-  if (e.key === "F5" || (mod && !e.altKey && e.code === "KeyR")) return { type: "reload" };
+  if (e.key === "F5" || (mod && !e.altKey && isLetter(e, "r"))) return { type: "reload" };
   if (e.altKey && !mac && e.key === "ArrowLeft") return { type: "back" };
   if (e.altKey && !mac && e.key === "ArrowRight") return { type: "forward" };
   return null;
@@ -48,7 +51,7 @@ export function keyboard(mac: boolean) {
     down(e: Key): KeyAction {
       const mod = mac ? e.metaKey : e.ctrlKey;
       // The paste event that follows carries the text.
-      if (composing(e) || (mod && !e.altKey && e.code === "KeyV") || e.key === "F11" || e.key === "F12") return LOCAL;
+      if (composing(e) || (mod && !e.altKey && isLetter(e, "v")) || e.key === "F11" || e.key === "F12") return LOCAL;
       const command = pageCommand(e, mac);
       if (command) return { local: false, send: [command] };
       const key = keyInput(e, "down", mac);
@@ -70,13 +73,12 @@ export function keyboard(mac: boolean) {
 const press = (key: string, code: string, key_code: number): ViewInput[] => (["down", "up"] as const).map((action) => ({ type: "key", action, key, code, key_code, modifiers: 0 }));
 export const PRESS = { enter: press("Enter", "Enter", 13), tab: press("Tab", "Tab", 9), backspace: press("Backspace", "Backspace", 8) } as const;
 
-/** What turns the text already typed into the page into the one now in the bar (a phone's keyboard corrects and replaces whole words). */
-export function typed(before: string, now: string): ViewInput[] {
-  const [a, b] = [[...before], [...now]];
-  let same = 0;
-  while (same < a.length && same < b.length && a[same] === b[same]) same++;
-  const added = b.slice(same).join("");
-  return [...a.slice(same).flatMap(() => PRESS.backspace), ...(added ? [{ type: "text", text: added } as const] : [])];
+/** Stands unseen in the empty bar of a phone, whose keyboard tells of a backspace only where there is something to delete. */
+export const TYPE_PAD = "\u200b";
+/** What the bar's text says was typed since it was last emptied. */
+export function typedInBar(value: string): ViewInput[] {
+  const text = value.replaceAll(TYPE_PAD, "");
+  return [...(value.includes(TYPE_PAD) ? [] : PRESS.backspace), ...(text ? [{ type: "text", text } as const] : [])];
 }
 
 /** Well under the server's limit of one message (1 MiB), whatever the text needs in JSON. */
