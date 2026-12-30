@@ -79,10 +79,9 @@ stat -fc %T /sys/fs/cgroup                        # 要是 cgroup2fs，否则普
 
 ## 接口
 
-请求、类型和错误见 `docs/v2/browser.md` §4（Go 侧是 `browsers.Service`）。这里只写实现上的补充：
+请求、类型和错误码见 `docs/v2/browser.md` §4（Go 侧是 `browsers.Service`）。这里只写实现上的补充：
 
 - `PUT` 等 Chrome 能用才返回，最长约 60 秒，回一个 `Instance`。`DELETE` 等清理干净才返回；删 profile 时先关掉正用着它的浏览器。
-- §4 之外的错误码：`invalid` 400，`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）、`proxy_fixed`（想换运行中浏览器的代理）409，`too_large` 413，`not_ready`、`start_failed` 502，`profile_full`、`disk_low`（整机磁盘不足）507。
 - 崩溃的浏览器显示 `failed`，不占名额，5 分钟后清理；再 `PUT` 同一个 id 会重新生成。正在关闭的不列出。
 - browserd 重启后，带上级代理的浏览器显示 `failed`、按 `not_running` 处理；带着 `proxy` 再 `PUT` 一次就原样恢复，容器不重建。
 - 代理只能在打开时定。运行中加代理或换代理回 `proxy_fixed`，要先关掉再开。

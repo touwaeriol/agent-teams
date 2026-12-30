@@ -118,6 +118,19 @@ describe("a session without one", () => {
     }
   });
 
+  it("runs as before on a console that does not know browsers", async () => {
+    h = await startHarness();
+    h.console.welcomeDrop.push("browser");
+    await h.restart();
+    await h.console.waitFor(() => h!.console.ofType("sessions.report").length >= 2, 5000, "reconnect");
+    h.console.command("session.open", claudeOpen("s_B1"));
+    await h.console.waitType("session.opened");
+    h.console.command("session.close", { session_id: "s_B1", reason: "thread_done" });
+    await h.console.waitType("session.closed");
+    expect(h.console.browser.keyAsks).toEqual([]);
+    expect(h.console.frames.filter((f) => f.type.startsWith("browser."))).toEqual([]);
+  });
+
   it("neither does a Claude session in the Bash sandbox, which could not reach it", async () => {
     const open = claudeOpen("s_B1");
     const env = await sessionEnvOf("claude", { browser, claude: { ...open.claude, sandbox: { enabled: true } } });
