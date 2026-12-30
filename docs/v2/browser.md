@@ -37,7 +37,7 @@
 
 ## 3. 数据（迁移 01050）
 
-- `at_browsers`：每个浏览器一行。`setup` 是用户选的项（`BrowserSetup`）。代理地址带密码时，整条地址用 credvault 加密存 `proxy_sealed`，`setup.proxy` 只留去掉密码的写法。用户写的代理协议原样传给 Chrome，不改写。
+- `at_browsers`：每个浏览器一行。`setup` 是用户选的项（`BrowserSetup`）。代理地址带密码时，整条地址用 credvault 加密存 `proxy_sealed`，`setup.proxy` 只留去掉密码的写法。代理地址只交给上网代理使用，Chrome 和容器参数里都看不到；用户写的协议不改写。
 - `at_browser_tabs`：标签页归谁（`target_id` → 会话）。`session_id` 为空是用户自己开的。要落库，控制面重启后还认得；容器停了 `target_id` 就失效，用 `browsers.DropTabs` 清掉。
 - `at_browser_sites`：项目浏览器登录过的主机名和时间，不存 cookie。
 - `at_projects.browser_default`（`project` / `task`）、`browser_external_sealed`、`browser_external_at`：默认用哪种，以及项目自己的浏览器地址（加密，接口只回存没存、什么时候存的）。
@@ -61,15 +61,19 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 | `POST /browsers/{id}/files?name=` | 请求体是文件内容，回 `path`（容器内路径） |
 | `GET`、`DELETE /browsers/{id}/files/{guid}` | 页面下载的文件，`guid` 是 CDP 的下载 guid |
 
-错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。
+错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。其他错误码：`invalid` 400；`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）409；`too_large` 413；`not_ready`、`start_failed` 502；`profile_full`（登录数据超过磁盘上限）507。
+
+`PUT`（`Start`）等 Chrome 能用才返回，最长约 60 秒。
+
+代理地址（含密码）browserd 只放在内存里，所以它重启后，带上级代理的浏览器会断网，`phase` 显示 `failed`，CDP 和文件接口回 `not_running`。带着 `proxy` 再 `PUT` 一次就恢复，容器不重建；不要先 `DELETE`，否则不保留登录的浏览器会丢掉里面的内容。
 
 **隔离**
 - 容器 `--network none`，到不了宿主机、同机服务和其他容器；只挂自己的 `browsers/<id>/` 子目录，看不到 `browserd.sock` 和 `loopback.sock`。
 - Chrome 的全部流量（包括 `localhost`）走 egress。egress 解析域名后逐个检查 IP，再连检查过的那个 IP（防 DNS 重绑定）；只放行公网单播，另外拒绝本机的公网 IPv4、IPv6 /64 和所有 Docker 网段（定时从 docker 读，读不到就全部拒绝）。用户填的代理地址也要过这套检查。
 - `*.localhost` 和环回地址由 egress 转到控制面监听的 `loopback.sock`，带 `X-AT-Browser: <id>`；id 由 socket 所在目录得出，不信容器自报。
-- 共享卷固定名 `agent-teams-browser-sock`，socket 用组权限放行控制面（uid 65532），不用 0666。
+- 共享卷固定名 `agent-teams-browser-sock`，`browserd.sock` 属主是控制面（uid 65532），权限 0600。不用组权限，因为 egress 要靠同一个组（65532）连 `loopback.sock`，给了组权限它就也能打开 `browserd.sock`。
 
-**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
+**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。每个浏览器的登录数据加上传下载最多 5 GB（`BROWSER_DISK_MB`），每分钟量一次，超了就关掉。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
 
 ## 5. 节点
 
