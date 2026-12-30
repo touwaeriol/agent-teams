@@ -1,0 +1,516 @@
+package browserd
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
+	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
+)
+
+const (
+	startTimeout  = 60 * time.Second
+	removeTimeout = 30 * time.Second
+	retryDelay    = 5 * time.Second
+	readyPoll     = 250 * time.Millisecond
+
+	sweepEvery    = 10 * time.Second // also how often the egress proxy gets its state
+	diskEvery     = time.Minute
+	keepFailed    = 5 * time.Minute // a crashed browser stays listed this long
+	shutdownGrace = 15 * time.Second
+)
+
+// Service owns the browser containers of one machine.
+type Service struct {
+	cfg    Config
+	docker *docker
+	egress *egressClient
+	log    *slog.Logger
+	ctx    context.Context // ends with the process; work in progress is not tied to a request
+	work   sync.WaitGroup
+
+	mu       sync.Mutex
+	browsers map[string]*entry
+	lastBeat time.Time
+	requests int
+}
+
+// entry is one browser. Its fields are guarded by Service.mu, except those fixed at creation.
+type entry struct {
+	id, profile string
+	startedAt   time.Time
+
+	phase    string
+	proxied  bool   // it must not go out without a proxy
+	proxy    string // empty and proxied: lost in a restart
+	err      error  // why it did not start
+	failedAt time.Time
+	disk     int64
+	stopped  bool // its container is gone
+
+	cancel  context.CancelFunc
+	settled chan struct{} // closed when the start has succeeded or failed
+	gone    chan struct{} // closed when nothing of it is left
+}
+
+// New takes over the browsers that already run. It fails when Docker does not answer.
+func New(ctx context.Context, cfg Config, log *slog.Logger) (*Service, error) {
+	if cfg.Chown == nil {
+		cfg.Chown = os.Lchown
+	}
+	s := &Service{
+		cfg: cfg, docker: newDocker(cfg.DockerSocket), egress: newEgressClient(cfg.Dir), log: log, ctx: ctx,
+		browsers: map[string]*entry{}, lastBeat: time.Now(),
+	}
+	if err := s.prepareRoot(); err != nil {
+		return nil, err
+	}
+	if err := s.adopt(ctx); err != nil {
+		return nil, err
+	}
+	s.emptyTrash()
+	return s, nil
+}
+
+// Run serves the interface and looks after the browsers until the context of New ends. The
+// containers keep running: the next browserd takes them over.
+func (s *Service) Run() error {
+	l, err := sock.Listen(Socket(s.cfg.Dir), 0o600)
+	if err != nil {
+		return err
+	}
+	if err := s.cfg.Chown(Socket(s.cfg.Dir), controlPlaneUID, 0); err != nil {
+		return err
+	}
+	s.work.Go(s.keepEgress)
+	s.work.Go(s.keepSwept)
+	err = sock.Serve(s.ctx, l, s.Handler())
+	done := make(chan struct{})
+	go func() { s.work.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(shutdownGrace):
+	}
+	return err
+}
+
+func (s *Service) containerName(id string) string { return s.cfg.Name + "-" + id }
+
+func (s *Service) containers(ctx context.Context) ([]container, error) {
+	return s.docker.containers(ctx, labelService+"="+s.cfg.Name)
+}
+
+func (s *Service) adopt(ctx context.Context) error {
+	list, err := s.containers(ctx)
+	if err != nil {
+		return err
+	}
+	settled := make(chan struct{})
+	close(settled)
+	for _, c := range list {
+		id := c.Labels[labelID]
+		if !idPattern.MatchString(id) {
+			continue // the sweep removes it
+		}
+		e := &entry{
+			id: id, profile: c.Labels[labelProfile], startedAt: time.Unix(c.Created, 0), phase: PhaseLive,
+			proxied: c.Labels[labelProxied] != "", cancel: func() {}, settled: settled, gone: make(chan struct{}),
+		}
+		if c.State != "running" {
+			e.phase, e.failedAt = PhaseFailed, time.Now()
+		}
+		s.browsers[id] = e
+	}
+	s.log.Info("took over browsers", "count", len(s.browsers))
+	return nil
+}
+
+// Open starts browser id, or returns it when it is there already. It answers once Chrome does.
+func (s *Service) Open(ctx context.Context, id string, spec Spec) (Info, error) {
+	if err := spec.validate(); err != nil {
+		return Info{}, err
+	}
+	for {
+		s.mu.Lock()
+		e, blocker, err := s.reserve(id, spec)
+		s.mu.Unlock()
+		if err != nil {
+			return Info{}, err
+		}
+		if blocker == nil {
+			return s.await(ctx, e, spec.Proxy)
+		}
+		if err := waitFor(ctx, blocker.gone); err != nil {
+			return Info{}, err
+		}
+	}
+}
+
+// reserve finds or adds the entry of id under the lock, so that concurrent calls cannot exceed the
+// limit or share a profile. A blocker is an entry on its way out that has to be waited for.
+func (s *Service) reserve(id string, spec Spec) (e, blocker *entry, err error) {
+	if e = s.browsers[id]; e != nil {
+		if s.leaving(e) {
+			return nil, e, nil
+		}
+		return e, nil, nil
+	}
+	if holder := s.profileHolder(spec.Profile); holder != nil {
+		if s.leaving(holder) {
+			return nil, holder, nil
+		}
+		return nil, nil, errProfileBusy
+	}
+	used := 0
+	for _, other := range s.browsers {
+		if other.phase != PhaseFailed {
+			used++
+		}
+	}
+	if used >= s.cfg.Max {
+		return nil, nil, errFull
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, startTimeout)
+	e = &entry{
+		id: id, profile: spec.Profile, startedAt: time.Now(), phase: PhaseStarting,
+		proxied: spec.Proxy != "", proxy: spec.Proxy,
+		cancel: cancel, settled: make(chan struct{}), gone: make(chan struct{}),
+	}
+	s.browsers[id] = e
+	s.work.Go(func() {
+		defer cancel()
+		s.start(ctx, e, spec)
+	})
+	return e, nil, nil
+}
+
+// leaving reports that e is being closed; a crashed browser is closed on the way.
+func (s *Service) leaving(e *entry) bool {
+	if e.phase == PhaseFailed {
+		s.beginClose(e, "replaced after a crash")
+	}
+	return e.phase == PhaseClosing
+}
+
+func (s *Service) profileHolder(profile string) *entry {
+	if profile == "" {
+		return nil
+	}
+	for _, e := range s.browsers {
+		if e.profile == profile {
+			return e
+		}
+	}
+	return nil
+}
+
+// await waits for the start of e and hands on its proxy, which a repeated PUT may change.
+func (s *Service) await(ctx context.Context, e *entry, proxy string) (Info, error) {
+	if err := waitFor(ctx, e.settled); err != nil {
+		return Info{}, err
+	}
+	s.mu.Lock()
+	err, changed := e.err, proxy != "" && e.proxy != proxy
+	if changed {
+		e.proxy, e.proxied = proxy, true
+	}
+	s.mu.Unlock()
+	if err == nil && changed {
+		err = s.openEgress(ctx, e.id)
+	}
+	if err != nil {
+		return Info{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return e.info(), nil
+}
+
+func waitFor(ctx context.Context, done <-chan struct{}) error {
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Service) start(ctx context.Context, e *entry, spec Spec) {
+	err := s.launch(ctx, e, spec)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer close(e.settled)
+	if err == nil && e.phase == PhaseStarting {
+		e.phase = PhaseLive
+		s.log.Info("browser started", "browser", e.id, "took", time.Since(e.startedAt).Round(time.Millisecond))
+		return
+	}
+	e.err = startError(err)
+	s.log.Warn("browser did not start", "browser", e.id, "error", err)
+	s.beginClose(e, "start failed")
+}
+
+func startError(err error) error {
+	var known *Error
+	switch {
+	case err == nil:
+		return &Error{http.StatusConflict, "closed", "the browser was closed while it started"}
+	case errors.As(err, &known):
+		return err
+	}
+	return &Error{http.StatusBadGateway, "start_failed", "the browser did not start; see the log of browserd"}
+}
+
+func (s *Service) launch(ctx context.Context, e *entry, spec Spec) error {
+	if e.profile != "" && diskUsage(s.profileDir(e.profile)) > s.cfg.DiskMB<<20 {
+		return errProfileFull
+	}
+	if err := s.prepareBrowser(e); err != nil {
+		return err
+	}
+	if err := s.openEgress(ctx, e.id); err != nil {
+		return err
+	}
+	name := s.containerName(e.id)
+	if err := s.docker.run(ctx, name, s.cfg.container(e, spec)); err != nil {
+		return err
+	}
+	return s.waitReady(ctx, e.id, name)
+}
+
+func (s *Service) waitReady(ctx context.Context, id, name string) error {
+	for {
+		if _, err := s.cdpPath(ctx, id); err == nil {
+			return nil
+		}
+		running, err := s.docker.running(ctx, name)
+		if err != nil {
+			return err
+		}
+		if !running {
+			return fmt.Errorf("container %s exited while starting", name)
+		}
+		if err := sleep(ctx, readyPoll); err != nil {
+			return err
+		}
+	}
+}
+
+// Close ends browser id and waits until nothing of it is left; an unknown one is closed already.
+func (s *Service) Close(ctx context.Context, id string) error {
+	s.mu.Lock()
+	e := s.browsers[id]
+	if e != nil {
+		s.beginClose(e, "requested")
+	}
+	s.mu.Unlock()
+	if e == nil {
+		return nil
+	}
+	return waitFor(ctx, e.gone)
+}
+
+// beginClose (under the lock) is the only way an entry leaves.
+func (s *Service) beginClose(e *entry, reason string) {
+	if e.phase == PhaseClosing {
+		return
+	}
+	e.phase = PhaseClosing
+	e.cancel()
+	s.log.Info("closing browser", "browser", e.id, "reason", reason)
+	s.work.Go(func() {
+		<-e.settled
+		s.teardown(e)
+	})
+}
+
+// teardown keeps the entry, and so its place in the limit, until the container is really gone.
+func (s *Service) teardown(e *entry) {
+	for {
+		err := s.removeContainer(s.containerName(e.id))
+		if err == nil {
+			break
+		}
+		s.log.Error("could not remove a browser container", "browser", e.id, "error", err)
+		if sleep(s.ctx, retryDelay) != nil {
+			return
+		}
+	}
+	s.mu.Lock()
+	e.stopped = true
+	s.mu.Unlock()
+	if _, err := s.syncEgress(s.ctx); err != nil {
+		s.log.Warn("egress proxy not updated", "error", err)
+	}
+	if err := os.RemoveAll(s.browserDir(e.id)); err != nil {
+		s.log.Warn("could not delete a browser's files", "browser", e.id, "error", err)
+	}
+	s.mu.Lock()
+	delete(s.browsers, e.id)
+	s.mu.Unlock()
+	close(e.gone)
+}
+
+// removeContainer runs to its end even while browserd shuts down.
+func (s *Service) removeContainer(name string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), removeTimeout)
+	defer cancel()
+	return s.docker.remove(ctx, name)
+}
+
+// DeleteProfile deletes a saved profile that no browser has open.
+func (s *Service) DeleteProfile(ctx context.Context, profile string) error {
+	for {
+		blocker, trash, err := s.discard(profile)
+		if err != nil {
+			return err
+		}
+		if blocker == nil {
+			return os.RemoveAll(trash)
+		}
+		if err := waitFor(ctx, blocker.gone); err != nil {
+			return err
+		}
+	}
+}
+
+// discard moves the profile away under the lock: the deletion itself may take a while.
+func (s *Service) discard(profile string) (blocker *entry, trash string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if holder := s.profileHolder(profile); holder != nil {
+		if s.leaving(holder) {
+			return holder, "", nil
+		}
+		return nil, "", errProfileBusy
+	}
+	trash = filepath.Join(s.trashDir(), rand.Text())
+	if err := os.Rename(s.profileDir(profile), trash); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", err
+	}
+	return nil, trash, nil
+}
+
+// List returns all browsers, checked against Docker, oldest first.
+func (s *Service) List(ctx context.Context) ([]Info, error) {
+	if _, err := s.refresh(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	out := make([]Info, 0, len(s.browsers))
+	for _, e := range s.browsers {
+		out = append(out, e.info())
+	}
+	s.mu.Unlock()
+	slices.SortFunc(out, func(a, b Info) int {
+		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.ID, b.ID))
+	})
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var g errgroup.Group
+	for i := range out {
+		if out[i].Phase == PhaseLive {
+			g.Go(func() error {
+				out[i].Mem, _ = s.docker.memory(ctx, s.containerName(out[i].ID)) // 0 = unknown
+				return nil
+			})
+		}
+	}
+	_ = g.Wait()
+	return out, nil
+}
+
+func (e *entry) info() Info {
+	return Info{
+		ID: e.id, Phase: e.phase, StartedAt: e.startedAt.UTC(), Disk: e.disk,
+		NeedsProxy: e.proxied && e.proxy == "", DownloadDir: path.Join(shim.Root, downloadDir),
+	}
+}
+
+func (s *Service) live(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.browsers[id]
+	return e != nil && e.phase == PhaseLive
+}
+
+// refresh marks browsers whose container has stopped, and returns the containers it saw.
+func (s *Service) refresh(ctx context.Context) ([]container, error) {
+	before := s.withPhase(PhaseLive) // only these are sure to be in the list
+	list, err := s.containers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	running := map[string]bool{}
+	for _, c := range list {
+		if c.State == "running" {
+			running[c.Labels[labelID]] = true
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range before {
+		if !running[e.id] && e.phase == PhaseLive {
+			e.phase, e.failedAt = PhaseFailed, time.Now()
+			s.log.Warn("browser stopped by itself", "browser", e.id)
+		}
+	}
+	return list, nil
+}
+
+func (s *Service) withPhase(phase string) []*entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*entry
+	for _, e := range s.browsers {
+		if e.phase == phase {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (s *Service) has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.browsers[id] != nil
+}
+
+// beat notes that the control plane is there; the returned function ends the request.
+func (s *Service) beat() func() {
+	s.count(1)
+	return func() { s.count(-1) }
+}
+
+func (s *Service) count(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests += n
+	s.lastBeat = time.Now()
+}
+
+// sleep waits for d; it fails when ctx ends first.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
