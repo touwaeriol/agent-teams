@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buttonOf, keyboard, modifiersOf, pasted, PRESS, typed, type KeyAction } from "./keys";
+import { buttonOf, keyboard, modifiersOf, pasted, PRESS, TYPE_PAD, typedInBar, type KeyAction } from "./keys";
 
 type Key = Parameters<ReturnType<typeof keyboard>["down"]>[0];
 const key = (k: string, own: Partial<Key> = {}): Key => ({ key: k, code: /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : k, keyCode: k.toUpperCase().charCodeAt(0), isComposing: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...own });
@@ -70,13 +70,21 @@ it("knows the mouse's three buttons", () => {
 });
 
 describe("text", () => {
-  it("typed above a phone's keyboard follows its corrections", () => {
-    expect(typed("", "h")).toEqual([{ type: "text", text: "h" }]);
-    expect(typed("h", "hello")).toEqual([{ type: "text", text: "ello" }]);
-    expect(typed("teh", "the")).toEqual([...PRESS.backspace, ...PRESS.backspace, { type: "text", text: "he" }]);
-    expect(typed("ab", "a")).toEqual([...PRESS.backspace]);
-    expect(typed("你好👍", "你好")).toEqual([...PRESS.backspace]);
-    expect(typed("same", "same")).toEqual([]);
+  it("in a phone's bar is what stands beside its unseen character; that one gone is a backspace", () => {
+    expect(typedInBar(TYPE_PAD)).toEqual([]);
+    expect(typedInBar(`${TYPE_PAD}你好`)).toEqual([{ type: "text", text: "你好" }]);
+    expect(typedInBar(`a${TYPE_PAD}`)).toEqual([{ type: "text", text: "a" }]);
+    expect(typedInBar("")).toEqual([...PRESS.backspace]);
+    expect(typedInBar("x")).toEqual([...PRESS.backspace, { type: "text", text: "x" }]);
+  });
+
+  it("⌘V and ⌘R go by the letter, by the place only where the layout has other letters", () => {
+    const k = keyboard(false);
+    expect(k.down(key("v", { code: "Period", ctrlKey: true })).local).toBe(true);
+    expect(k.down(key("k", { code: "KeyV", ctrlKey: true })).local).toBe(false);
+    expect(k.down(key("м", { code: "KeyV", ctrlKey: true })).local).toBe(true);
+    expect(k.down(key("r", { code: "KeyO", ctrlKey: true }))).toEqual({ local: false, send: [{ type: "reload" }] });
+    expect(k.down(key("p", { code: "KeyR", ctrlKey: true }))).not.toEqual({ local: false, send: [{ type: "reload" }] });
   });
 
   it("pasted goes in whole, in parts when it is long", () => {

@@ -6,22 +6,29 @@ import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ref, shallowRef, type Component } from "vue";
+import { h, nextTick, ref, shallowRef, watchEffect, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { applyProjectEvent } from "@/api/events";
+import * as sse from "@/api/sse";
 import { keys } from "@/api/queries";
 import type { QuestionView } from "@/api/views";
 import BrowserAskCard from "@/components/browser/BrowserAskCard.vue";
+import AgentBrowser from "@/components/browser/AgentBrowser.vue";
+import BrowserSwitch from "@/components/browser/BrowserSwitch.vue";
 import BrowserEntry from "@/components/browser/BrowserEntry.vue";
+import BrowserGate from "@/components/browser/BrowserGate.vue";
 import BrowserHost from "@/components/browser/BrowserHost.vue";
+import BrowserPane from "@/components/browser/BrowserPane.vue";
 import BrowserSection from "@/components/browser/BrowserSection.vue";
 import LiveStage from "@/components/browser/LiveStage.vue";
 import TypeBar from "@/components/browser/TypeBar.vue";
 import type { LiveView } from "@/components/browser/useLiveView";
 import { looked, viewer } from "@/components/browser/viewer";
+import { useProjectUiStore } from "@/stores/projectUi";
 import BottomSheet from "@/components/common/BottomSheet.vue";
 import { CLOSED } from "@/lib/browser/requests";
 import { service } from "@/lib/browser/service";
+import { TYPE_PAD } from "@/lib/browser/keys";
 import type { ViewInput } from "@/lib/browser/wire";
 
 enableAutoUnmount(afterEach);
@@ -202,6 +209,59 @@ describe("the window on wide screens", () => {
     expect(state.calls.filter((c) => c.startsWith("POST"))).toEqual(["POST /api/browsers/b1/open", "POST /api/browsers/b1/tabs"]);
   });
 
+  it("comes up whole after one that went while it was dragged", async () => {
+    await put(BrowserHost);
+    await waits(ask("drag1", "T3"));
+    const down = new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 900, clientY: 500 });
+    HTMLElement.prototype.setPointerCapture ??= () => {};
+    $("[data-view-bar]")!.dispatchEvent(down);
+    await waits();
+    expect($("[data-float-window]")).toBeNull();
+    await waits(ask("drag2", "T4"));
+    expect(parseFloat($("[data-float-window]")!.style.width)).toBeGreaterThanOrEqual(360);
+  });
+
+  it("goes when the user put its request away in another window, unless it was enlarged", async () => {
+    await put(BrowserHost);
+    const elsewhere = async (id: string) => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "at:project-ui:u1:p1", newValue: JSON.stringify({ browserDismissed: [id] }) }));
+      await settle();
+    };
+    await waits(ask("two1", "T3"));
+    await elsewhere("two1");
+    expect($("[data-float-window]")).toBeNull();
+    await waits(ask("two2", "T3"));
+    await click("[data-float-large]");
+    await elsewhere("two2");
+    expect($("[data-float-window]")).not.toBeNull();
+    expect(useProjectUiStore().of("u1", "p1").browserDismissed).toEqual(["two1", "two2"]);
+  });
+
+  it("gives the keyboard back to its header with Shift+Esc; Tab stays the page's", async () => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(readonly tell: (e: unknown[]) => void) {}
+      observe() { this.tell([{ contentRect: { width: 800, height: 500 } }]); }
+      unobserve() {}
+      disconnect() {}
+    });
+    await put(BrowserHost);
+    await waits(ask("keys1", "T3"));
+    const socket = Socket.all.at(-1)!;
+    socket.onmessage?.({ data: JSON.stringify({ type: "state", url: "https://x.example/", title: "" }) });
+    await settle();
+    const field = $<HTMLTextAreaElement>("[data-stage-keys]")!;
+    expect(field.getAttribute("aria-label")).toContain("Shift+Esc");
+    field.focus();
+    const tabKey = new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true });
+    field.dispatchEvent(tabKey);
+    expect(tabKey.defaultPrevented).toBe(true);
+    expect(socket.sent.join()).toContain('"Tab"');
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", shiftKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(socket.sent.join()).not.toContain('"Escape"');
+    expect(document.activeElement).toBe($("[data-browser-switch]"));
+  });
+
   it("stays usable over an open dialog, and its keys do not close that", async () => {
     await put(BrowserHost);
     const open = ref(true);
@@ -231,6 +291,20 @@ describe("phones", () => {
     await click("[data-browser-done]");
     await vi.waitFor(() => expect($("[data-browser-page]")).toBeNull());
     expect(router.currentRoute.value.query.browser).toBeUndefined();
+  });
+  it("follows another project's browser while its picture has the screen", async () => {
+    screen(390);
+    const followed: (string | undefined)[] = [];
+    vi.spyOn(sse, "useProjectEvents").mockImplementation(((pid: () => string | undefined) => {
+      watchEffect(() => void followed.push(pid()));
+    }) as unknown as typeof sse.useProjectEvents);
+    await put(BrowserHost, {}, "/projects");
+    await waits(ask("far", "T3"));
+    expect(followed.at(-1)).toBeUndefined();
+    await click("[data-help-go]");
+    expect(followed.at(-1)).toBe("p1");
+    await waits();
+    expect(followed.at(-1)).toBeUndefined();
   });
   it("a closed card does not come again", async () => {
     screen(390);
@@ -296,19 +370,91 @@ describe("typing into the page", () => {
     await field.trigger("paste", { clipboardData: { getData: () => "一段文字" } });
     expect(sent).toEqual([{ type: "text", text: "一段文字" }]);
   });
-  it("the phone's bar sends what changes, 下一项 starts it anew, and hides the text without being a password field", async () => {
+  it("the phone's bar shows only what an input method still composes", async () => {
     const w = mount(TypeBar, { attachTo: document.body });
     const bar = w.get<HTMLInputElement>("input");
     const sent = () => (w.emitted("send") ?? []).flatMap((e) => e[0] as ViewInput[]);
-    await bar.setValue("ab");
-    await bar.setValue("abc");
-    expect(sent().filter((m) => m.type === "text").map((m) => m.type === "text" && m.text)).toEqual(["ab", "c"]);
+    const shown = () => bar.element.value.replace(TYPE_PAD, "");
+    const compose = async (text: string) => {
+      bar.element.value = TYPE_PAD + text;
+      bar.element.dispatchEvent(new InputEvent("input", { isComposing: true }));
+      await nextTick();
+    };
+    const text = () => sent().filter((m) => m.type === "text").map((m) => m.type === "text" && m.text);
+    await bar.setValue(`${TYPE_PAD}user1`);
+    expect([text(), shown()]).toEqual([["user1"], ""]);
+    await compose("ni");
+    expect([text(), shown()]).toEqual([["user1"], "ni"]);
+    bar.element.value = `${TYPE_PAD}你`;
+    await bar.trigger("compositionend");
+    expect([text(), shown()]).toEqual([["user1", "你"], ""]);
+    await bar.setValue("");
+    expect(sent().at(-1)).toMatchObject({ type: "key", key: "Backspace" });
+    // What is still composed goes first, then the Tab.
+    await compose("pw");
     await w.get("[data-type-next]").trigger("click");
-    expect(bar.element.value).toBe("");
+    expect([text().at(-1), shown()]).toEqual(["pw", ""]);
     expect(sent().at(-1)).toMatchObject({ type: "key", key: "Tab" });
+    await compose("rest");
+    await w.get("[data-type-close]").trigger("click");
+    expect([text().at(-1), w.emitted("close")?.length]).toEqual(["rest", 1]);
     await w.get("[data-type-hide]").trigger("click");
     expect(bar.element.type).toBe("text");
+    expect(bar.classes().join(" ")).not.toContain("text-security"); // the unseen character would show as a dot
+    await compose("pw");
     expect(bar.classes().join(" ")).toContain("text-security");
+  });
+});
+
+describe("the phone's bar and the picture", () => {
+  it("a tap on another field sends what is composed to the old one first and leaves nothing in the bar", async () => {
+    screen(390);
+    await put(BrowserPane, { cid: "t14", at: "T3", phone: true });
+    const socket = Socket.all.at(-1)!;
+    await click("[data-browser-keyboard]");
+    const bar = $<HTMLInputElement>("[data-browser-type] input")!;
+    bar.value = `${TYPE_PAD}user1`;
+    bar.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    $("[data-browser-screen]")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    await settle();
+    expect(socket.sent.join()).toContain("user1");
+    expect(bar.value).toBe(TYPE_PAD);
+  });
+});
+
+describe("a sub-agent's mark", () => {
+  it("opens the picture with Enter, not the row it is in", async () => {
+    let row = 0;
+    const Row = { components: { AgentBrowser }, render: () => h("div", { onKeydown: () => row++ }, [h(AgentBrowser, { cid: "t14", pid: "p1", handle: "a3", mark: true })]) };
+    await put(Row);
+    $("[data-browser-mark]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(row).toBe(0);
+    await click("[data-browser-mark]");
+    expect(viewer.value).toMatchObject({ on: true, key: "T3" });
+  });
+});
+
+describe("the menu of browsers", () => {
+  it("closes the one on screen from an item of its own, which the arrow keys reach", async () => {
+    const own = { ...BROWSER(), id: "b2", kind: "task", tabs: [] };
+    const w = mount(BrowserSwitch, { props: { list: [BROWSER(), own] as never, browser: own as never }, global: { plugins: [ElementPlus] as never[] }, attachTo: document.body });
+    await w.get("[data-browser-switch]").trigger("click");
+    await vi.waitFor(() => expect($("[data-browser-close-own]")).not.toBeNull());
+    const item = $("[data-browser-close-own]")!.closest<HTMLElement>("[role=menuitem]")!;
+    item.click();
+    await settle();
+    expect(w.emitted("remove")).toEqual([[expect.objectContaining({ id: "b2" })]]);
+  });
+});
+
+describe("the picture's code", () => {
+  it("is loaded only once there is something to show", async () => {
+    const { w } = await put(BrowserGate);
+    const host = () => w.findComponent(BrowserHost).exists();
+    expect(host()).toBe(false);
+    await waits(ask("gate", "T3"));
+    await vi.waitFor(() => expect($("[data-float-window]")).not.toBeNull());
+    expect(host()).toBe(true);
   });
 });
 
@@ -329,5 +475,7 @@ describe("项目设置 → 浏览器", () => {
     expect(state.bodies).toContainEqual({ external_url: "wss://b.example/x?token=abc" });
     expect(w.find("[data-external-remove]").exists()).toBe(true);
     expect(w.html()).not.toContain("token=abc");
+    await w.get("[data-external-edit]").trigger("click");
+    expect(input().attributes("autocomplete")).toBe("new-password");
   });
 });

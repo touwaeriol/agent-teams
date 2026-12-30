@@ -29,6 +29,7 @@ import {
   rowForKey,
   type SessionControls,
 } from "@/lib/sessionControls";
+import { appKey } from "@/lib/shortcuts";
 import { toast } from "@/lib/toast";
 import ModeIcon from "./ModeIcon.vue";
 import ModeMenuBody from "./ModeMenuBody.vue";
@@ -140,7 +141,7 @@ watch(c, (v) => {
 
 /** Digits pick a row while the mode menu is open (not while typing elsewhere). */
 function onKey(e: KeyboardEvent) {
-  if (!modeOpen.value || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!modeOpen.value || !appKey(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   const row = rowForKey(rows.value, e.key);
   if (!row) return;
   e.preventDefault();
