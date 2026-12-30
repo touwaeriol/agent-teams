@@ -34,7 +34,7 @@
 `phase`：`starting` → `live`；名额满了是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
 
 - **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得，磁盘不足（`disk_low`）也一样排队，`error` 写原因，恢复后一分钟内自动启动；换代理只能关掉再开一个（`proxy_fixed`）；项目浏览器每次启动时按当时的项目设置决定用容器还是外部地址，正在运行的不挪；容器意外退出是 `failed`，下次使用时重新启动。
-- **员工这边**：连上 CDP 不启动浏览器，第一条命令才启动，最多等 20 秒；等不到就用英文错误回答命令（排队中、还在启动、启动失败），不会一直挂着。
+- **员工这边**：WebSocket 握手立即成功，第一条命令才启动浏览器，最多等 25 秒；等不到就用英文错误回答这条命令（还在启动、名额满或磁盘不足在排队、启动失败），启动在后台继续，重试同一条命令时接上。agent-browser 连上后先发一条探测 `session.status`，只等 2 秒，控制面立即回「没有这个方法」；之后的命令它等 30 秒。握手前就能确定的拒绝（没有浏览器服务、密钥失效）回 503 / 401 JSON。
 - **用哪个**：普通会话总用自己的 `session` 浏览器；统筹和任务按项目的 `browser_default`。会话用过浏览器以后就固定下来，改项目设置不影响它，只能用 `use_browser` 换。选择存在 Valkey 里（30 天），丢了就按它的标签页认。
 - **结束**：任务完成、失败或归档，它的 `task` 和 `incognito` 浏览器就关闭，在项目浏览器里的标签页也关掉；普通会话归档或结束同样处理。重新打开后再用就是新的。员工会话结束时关掉它自己的标签页。后台任务 `browsers`（每分钟）处理闲置、排队，并补做漏掉的清理。
 - 旁观者和只有平台工具的会话不给浏览器。
@@ -94,12 +94,12 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 | `GET /nodes/browser/files/{guid}` | 会话密钥 | 页面下载的文件 |
 
 - 会话密钥放在 `Authorization: Bearer`，只在守护进程内存里。每次连接都再查会话还有效；会话结束，密钥作废，连接断开。单个文件上限 200 MB（`MaxFile`）。
-- 员工的环境变量由守护进程注入（agy 每条命令是独立子 shell，不能靠 source）：`AGENT_BROWSER_CDP=ws://127.0.0.1:<端口>/<本机随机串>/devtools/browser/<会话>`、`AGENT_BROWSER_SESSION`、`AGENT_BROWSER_PIN_TAB=1`、`AGENT_BROWSER_NO_VERSION_CHECK=1`。`NO_PROXY` 必须包含 `127.0.0.1` 和 `localhost`，有的节点给员工配了代理。
+- 员工的环境变量由守护进程注入（agy 每条命令是独立子 shell，不能靠 source）：`AGENT_BROWSER_CDP=ws://127.0.0.1:<端口>/<本机随机串>/devtools/browser/<会话>`、`AGENT_BROWSER_SESSION`、`AGENT_BROWSER_NO_VERSION_CHECK=1`。不设 `AGENT_BROWSER_PIN_TAB`：控制面已经只给会话看自己的标签页，设了反而多开一个空白页，标签页没了也不会自己恢复。`NO_PROXY` 必须包含 `127.0.0.1` 和 `localhost`，有的节点给员工配了代理。
 - 另外注入 `AGENT_BROWSER_SOCKET_DIR=/tmp/at-browser-<uid>-<哈希>/s-<随机>`：Codex 的 workspace-write 沙箱里 `~/.agent-browser` 不可写，路径也要短（unix socket 约 100 字节）。会话结束时先 `agent-browser close --all` 收掉常驻进程，再删目录。
 - `agent-browser` 命令在 `<platform>/browser-bin`，只有带浏览器的会话把它放进 PATH；第一次使用时由守护进程下载固定版本并校验哈希（`node/src/browser/install.ts`）。Codex 用 `bash -lc` 也找得到：PATH 写在 `shell_environment_policy.set` 里，和 gh、ssh 一样。
 - 平台拒绝连接时，原因作为第一条 CDP 命令的错误返回，agent-browser 只显示这一种。控制面的 `code` 有固定的英文说明，其余显示 `detail` 或响应正文，请写成英文。
 - 下载的文件放在会话工作目录的 `.browser-downloads/`（自带 `.gitignore`），`wait --download` 会打印路径。客户端自己设的下载目录不采用，免得守护进程替它写到沙箱外面；目录被中途换成链接也不会写出去。每个会话同时取 2 个，累计上限 2 GB（休眠后继续累计）。没存下来的下载报成取消，原因写进页面控制台，用 `agent-browser console` 看。
-- 文件传输允许 5 分钟没有字节往来（上传传完后，控制面还要放进浏览器）；密钥和建立连接是 60 秒，控制面要在这之内答复。
+- 文件传输允许 5 分钟没有字节往来（上传传完后，控制面还要放进浏览器）；密钥和建立连接是 60 秒，控制面都是马上答复。
 - 开了 Bash 沙箱的 Claude 会话不给浏览器（沙箱里连不到本机地址），和远程服务器一样。会话休眠时断开连接、丢弃密钥，本机地址和 agent-browser 的状态保留，醒来接着用原来的标签页。
 - 控制面拒绝时回 JSON：`code` 和给员工看的英文 `detail`。只有密钥失效是 401，节点换一把再试；密钥到期不影响已经连上的，会话结束或 `open_gen` 变了才断开。单个文件边收边限 200 MB，不要求 `Content-Length`。
 - 下载的文件在节点完整取走 5 分钟后才删，这之内可以重取；中途断开时连接直接中断，节点不会把半个文件当成完整的。

@@ -114,7 +114,6 @@ export class BrowserHub {
     return {
       AGENT_BROWSER_CDP: `ws://127.0.0.1:${this.port}/${s.secret}/devtools/browser/${input.id}`,
       AGENT_BROWSER_SESSION: input.id,
-      AGENT_BROWSER_PIN_TAB: "1",
       AGENT_BROWSER_NO_VERSION_CHECK: "1",
       AGENT_BROWSER_SOCKET_DIR: s.dir,
     };

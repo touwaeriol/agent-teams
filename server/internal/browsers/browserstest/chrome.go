@@ -3,6 +3,7 @@ package browserstest
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,7 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,18 +25,24 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
-// Chrome is the fake service with one real Chromium behind it, for one browser at a time. Chromium
-// runs as in production except for the container: every request goes to a proxy, which hands
-// localhost to loopback.sock in Dir.
+// Chrome is the fake service with a real Chromium behind every browser. They run as in production
+// except for the container: every request goes to a proxy, which hands localhost to loopback.sock in Dir.
 type Chrome struct {
 	*Fake
-	Dir   string // the shared directory
-	ws    string
-	proxy testProxy
+	Dir       string // the shared directory
+	bin, site string
+
+	mu      sync.Mutex
+	running map[string]*chromium
 }
 
-// StartChrome starts CHROME_BIN or playwright's Chromium and skips the test without one. Of the
-// internet it sees http://evil.test, which serves site.
+type chromium struct {
+	ws   string
+	stop func()
+}
+
+// StartChrome uses CHROME_BIN or playwright's Chromium and skips the test without one. Of the
+// internet the browsers see http://evil.test, which serves site.
 func StartChrome(t *testing.T, fake *Fake, site string) *Chrome {
 	t.Helper()
 	bin := chromeBinary(t)
@@ -43,33 +50,63 @@ func StartChrome(t *testing.T, fake *Fake, site string) *Chrome {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	c := &Chrome{Fake: fake, Dir: dir}
-	c.proxy.sock, c.proxy.site = filepath.Join(dir, browsers.LoopbackSocket), site
-	srv := httptest.NewServer(&c.proxy)
-	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
-	c.ws = launch(t, bin, dir, srv.URL)
+	c := &Chrome{Fake: fake, Dir: dir, bin: bin, site: site, running: map[string]*chromium{}}
+	t.Cleanup(func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, r := range c.running {
+			r.stop()
+		}
+		_ = os.RemoveAll(dir)
+	})
 	return c
 }
 
-// Downloads is where Chromium keeps the pages' downloads.
+// Downloads is where the browsers keep their pages' downloads.
 func (c *Chrome) Downloads() string { return filepath.Join(c.Dir, "down") }
 
 // Start implements browsers.Service.
 func (c *Chrome) Start(ctx context.Context, id string, s browsers.Spec) error {
-	err := c.Fake.Start(ctx, id, s)
-	if err == nil {
-		c.proxy.id.Store(&id)
+	if err := c.Fake.Start(ctx, id, s); err != nil {
+		return err
 	}
-	return err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.running[id] != nil {
+		return nil
+	}
+	proxy := httptest.NewServer(&testProxy{id: id, sock: filepath.Join(c.Dir, browsers.LoopbackSocket), site: c.site})
+	r, err := launch(c.bin, c.Dir, proxy.URL)
+	if err != nil {
+		proxy.Close()
+		return err
+	}
+	kill := r.stop
+	r.stop = func() { kill(); proxy.CloseClientConnections(); proxy.Close() }
+	c.running[id] = r
+	return nil
+}
+
+// Stop implements browsers.Service.
+func (c *Chrome) Stop(ctx context.Context, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.running[id]; r != nil {
+		r.stop()
+		delete(c.running, id)
+	}
+	return c.Fake.Stop(ctx, id)
 }
 
 // CDP implements browsers.Service.
 func (c *Chrome) CDP(ctx context.Context, id string) (*websocket.Conn, error) {
-	if _, up := c.Running(id); !up {
+	c.mu.Lock()
+	r := c.running[id]
+	c.mu.Unlock()
+	if r == nil {
 		return nil, browsers.ErrNotRunning
 	}
-	ws, _, err := websocket.Dial(ctx, c.ws, nil)
+	ws, _, err := websocket.Dial(ctx, r.ws, nil)
 	if err == nil {
 		ws.SetReadLimit(browsers.MaxMessage)
 	}
@@ -114,19 +151,22 @@ func chromeBinary(t *testing.T) string {
 
 var devtools = regexp.MustCompile(`ws://\S+`)
 
-func launch(t *testing.T, bin, dir, proxy string) (ws string) {
-	t.Helper()
-	cmd := exec.Command(bin, "--headless=new", "--remote-debugging-port=0", "--user-data-dir="+filepath.Join(dir, "profile"),
+func launch(bin, dir, proxy string) (*chromium, error) {
+	profile, err := os.MkdirTemp(dir, "profile")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(bin, "--headless=new", "--remote-debugging-port=0", "--user-data-dir="+profile,
 		"--proxy-server="+proxy, "--proxy-bypass-list=<-loopback>", "--no-first-run", "--disable-gpu", "about:blank")
 	cmd.Env = append(os.Environ(), "TMPDIR="+dir)
 	out, err := cmd.StderrPipe()
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	stop := func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }
 	found := make(chan string, 1)
 	go func() {
 		for sc := bufio.NewScanner(out); sc.Scan(); {
@@ -136,30 +176,27 @@ func launch(t *testing.T, bin, dir, proxy string) (ws string) {
 		}
 	}()
 	select {
-	case ws = <-found:
+	case ws := <-found:
+		return &chromium{ws: ws, stop: stop}, nil
 	case <-time.After(20 * time.Second):
-		t.Fatal("Chromium did not start")
+		stop()
+		return nil, errors.New("Chromium did not start")
 	}
-	return ws
 }
 
 // testProxy is the egress proxy of the browser service, as far as the console sees it.
-type testProxy struct {
-	sock, site string
-	id         atomic.Pointer[string]
-}
+type testProxy struct{ id, sock, site string }
 
 const headerBrowser = "X-AT-Browser"
 
 func (p *testProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	id := p.id.Load()
 	host := r.URL.Hostname()
 	local := host == "localhost" || host == "127.0.0.1" || strings.HasSuffix(host, ".localhost")
 	switch {
-	case id != nil && r.Method == http.MethodConnect:
-		p.connect(w, r, *id)
-	case id != nil && local:
-		p.forward(w, r, *id)
+	case r.Method == http.MethodConnect:
+		p.connect(w, r)
+	case local:
+		p.forward(w, r)
 	case host == "evil.test":
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, p.site)
@@ -168,7 +205,7 @@ func (p *testProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *testProxy) forward(w http.ResponseWriter, r *http.Request, id string) {
+func (p *testProxy) forward(w http.ResponseWriter, r *http.Request) {
 	rp := httputil.ReverseProxy{
 		Transport: &http.Transport{
 			Proxy:             http.ProxyURL(&url.URL{Scheme: "http", Host: "console"}),
@@ -177,20 +214,20 @@ func (p *testProxy) forward(w http.ResponseWriter, r *http.Request, id string) {
 		},
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.Host = r.Out.URL.Host
-			r.Out.Header.Set(headerBrowser, id)
+			r.Out.Header.Set(headerBrowser, p.id)
 		},
 	}
 	rp.ServeHTTP(w, r)
 }
 
-func (p *testProxy) connect(w http.ResponseWriter, r *http.Request, id string) {
+func (p *testProxy) connect(w http.ResponseWriter, r *http.Request) {
 	up, err := net.Dial("unix", p.sock)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
 	defer up.Close()
-	_, _ = fmt.Fprintf(up, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s: %s\r\n\r\n", r.Host, r.Host, headerBrowser, id)
+	_, _ = fmt.Fprintf(up, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s: %s\r\n\r\n", r.Host, r.Host, headerBrowser, p.id)
 	c, rw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return

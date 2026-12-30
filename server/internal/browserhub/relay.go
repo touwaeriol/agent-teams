@@ -47,7 +47,7 @@ type waiting struct {
 }
 
 // ServeCDP carries the CDP connection of the access's session until either side ends it. The browser
-// starts at the first command, not before: an agent-browser that only reconnects wakes nothing.
+// starts at the first command: agent-browser waits 30 s for an answer to that, but 2 s for its probe.
 func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 	down, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
@@ -63,7 +63,7 @@ func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 	}})
 	defer release()
 
-	_, first, err := down.Read(ctx)
+	first, err := firstCommand(ctx, down)
 	if err != nil {
 		return
 	}
@@ -91,6 +91,24 @@ func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 	}()
 	go rl.tell(ctx)
 	rl.fromClient(ctx, first)
+}
+
+// probe is what agent-browser asks first, to find out whether a hosted browser of another kind is there.
+const probe = "session.status"
+
+// firstCommand reads the first command that needs the browser; the probe gets Chrome's answer at once.
+func firstCommand(ctx context.Context, down *websocket.Conn) ([]byte, error) {
+	for {
+		_, raw, err := down.Read(ctx)
+		var m message
+		if err != nil || json.Unmarshal(raw, &m) != nil || m.Method != probe {
+			return raw, err
+		}
+		no := message{ID: m.ID, Error: &cdpError{Code: -32601, Message: "'" + probe + "' wasn't found"}}
+		if err := down.Write(ctx, websocket.MessageText, asJSON(no)); err != nil {
+			return nil, err
+		}
+	}
 }
 
 func (l *live) join(r *relay) bool {
