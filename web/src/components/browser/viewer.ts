@@ -27,7 +27,8 @@ export function useWaitingHelp() {
   const me = useMe();
   const user = computed(() => me.data.value?.id);
   const requests = useHelpRequests();
-  const waiting = computed(() => requests.value.filter((r) => !store.of(user.value, r.pid).browserDismissed.includes(r.id)));
+  const dismissed = (id: string, pid: string) => store.of(user.value, pid).browserDismissed.includes(id);
+  const waiting = computed(() => requests.value.filter((r) => !dismissed(r.id, r.pid)));
   /** What waits now does not come up again; its cards in the tasks stay. */
   function dismiss() {
     for (const r of waiting.value) store.update(user.value, r.pid, { browserDismissed: [r.id] });
@@ -35,6 +36,7 @@ export function useWaitingHelp() {
   return {
     requests,
     waiting,
+    dismissed,
     dismiss,
     close: () => {
       dismiss();

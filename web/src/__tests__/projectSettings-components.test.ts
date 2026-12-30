@@ -119,7 +119,7 @@ describe("项目设置 dialog", () => {
     api([["GET", /\/browser$/, { default: "project", external_saved: false, external_saved_at: null, sites: [] }]]);
     await mountWith(Board, "/projects/p1/settings/browser");
     expect(nav()).toContain("browser");
-    expect(content()?.textContent).toContain("还没有登录过网站");
+    await vi.waitFor(() => expect(content()?.textContent).toContain("还没有登录过网站"));
   });
   it("leaves 浏览器 for the first section where there is none", async () => {
     api([["GET", /\/browser$/, { error: "没有启用", code: "browser_unavailable" }, 503]]);

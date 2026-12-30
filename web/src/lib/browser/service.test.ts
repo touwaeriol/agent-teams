@@ -28,6 +28,14 @@ describe("a console without a browser service", () => {
     expect(s.up.value).toBe(true);
   });
 
+  it("is none on an older server, which does not know the addresses", async () => {
+    const s = browserService();
+    expect(await s.ask(() => Promise.reject(new ApiError(404, "Not Found", "not_found")))).toBeNull();
+    expect(s.up.value).toBe(false);
+    const other = browserService();
+    await expect(other.ask(() => Promise.reject(new ApiError(404, "任务不存在", "not_found")))).rejects.toThrow("任务不存在");
+    expect(other.up.value).toBe(true);
+  });
   it("is not one that only failed", async () => {
     const s = browserService();
     await expect(s.ask(() => Promise.reject(new TypeError("offline")))).rejects.toThrow("offline");

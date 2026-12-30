@@ -145,7 +145,10 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 const touch = computed(() => props.phone || isTouchPlatform());
 const typing = ref(false);
+const bar = ref<InstanceType<typeof TypeBar> | null>(null);
 watch(() => live.value && tab.value?.id, () => (typing.value = false));
+/** The keyboard goes from the page back to the window's own buttons. */
+const leaveStage = () => root.value?.querySelector<HTMLElement>("[data-browser-switch]")?.focus();
 const send = (list: ViewInput[]) => list.forEach(view.send);
 
 const PRIMARY = "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60";
@@ -179,8 +182,8 @@ const TOOL = "flex size-11 shrink-0 items-center justify-center rounded-lg text-
           <template v-if="browser" #action><button type="button" :class="PRIMARY" :disabled="actions.addTab.isPending.value" data-tab-first @click="add(browser.id)"><Plus class="size-4" :stroke-width="1.8" />{{ $t("新标签页") }}</button></template>
         </EmptyState>
       </div>
-      <div v-else ref="stage" :class="['scroll-thin flex min-h-0 min-w-0 flex-1', zoomed ? 'overflow-auto overscroll-contain' : 'overflow-hidden']" @click="onStage">
-        <LiveStage v-if="tab && live && width" :key="tab.id" :view="view" :width="width" :height="Math.floor(width / ratio)" :pan="zoomed" :dim="phase === 'reconnecting'" :class="phone || small ? 'm-auto' : 'mx-auto mt-3 self-start rounded-lg'" />
+      <div v-else ref="stage" :class="['scroll-thin flex min-h-0 min-w-0 flex-1', zoomed ? 'overflow-auto overscroll-contain' : 'overflow-hidden']" data-browser-screen @pointerdown.capture="bar?.flush()" @click="onStage">
+        <LiveStage v-if="tab && live && width" :key="tab.id" :view="view" :width="width" :height="Math.floor(width / ratio)" :pan="zoomed" :dim="phase === 'reconnecting'" :class="phone || small ? 'm-auto' : 'mx-auto mt-3 self-start rounded-lg'" @leave="leaveStage" />
       </div>
       <StageNote v-if="browser && phase && phase !== 'live'" :browser="browser" :phase="phase" :unused="!list.length" :busy="actions.open.isPending.value" @open="reopen" />
       <Loading v-else-if="live && tab && !view.frame.value" class="pointer-events-none absolute inset-0" />
@@ -188,7 +191,7 @@ const TOOL = "flex size-11 shrink-0 items-center justify-center rounded-lg text-
     </div>
 
     <template v-if="touch && tab && live">
-      <TypeBar v-if="typing" @send="send" @close="typing = false" />
+      <TypeBar v-if="typing" ref="bar" @send="send" @close="typing = false" />
       <footer v-else :class="['flex shrink-0 items-center gap-0.5 border-t bg-panel px-2', phone ? 'box-content h-14 pb-[var(--safe-bottom)]' : 'h-12']" data-browser-tools>
         <template v-if="phone">
           <button type="button" :aria-label="$t('后退')" :class="TOOL" :disabled="!view.page.value?.canBack" @click="view.send({ type: 'back' })"><ArrowLeft :stroke-width="1.8" /></button>

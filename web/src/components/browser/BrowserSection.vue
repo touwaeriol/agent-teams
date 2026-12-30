@@ -96,7 +96,7 @@ const BUTTON = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border 
         </template>
       </Row>
       <form v-if="editing" class="flex flex-col gap-2 rounded-xl border px-4 py-3.5" @submit.prevent="valid && save.mutate()">
-        <el-input v-model="link" type="password" autocomplete="off" placeholder="wss://…" :aria-label="$t('外部浏览器链接')" data-external-input @input="test.reset()" />
+        <el-input v-model="link" type="password" autocomplete="new-password" placeholder="wss://…" :aria-label="$t('外部浏览器链接')" data-external-input @input="test.reset()" />
         <p class="text-xs leading-5 text-muted-foreground">{{ $t("填 CDP 链接。加密保存，之后不再显示。") }}</p>
         <div class="flex flex-wrap items-center gap-2 pt-0.5">
           <button type="button" :class="BUTTON" :disabled="!valid || test.isPending.value" data-external-test @click="test.mutate()"><Spinner v-if="test.isPending.value" class="size-3.5" decorative />{{ $t("测试") }}</button>

@@ -70,11 +70,11 @@ export const settled = (v: Viewer): Viewer => (v.before ? { ...v, ...v.before, s
 export const closed = (v: Viewer): Viewer => ({ ...v, on: false, ask: null, before: null });
 export const putAway = (v: Viewer): Viewer => ({ ...v, shape: "icon", ask: null, before: null });
 
-/** The address of a picture that takes the screen (?browser=): the conversation and the key. */
-export const addressOf = (at: Pick<Shown, "cid" | "key">): string => `${at.cid}~${at.key}`;
-export function readAddress(q: unknown): Pick<Shown, "cid" | "key"> | null {
-  const at = typeof q === "string" ? q.indexOf("~") : -1;
-  return at > 0 ? { cid: (q as string).slice(0, at), key: (q as string).slice(at + 1) } : null;
+/** The address of a picture that takes the screen (?browser=): its project, conversation and key. */
+export const addressOf = (at: Shown): string => [at.pid, at.cid, at.key].join("~");
+export function readAddress(q: unknown): Shown | null {
+  const [, pid, cid, key] = (typeof q === "string" && /^([\w-]+)~([\w-]+)~(.*)$/.exec(q)) || [];
+  return pid && cid ? { pid, cid, key: key ?? "" } : null;
 }
 
 /** How the user left it, to come back to after a reload; what a request brought up does not count. */

@@ -19,7 +19,7 @@ import { haptic } from "@/lib/haptics";
 import { routeMissing } from "@/lib/oldServer";
 import { pushOverlay } from "@/lib/overlay";
 import { forgetThread } from "@/stores/projectUi";
-import { inTextField } from "@/lib/shortcuts";
+import { appKey, inTextField } from "@/lib/shortcuts";
 import { toast, type ToastAction } from "@/lib/toast";
 import { clickMeans, extendTo, NOTHING, setMany, stepFrom, taskKey, toggleOne, type Selection, type TaskKey } from "./taskSelect";
 
@@ -283,7 +283,7 @@ export function provideTaskList(o: Options) {
   const HELD: readonly TaskKey[] = ["down", "up", "extendDown", "extendUp"];
   function onKey(e: KeyboardEvent) {
     const key = taskKey(e);
-    if (!key || e.defaultPrevented || inTextField(e.target) || (e.target as Element).closest?.(LAYERS)) return;
+    if (!key || !appKey(e) || e.defaultPrevented || inTextField(e.target) || (e.target as Element).closest?.(LAYERS)) return;
     const row = rowOf(e.target);
     const inList = e.target instanceof Element && Boolean(o.root.value?.contains(e.target));
     if (key === "clear" ? !picking.value && !asking : !(row || (inList && key === "all") || (picking.value && ANYWHERE.includes(key)))) return;

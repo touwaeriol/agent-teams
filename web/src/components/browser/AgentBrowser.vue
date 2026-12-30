@@ -24,6 +24,7 @@ const { open } = useOpenBrowser();
       :class="['tap-area inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px]', look.tone]"
       data-browser-mark
       @pointerdown.stop
+      @keydown.enter.stop
       @click.stop="open({ cid, pid, key: at.tab.id })"
     >
       <Globe class="size-3.5" :stroke-width="1.8" aria-hidden="true" />{{ look.label }}

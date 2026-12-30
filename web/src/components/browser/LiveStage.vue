@@ -10,6 +10,7 @@ import { isMac } from "@/lib/shortcuts";
 import type { LiveView } from "./useLiveView";
 
 const props = defineProps<{ view: LiveView; width: number; height: number; /** A finger moves the enlarged picture instead of the page. */ pan?: boolean; dim?: boolean }>();
+const emit = defineEmits<{ leave: [] }>();
 const { canvas } = props.view;
 const keys = ref<HTMLTextAreaElement | null>(null);
 const typedAt = ref({ left: "0px", top: "0px" });
@@ -49,6 +50,12 @@ function drag(e: TouchEvent) {
 }
 
 const board = keyboard(isMac);
+/** Tab and Esc are the page's: this is the way out for those who use no mouse. */
+function press(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !e.shiftKey || e.isComposing) return act(e, board.down(e));
+  e.preventDefault();
+  emit("leave");
+}
 function act(e: KeyboardEvent, a: KeyAction) {
   if (a.local) return;
   e.preventDefault();
@@ -93,13 +100,14 @@ onBeforeUnmount(() => {
       ref="keys"
       class="pointer-events-none absolute h-5 w-px resize-none overflow-hidden border-0 bg-transparent p-0 text-base text-transparent caret-transparent opacity-0 outline-none"
       :style="typedAt"
-      :aria-label="$t('输入到网页')"
+      :aria-label="$t('输入到网页，按 Shift+Esc 离开')"
+      aria-keyshortcuts="Shift+Escape"
       autocomplete="off"
       autocorrect="off"
       autocapitalize="off"
       spellcheck="false"
       data-stage-keys
-      @keydown="act($event, board.down($event))"
+      @keydown="press"
       @keyup="act($event, board.up($event))"
       @input="input"
       @compositionend="written"

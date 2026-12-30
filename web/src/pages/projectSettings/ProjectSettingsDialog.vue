@@ -3,11 +3,10 @@
 // sheet (phones, tablet apps): /projects/:pid/settings is the list and each section a page behind it, with the system's
 // back. Switches and selects save at once; text saves on blur (the name) or with its button (goal, instructions, memory).
 import { BarChart3, Bell, Brain, ChevronLeft, ChevronRight, Cpu, FolderGit2, Globe, Target, Users, Workflow } from "lucide-vue-next";
-import { computed, watch, type Component } from "vue";
+import { computed, defineAsyncComponent, watch, type Component } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useProjectBrowser } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
-import BrowserSection from "@/components/browser/BrowserSection.vue";
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
 import { goBackIf } from "@/lib/back";
@@ -39,6 +38,7 @@ const ICONS: Record<SettingsSection, Component> = {
   usage: BarChart3,
 };
 
+const BrowserSection = defineAsyncComponent(() => import("@/components/browser/BrowserSection.vue"));
 /** 浏览器 is a section only where there is a browser service. */
 const browser = useProjectBrowser(() => props.project.id);
 const groups = computed(() => SETTINGS_GROUPS.map((g) => ({ ...g, items: g.items.filter((s) => s.id !== "browser" || browser.data.value !== null) })));

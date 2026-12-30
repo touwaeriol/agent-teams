@@ -82,6 +82,17 @@ describe("the store", () => {
     expect([kept.length, kept[0], kept.at(-1)]).toEqual([100, "q2", "q101"]);
   });
 
+  it("takes over what another window put away, and nothing else of it", () => {
+    const store = useProjectUiStore();
+    store.update("u1", "p1", { panelWidth: 500, browserDismissed: ["q1"] });
+    const key = projectUiKey("u1", "p1");
+    const newValue = JSON.stringify({ panelWidth: 700, browserDismissed: ["q2"] });
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    expect(store.of("u1", "p1")).toMatchObject({ panelWidth: 500, browserDismissed: ["q1", "q2"] });
+    window.dispatchEvent(new StorageEvent("storage", { key: "other", newValue }));
+    expect(store.of("u1", "p2").browserDismissed).toEqual([]);
+  });
+
   it("other pages keep the open task; the bare chat and a gone task clear it", () => {
     const store = useProjectUiStore();
     const open = () => store.of("u1", "p1").thread?.no ?? null;
