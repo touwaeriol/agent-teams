@@ -15,8 +15,9 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
-// Why a browser is failed (at_browsers.error).
+// Why a browser is failed or waits (at_browsers.error).
 var (
+	whyDisk     = browsers.ErrDiskLow.Error()
 	whyStart    = msg.K("浏览器启动失败，请稍后再试")
 	whyLost     = msg.K("浏览器意外退出了，再次使用时会重新启动")
 	whyExternal = msg.K("连不上项目填写的浏览器地址")
@@ -44,7 +45,7 @@ func (h *Hub) Ensure(ctx context.Context, b browsers.Browser) (browsers.Browser,
 			return b, err
 		}
 		if len(waiting) > 0 { // others were first
-			work = h.queue
+			work = func(b browsers.Browser) { h.queue(b, waiting[0].Error) }
 		}
 	}
 	t := time.NewTimer(h.cfg.EnsureWait)
@@ -73,17 +74,17 @@ func (h *Hub) placed(ctx context.Context, b browsers.Browser) (browsers.Browser,
 }
 
 // queue puts a browser at the end of the queue; one that waits already keeps its place.
-func (h *Hub) queue(b browsers.Browser) {
+func (h *Hub) queue(b browsers.Browser, why string) {
 	if b.Phase != browsers.PhaseQueued {
-		h.enqueue(b, time.Now())
+		h.enqueue(b, time.Now(), why)
 	}
 	h.kick()
 }
 
-func (h *Hub) enqueue(b browsers.Browser, since time.Time) {
+func (h *Hub) enqueue(b browsers.Browser, since time.Time, why string) {
 	ctx, cancel := background()
 	defer cancel()
-	if err := browsers.Queue(ctx, h.Store.Pool, b.ID, since); err != nil {
+	if err := browsers.Queue(ctx, h.Store.Pool, b.ID, since, why); err != nil {
 		h.Log.Warn("browser not queued", "browser_id", b.ID, "err", err)
 	}
 	h.changed(b, "", true)
@@ -150,7 +151,10 @@ func (h *Hub) bringUp(b browsers.Browser) {
 	case err == nil:
 		err = h.connect(ctx, b)
 	case errors.Is(err, browsers.ErrFull):
-		h.enqueue(b, since)
+		h.enqueue(b, since, "")
+		return
+	case errors.Is(err, browsers.ErrDiskLow):
+		h.enqueue(b, since, whyDisk)
 		return
 	}
 	if err == nil {

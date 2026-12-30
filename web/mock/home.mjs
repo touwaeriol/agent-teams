@@ -132,7 +132,7 @@ export function home(state, { json, fail, body, emit, now, threadsOf, listThread
   const cardItem = (q, p) => {
     const t = threadsOf(p.id).find((x) => x.no === q.thread_no);
     const base = p.kind === "session" ? `/sessions/${p.id}` : t ? `/projects/${p.id}/threads/${t.no}` : `/projects/${p.id}`;
-    return itemOf(q.kind, { asker: q.asker }, { id: `q:${q.conversation_id}:${q.id}`, asker: q.asker, question_id: q.id, conversation_id: q.conversation_id, thread_no: q.thread_no, thread_title: t?.title ?? "", project_id: p.id, project_name: p.name,
+    return itemOf(q.kind, { asker: q.asker }, { id: `q:${q.conversation_id}:${q.id}`, asker: q.asker, question_id: q.id, ...(q.detail?.browser ? { browser: q.detail.browser } : {}), conversation_id: q.conversation_id, thread_no: q.thread_no, thread_title: t?.title ?? "", project_id: p.id, project_name: p.name,
       title: q.text || q.detail.questions?.[0]?.question || "", url: `${base}?card=${q.id}`, at: q.created_at });
   };
   const threadItem = (t, p) => itemOf(t.merge_error ? "acceptance failed" : "acceptance", t.merge_error && { error: t.merge_error }, { id: `review:${t.id}`, question_id: null, conversation_id: t.id, thread_no: t.no, thread_title: t.title, project_id: p.id, project_name: p.name,

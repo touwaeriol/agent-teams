@@ -231,7 +231,7 @@ func (v *view) writeRaw(ctx context.Context, kind websocket.MessageType, raw []b
 func (v *view) refuse(code string, why msg.Text) {
 	v.mu.Lock()
 	if len(v.messages) < maxWaiting {
-		v.messages = append(v.messages, browsers.ViewMessage{Type: browsers.ViewError, Code: code, Message: why.String()})
+		v.messages = append(v.messages, browsers.ViewMessage{Type: browsers.ViewError, Code: code, Message: why.String(), Text: &why})
 	}
 	v.mu.Unlock()
 	poke(v.wake)

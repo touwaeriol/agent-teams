@@ -397,6 +397,29 @@ func TestBrowserViewSocket(t *testing.T) {
 	if _, r, err := dial(stranger, browsers.ViewProtocol, "csrf."+stranger.csrf()); err == nil || r.StatusCode != 404 {
 		t.Fatalf("stranger: %v", err)
 	}
+	client := &http.Client{} // the desktop and mobile clients: no cookie, the token as a subprotocol
+	bearer := []string{browsers.ViewProtocol, "bearer." + tm.b.session()}
+	app, _, err := websocket.Dial(tm.w.ctx, url, &websocket.DialOptions{HTTPClient: client, Subprotocols: bearer, HTTPHeader: http.Header{"Origin": {"app://bundle"}}})
+	if err != nil {
+		t.Fatalf("bearer subprotocol: %v", err)
+	}
+	app.CloseNow()
+	for _, upgrade := range []string{"", "websocket"} { // no other route takes it
+		req, _ := http.NewRequest("GET", tm.w.srv.URL+"/api/conversations/"+tm.thread.ID+"/browsers", nil)
+		req.Header.Set("Sec-WebSocket-Protocol", strings.Join(bearer, ", "))
+		if upgrade != "" {
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", upgrade)
+		}
+		r, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != 401 {
+			t.Fatalf("a REST route with a bearer subprotocol = %d", r.StatusCode)
+		}
+	}
 	last := func(c *websocket.Conn) browsers.ViewMessage {
 		t.Helper()
 		for {

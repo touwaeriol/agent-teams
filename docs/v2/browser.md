@@ -33,7 +33,7 @@
 
 `phase`：`starting` → `live`；名额满了是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
 
-- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得；容器意外退出是 `failed`，下次使用时重新启动。
+- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得，磁盘不足（`disk_low`）也一样排队，`error` 写原因，恢复后一分钟内自动启动；换代理只能关掉再开一个（`proxy_fixed`）；容器意外退出是 `failed`，下次使用时重新启动。
 - **员工这边**：连上 CDP 不启动浏览器，第一条命令才启动，最多等 20 秒；等不到就用英文错误回答命令（排队中、还在启动、启动失败），不会一直挂着。
 - **用哪个**：普通会话总用自己的 `session` 浏览器；统筹和任务按项目的 `browser_default`。会话用过浏览器以后就固定下来，改项目设置不影响它，只能用 `use_browser` 换。选择存在 Valkey 里（30 天），丢了就按它的标签页认。
 - **结束**：任务完成、失败或归档，它的 `task` 和 `incognito` 浏览器就关闭，在项目浏览器里的标签页也关掉；普通会话归档或结束同样处理。重新打开后再用就是新的。员工会话结束时关掉它自己的标签页。后台任务 `browsers`（每分钟）处理闲置、排队，并补做漏掉的清理。
@@ -136,7 +136,7 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 
 ## 7. 画面 WebSocket
 
-`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，和 `/api/voice/stream` 相同。
+`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，桌面和手机客户端没有 cookie，改带 `bearer.<会话令牌>`，和 `/api/voice/stream` 相同（`httpapi/socket.go`）。
 
 ### 下行：画面（二进制）
 
@@ -170,7 +170,7 @@ y = py * device_width / width - offset_top
 | `type` | 字段 | 说明 |
 | --- | --- | --- |
 | `state` | `url`、`title`、`loading`、`can_back`、`can_forward` | 连上先发一条，之后变了就发，每次都是全部字段；没带的是空或 false |
-| `error` | `code`、`message` | 连接还在。`bad_url`：地址不允许；`bad_input`：看不懂的消息；`dialog`：网页弹了提示框 |
+| `error` | `code`、`message`、`text` | 连接还在。`message` 是中文；`text` 是同一句的 `key` 和 `params`，网页用它翻译。`bad_url`：地址不允许；`bad_input`：看不懂的消息；`dialog`：网页弹了提示框 |
 | `closed` | `code` | 关闭前的最后一条：`tab_closed`、`browser_closed` |
 
 连上以后才发现标签页或浏览器不在，也用 `closed` 说明。用户自己开的标签页弹出提示框时，控制面替他关掉（alert 确认，confirm 和 prompt 取消）；员工的标签页留给员工处理。

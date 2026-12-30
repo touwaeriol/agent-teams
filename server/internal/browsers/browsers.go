@@ -48,6 +48,8 @@ var (
 	ErrUnavailable = msg.Err("浏览器服务没有启用，或暂时连不上")
 	// ErrFull: every browser slot is taken.
 	ErrFull = msg.Err("浏览器都在使用中，请稍后再试")
+	// ErrDiskLow: the browsers' machine is short of disk space; nothing new starts until it has some again.
+	ErrDiskLow = msg.Err("磁盘空间不足，稍后自动启动")
 	// ErrNotRunning: the browser has no running container (queued, idle, failed or lost).
 	ErrNotRunning = msg.Err("浏览器没有在运行")
 	// ErrBadProxy: a proxy address that cannot be used; it never repeats the address.

@@ -28,6 +28,7 @@ var refusals = []struct {
 }{
 	{browsers.ErrUnavailable, refusal{http.StatusServiceUnavailable, "browser_unavailable", "the platform has no browser service right now"}},
 	{browsers.ErrFull, refusal{http.StatusConflict, "browser_full", "every browser is in use; try again in a minute"}},
+	{browsers.ErrDiskLow, refusal{http.StatusInsufficientStorage, "disk_low", "the browser's machine is short of disk space; try again later"}},
 	{browsers.ErrNotRunning, refusal{http.StatusConflict, "browser_not_running", "the browser is not running; open the page again first"}},
 	{browsers.ErrNotFound, refusal{http.StatusNotFound, "not_found", "no such file or session"}},
 	{errStream, refusal{http.StatusNotFound, "not_found", "nobody waits for this connection any more"}},
@@ -38,7 +39,6 @@ var refusals = []struct {
 // serviceRefusals are the browser service's own that the employee can do something about.
 var serviceRefusals = map[string]refusal{
 	"too_large":    tooLarge,
-	"disk_low":     {http.StatusInsufficientStorage, "disk_low", "the browser's machine is short of disk space; try again later"},
 	"profile_full": {http.StatusInsufficientStorage, "profile_full", "the browser's storage is full; ask the user to sign out of all sites in the project's browser settings"},
 }
 

@@ -16,9 +16,9 @@ func ByID(ctx context.Context, db store.DB, id string) (Browser, error) {
 }
 
 // Queue makes an open browser wait for a slot; since is its place in the queue (last_used_at).
-func Queue(ctx context.Context, db store.DB, id string, since time.Time) error {
-	return store.Affected(store.Exec(ctx, db, `UPDATE at_browsers SET phase = 'queued', error = '', last_used_at = $2
-		WHERE id = $1 AND closed_at IS NULL`, id, since))
+func Queue(ctx context.Context, db store.DB, id string, since time.Time, why string) error {
+	return store.Affected(store.Exec(ctx, db, `UPDATE at_browsers SET phase = 'queued', error = $3, last_used_at = $2
+		WHERE id = $1 AND closed_at IS NULL`, id, since, why))
 }
 
 // Queued lists the browsers waiting for a slot, the next one first.

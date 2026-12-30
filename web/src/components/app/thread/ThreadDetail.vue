@@ -168,7 +168,7 @@ watch(
         <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
       </div>
     </ChatViewport>
-    <ComposerTop :cid="thread.id" :wakeups="wakeups" :agents="agents" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
+    <ComposerTop :cid="thread.id" :pid="thread.project_id" :wakeups="wakeups" :agents="agents" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
     <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 page-sm:px-6 page-sm:pb-5' : 'px-4 pb-4')" />
   </template>
   <ThreadViewDialog :pid="pid" :thread="thread" :view="view" :focus-agent="focusAgent" @view="(v) => emit('view', v)" @focused="focusAgent = null" />

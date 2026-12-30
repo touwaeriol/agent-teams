@@ -175,6 +175,30 @@ func TestQueuePlace(t *testing.T) {
 	w.phase(ids[1], browsers.PhaseLive)
 }
 
+// TestDiskLow: without disk space browsers wait like without a slot, and say why.
+func TestDiskLow(t *testing.T) {
+	w, _ := withChromes(t, func(d *Deps) { d.Cfg.ReadyWait = 300 * time.Millisecond })
+	w.svc.Set(func(f *browserstest.Fake) { f.Full = browsers.ErrDiskLow })
+	first, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
+	ok(t, err)
+	next, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
+	ok(t, err)
+	for _, b := range []browsers.Browser{first, next} {
+		if b.Phase != browsers.PhaseQueued || b.Error != whyDisk {
+			t.Fatalf("%s %q", b.Phase, b.Error)
+		}
+	}
+	w.agent("s1").refused("", "Target.getTargets", nil, "short of disk space")
+	w.svc.Set(func(f *browserstest.Fake) { f.Full = nil })
+	_, err = w.hub.Sweep(w.ctx)
+	ok(t, err)
+	w.phase(first.ID, browsers.PhaseLive)
+	w.phase(next.ID, browsers.PhaseLive)
+	if got := w.browser(next.ID).Error; got != "" {
+		t.Fatalf("still says %q", got)
+	}
+}
+
 // TestIdle: only a browser nobody watches, works in or waits for goes idle, and it starts again.
 func TestIdle(t *testing.T) {
 	w, cs := withChromes(t, func(d *Deps) { d.Cfg.IdleAfter = time.Millisecond })

@@ -122,7 +122,7 @@ func (l *live) leave(r *relay) {
 func (h *Hub) ready(ctx context.Context, pick func(context.Context) (browsers.Browser, error)) (*live, error) {
 	wait, cancel := context.WithTimeout(ctx, h.cfg.ReadyWait)
 	defer cancel()
-	queued := false
+	var queued error
 	for {
 		h.mu.Lock()
 		settled := h.settled
@@ -140,7 +140,12 @@ func (h *Hub) ready(ctx context.Context, pick func(context.Context) (browsers.Br
 		if b.Phase == browsers.PhaseFailed {
 			return nil, errStart
 		}
-		queued = queued || b.Phase == browsers.PhaseQueued
+		switch {
+		case b.Phase == browsers.PhaseQueued && b.Error == whyDisk:
+			queued = browsers.ErrDiskLow
+		case b.Phase == browsers.PhaseQueued:
+			queued = browsers.ErrFull
+		}
 		select {
 		case <-settled:
 		case <-time.After(time.Second):
@@ -148,8 +153,8 @@ func (h *Hub) ready(ctx context.Context, pick func(context.Context) (browsers.Br
 			switch {
 			case ctx.Err() != nil:
 				return nil, ctx.Err()
-			case queued:
-				return nil, browsers.ErrFull
+			case queued != nil:
+				return nil, queued
 			}
 			return nil, errSlow
 		}
@@ -166,6 +171,8 @@ func tellEmployee(err error) string {
 	switch {
 	case errors.Is(err, browsers.ErrFull):
 		return "All browser slots are in use. This browser is queued and starts when one is free: run the command again in a minute."
+	case errors.Is(err, browsers.ErrDiskLow):
+		return "The browsers' machine is short of disk space. This browser is queued and starts once there is some: try again in a few minutes, or go on without it."
 	case errors.Is(err, errSlow):
 		return "The browser is still starting: run the command again in a few seconds."
 	case errors.Is(err, errStart):

@@ -93,8 +93,8 @@ func TestRefusals(t *testing.T) {
 	for err, want := range map[error]string{
 		errKey:           `401 {"code":"unauthorized"`,
 		browsers.ErrFull: `409 {"code":"browser_full"`,
-		fmt.Errorf("up: %w", &http.MaxBytesError{}):                               `413 {"code":"file_too_large","detail":"the file is larger than 200 MB"`,
-		&browsers.ServiceError{Status: 507, Code: "disk_low"}:                     `507 {"code":"disk_low"`,
+		fmt.Errorf("up: %w", &http.MaxBytesError{}): `413 {"code":"file_too_large","detail":"the file is larger than 200 MB"`,
+		browsers.ErrDiskLow:                         `507 {"code":"disk_low"`,
 		&browsers.ServiceError{Status: 502, Code: "x", Detail: "/var/lib/secret"}: `500 {"code":"internal","detail":"something went wrong`,
 	} {
 		w := httptest.NewRecorder()

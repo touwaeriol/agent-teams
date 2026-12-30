@@ -21,6 +21,7 @@ type Fake struct {
 	Max int // slots; 0 = no limit
 	// Forgotten are browsers whose proxy the service lost in a restart: failed until started again.
 	Forgotten map[string]bool
+	Full      error // what a new start fails with whatever Max says (browsers.ErrDiskLow)
 	Down      error // what every call fails with (browsers.ErrUnavailable), nil = up
 	// Dial stands in for Chrome: CDP hands out what it returns. nil = ErrUnavailable.
 	Dial func(ctx context.Context, id string) (*websocket.Conn, error)
@@ -112,6 +113,9 @@ func (f *Fake) Start(_ context.Context, id string, s browsers.Spec) error {
 		c.Starts++
 		f.running[id] = c
 		return nil
+	}
+	if f.Full != nil {
+		return f.Full
 	}
 	if f.Max > 0 && len(f.running) >= f.Max {
 		return browsers.ErrFull

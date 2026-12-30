@@ -1650,8 +1650,15 @@
         "additionalProperties": false,
         "properties": {
           "asking": {
-            "$ref": "#/components/schemas/BrowserAskingView",
-            "description": "The open request for the user's help in this tab"
+            "description": "The open request for the user's help in this tab",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrowserAskingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "busy": {
             "description": "The employee is working in it now",

@@ -3888,7 +3888,7 @@ export interface components {
         };
         BrowserTabView: {
             /** @description The open request for the user's help in this tab */
-            asking: components["schemas"]["BrowserAskingView"];
+            asking: components["schemas"]["BrowserAskingView"] | null;
             /** @description The employee is working in it now */
             busy: boolean;
             /** @description What the employee is doing, one line ('' = unknown) */

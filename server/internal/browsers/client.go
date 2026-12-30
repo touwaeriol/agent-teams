@@ -42,7 +42,7 @@ func NewClient(dir string) *Client {
 }
 
 // serviceErrors are the codes of the service's JSON errors that callers tell apart.
-var serviceErrors = map[string]error{"full": ErrFull, "not_running": ErrNotRunning, "not_found": ErrNotFound}
+var serviceErrors = map[string]error{"full": ErrFull, "disk_low": ErrDiskLow, "not_running": ErrNotRunning, "not_found": ErrNotFound}
 
 // do sends a request; the caller closes the body of a successful answer.
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {

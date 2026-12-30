@@ -4,6 +4,7 @@ import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
 import { threadFactsAnchorId, threadWaitingItems, useProjectWaitingItems } from "@/components/app/cards/waiting";
 import WaitingCards from "@/components/app/cards/WaitingCards.vue";
+import BrowserEntry from "@/components/browser/BrowserEntry.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import type { ThreadViewId } from "@/components/app/threadMenu";
 import { $t } from "@/i18n";
@@ -44,6 +45,7 @@ const planning = computed(() => ["queued", "running", "waiting", "paused"].inclu
           {{ progress ? $t("这个任务没有留下步骤明细") : $t("组长读完任务后会把步骤列在这里") }}
         </p>
       </section>
+      <BrowserEntry :cid="thread.id" :pid="pid" place="page" />
       <TaskResults :pid="pid" :thread="thread" @all="emit('view', 'deliverables')" />
       <TaskRuns :pid="pid" :thread="thread" @view="(v) => emit('view', v)" />
     </div>

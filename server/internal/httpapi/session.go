@@ -23,7 +23,6 @@ const (
 	ClientAuthHeader   = "X-Client-Auth"
 	SessionTokenHeader = "X-Session-Token"
 	MediaTicketHeader  = "X-Media-Ticket"
-	voiceBearerPrefix  = "bearer."
 	sessionLifetime    = 30 * 24 * time.Hour
 	renewBelow         = 7 * 24 * time.Hour
 	touchEvery         = 5 * time.Minute
@@ -47,12 +46,14 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 }
 
-func sessionToken(r *http.Request) (string, bool) {
+// sessionToken is the caller's session token and whether it came as a bearer token. route is the
+// matched route pattern: only a WebSocket's takes the token from its subprotocols (Socket).
+func sessionToken(r *http.Request, route string) (string, bool) {
 	if t := bearerToken(r); t != "" {
 		return t, true
 	}
-	if r.URL.Path == voiceStreamPath {
-		if t := wsSubprotocolToken(r, voiceBearerPrefix); t != "" {
+	if isSocketRoute(route) {
+		if t := socketToken(r, socketBearerPrefix); t != "" {
 			return t, true
 		}
 	}
@@ -76,7 +77,7 @@ func isMediaGet(r *http.Request) bool {
 func (s *Server) session(c *gin.Context) {
 	r := c.Request
 	ctx := withRequest(r.Context(), r)
-	p, token, err := s.authenticate(ctx, r)
+	p, token, err := s.authenticate(ctx, r, c.FullPath())
 	if err != nil {
 		s.log.Error("session lookup failed", "err", err)
 		abortWith(c, fail(http.StatusServiceUnavailable, "unavailable", "数据库暂时不可用"))
@@ -93,8 +94,8 @@ func (s *Server) session(c *gin.Context) {
 	c.Next()
 }
 
-func (s *Server) authenticate(ctx context.Context, r *http.Request) (*principal, string, error) {
-	token, bearer := sessionToken(r)
+func (s *Server) authenticate(ctx context.Context, r *http.Request, route string) (*principal, string, error) {
+	token, bearer := sessionToken(r, route)
 	if token == "" {
 		if s.store != nil && isMediaGet(r) {
 			if uid := s.media.Verify(auth.PurposeMedia, r.URL.Query().Get("ticket")); uid != "" {
