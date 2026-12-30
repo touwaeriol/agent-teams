@@ -4,6 +4,10 @@ import { cpus, hostname, loadavg, totalmem } from "node:os";
 import { mkdirSync, statfsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { ApprovalBroker } from "./approvals.js";
+import { CliHomes } from "./browser/cli-home.js";
+import { BrowserHub } from "./browser/hub.js";
+import { BrowserCli, type BrowserCliOptions } from "./browser/install.js";
+import { installBrowserWrapper } from "./browser/wrapper.js";
 import { CredBroker } from "./cred/broker.js";
 import { gitCredentialEnv } from "./cred/helper.js";
 import { gitSshCommand } from "./cred/gitssh.js";
@@ -26,7 +30,7 @@ import { claudeReader } from "./transcript/claude.js";
 import { codexReader } from "./transcript/codex.js";
 import { agyReader } from "./transcript/antigravity.js";
 import { archiveRun } from "./transcript/archive.js";
-import type { ApprovalResolve, ClaudeRuntime, CodexRuntime, CredResponse, FileDownload, Frame, GitCleanup, GitPrepare, GitPurge, GitPush, GitResult, GitStatus, Hello, NodeConfig, NodeUpgrade, NodeRuntimesRefresh, NodeUsageRefresh, SessionClose, FsMount, FsUnmount, SshCertResponse, SshServersUpdate, SessionCompact, SessionContextRefresh, SessionArchive, SessionExport, SessionInterrupt, SessionOpen, SessionSend, SessionSetMode, SessionTranscript, SessionWatch, ToolResult, Welcome } from "./protocol.js";
+import type { ApprovalResolve, BrowserDial, ClaudeRuntime, CodexRuntime, CredResponse, FileDownload, Frame, GitCleanup, GitPrepare, GitPurge, GitPush, GitResult, GitStatus, Hello, NodeConfig, NodeUpgrade, NodeRuntimesRefresh, NodeUsageRefresh, SessionClose, FsMount, FsUnmount, SshCertResponse, SshServersUpdate, SessionCompact, SessionContextRefresh, SessionArchive, SessionExport, SessionInterrupt, SessionOpen, SessionSend, SessionSetMode, SessionTranscript, SessionWatch, ToolResult, Welcome } from "./protocol.js";
 import { readClaudeAccount } from "./claude-account.js";
 import { readClaudeUsage, UsageReporter, type UsageSources } from "./usage.js";
 import type { QueryFn } from "./sessions/claude/driver.js";
@@ -36,10 +40,10 @@ import { CodexHub } from "./sessions/codex/hub.js";
 import { nativeOpen, platformOnly, translate, writerSession } from "./agent/translate.js";
 import { placeSkills, removeAgySkills } from "./agent/skills.js";
 import { materializePlugins, standaloneServers } from "./sessions/plugins.js";
-import { buildEnv, CODEX_PASS_ENV, gitIdentity } from "./sessions/env.js";
+import { buildEnv, CODEX_PASS_ENV, gitIdentity, withoutLoopbackProxy } from "./sessions/env.js";
 import { AGY_PASS_ENV } from "./sessions/antigravity/detect.js";
 import { SessionManager } from "./sessions/manager.js";
-import type { ToolPolicy } from "./sessions/policy.js";
+import { decideTool, type ToolPolicy } from "./sessions/policy.js";
 import type { Session } from "./sessions/session.js";
 import type { Driver, DriverContext } from "./sessions/types.js";
 import { LoopbackToolHost } from "./toolhost/http-server.js";
@@ -94,6 +98,9 @@ export interface DaemonOptions {
   toolsDir?: string;
   /** Overrides for the gh download (tests). */
   gh?: Partial<GhInstallOptions>;
+  /** Overrides for the agent-browser download, and the parent of its per-session directories (tests; default /tmp). */
+  browserCli?: Partial<BrowserCliOptions>;
+  browserTmpDir?: string;
   /** node.usage period (default 5 min; 0 disables) and per-runtime read budget (default 12 s). */
   usageIntervalMs?: number;
   usageTimeoutMs?: number;
@@ -135,7 +142,7 @@ export interface DaemonOptions {
   sharedFs?: Partial<Pick<SharedFsOptions, "run" | "fetchFn" | "fuse" | "platform" | "checkMs" | "mountWaitMs" | "mounted" | "procs" | "exitWaitMs">>;
 }
 
-const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript", "run_entries", "text_delta"];
+const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript", "run_entries", "text_delta", "browser"];
 
 /** Wires the link, command handlers, sessions, tools, git and credentials together. */
 export class Daemon {
@@ -184,6 +191,9 @@ export class Daemon {
   /** session.digest after each turn: the console's handoff fallback (move/live.ts). */
   private readonly live: LiveDigest;
   private readonly ssh: SshHub;
+  /** Employee browsers (docs/v2/browser.md §5), and the directory with their agent-browser command. */
+  private readonly browser: BrowserHub;
+  private readonly browserBin: string;
   readonly sharedFs: SharedFs;
   /** Real OpenSSH client found at start (null: remote servers cannot be used on this node). */
   private readonly sshClient: string | null;
@@ -226,6 +236,12 @@ export class Daemon {
     });
     this.credServer = new CredServer(credSocketPath(o.runtimeDir), this.creds, o.log, { gh: () => this.gh.resolve(), ghConfigRoot: join(dataDir, "gh-config") });
     this.toolhost = new LoopbackToolHost(o.log);
+    const browserCli = new BrowserCli({ toolsDir: o.toolsDir ?? join(dataDir, "tools"), ...o.browserCli });
+    this.browserBin = installBrowserWrapper(o.platformDir, o.nodeCmd, browserCli);
+    this.browser = new BrowserHub({
+      base: this.http.base, token: o.token, cli: browserCli, homes: new CliHomes(dataDir, browserCli, o.browserTmpDir), send,
+      ownPorts: () => [this.toolhost.port], log: o.log.child({ c: "browser" }),
+    });
     const confine = o.confine ?? probeConfine();
     this.hub = new CodexHub({ env: this.codexServerEnv(), log: o.log, clientVersion: DAEMON_VERSION, confine, ...(o.codexCommand ? { command: o.codexCommand } : {}) });
     this.runtimes = RuntimeRegistry.builtin({
@@ -261,7 +277,10 @@ export class Daemon {
       attachmentDir: (cwd) => this.sharedAttachments(cwd),
       onSessionGone: (id, absCwd) => this.forgetSession(id, absCwd),
       onTurnEnd: (s) => this.live.turnEnded(s),
-      onDriverGone: (id) => this.ssh.drop(id),
+      onDriverGone: (id) => {
+        this.ssh.drop(id);
+        this.browser.suspend(id);
+      },
       contextDetail: () => this.welcomeFeatures.has("context_detail"),
       runEntries: () => this.welcomeFeatures.has("run_entries"),
       textDelta: () => this.welcomeFeatures.has("text_delta"),
@@ -304,6 +323,7 @@ export class Daemon {
     await this.ssh.start();
     this.sharedFs.start();
     await this.toolhost.start();
+    await this.browser.start();
     if (this.o.probeRuntimes !== false) await this.probe();
     if (this.o.prefetchGh ?? this.o.probeRuntimes !== false) this.prefetchGh();
     this.cancelOrphans();
@@ -323,6 +343,7 @@ export class Daemon {
     await this.sessions.shutdown();
     this.hub.stop();
     await this.toolhost.stop();
+    await this.browser.stop();
     await this.ssh.stop();
     await this.sharedFs.shutdown();
     await this.credServer.stop();
@@ -448,6 +469,7 @@ export class Daemon {
       "cred.response": { run: async (b) => (this.creds.resolve(b as unknown as CredResponse), []) },
       "fs.mount": { run: async (b) => (void this.sharedFs.mount(b as unknown as FsMount), []) },
       "fs.unmount": { run: async (b) => (void this.sharedFs.unmount(b as unknown as FsUnmount), []) },
+      "browser.dial": { run: async (b) => (void this.browser.dial(b as unknown as BrowserDial), []) },
       "ssh.cert_response": { run: async (b) => (this.ssh.resolve(b as unknown as SshCertResponse), []) },
       "ssh.servers_update": { lane: session, run: async (b) => (this.sshServersUpdate(b as unknown as SshServersUpdate), []) },
       "git.prepare": { run: (b) => this.gitReply(this.git.prepare(b as unknown as GitPrepare)) },
@@ -506,14 +528,15 @@ export class Daemon {
     const extraDirs = [...f.extraDirs, ...(placed?.dirs ?? [])];
     const plugins = [...materializePlugins(this.pluginsRoot, spec), ...standaloneServers(spec)];
     const readable = [...(skills ? [skills.pluginDir] : []), ...(placed?.dirs ?? []), ...plugins.filter((p) => p.dir).map((p) => p.dir), ...(f.dirs ? [f.dirs.project, f.dirs.shared] : [])];
-    const env: Record<string, string> = { ...this.sessionEnv(spec), ...(f.dirs ? { AGENT_TEAMS_PROJECT_DIR: f.dirs.project, AGENT_TEAMS_SHARED_DIR: f.dirs.shared } : {}) };
+    const policy = this.policy(spec, absCwd, readable, f.memory);
+    const env: Record<string, string> = { ...this.sessionEnv(spec, this.browserEnv(spec, absCwd, policy)), ...(f.dirs ? { AGENT_TEAMS_PROJECT_DIR: f.dirs.project, AGENT_TEAMS_SHARED_DIR: f.dirs.shared } : {}) };
     const ctx: DriverContext = {
       spec,
       absCwd,
       env,
       ...(f.prompt ? { systemExtra: f.prompt } : {}),
       ...(extraDirs.length ? { extraDirs } : {}),
-      policy: this.policy(spec, absCwd, readable, f.memory),
+      policy,
       sink,
       log: this.o.log.child({ session: spec.session_id }),
     };
@@ -617,7 +640,7 @@ export class Daemon {
       join(this.agyHome, ".gemini"), join(this.agyHome, ".config")].map((p) => resolve(p));
   }
 
-  private sessionEnv(spec: SessionOpen): Record<string, string> {
+  private sessionEnv(spec: SessionOpen, browser: Record<string, string> | null): Record<string, string> {
     const ssh = this.sshEnabled(spec);
     const cred = this.credEnv(spec, ssh);
     if (!ssh) this.ssh.drop(spec.session_id);
@@ -626,11 +649,33 @@ export class Daemon {
     const extra: Record<string, string> = { ...gitIdentity(spec.employee.name), ...(spec.env ?? {}) };
     // The session's own SSH plumbing is the platform's: spec.env cannot point ssh elsewhere.
     for (const k of ["AT_SSH_CONFIG", "SSH_AUTH_SOCK"]) delete extra[k];
-    return buildEnv({
+    const env = buildEnv({
       base: process.env, home: this.employeeHome, extra,
       passList: [...this.o.passEnv, ...runtime.passEnv],
-      fixed: { ...runtime.fixedEnv(), ...cred, ...sshEnv }, pathPrefix: cred.AT_CRED_SOCK || sshEnv.AT_SSH_CONFIG ? [this.platform.binDir] : [],
+      fixed: { ...runtime.fixedEnv(), ...cred, ...sshEnv, ...browser },
+      pathPrefix: [...(browser ? [this.browserBin] : []), ...(cred.AT_CRED_SOCK || sshEnv.AT_SSH_CONFIG ? [this.platform.binDir] : [])],
     });
+    return browser ? withoutLoopbackProxy(env) : env;
+  }
+
+  /**
+   * The browser environment of a session the console gave one (docs/v2/browser.md §5), else null. Not
+   * in the Claude Bash sandbox, whose own network keeps commands from the daemon's loopback address.
+   */
+  private browserEnv(spec: SessionOpen, absCwd: string, policy: ToolPolicy): Record<string, string> | null {
+    const wanted = spec.browser?.enabled === true;
+    if (!wanted || bashSandboxed(spec)) {
+      if (wanted) this.o.log.warn({ session: spec.session_id }, "the browser is not offered to sandboxed Claude sessions");
+      this.browser.forget(spec.session_id);
+      return null;
+    }
+    const denyRead = (path: string) => decideTool(policy, "Read", { file_path: path }, absCwd)?.deny ?? null;
+    try {
+      return this.browser.open({ id: spec.session_id, openGen: spec.open_gen, cwd: absCwd, denyRead });
+    } catch (err) {
+      this.o.log.warn({ session: spec.session_id, err: (err as Error).message }, "no browser for this session");
+      return null;
+    }
   }
 
   /**
@@ -641,7 +686,7 @@ export class Daemon {
    */
   private sshEnabled(spec: SessionOpen): boolean {
     if (!writerSession(spec) || !this.sshClient) return false;
-    if (spec.runtime === "claude" && spec.claude?.sandbox?.enabled) {
+    if (bashSandboxed(spec)) {
       if (spec.ssh_servers?.length) this.o.log.warn({ session: spec.session_id }, "remote servers are not offered to sandboxed Claude sessions");
       return false;
     }
@@ -673,9 +718,15 @@ export class Daemon {
   private forgetSession(id: string, absCwd: string): void {
     if (!this.sessions.cwdInUse(absCwd)) this.linked.delete(absCwd);
     this.ssh.forget(id);
+    this.browser.forget(id);
     this.credServer.unregister(id);
     this.toolhost.remove(id);
     this.live.forget(id);
     removeAgySkills(this.agyHome, id);
   }
+}
+
+/** The session's Bash runs in Claude's own sandbox, cut off from this machine's network and sockets. */
+function bashSandboxed(spec: SessionOpen): boolean {
+  return spec.runtime === "claude" && spec.claude?.sandbox?.enabled === true;
 }
