@@ -108,7 +108,7 @@ export function sshClientVersion(ssh: string | null): string | null {
   return m ? m[1]! : null;
 }
 
-function writeExec(path: string, body: string): void {
+export function writeExec(path: string, body: string): void {
   writeFileSync(path, body, { mode: 0o755 });
   chmodSync(path, 0o755);
 }
