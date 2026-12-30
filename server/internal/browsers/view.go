@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 // The live view, GET /api/browsers/{id}/tabs/{tab}/view (docs/v2/browser.md §7, which the web app
@@ -94,7 +96,9 @@ type ViewMessage struct {
 	CanBack    bool   `json:"can_back,omitempty"`
 	CanForward bool   `json:"can_forward,omitempty"`
 	Code       string `json:"code,omitempty"`
-	Message    string `json:"message,omitempty"`
+	Message    string `json:"message,omitempty"` // in Chinese
+	// Text is the message for the page to translate.
+	Text *msg.Text `json:"text,omitempty"`
 }
 
 // Types of a ViewInput and the fields each reads.

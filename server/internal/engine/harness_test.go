@@ -179,10 +179,14 @@ func (w *world) signUp(email string) *browser {
 	return b
 }
 
-func (b *browser) csrf() string {
+func (b *browser) csrf() string { return b.cookie(httpapi.CSRFCookie) }
+
+func (b *browser) session() string { return b.cookie(httpapi.SessionCookie) }
+
+func (b *browser) cookie(name string) string {
 	u, _ := url.Parse(b.w.srv.URL)
 	for _, c := range b.http.Jar.Cookies(u) {
-		if c.Name == httpapi.CSRFCookie {
+		if c.Name == name {
 			return c.Value
 		}
 	}

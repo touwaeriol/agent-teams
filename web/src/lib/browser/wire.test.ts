@@ -60,6 +60,8 @@ describe("the server's text messages", () => {
   it("leave out what is empty or false", () => {
     expect(readMessage('{"type":"state","url":"https://a.b/"}')).toEqual({ type: "state", state: { url: "https://a.b/", title: "", loading: false, canBack: false, canForward: false } });
     expect(readMessage('{"type":"state","loading":true,"can_back":true,"can_forward":true}')).toMatchObject({ state: { url: "", loading: true, canBack: true, canForward: true } });
+    const text = { key: "网页提示：{text}", params: { text: "hi" } };
+    expect(readMessage(JSON.stringify({ type: "error", code: "dialog", message: "网页提示：hi", text }))).toEqual({ type: "error", code: "dialog", message: "网页提示：hi", text });
     expect(readMessage('{"type":"error","code":"bad_url","message":"no"}')).toEqual({ type: "error", code: "bad_url", message: "no" });
     expect(readMessage('{"type":"closed","code":"tab_closed"}')).toEqual({ type: "closed", code: "tab_closed" });
   });

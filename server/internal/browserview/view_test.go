@@ -268,7 +268,7 @@ func TestNavigate(t *testing.T) {
 	w.wait("the address", func() bool { _, m := w.next(); return m.URL == "http://localhost:5173/" })
 	for _, u := range []string{"file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "view-source:https://a.test/", "https://", "a.test"} {
 		w.send(browsers.ViewInput{Type: "navigate", URL: u})
-		if m := w.message(browsers.ViewError); m.Code != "bad_url" || m.Message == "" {
+		if m := w.message(browsers.ViewError); m.Code != "bad_url" || m.Text == nil || m.Text.Key != m.Message {
 			t.Fatalf("%s: %+v", u, m)
 		}
 	}
@@ -292,7 +292,8 @@ func TestNavigate(t *testing.T) {
 func TestDialogs(t *testing.T) {
 	w := watch(t, hubtest.NewPage(), true)
 	w.page.Emit("Page.javascriptDialogOpening", map[string]string{"type": "alert", "message": "saved"})
-	if m := w.message(browsers.ViewError); m.Code != "dialog" || !strings.Contains(m.Message, "saved") {
+	if m := w.message(browsers.ViewError); m.Code != "dialog" || m.Message != "网页提示：saved" ||
+		m.Text == nil || m.Text.Key != "网页提示：{text}" || m.Text.Params["text"] != "saved" {
 		t.Fatalf("alert %+v", m)
 	}
 	w.calls(1, "Page.handleJavaScriptDialog")

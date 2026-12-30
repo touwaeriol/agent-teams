@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
+	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 )
 
 // The employees' browsers (docs/v2/browser.md §6): what a conversation's page shows and does, the
@@ -39,6 +40,11 @@ type BrowserTabView struct {
 	Doing     string             `json:"doing" doc:"What the employee is doing, one line ('' = unknown)"`
 	Busy      bool               `json:"busy" doc:"The employee is working in it now"`
 	Asking    *BrowserAskingView `json:"asking" doc:"The open request for the user's help in this tab"`
+}
+
+// TransformSchema marks asking nullable.
+func (BrowserTabView) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return nullableRef(s, "asking")
 }
 
 // BrowserAskingView is an open request_browser_help; it is answered as the question it is.
@@ -140,7 +146,7 @@ func (a *API) registerBrowsers(api huma.API, r gin.IRoutes) {
 		summary("Open a tab of the user's own (409 browser_not_running)")), a.createBrowserTab)
 	huma.Register(api, op("close-browser-tab", "DELETE", "/api/browsers/{id}/tabs/{tab}", t, gone,
 		summary("Close a tab")), a.closeBrowserTab)
-	r.GET("/api/browsers/:id/tabs/:tab/view", a.viewBrowserTab) // WebSocket, browsers/view.go
+	httpapi.Socket(r, "/api/browsers/:id/tabs/:tab/view", a.viewBrowserTab) // WebSocket, browsers/view.go
 
 	huma.Register(api, op("project-browser", "GET", "/api/projects/{pid}/browser", t,
 		summary("The project's browser settings")), a.projectBrowser)
