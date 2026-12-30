@@ -24,7 +24,7 @@ func (e *Engine) wireBrowsers(d Deps, vault *credvault.Vault) {
 		cache = kv.NewMemory()
 	}
 	e.Browsers = browserhub.New(browserhub.Deps{Store: d.Store, KV: cache, Vault: vault, Service: service, Nodes: e.Gateway,
-		Fan: e.Fan, Log: d.Log, Cfg: d.Browser, Changed: e.browserChanged})
+		Fan: e.Fan, Log: d.Log, Cfg: d.Browser, Changed: e.browserChanged, EmployeeTab: e.employeeTab})
 	e.Orch.Browser = e.offerBrowser
 	cleanup := e.Orch.ThreadEnded
 	e.Orch.ThreadEnded = func(ctx context.Context, tx *core.Tx, threadID string) error {
@@ -39,6 +39,12 @@ func (e *Engine) browserChanged(ctx context.Context, projectID string, kept bool
 		return
 	}
 	e.Events.Live(ctx, projectID, nil, core.EvBrowser, payload)
+}
+
+func (e *Engine) employeeTab(ctx context.Context, t browsers.Tab) error {
+	return e.Core.InTx(ctx, func(tx *core.Tx) error {
+		return e.Orch.RecordBrowser(ctx, tx, t.ConversationID, t.OwnerLabel, t.BrowserID, t.TargetID)
+	})
 }
 
 // offerBrowser is session.open.browser: a node that knows browsers, while the console has them.

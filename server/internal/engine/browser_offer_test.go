@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -14,6 +15,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
 func browserTools(open protocol.SessionOpen) int {
@@ -115,4 +117,45 @@ func projectOwner(t *testing.T, tm *team) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// TestBrowserCard: an employee's first tab in a conversation puts one card there, which only the web sees.
+func TestBrowserCard(t *testing.T) {
+	tm := sharedTeam(t)
+	tm.thread, _ = tm.openThread(t, "Look", nil)
+	db := tm.w.e.Core.Pool.Gorm(tm.w.ctx)
+	counts := func() (out [4]int) {
+		t.Helper()
+		if err := db.Raw(`SELECT (SELECT count(*) FROM at_notification_items), (SELECT count(*) FROM at_node_commands),
+			(SELECT count(*) FROM at_feed), (SELECT count(*) FROM at_questions)`).Row().Scan(&out[0], &out[1], &out[2], &out[3]); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := counts()
+	session := "s"
+	open := func(conv, employee, target string) {
+		t.Helper()
+		if err := tm.w.e.Browsers.EmployeeTab(tm.w.ctx, browsers.Tab{BrowserID: "b1", TargetID: target, SessionID: &session,
+			ConversationID: conv, OwnerLabel: employee}); err != nil {
+			t.Error(err)
+		}
+	}
+	var both sync.WaitGroup
+	for _, target := range []string{"t1", "t1"} {
+		both.Go(func() { open(tm.thread.ID, "a1", target) })
+	}
+	both.Wait()
+	open(tm.thread.ID, "a1", "t2")
+	open(tm.thread.ID, "a2", "t3")
+	cards := ofKind(tm.threadMessages(t), orchestrator.CardBrowser)
+	if len(cards) != 2 || cards[0].Author != "a1" || cards[0].Role != "system" || cards[1].Author != "a2" {
+		t.Fatalf("cards %+v", cards)
+	}
+	if got, _ := cards[0].Meta["browser"].(map[string]any); got["browser_id"] != "b1" || got["target_id"] != "t1" {
+		t.Fatalf("meta %+v", cards[0].Meta)
+	}
+	if after := counts(); after != before {
+		t.Fatalf("notifications, commands, feed, questions: %v, before %v", after, before)
+	}
 }

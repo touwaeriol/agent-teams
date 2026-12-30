@@ -116,6 +116,7 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 | `POST /api/projects/{pid}/browser/test` | 试连外部浏览器地址；连不上也是 200，看 `ok` |
 | `DELETE /api/projects/{pid}/browser/sites`、`…/sites/{site}` | 退出全部或一个网站的登录 |
 
+- 员工在一个会话里第一次有了自己的标签页，会话里多一条 `kind="browser"` 的消息：`role=system`，`author` 是员工名，`meta.browser = {browser_id, target_id}`。每个员工每个会话只写一次，换标签页、换浏览器或重开会话都不再写；用户自己开的标签页不写。它只是网页上的小卡片：不通知、不计未读、不投递，也不进给模型的历史。标签页可能已经关了，网页要能处理。
 - 错误码：`browser_unavailable`（503）、`browser_full`（409）、`browser_not_running`（409）。
 - 协助的回答走现有问题接口。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
 

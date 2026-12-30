@@ -1,6 +1,7 @@
 package browserhub
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -283,5 +284,30 @@ func TestOnlyConnecting(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if list, _ := w.svc.List(w.ctx); len(list) != 0 {
 		t.Fatalf("started %v", list)
+	}
+}
+
+// TestEmployeeTab: the hub tells of the tabs employees open and of their popups, not of the user's.
+func TestEmployeeTab(t *testing.T) {
+	told := make(chan browsers.Tab, 10)
+	w, cs := withChromes(t, func(d *Deps) {
+		d.EmployeeTab = func(_ context.Context, t browsers.Tab) error { told <- t; return nil }
+	})
+	b, err := w.hub.SessionBrowser(w.ctx, "s1")
+	ok(t, err)
+	mine, _ := w.agent("s1").open("https://one.example/")
+	user, err := w.hub.OpenTab(w.ctx, browsers.Tab{BrowserID: b.ID, ConversationID: "c1"}, "https://user.example/")
+	ok(t, err)
+	cs.of(b.ID).popup(user.TargetID, "https://user.example/popup")
+	popup := cs.of(b.ID).popup(mine, "https://one.example/popup")
+	for _, want := range []string{mine, popup} {
+		select {
+		case got := <-told:
+			if got.TargetID != want || got.ConversationID != "c1" || got.OwnerLabel != "lead" || got.BrowserID != b.ID {
+				t.Fatalf("told of %+v, want %s", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("not told of %s", want)
+		}
 	}
 }

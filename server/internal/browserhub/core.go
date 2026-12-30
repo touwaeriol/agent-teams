@@ -89,6 +89,8 @@ type Deps struct {
 	// Changed tells a project's pages to fetch their browsers again: kept in the event log, or only
 	// sent to the pages that are open (a tab's title changes all the time).
 	Changed func(ctx context.Context, projectID string, kept bool, payload any)
+	// EmployeeTab hears of every tab an employee gets, never of the user's own.
+	EmployeeTab func(ctx context.Context, t browsers.Tab) error
 }
 
 // Hub is the one Browsers of a console. It holds the running browsers' connections in memory: the
@@ -120,6 +122,9 @@ var _ Browsers = (*Hub)(nil)
 func New(d Deps) *Hub {
 	if d.Changed == nil {
 		d.Changed = func(context.Context, string, bool, any) {}
+	}
+	if d.EmployeeTab == nil {
+		d.EmployeeTab = func(context.Context, browsers.Tab) error { return nil }
 	}
 	return &Hub{Deps: d, cfg: d.Cfg.withDefaults(), wake: make(chan struct{}, 1), live: map[string]*live{},
 		starts: map[string]chan struct{}{}, settled: make(chan struct{}), conns: map[*conn]struct{}{},

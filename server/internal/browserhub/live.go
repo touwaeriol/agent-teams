@@ -287,7 +287,11 @@ func (l *live) claim(targetID string, owner browsers.Tab) {
 	l.later(func() {
 		ctx, cancel := background()
 		defer cancel()
-		if err := browsers.AddTab(ctx, l.hub.Store.Pool, owner); err != nil {
+		err := browsers.AddTab(ctx, l.hub.Store.Pool, owner)
+		if err == nil && owner.SessionID != nil {
+			err = l.hub.EmployeeTab(ctx, owner)
+		}
+		if err != nil {
 			l.hub.Log.Warn("browser tab not recorded", "browser_id", l.b.ID, "err", err)
 		}
 		l.hub.changed(l.b, owner.ConversationID, true)
