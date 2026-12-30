@@ -106,8 +106,10 @@ func (w *world) apply(t *testing.T, list ...Browser) {
 // client is Chrome of browser id: everything goes through its proxy socket.
 func (w *world) client(t *testing.T, id string) *http.Client {
 	tr := &http.Transport{
-		Proxy:       http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}),
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return sock.Dial(ctx, BrowserSocket(w.dir, id)) },
+		Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}),
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return sock.Dial(ctx, BrowserSocket(w.dir, id))
+		},
 	}
 	t.Cleanup(tr.CloseIdleConnections)
 	return &http.Client{Transport: tr}

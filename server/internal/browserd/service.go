@@ -25,6 +25,7 @@ import (
 const (
 	startTimeout  = 60 * time.Second
 	removeTimeout = 30 * time.Second
+	listTimeout   = 15 * time.Second
 	retryDelay    = 5 * time.Second
 	readyPoll     = 250 * time.Millisecond
 
@@ -111,6 +112,8 @@ func (s *Service) Run() error {
 func (s *Service) containerName(id string) string { return s.cfg.Name + "-" + id }
 
 func (s *Service) containers(ctx context.Context) ([]container, error) {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout) // a stuck Docker must not stop the sweep for good
+	defer cancel()
 	return s.docker.containers(ctx, labelService+"="+s.cfg.Name)
 }
 

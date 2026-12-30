@@ -171,6 +171,7 @@ type browser struct {
 	local    *http.Transport
 	exit     atomic.Pointer[exit]
 	proxy    *httputil.ReverseProxy
+	listener net.Listener
 	stop     context.CancelFunc
 	log      *slog.Logger
 }
@@ -183,7 +184,7 @@ func (s *Server) listen(id string, x *exit) (*browser, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &browser{id: filepath.Base(filepath.Dir(path)), loopback: LoopbackSocket(s.dir), stop: cancel, log: s.log}
+	b := &browser{id: filepath.Base(filepath.Dir(path)), loopback: LoopbackSocket(s.dir), listener: l, stop: cancel, log: s.log}
 	b.exit.Store(x)
 	b.local = &http.Transport{
 		// The control plane is addressed as a proxy so that it gets the absolute URL unchanged.
@@ -199,7 +200,7 @@ func (s *Server) listen(id string, x *exit) (*browser, error) {
 		ErrorLog:     log.New(io.Discard, "", 0), // its lines carry URLs
 	}
 	go func() {
-		if err := sock.Serve(ctx, netutil.LimitListener(l, maxConns), b); err != nil {
+		if err := sock.Serve(ctx, netutil.LimitListener(l, maxConns), b); err != nil && ctx.Err() == nil {
 			s.log.Error("browser socket stopped", "browser", id, "error", err)
 		}
 	}()
@@ -208,6 +209,7 @@ func (s *Server) listen(id string, x *exit) (*browser, error) {
 
 func (b *browser) close() {
 	b.stop()
+	b.listener.Close() // now, not when the server notices: it deletes the path, where a new socket may follow
 	b.local.CloseIdleConnections()
 	b.exit.Load().transport.CloseIdleConnections()
 }

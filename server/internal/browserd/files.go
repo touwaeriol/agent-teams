@@ -78,7 +78,7 @@ func (s *Service) prepareRoot() error {
 func (s *Service) prepareBrowser(e *entry) error {
 	dir := s.browserDir(e.id)
 	dirs := []dirSpec{
-		{dir, 0, sharedGID, 0o771},
+		{dir, 0, sharedGID, 0o775},
 		{filepath.Join(dir, "run"), BrowserUID, BrowserUID, 0o700},
 		{filepath.Join(dir, "files"), 0, 0, 0o755},
 		{filepath.Join(dir, uploadDir), 0, 0, 0o755},
