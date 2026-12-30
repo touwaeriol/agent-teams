@@ -16,6 +16,7 @@ export const SETTINGS_GROUPS = [
   {
     title: $t("增强"),
     items: [
+      { id: "browser", label: $t("浏览器") },
       { id: "models", label: $t("模型和并发") },
       { id: "roles", label: $t("岗位") },
       { id: "memory", label: $t("记忆") },

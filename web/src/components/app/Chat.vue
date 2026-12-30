@@ -98,6 +98,7 @@ useChatScroll(() => props.cid, end, () => messages.value.length + props.inserts.
         :speaker-name="speakerName"
         :compact="compact"
         :pid="pid"
+        :cid="cid"
         :message-url="messageUrl"
         :forwardable="forwardable"
         :selecting="selecting && it.block.kind === 'user' && !it.block.message.local"

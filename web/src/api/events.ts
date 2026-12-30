@@ -1,6 +1,7 @@
 // SSE frames (api.md §1) written straight into the vue-query cache, so every
 // page that shows a thread, message, task or question updates in place.
 import type { QueryClient, QueryKey } from "@tanstack/vue-query";
+import { service } from "@/lib/browser/service";
 import type { Notice } from "@/lib/inAppToasts";
 import { liveWrite, streamReset } from "@/lib/liveCache";
 import { isWorking } from "@/lib/live";
@@ -48,6 +49,7 @@ export const PROJECT_EVENTS = [
   "schedule",
   "milestones",
   "observer",
+  "browser",
   "reset",
 ] as const;
 export type ProjectEventType = (typeof PROJECT_EVENTS)[number];
@@ -247,6 +249,17 @@ function onMilestones(qc: QueryClient, pid: string) {
 function onObserver(qc: QueryClient, pid: string) {
   invalidateSoon(qc, keys.observer(pid), WAITING_REFRESH_MS);
   refreshHome(qc, pid);
+}
+
+/** A burst of page loads and employees' steps is one fetch. */
+export const BROWSER_REFRESH_MS = 400;
+
+/** A browser, its tabs or the project's settings changed. The project's browser is in every task: without a conversation all of them are stale. */
+function onBrowser(qc: QueryClient, pid: string, d: { conversation_id?: string } | undefined) {
+  service.heard();
+  invalidateSoon(qc, keys.projectBrowser(pid), BROWSER_REFRESH_MS);
+  if (d?.conversation_id) return invalidateSoon(qc, keys.browsers(d.conversation_id), BROWSER_REFRESH_MS);
+  throttled(qc, "browsers", BROWSER_REFRESH_MS, () => qc.invalidateQueries({ predicate: ({ queryKey: [scope, , kind] }) => scope === "c" && kind === "browsers" }));
 }
 
 function onMail(qc: QueryClient, pid: string, d: { thread_no: number; mail: MailView }) {
@@ -461,6 +474,7 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   schedule: onSchedule,
   milestones: onMilestones,
   observer: onObserver,
+  browser: onBrowser,
   reset: onReset,
 };
 

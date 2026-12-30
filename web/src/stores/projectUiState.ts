@@ -2,6 +2,8 @@
 // that brings a page back). Pure; the store around it is projectUi.ts.
 import type { RouteLocationRaw } from "vue-router";
 import { TASK_FILTERS, type TaskFilter } from "@/components/app/milestones/milestones";
+import type { Rect, Spot } from "@/lib/browser/floating";
+import type { Shape } from "@/lib/browser/requests";
 import { detailViewOf } from "@/components/app/thread/detail";
 import type { ThreadViewId } from "@/components/app/threadMenu";
 import { threadPath } from "@/pages/main/logic";
@@ -34,7 +36,19 @@ export interface ProjectUi {
   milestones: Record<MilestoneListId, MilestoneListUi>;
   /** Parents in the task list whose subtasks are folded. */
   foldedSubs: number[];
+  /** Where the employees' browser floats, and what it showed when the user left it open (null: closed). */
+  browserWindow?: Rect;
+  browserIcon?: Spot;
+  browserOpen?: BrowserOpen | null;
+  /** Requests for help the user put away (question ids, the newest last): they do not come up again. */
+  browserDismissed: string[];
 }
+export interface BrowserOpen {
+  cid: string;
+  key: string;
+  shape: Shape;
+}
+const DISMISSED_MAX = 100;
 
 /** Only what changes: other fields, other lists and other milestones stay as they are. */
 export type ProjectUiChange = Partial<Omit<ProjectUi, "milestones">> & { milestones?: Partial<Record<MilestoneListId, Partial<MilestoneListUi>>> };
@@ -48,6 +62,7 @@ const changedList = (list: MilestoneListUi, change?: Partial<MilestoneListUi>): 
 export const changed = (ui: ProjectUi, { milestones, ...change }: ProjectUiChange): ProjectUi => ({
   ...ui,
   ...change,
+  browserDismissed: [...new Set([...ui.browserDismissed, ...(change.browserDismissed ?? [])])].slice(-DISMISSED_MAX),
   milestones: { home: changedList(ui.milestones.home, milestones?.home), panel: changedList(ui.milestones.panel, milestones?.panel) },
 });
 
@@ -59,6 +74,22 @@ const flags = (v: unknown) => Object.fromEntries(Object.entries(record(v)).filte
 function threadOf(v: unknown): OpenThread | null {
   const { no, view } = record(v);
   return isNo(no) ? { no, view: detailViewOf(view) } : null;
+}
+
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+function spotOf(v: unknown): Spot | undefined {
+  const { x, y } = record(v);
+  return isNumber(x) && isNumber(y) ? { x, y } : undefined;
+}
+function rectOf(v: unknown): Rect | undefined {
+  const at = spotOf(v);
+  const { w } = record(v);
+  return at && isNumber(w) ? { ...at, w } : undefined;
+}
+const SHAPES: readonly Shape[] = ["small", "large", "icon"];
+function browserOpenOf(v: unknown): BrowserOpen | undefined {
+  const { cid, key, shape } = record(v);
+  return typeof cid === "string" && cid && typeof key === "string" ? { cid, key, shape: SHAPES.find((s) => s === shape) ?? "small" } : undefined;
 }
 
 function milestoneList(v: unknown): MilestoneListUi {
@@ -76,6 +107,9 @@ export function parseProjectUi(raw: string | null): ProjectUi {
   }
   const page = PAGES.find((p) => p === v.page);
   const lists = record(v.milestones);
+  const browserWindow = rectOf(v.browserWindow);
+  const browserIcon = spotOf(v.browserIcon);
+  const browserOpen = browserOpenOf(v.browserOpen);
   return {
     ...(page && { page }),
     thread: threadOf(v.thread),
@@ -84,6 +118,10 @@ export function parseProjectUi(raw: string | null): ProjectUi {
     ...(typeof v.panelWidth === "number" && Number.isFinite(v.panelWidth) && v.panelWidth > 0 && { panelWidth: v.panelWidth }),
     milestones: { home: milestoneList(lists.home), panel: milestoneList(lists.panel) },
     foldedSubs: Array.isArray(v.foldedSubs) ? v.foldedSubs.filter(isNo) : [],
+    ...(browserWindow && { browserWindow }),
+    ...(browserIcon && { browserIcon }),
+    ...(browserOpen && { browserOpen }),
+    browserDismissed: Array.isArray(v.browserDismissed) ? v.browserDismissed.filter((x) => typeof x === "string") : [],
   };
 }
 

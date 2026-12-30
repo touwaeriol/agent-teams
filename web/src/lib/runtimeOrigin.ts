@@ -102,6 +102,15 @@ export function apiUrl(path: string): string {
   return `${serverOrigin}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
+/** The WebSocket address of a server path, on the client's server or this site. */
+export function socketUrl(path: string, loc?: { protocol: string; host: string }): string {
+  const target = !loc && serverOrigin ? new URL(serverOrigin) : (loc ?? location);
+  return `${target.protocol === "https:" ? "wss:" : "ws:"}//${target.host}${path}`;
+}
+
+/** Who opens a WebSocket, as a subprotocol (it takes no headers): the client's session, else this site's CSRF token beside its cookie. */
+export const socketAuth = (csrf: string): string => (nativeMode && sessionTok ? `bearer.${sessionTok}` : `csrf.${csrf}`);
+
 /** Resolves a GET media/download URL and attaches `?ticket=` when running in Bearer mode. */
 export function mediaUrl(path: string): string {
   const base = apiUrl(path);

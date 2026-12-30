@@ -318,6 +318,16 @@ export interface QuestionDetail {
   answered_in_chat?: boolean;
   /** server_git_access on a standalone repo: the user allows or refuses sending its credential to the server. */
   server_git?: { server: string; repo: string; write: boolean; minutes: number };
+  /** request_browser_help: the tab the employee waits in; answered `done` or `skipped` (lib/browser/browsers.ts). */
+  browser?: BrowserHelp;
+}
+
+/** Which tab the user is asked to help in, and with what: login, captcha, confirm or other. */
+export type BrowserHelp = S["HelpRequest"];
+/** A tab in one of the employees' browsers. */
+export interface BrowserRef {
+  browser_id: string;
+  target_id: string;
 }
 
 export interface AskOption {
@@ -351,6 +361,13 @@ export interface TodoItem {
   status: "pending" | "in_progress" | "completed";
   active_form?: string;
 }
+
+export type ConversationBrowsers = Omit<S["ConversationBrowsers"], "browsers"> & { browsers: BrowserView[] | null };
+export type BrowserView = Omit<S["BrowserView"], "tabs"> & { tabs: BrowserTab[] | null };
+/** asking is null while nobody waits (the schema cannot say so). */
+export type BrowserTab = Omit<S["BrowserTabView"], "asking"> & { asking: S["BrowserTabView"]["asking"] | null };
+export type BrowserSetup = S["BrowserSetup"];
+export type ProjectBrowser = S["ProjectBrowserView"];
 
 export interface QuestionView {
   id: string;
@@ -390,12 +407,14 @@ export interface MessageView {
   id: string;
   role: "user" | "leader" | "employee" | "system" | "error";
   author: string;
-  /** chat / note / interrupt / event (a system event, meta.event), or a chat card: todos, plan, artifact, resumed, model_switched (#143), image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
-  kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "model_switched" | "image" | "relay";
+  /** chat / note / interrupt / event (a system event, meta.event), or a chat card: todos, plan, artifact, resumed, model_switched (#143), image (screenshots an employee uploaded), relay (a message between threads or with the coordinator), browser (the first tab an employee opened). */
+  kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "model_switched" | "image" | "relay" | "browser";
   content: string;
   /** A user message: when the employee's session took it (absent while it waits for delivery). */
   delivered_at?: string | null;
   meta: {
+    /** A browser card: the tab it opens. */
+    browser?: BrowserRef;
     /** A message sent to the employee's session: its delivery id (session.send / first message). */
     msg_id?: string;
     thread_no?: number;
