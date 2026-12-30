@@ -61,6 +61,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Description: msg.K("推送里程碑完成与观察员提醒、免打扰结束后合并补发、按用户时区发送每日摘要"),
 		Wake:        e.Notify.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Notify.Sweep(ctx) }})
+	add(jobs.Job{Name: "browsers", Title: msg.K("员工浏览器"), Every: time.Minute,
+		Description: msg.K("关掉闲置 15 分钟的浏览器、启动排队的、停掉没有记录的容器、收尾已结束任务的浏览器和标签页；也是浏览器服务判断平台还在的心跳"),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Browsers.Sweep(ctx) }})
 	for _, j := range e.Observer.Jobs() {
 		add(j)
 	}

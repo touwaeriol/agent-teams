@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
@@ -48,8 +49,9 @@ func (h *Hooks) ProjectDeleting(ctx context.Context, _ string, projectID string)
 }
 
 // ProjectDeleted removes the deleted project's folder (projects/<pid>, its deliverable versions
-// included) from the owner's shared folder; a failure is logged and retried by the sweep.
+// included) from the owner's shared folder; a failure is logged and retried by the sweep. Its browser's sign-ins go too.
 func (h *Hooks) ProjectDeleted(ctx context.Context, userID, projectID string) {
+	go h.e.Browsers.ProjectGone(projectID)
 	if err := h.e.FS.RemoveProject(ctx, userID, projectID); err != nil {
 		h.e.log.Warn("project folder not removed from the shared folder", "user_id", userID, "project_id", projectID, "err", err)
 	}
@@ -59,6 +61,22 @@ func (h *Hooks) ProjectDeleted(ctx context.Context, userID, projectID string) {
 // now: the row goes with the user). Not having one is fine; one being switched on refuses the
 // deletion (it would be left behind); other failures are logged.
 func (h *Hooks) UserDeleting(ctx context.Context, userID string) error {
+	if err := h.dropFolder(ctx, userID); err != nil {
+		return err
+	}
+	return h.dropBrowsers(ctx, userID)
+}
+
+// dropBrowsers removes the sign-ins of the user's project browsers (their rows go with the user).
+func (h *Hooks) dropBrowsers(ctx context.Context, userID string) error {
+	projects, err := browsers.ProjectsOf(ctx, h.e.Core.Pool, userID)
+	for _, id := range projects {
+		go h.e.Browsers.ProjectGone(id)
+	}
+	return err
+}
+
+func (h *Hooks) dropFolder(ctx context.Context, userID string) error {
 	if !h.e.FS.Enabled() {
 		return nil
 	}

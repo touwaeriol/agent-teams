@@ -615,10 +615,14 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 			return err
 		}
 	}
+	browser, err := o.browserFor(ctx, tx, env.emp, node.ID)
+	if err != nil {
+		return err
+	}
 	open, err := buildOpen(sessionInput{emp: env.emp, thread: env.thread, project: env.project, node: node, sess: sess,
 		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: env.project.HasRepos(), // the credential channel is fixed when the session opens
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
-		defaults: defaults, controls: controls, agentSpec: agent, runEntries: runEntries})
+		defaults: defaults, controls: controls, agentSpec: agent, runEntries: runEntries, browser: browser})
 	if err != nil {
 		return err
 	}
@@ -651,6 +655,15 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 		SessionID: sess.ID, OpenGen: sess.OpenGen, Meta: fitMeta})
 	o.touch(tx, env.emp.ID, "session.open")
 	return err
+}
+
+// browserFor: a session that runs commands may have a browser; one that keeps to platform tools has no
+// use for it.
+func (o *Orchestrator) browserFor(ctx context.Context, tx *core.Tx, e core.Employee, nodeID string) (*protocol.SessionOpenBrowser, error) {
+	if o.Browser == nil || e.Observer() || platformOnly(e) {
+		return nil, nil
+	}
+	return o.Browser(ctx, tx, nodeID)
 }
 
 // recordMode keeps the mode, model and effort the session opens in, so SetMode and the session's

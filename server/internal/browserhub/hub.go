@@ -32,6 +32,10 @@ type Browsers interface {
 	// SessionTab is the tab the session worked in last; ErrNotFound when it has none.
 	SessionTab(ctx context.Context, sessionID string) (browsers.Tab, error)
 
+	// SignedIn records the host the tab shows as signed in, when it is the project's browser: call it
+	// when the user has finished a login request in that tab.
+	SignedIn(ctx context.Context, browserID, targetID string) error
+
 	// Pages lists the running browser's tabs by target id (empty when it does not run).
 	Pages(ctx context.Context, browserID string) (map[string]PageInfo, error)
 	// OpenTab opens a tab for t's owner (t.TargetID is filled in) and records it.

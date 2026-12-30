@@ -94,8 +94,7 @@ type loopback struct {
 func (h *Hub) newLoopback() *loopback {
 	p := &loopback{hub: h, tunnels: &tunnelListener{conns: make(chan net.Conn), done: make(chan struct{})}}
 	// Pooled per browser and node: the host the transport sees is "<label>.<browser id>".
-	p.local = &http.Transport{DialContext: h.dialNode, DisableCompression: true, MaxIdleConnsPerHost: 16, IdleConnTimeout: time.Minute,
-	}
+	p.local = &http.Transport{DialContext: h.dialNode, DisableCompression: true, MaxIdleConnsPerHost: 16, IdleConnTimeout: time.Minute}
 	p.proxy = &httputil.ReverseProxy{Rewrite: rewriteRequest, ModifyResponse: rewriteResponse, Transport: p.local, FlushInterval: -1,
 		ErrorHandler: nodeError, ErrorLog: log.New(io.Discard, "", 0)} // its lines carry addresses
 	p.inner = &http.Server{Handler: http.HandlerFunc(p.inside), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,

@@ -9,11 +9,14 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 // Config is everything atctl needs from its environment (architecture.md §12.2).
@@ -54,6 +57,12 @@ type Config struct {
 	// FS is the user shared folder (AGENT_TEAMS_FS_*, shared-folder design); the admin keys
 	// empty = off.
 	FS FS
+	// BrowserDir (AGENT_TEAMS_BROWSER_DIR) is the directory shared with the browser service; without
+	// its socket there the employees have no browser.
+	BrowserDir string
+	// BrowserDeny (BROWSER_DENY, the browser service's own setting) lists this machine's public
+	// addresses: a project's external browser may not be there.
+	BrowserDeny []netip.Prefix
 }
 
 // FS is the AGENT_TEAMS_FS_* settings of the shared folder (one bucket, a prefix and a key per user).
@@ -239,6 +248,11 @@ func Load(getenv Getenv) (Config, error) {
 		NodeURL:        strings.TrimRight(getenv("AGENT_TEAMS_NODE_URL"), "/"),
 		NodeImage:      first(getenv("AGENT_TEAMS_NODE_IMAGE"), "ghcr.io/touwaeriol/agent-teams-node:latest"),
 		S3:             s3Config(getenv),
+		BrowserDir:     first(getenv("AGENT_TEAMS_BROWSER_DIR"), "/run/agent-teams-browser"),
+	}
+	var err error
+	if cfg.BrowserDeny, err = browsers.ParseDeny(getenv("BROWSER_DENY")); err != nil {
+		return cfg, err
 	}
 	ttl, err := attachmentTTL(getenv("AGENT_TEAMS_ATTACHMENT_TTL"))
 	if err != nil {

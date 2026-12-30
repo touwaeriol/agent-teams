@@ -89,6 +89,9 @@ type Orchestrator struct {
 	// SharedFolder is session.open fs for a session of the user's project on a node (nil or a nil
 	// result: no shared folder; set by the engine when the console has AGENT_TEAMS_FS_*).
 	SharedFolder func(ctx context.Context, q core.DB, userID, nodeID, projectID string) (*protocol.SessionOpenFs, error)
+	// Browser is session.open browser for a session on a node (nil or a nil result: no browser; set
+	// by the engine).
+	Browser func(ctx context.Context, q core.DB, nodeID string) (*protocol.SessionOpenBrowser, error)
 	// RunLost hands a sub-agent run whose session cannot be (re)opened to the run engine (kind
 	// RunLostNoNode; set by the engine, nil = nothing).
 	RunLost func(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error
