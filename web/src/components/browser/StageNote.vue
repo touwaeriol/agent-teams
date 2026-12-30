@@ -4,17 +4,17 @@ import { CircleAlert, Hourglass, Moon } from "lucide-vue-next";
 import { computed } from "vue";
 import Spinner from "@/components/common/Spinner.vue";
 import type { BrowserView } from "@/api/views";
-import { $t } from "@/i18n";
+import { $t, serverText } from "@/i18n";
 import type { StagePhase } from "@/lib/browser/browsers";
 
 const props = defineProps<{ browser: BrowserView; phase: Exclude<StagePhase, "live">; busy?: boolean; /** Nothing was opened in it yet. */ unused?: boolean }>();
 const emit = defineEmits<{ open: [] }>();
 const NOTES: Record<typeof props.phase, { title: string; text: () => string; action?: string }> = {
   starting: { title: $t("正在生成浏览器"), text: () => $t("一般几秒就好") },
-  queued: { title: $t("排队中"), text: () => props.browser.error || $t("有空位就自动打开") },
+  queued: { title: $t("排队中"), text: () => serverText({ key: props.browser.error }) || $t("有空位就自动打开") },
   idle: { title: $t("闲置已关闭"), text: () => (props.browser.kind === "project" ? $t("登录还在") : $t("一段时间没有人用")), action: $t("重新打开") },
   reconnecting: { title: $t("连接断开，正在重连"), text: () => $t("员工还在继续") },
-  failed: { title: $t("浏览器打不开"), text: () => props.browser.error || $t("云端没有响应"), action: $t("重试") },
+  failed: { title: $t("浏览器打不开"), text: () => serverText({ key: props.browser.error }) || $t("云端没有响应"), action: $t("重试") },
 };
 const UNUSED = { title: $t("还没有打开网页"), text: () => $t("员工要看网页时会自己打开，你也可以先开一个。"), action: $t("打开") };
 const note = computed(() => (props.unused && props.phase === "idle" ? UNUSED : NOTES[props.phase]));
