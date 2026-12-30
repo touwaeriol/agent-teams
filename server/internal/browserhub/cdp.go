@@ -21,6 +21,42 @@ type message struct {
 	SessionID string          `json:"sessionId,omitempty"`
 }
 
+// fields are an object's members by their exact names. A struct would do for what Chrome says, not for
+// what a client writes: encoding/json takes "TARGETID" for targetId, Chrome does not.
+type fields map[string]json.RawMessage
+
+func (m message) params() fields {
+	var f fields
+	_ = json.Unmarshal(m.Params, &f)
+	return f
+}
+
+// field is the member under key; zero when it is missing or of another type, which Chrome refuses.
+func field[T any](f fields, key string) T {
+	var v, zero T
+	if json.Unmarshal(f[key], &v) != nil {
+		return zero
+	}
+	return v
+}
+
+// parseCommand reads a client's command. What goes on to Chrome is encoded from it, never raw: it
+// holds each name once and nothing the relay did not see.
+func parseCommand(raw []byte) (message, bool) {
+	var f, params fields
+	if json.Unmarshal(raw, &f) != nil {
+		return message{}, false
+	}
+	m := message{ID: field[int64](f, "id"), Method: field[string](f, "method"), SessionID: field[string](f, "sessionId")}
+	if p := f["params"]; p != nil && json.Unmarshal(p, &params) != nil {
+		return m, false
+	}
+	if params != nil {
+		m.Params = asJSON(params)
+	}
+	return m, m.Method != "" && m.ID >= 0 && m.ID < ownIDs
+}
+
 // cdpError is Chrome's refusal of a command.
 type cdpError struct {
 	Code    int    `json:"code"`

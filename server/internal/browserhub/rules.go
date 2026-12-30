@@ -3,10 +3,12 @@ package browserhub
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
-// What an employee's CDP client may send (docs/v2/browser.md §8). Commands about the browser as a
-// whole need a rule here; commands about a page (sent on its session) pass unless they have one.
+// What an employee's CDP client may send (docs/v2/browser.md §8): commands with a rule here, and on a
+// page's session those of pageDomains.
 
 // verdict is what becomes of a command: an answer of the relay's own, or on to Chrome as it is now.
 type verdict struct {
@@ -33,10 +35,12 @@ func allow(*relay, *message) verdict { return pass }
 
 func done(*relay, *message) verdict { return answer(struct{}{}) }
 
-// guarded are the domains that reach past one page: without a rule their commands are refused on a
-// page's session too, where Chrome accepts some of them.
-var guarded = map[string]bool{"Browser": true, "Target": true, "SystemInfo": true, "Extensions": true, "PWA": true,
-	"Cast": true, "Tethering": true, "DeviceAccess": true, "BluetoothEmulation": true, "FedCm": true, "Memory": true}
+// pageDomains stay within the page they are sent to. They are what agent-browser and Playwright use
+// (TestAgentBrowserCommands, TestPlaywright), and Performance. Others reach past the page there too:
+// Tracing and ServiceWorker tell of every tab, Storage and CacheStorage take any origin.
+var pageDomains = map[string]bool{"Accessibility": true, "CSS": true, "DOM": true, "DOMSnapshot": true, "Debugger": true,
+	"Emulation": true, "Fetch": true, "IO": true, "Input": true, "Log": true, "Network": true, "Page": true, "Performance": true,
+	"Profiler": true, "Runtime": true, "WebMCP": true}
 
 var rules = map[string]rule{
 	"Browser.getVersion": allow,
@@ -45,13 +49,13 @@ var rules = map[string]rule{
 	"Browser.setDownloadBehavior": wantDownloads,
 	"Page.setDownloadBehavior":    done,
 	"Browser.getWindowForTarget":  ownTarget,
-	"Browser.getWindowBounds":     allow,
-	"Browser.setWindowBounds":     ownWindow,
-	"Browser.setContentsSize":     ownWindow,
+	"Browser.getWindowBounds":     ownWindow,
+	"Browser.setWindowBounds":     both(ownWindow, sharedWindow),
+	"Browser.setContentsSize":     both(ownWindow, sharedWindow),
 	"Browser.grantPermissions":    allow,
 	"Browser.setPermission":       allow,
 
-	"Target.setDiscoverTargets": allow,
+	"Target.setDiscoverTargets": tellTargets,
 	"Target.getBrowserContexts": allow,
 	"Target.getTargets":         allow, // the answer is filtered
 	"Target.getTargetInfo":      ownTarget,
@@ -67,9 +71,10 @@ var rules = map[string]rule{
 	"Storage.setCookies":   allow,
 	"Storage.clearCookies": allow,
 
-	"Page.navigate":           navigate,
-	"DOM.setFileInputFiles":   ownFiles("files"),
-	"Input.dispatchDragEvent": ownFiles("data", "files"),
+	"Page.navigate":               navigate,
+	"DOM.setFileInputFiles":       ownFiles("files"),
+	"Input.dispatchDragEvent":     ownFiles("data", "files"),
+	"HeapProfiler.collectGarbage": allow, // a snapshot would hold the pages of the same process
 }
 
 // judge applies the rules to a command. It may change the command.
@@ -81,8 +86,8 @@ func (r *relay) judge(m *message) verdict {
 		return rule(r, m)
 	}
 	domain, _, _ := strings.Cut(m.Method, ".")
-	if m.SessionID == "" || guarded[domain] {
-		return refuse(m.Method + " is not allowed in a shared browser")
+	if m.SessionID == "" || !pageDomains[domain] {
+		return refuse(clip(m.Method) + " is not allowed in a shared browser")
 	}
 	return pass
 }
@@ -98,9 +103,7 @@ func both(a, b rule) rule {
 
 // ownTarget: the target named, if one is, must be the session's.
 func ownTarget(r *relay, m *message) verdict {
-	var p struct{ TargetID string }
-	_ = json.Unmarshal(m.Params, &p)
-	if p.TargetID != "" && !r.mine(p.TargetID) {
+	if id := field[string](m.params(), "targetId"); id != "" && !r.mine(id) {
 		return refuse(noTarget)
 	}
 	return pass
@@ -109,18 +112,31 @@ func ownTarget(r *relay, m *message) verdict {
 // ownWindow: window ids are small numbers anybody can guess, so only those Chrome named for a tab of
 // the session.
 func ownWindow(r *relay, m *message) verdict {
-	var p struct{ WindowID int64 }
-	_ = json.Unmarshal(m.Params, &p)
-	if !r.hasWindow(p.WindowID) {
+	if !r.hasWindow(field[int64](m.params(), "windowId")) {
 		return refuse("Browser window not found")
 	}
 	return pass
 }
 
+// sharedWindow: the tabs of several tasks may be in one window of the project's browser, whose size
+// is nobody's to change; a page's own size is Emulation's.
+func sharedWindow(r *relay, _ *message) verdict {
+	if r.live.b.Kind == browsers.KindProject {
+		return answer(struct{}{})
+	}
+	return pass
+}
+
+// tellTargets: on a page's session Chrome would tell of every tab, and nobody needs it there.
+func tellTargets(_ *relay, m *message) verdict {
+	if m.SessionID != "" {
+		return answer(struct{}{})
+	}
+	return pass
+}
+
 func ownChild(r *relay, m *message) verdict {
-	var p struct{ SessionID string }
-	_ = json.Unmarshal(m.Params, &p)
-	if !r.hasChild(p.SessionID) {
+	if !r.hasChild(field[string](m.params(), "sessionId")) {
 		return refuse(noSession)
 	}
 	return pass
@@ -128,19 +144,17 @@ func ownChild(r *relay, m *message) verdict {
 
 // flat: the old way of attaching wraps messages in messages, which the relay does not look into.
 func flat(_ *relay, m *message) verdict {
-	var p struct{ AutoAttach, Flatten *bool }
-	_ = json.Unmarshal(m.Params, &p)
-	off := p.AutoAttach != nil && !*p.AutoAttach
-	if !off && (p.Flatten == nil || !*p.Flatten) {
+	p := m.params()
+	auto := field[*bool](p, "autoAttach")
+	off := auto != nil && !*auto
+	if !off && !field[bool](p, "flatten") {
 		return refuse(m.Method + " needs flatten: true")
 	}
 	return pass
 }
 
 func wantDownloads(r *relay, m *message) verdict {
-	var p struct{ EventsEnabled bool }
-	_ = json.Unmarshal(m.Params, &p)
-	r.listenDownloads(p.EventsEnabled, m.SessionID)
+	r.listenDownloads(field[bool](m.params(), "eventsEnabled"), m.SessionID)
 	return answer(struct{}{})
 }
 
@@ -157,9 +171,9 @@ func createTarget(r *relay, m *message) verdict {
 // address checks the url of a command and names the employee's node when it is localhost; drop are
 // params left out.
 func (r *relay) address(m *message, drop ...string) verdict {
-	var p map[string]json.RawMessage
+	p := m.params()
 	var url string
-	if json.Unmarshal(m.Params, &p) != nil || json.Unmarshal(p["url"], &url) != nil {
+	if json.Unmarshal(p["url"], &url) != nil {
 		return refuse(errBadURL.Error())
 	}
 	if url == "" && m.Method == "Target.createTarget" {
@@ -187,12 +201,12 @@ func (r *relay) address(m *message, drop ...string) verdict {
 // would hand the page a file of the container.
 func ownFiles(at ...string) rule {
 	return func(r *relay, m *message) verdict {
-		raw := m.Params
-		for _, k := range at {
-			var level map[string]json.RawMessage
-			_ = json.Unmarshal(raw, &level)
-			raw = level[k]
+		levels := []fields{m.params()}
+		last := len(at) - 1
+		for i, key := range at[:last] {
+			levels = append(levels, field[fields](levels[i], key))
 		}
+		raw := levels[last][at[last]]
 		if len(raw) == 0 {
 			return pass
 		}
@@ -208,8 +222,23 @@ func ownFiles(at ...string) rule {
 				return refuse(noUpload)
 			}
 		}
+		inner := asJSON(paths)
+		for i := last; i >= 0; i-- { // the names inside, once each too
+			levels[i][at[i]] = inner
+			inner = asJSON(levels[i])
+		}
+		m.Params = inner
 		return pass
 	}
+}
+
+// clip shortens what a client wrote before it is logged or repeated.
+func clip(s string) string {
+	const most = 100
+	if len(s) > most {
+		return strings.ToValidUTF8(s[:most], "") + "…"
+	}
+	return s
 }
 
 // handsOn are the commands of a click or a fill: the user's keys wait for them.

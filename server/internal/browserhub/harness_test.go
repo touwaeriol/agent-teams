@@ -47,6 +47,8 @@ type world struct {
 	keys  map[string]string         // session → key
 	dials int
 	stale map[string]bool // nodes whose token was rotated
+
+	methods map[string]bool // what real clients sent ("page DOM.enable")
 }
 
 type logBuffer struct {

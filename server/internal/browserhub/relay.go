@@ -241,11 +241,13 @@ func (r *relay) fromClient(ctx context.Context, first []byte) {
 
 // command passes one command on, or answers it; false ends the connection.
 func (r *relay) command(raw []byte) bool {
-	var m message
-	if json.Unmarshal(raw, &m) != nil || m.Method == "" || m.ID < 0 || m.ID >= ownIDs {
+	m, ok := parseCommand(raw)
+	if !ok {
 		return writeMessage(r.down, message{ID: m.ID, Error: &cdpError{Code: -32600, Message: "Not a CDP command"}}) == nil
 	}
-	before := string(m.Params)
+	if r.waitsFor(m.ID) { // its answer would be taken for the other's
+		return r.reply(m, refuse("A command with this id is still waiting for its answer")) == nil
+	}
 	v := r.judge(&m)
 	if v != pass {
 		return r.reply(m, v) == nil
@@ -258,16 +260,20 @@ func (r *relay) command(raw []byte) bool {
 	if target != "" {
 		r.live.hub.worked(r.sess.ID, target)
 	}
-	if string(m.Params) == before {
-		return writeRaw(r.up, raw) == nil
-	}
 	return writeMessage(r.up, m) == nil
+}
+
+func (r *relay) waitsFor(id int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.waiting[id]
+	return ok
 }
 
 func (r *relay) reply(m message, v verdict) error {
 	out := message{ID: m.ID, SessionID: m.SessionID}
 	if v.refuse != "" {
-		r.live.hub.Log.Info("browser command refused", "session_id", r.sess.ID, "method", m.Method)
+		r.live.hub.Log.Info("browser command refused", "session_id", r.sess.ID, "method", clip(m.Method))
 		out.Error = &cdpError{Code: -32000, Message: v.refuse}
 	} else {
 		out.Result = asJSON(v.result)
@@ -283,9 +289,7 @@ func (r *relay) targetOf(m message) string {
 	if page != "" {
 		return page
 	}
-	var p struct{ TargetID string }
-	_ = json.Unmarshal(m.Params, &p)
-	return p.TargetID
+	return field[string](m.params(), "targetId")
 }
 
 // worked remembers the tab a session works in.
@@ -490,7 +494,7 @@ func (r *relay) belongs(m message, t targetInfo) bool {
 }
 
 func (r *relay) sawTarget(m message, p targetEvent) bool {
-	if m.SessionID == "" && !r.belongs(m, p.TargetInfo) {
+	if !r.belongs(m, p.TargetInfo) {
 		return false
 	}
 	r.mu.Lock()
@@ -510,7 +514,7 @@ func (r *relay) lostTarget(_ message, p targetEvent) bool {
 
 func (r *relay) attached(m message, p targetEvent) bool {
 	id := p.TargetInfo.TargetID
-	if m.SessionID != "" { // a frame or worker in a page
+	if m.SessionID != "" && p.TargetInfo.Type != "page" { // a frame or worker in a page
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		page, ok := r.children[m.SessionID]
@@ -529,7 +533,7 @@ func (r *relay) attached(m message, p targetEvent) bool {
 	held := r.isHeld(p.SessionID)
 	r.mu.Unlock()
 	if !held {
-		r.letGo(p)
+		r.letGo(m.SessionID, p)
 	}
 	return false
 }
@@ -554,11 +558,11 @@ func (r *relay) isHeld(session string) bool {
 
 // letGo detaches from another's target. One that waits for its debuggers has to be told to go on
 // first, or its page would hang.
-func (r *relay) letGo(p targetEvent) {
+func (r *relay) letGo(session string, p targetEvent) {
 	if p.WaitingForDebugger {
 		r.own(p.SessionID, "Runtime.runIfWaitingForDebugger", nil)
 	}
-	r.own("", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID})
+	r.own(session, "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID})
 }
 
 // own sends a command of the relay's own; its answer goes nowhere.

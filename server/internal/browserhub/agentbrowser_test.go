@@ -46,6 +46,7 @@ func (w *world) daemon(session string) (address string) {
 		}()
 		for {
 			_, raw, err := down.Read(w.ctx)
+			w.record(raw)
 			if err != nil || up.Write(w.ctx, websocket.MessageText, w.sendFiles(session, raw)) != nil {
 				return
 			}
@@ -53,6 +54,24 @@ func (w *world) daemon(session string) (address string) {
 	}))
 	w.t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/secret/devtools/browser/" + session
+}
+
+// record notes which methods a real client sends: the evidence behind the rules (docs/v2/browser.md §8).
+func (w *world) record(raw []byte) {
+	var m message
+	if json.Unmarshal(raw, &m) != nil || m.Method == "" {
+		return
+	}
+	on := "browser"
+	if m.SessionID != "" {
+		on = "page"
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.methods == nil {
+		w.methods = map[string]bool{}
+	}
+	w.methods[on+" "+m.Method] = true
 }
 
 func (w *world) sendFiles(session string, raw []byte) []byte {
