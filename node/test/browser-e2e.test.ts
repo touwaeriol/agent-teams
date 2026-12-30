@@ -125,6 +125,14 @@ describe.skipIf(!CHROME)("agent-browser through the daemon", () => {
     expect(readFileSync(join(cwd, ".browser-downloads", "re_port.txt"), "utf8")).toBe("DOWNLOADED");
   }, 90_000);
 
+  it("shows in the page's console why a download was not saved", async () => {
+    h.console.browser.refuse.files = { status: 404, body: JSON.stringify({ code: "not_found", detail: "no such file" }) };
+    await ab("click", "#d");
+    await expect(ab("wait", "--download")).rejects.toThrow(/canceled/);
+    expect(await ab("console")).toMatch(/download of re port\.txt was not saved: .*no such file/);
+    h.console.browser.refuse = {};
+  }, 60_000);
+
   it("shows the employee why an upload or the browser was refused", async () => {
     writeFileSync(join(h.opts.configDir, "..", "state", "x"), "secret");
     await expect(ab("upload", "#f", join(h.opts.stateDir, "x"))).rejects.toThrow(/holds node secrets/);

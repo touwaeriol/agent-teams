@@ -7,9 +7,10 @@ import type { BrowserDial, BrowserDialResult } from "../protocol.js";
 import { randomSecret } from "../util/ids.js";
 import type { Logger } from "../util/log.js";
 import { safeEqual } from "../util/secret.js";
-import { BrowserApi, MAX_MESSAGE } from "./api.js";
+import { BrowserApi, MAX_MESSAGE, type BrowserTiming } from "./api.js";
 import type { CliHomes } from "./cli-home.js";
 import { DialError, dialLoopback } from "./dial.js";
+import { DownloadAllowance } from "./downloads.js";
 import { BrowserFiles } from "./files.js";
 import type { BrowserCli } from "./install.js";
 import { relayCdp } from "./relay.js";
@@ -24,6 +25,9 @@ export interface BrowserHubOptions {
   /** Loopback ports of the daemon itself: a web page must not reach them through localhost. */
   ownPorts: () => number[];
   log: Logger;
+  /** Tests: shorter waits, and a smaller total of downloads per session. */
+  timing?: Partial<BrowserTiming>;
+  maxDownloads?: number;
 }
 
 export interface BrowserSessionInput {
@@ -40,9 +44,9 @@ class Run {
   private readonly over = new AbortController();
   private readonly cuts = new Set<() => void>();
 
-  constructor(o: BrowserHubOptions, s: BrowserSessionInput) {
-    this.api = new BrowserApi({ base: o.base, token: o.token, sessionId: s.id, openGen: s.openGen, signal: this.over.signal });
-    this.files = new BrowserFiles({ api: this.api, cwd: s.cwd, denyRead: s.denyRead });
+  constructor(o: BrowserHubOptions, s: BrowserSessionInput, allowance: DownloadAllowance) {
+    this.api = new BrowserApi({ base: o.base, token: o.token, sessionId: s.id, openGen: s.openGen, signal: this.over.signal, ...(o.timing ? { timing: o.timing } : {}) });
+    this.files = new BrowserFiles({ api: this.api, cwd: s.cwd, denyRead: s.denyRead, allowance });
   }
 
   /** Cuts something when the run ends (at once when it has); returns what forgets it. */
@@ -63,6 +67,7 @@ class Run {
 interface BrowserSession {
   secret: string;
   dir: string;
+  allowance: DownloadAllowance;
   run: Run | null;
 }
 
@@ -83,7 +88,7 @@ export class BrowserHub {
     const server = createServer((req, res) => void this.onRequest(req, res));
     server.on("upgrade", (req, socket, head) => this.onUpgrade(req, socket, head));
     await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
+      server.on("error", reject); // stays: a failed accept later must not end the process
       server.listen(0, "127.0.0.1", resolve);
     });
     this.port = (server.address() as AddressInfo).port;
@@ -102,10 +107,10 @@ export class BrowserHub {
 
   /** A runtime is being created for the session: a new run; returns the employee's environment. */
   open(input: BrowserSessionInput): Record<string, string> {
-    const s = this.sessions.get(input.id) ?? { secret: randomSecret(), dir: this.o.homes.create(), run: null };
+    const s = this.sessions.get(input.id) ?? { secret: randomSecret(), dir: this.o.homes.create(), allowance: new DownloadAllowance(this.o.maxDownloads), run: null };
     this.sessions.set(input.id, s);
     s.run?.end();
-    s.run = new Run(this.o, input);
+    s.run = new Run(this.o, input, s.allowance);
     return {
       AGENT_BROWSER_CDP: `ws://127.0.0.1:${this.port}/${s.secret}/devtools/browser/${input.id}`,
       AGENT_BROWSER_SESSION: input.id,
@@ -139,6 +144,7 @@ export class BrowserHub {
   // ---- the local address ----
 
   private onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    socket.on("error", () => socket.destroy()); // http took its own listener off: a reset would end the process
     const m = this.match(req.url, /^devtools\/browser(\/|$)/);
     if (!m) return void socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     this.wss.handleUpgrade(req, socket, head, (client) => {
@@ -187,6 +193,7 @@ export class BrowserHub {
     socket.once("close", release);
     try {
       const stream = createWebSocketStream(await run.api.stream(d.stream_id));
+      stream.on("error", () => undefined); // also after the pipeline let go of it
       void pipeline(socket, stream, socket).catch(() => stream.destroy()); // either side breaking off ends both
     } catch (err) {
       socket.destroy();

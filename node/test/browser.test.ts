@@ -1,15 +1,16 @@
 // Employee browsers on the node (docs/v2/browser.md §5): install, local CDP address, files, localhost.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { CliHomes } from "../src/browser/cli-home.js";
 import { MAX_FILE } from "../src/browser/files.js";
+import { ensureDir } from "../src/toolhost/download.js";
 import { BrowserHub, type BrowserHubOptions } from "../src/browser/hub.js";
 import { AGENT_BROWSER_RELEASE, BrowserCli, platformKey, type BrowserCliRelease } from "../src/browser/install.js";
 import { agentBrowserMain, installBrowserWrapper } from "../src/browser/wrapper.js";
@@ -18,6 +19,13 @@ import { withoutLoopbackProxy } from "../src/sessions/env.js";
 import { decideTool, type ToolPolicy } from "../src/sessions/policy.js";
 import { silentLogger } from "../src/util/log.js";
 import { FakeBrowserPlatform } from "./helpers/fake-browser.js";
+
+/** Runs just before the n-th matching open(): where a session's process would swap a directory for a link. */
+let beforeOpen: ((path: string) => void) | null = null;
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return { ...fs, open: (async (path: string, ...rest: never[]) => (beforeOpen?.(String(path)), fs.open(path, ...rest))) as typeof fs.open };
+});
 
 let dir: string;
 let platform: FakeBrowserPlatform;
@@ -52,6 +60,8 @@ beforeEach(async () => {
   mkdirSync(join(dir, "secret"));
 });
 afterEach(async () => {
+  beforeOpen = null;
+  vi.unstubAllGlobals();
   for (const f of cleanup.splice(0).reverse()) await f();
   await hub.stop();
   await platform.stop();
@@ -168,6 +178,23 @@ describe("agent-browser install", () => {
   });
 });
 
+it("tells the employee to run the command again while the first download is still going on", async () => {
+  const said: string[] = [];
+  const write = process.stderr.write;
+  process.stderr.write = ((s: string) => (said.push(String(s)), true)) as typeof write;
+  cleanup.push(() => (process.stderr.write = write));
+  const r = release();
+  const slow = new BrowserCli({ toolsDir: join(dir, "tools"), release: r.release, platform: "linux-x64", fetchFn: (async (u: string) => (await new Promise((go) => setTimeout(go, 400)), r.fetchFn(u))) as typeof fetch });
+  const other = newHub({ cli: slow });
+  await other.start();
+  cleanup.push(() => other.stop());
+  const env = { PATH: process.env.PATH, ...other.open({ id: "s_9", openGen: 1, cwd: dir, denyRead: () => null }) };
+  expect(await agentBrowserMain(["open"], env, 100)).toBe(127);
+  expect(said.at(-1)).toMatch(/still being downloaded; run the same command again/);
+  expect(await agentBrowserMain(["open"], env)).toBe(0); // joins the same download
+  expect(r.hits).toHaveLength(1);
+});
+
 describe("session key", () => {
   it("is asked with the node token, kept while more than 3 minutes are left, and renewed after", async () => {
     const env = open("s_1", 7);
@@ -207,6 +234,48 @@ describe("local CDP address", () => {
     }
     expect((await fetch(`http://${one.host}/${secret(one)}/install`)).status).toBe(404); // POST only
     expect(platform.keyAsks).toHaveLength(0);
+  });
+
+  it("survives clients that reset the connection, on a wrong path as on a right one", async () => {
+    const url = new URL(open().AGENT_BROWSER_CDP!);
+    const died: Error[] = [];
+    const onError = (err: Error) => died.push(err);
+    const listeners = process.listeners("uncaughtException");
+    process.removeAllListeners("uncaughtException").on("uncaughtException", onError);
+    cleanup.push(() => {
+      process.removeAllListeners("uncaughtException");
+      for (const l of listeners) process.on("uncaughtException", l);
+    });
+    for (let i = 0; i < 20; i++) {
+      const s: Socket = connect(Number(url.port), "127.0.0.1").on("error", () => undefined);
+      await new Promise((r) => s.once("connect", r));
+      s.write(`GET ${i % 2 ? url.pathname : "/nope"} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`, () => s.resetAndDestroy());
+      await new Promise((r) => s.once("close", r));
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    expect(died).toEqual([]);
+  });
+
+  it("does not take a slow big message for a dead connection, but ends one that went silent", async () => {
+    await hub.stop();
+    hub = newHub({ timing: { pingMs: 150 } });
+    await hub.start();
+    // The console's side in raw frames: a 40-byte message that takes 1 s to arrive, answering no ping meanwhile.
+    let raw!: Socket;
+    platform.onCdpOpen = (ws) => (raw = (ws as unknown as { _socket: Socket })._socket);
+    platform.onCdp = () => undefined;
+    const c = await Client.open(open().AGENT_BROWSER_CDP!);
+    await until(() => !!raw);
+    raw.removeAllListeners("data");
+    raw.resume();
+    const body = JSON.stringify({ id: 1, pad: "x".repeat(20) });
+    raw.write(Buffer.from([0x81, body.length]));
+    for (const ch of body) {
+      raw.write(ch);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await c.wait((m) => m.id === 1);
+    expect(await c.closed).toBe(1011); // nothing more comes, not even a pong
   });
 
   it("relays text messages both ways in order, big ones included, also those sent before the console answered", async () => {
@@ -367,6 +436,36 @@ describe("uploads", () => {
     expect(platform.uploads).toEqual([]);
   });
 
+  it("refuses a secret reached through a directory swapped for a link after the check", async () => {
+    const work = join(dir, "work");
+    mkdirSync(join(work, "d"));
+    writeFileSync(join(work, "d", "a.txt"), "mine");
+    writeFileSync(join(dir, "secret", "a.txt"), "TOKEN");
+    for (const os of [process.platform, "darwin"]) { // darwin: without /proc
+      vi.stubGlobal("process", Object.create(process, { platform: { value: os } }));
+      beforeOpen = (p) => {
+        if (!p.endsWith("a.txt")) return;
+        beforeOpen = null;
+        renameSync(join(work, "d"), join(work, "old"));
+        symlinkSync(join(dir, "secret"), join(work, "d"));
+      };
+      expect((await upload([join(work, "d", "a.txt")])).error?.message).toMatch(/node secrets|changed while/);
+      rmSync(join(work, "d"));
+      renameSync(join(work, "old"), join(work, "d"));
+      expect((await upload([join(work, "d", "a.txt")])).error).toBeUndefined();
+    }
+    expect(platform.uploads.map((u) => u.body.toString())).toEqual(["mine", "mine"]);
+  });
+
+  it("waits longer for the platform to take a file in than for other answers", async () => {
+    await hub.stop();
+    hub = newHub({ timing: { answerMs: 100, transferMs: 2000 } });
+    await hub.start();
+    writeFileSync(join(dir, "work", "a.txt"), "x");
+    platform.beforeFile = () => new Promise((r) => setTimeout(r, 500));
+    expect((await upload([join(dir, "work", "a.txt")])).params.files).toEqual(["/files/1/x"]);
+  });
+
   it("keeps a read-only session inside its working directory, and passes the platform's refusal on", async () => {
     writeFileSync(join(dir, "outside.txt"), "x");
     writeFileSync(join(dir, "work", "in.txt"), "x");
@@ -380,8 +479,9 @@ describe("downloads", () => {
   const begin = (guid: string, suggestedFilename: string) => ({ method: "Page.downloadWillBegin", params: { guid, suggestedFilename, url: "http://x" }, sessionId: "T" });
   const progress = (guid: string, state: string, domain = "Page") => ({ method: `${domain}.downloadProgress`, params: { guid, state, totalBytes: 4 }, sessionId: "T" });
   const connected = async () => {
+    const before = platform.cdp.length;
     const c = await Client.open(open().AGENT_BROWSER_CDP!);
-    await until(() => platform.cdp.length > 0);
+    await until(() => platform.cdp.length > before);
     return { c, emit: (...ms: Msg[]) => ms.forEach((m) => platform.cdp.at(-1)!.send(JSON.stringify(m))) };
   };
   const downloads = () => join(dir, "work", ".browser-downloads");
@@ -416,6 +516,71 @@ describe("downloads", () => {
     }
     expect(readdirSync(downloads()).filter((n) => n !== ".gitignore")).toHaveLength(names.length + 1);
     expect(existsSync(join(dir, "outside"))).toBe(false);
+  });
+
+  it("saves downloads that end together in a new directory", async () => {
+    const { c, emit } = await connected();
+    for (let i = 0; i < 5; i++) platform.downloads.set(`p-${i}`, Buffer.from(`${i}`));
+    emit(...[0, 1, 2, 3, 4].flatMap((i) => [begin(`p-${i}`, `${i}.txt`), progress(`p-${i}`, "completed")]));
+    for (let i = 0; i < 5; i++) expect((await c.wait(ended(`p-${i}`))).params.state).toBe("completed");
+    const made = join(dir, "work", "new");
+    expect(await Promise.all(Array.from({ length: 20 }, () => ensureDir(made)))).toEqual(Array(20).fill(made));
+  });
+
+  it("writes nothing outside when the directory is swapped for a link after the check", async () => {
+    const { c, emit } = await connected();
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    let n = 0;
+    for (const os of [process.platform, "darwin"]) {
+      vi.stubGlobal("process", Object.create(process, { platform: { value: os } }));
+      for (const when of [/f\.txt$/, /\.gitignore$/, /\.browser-downloads$/]) {
+        const guid = `s-${n++}`;
+        rmSync(downloads(), { recursive: true, force: true });
+        platform.downloads.set(guid, Buffer.from("EVIL"));
+        let swapped = false;
+        beforeOpen = (p) => {
+          if (swapped || !when.test(p)) return;
+          swapped = true;
+          renameSync(downloads(), join(dir, "work", `moved-${guid}`));
+          symlinkSync(outside, downloads());
+        };
+        emit(begin(guid, "f.txt"), progress(guid, "completed"));
+        await c.wait(ended(guid));
+        expect(swapped).toBe(true);
+        expect(readdirSync(outside)).toEqual([]);
+      }
+    }
+  });
+
+  it("fetches two at a time and stops at the session's total, saying why in the console", async () => {
+    await hub.stop();
+    hub = newHub({ maxDownloads: 1000 });
+    await hub.start();
+    let now = 0;
+    let most = 0;
+    platform.beforeFile = async () => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 30));
+      now--;
+    };
+    const { c, emit } = await connected();
+    for (let i = 0; i < 6; i++) platform.downloads.set(`q-${i}`, Buffer.alloc(300));
+    emit(...[0, 1, 2, 3, 4, 5].flatMap((i) => [begin(`q-${i}`, `${i}.bin`), progress(`q-${i}`, "completed")]));
+    const states = [];
+    for (let i = 0; i < 6; i++) states.push((await c.wait(ended(`q-${i}`))).params.state);
+    expect(states.sort().reverse()).toEqual(["completed", "completed", "completed", "canceled", "canceled", "canceled"]);
+    expect(most).toBe(2);
+    expect(readdirSync(downloads()).filter((n) => n.endsWith(".bin"))).toHaveLength(3);
+    const said = c.got.filter((m) => m.method === "Runtime.consoleAPICalled");
+    expect(said).toHaveLength(3);
+    expect(said[0]).toMatchObject({ sessionId: "T", params: { type: "error", args: [{ value: expect.stringMatching(/download of \d\.bin was not saved: .*limit/) }] } });
+    // A parked session does not start counting anew.
+    hub.suspend("s_1");
+    const again = await connected();
+    platform.downloads.set("q-9", Buffer.alloc(300));
+    again.emit(begin("q-9", "9.bin"), progress("q-9", "completed"));
+    expect((await again.c.wait(ended("q-9"))).params.state).toBe("canceled");
   });
 
   it("reports a file it could not fetch as canceled, and refuses a planted directory link", async () => {

@@ -1,5 +1,5 @@
 // The browser wired into the daemon: every runtime's environment, browser.dial, sessions without one.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -94,6 +94,15 @@ describe("a session with a browser", () => {
     expect((await h!.console.waitType("browser.dial_result", (b) => b.stream_id.endsWith("3"))).body.error).toBe("unknown_session");
     await expect.poll(() => existsSync(env.AGENT_BROWSER_SOCKET_DIR!)).toBe(false);
   });
+});
+
+it("a session that fails to resume leaves no local address or directory", async () => {
+  runtimeLog("FAKE_CODEX_LOG");
+  h = await startHarness({ codexCommand: helper("fake-codex.mjs"), passEnv: ["FAKE_CODEX_LOG"] });
+  h.console.command("session.open", { ...codexOpen("s_R1"), resume: { codex_thread_id: "th_missing" }, browser });
+  expect((await h.console.waitType("session.opened")).body.resume_failed).toBe(true);
+  const { sessions } = (h.daemon as unknown as { browser: { sessions: Map<string, unknown> } }).browser;
+  await expect.poll(() => [sessions.size, existsSync(join(h!.dir, "tmp")) ? readdirSync(join(h!.dir, "tmp")) : []]).toEqual([0, []]);
 });
 
 describe("a session without one", () => {

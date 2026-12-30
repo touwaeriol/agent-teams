@@ -1,5 +1,6 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
+import type { Socket } from "node:net";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { WebSocket } from "ws";
@@ -7,9 +8,14 @@ import { proxyAgentFor } from "../link/proxy.js";
 
 /** Renew the session key when less than this is left (docs/v2/browser.md §5). */
 const RENEW_MARGIN_MS = 3 * 60_000;
-/** The console may hold a connection while the browser starts or waits for a free place. */
-const CONNECT_TIMEOUT_MS = 60_000;
-const IDLE_TIMEOUT_MS = 60_000;
+const TIMING = {
+  /** The console may hold a connection while the browser starts or waits for a free place. */
+  answerMs: 60_000,
+  /** Silence allowed in a file transfer: after the last byte of an upload the console still puts it into the browser. */
+  transferMs: 5 * 60_000,
+  pingMs: 30_000,
+};
+export type BrowserTiming = typeof TIMING;
 /** One CDP message, both ways (server browsers.MaxMessage). */
 export const MAX_MESSAGE = 64 * 1024 * 1024;
 
@@ -35,14 +41,18 @@ export interface BrowserApiOptions {
   openGen: number;
   /** The session stopped running: transfers end. */
   signal: AbortSignal;
+  timing?: Partial<BrowserTiming>;
 }
 
 /** The console's /nodes/browser/* for one run of a session, with its session key kept in memory only. */
 export class BrowserApi {
   private key: { value: string; until: number } | null = null;
   private asking: Promise<string> | null = null;
+  private readonly timing: BrowserTiming;
 
-  constructor(private readonly o: BrowserApiOptions) {}
+  constructor(private readonly o: BrowserApiOptions) {
+    this.timing = { ...TIMING, ...o.timing };
+  }
 
   cdp(): Promise<WebSocket> {
     return this.withKey((key) => this.connect("/cdp", key));
@@ -54,14 +64,14 @@ export class BrowserApi {
 
   /** Sends a file; returns its path in the browser's container. body() is called again when the key had to be replaced. */
   async upload(name: string, body: () => Readable): Promise<string> {
-    const res = await this.withKey((key) => this.request("POST", `/files?name=${encodeURIComponent(name)}`, bearer(key), body()));
+    const res = await this.withKey((key) => this.request("POST", `/files?name=${encodeURIComponent(name)}`, bearer(key), this.timing.transferMs, body()));
     const { path } = (await json(res)) as { path?: unknown };
     if (typeof path !== "string" || !path) throw new Error("the platform returned no path for the file");
     return path;
   }
 
   download(guid: string): Promise<IncomingMessage> {
-    return this.withKey((key) => this.request("GET", `/files/${encodeURIComponent(guid)}`, bearer(key)));
+    return this.withKey((key) => this.request("GET", `/files/${encodeURIComponent(guid)}`, bearer(key), this.timing.transferMs));
   }
 
   /** Runs one request with the session key; a key the console no longer takes is replaced once. */
@@ -82,21 +92,24 @@ export class BrowserApi {
 
   private async askKey(): Promise<string> {
     const headers = { ...bearer(this.o.token), "X-AT-Session": this.o.sessionId, "X-AT-Open-Gen": String(this.o.openGen) };
-    const { key, expires_at } = (await json(await this.request("POST", "/keys", headers))) as { key?: unknown; expires_at?: unknown };
+    const { key, expires_at } = (await json(await this.request("POST", "/keys", headers, this.timing.answerMs))) as { key?: unknown; expires_at?: unknown };
     const until = Date.parse(String(expires_at));
     if (typeof key !== "string" || !key || Number.isNaN(until)) throw new Error("the platform returned no browser key");
     this.key = { value: key, until };
     return key;
   }
 
-  private request(method: string, path: string, headers: Record<string, string>, body?: Readable): Promise<IncomingMessage> {
+  private request(method: string, path: string, headers: Record<string, string>, timeout: number, body?: Readable): Promise<IncomingMessage> {
     const url = `${this.o.base}/nodes/browser${path}`;
     const start = url.startsWith("https:") ? httpsRequest : httpRequest;
-    const req = start(url, { method, headers, agent: proxyAgentFor(url), timeout: IDLE_TIMEOUT_MS, signal: this.o.signal });
+    const req = start(url, { method, headers, agent: proxyAgentFor(url), timeout, signal: this.o.signal });
     return new Promise((resolve, reject) => {
       req.on("timeout", () => req.destroy(new Error("the platform did not answer")));
       req.on("error", reject);
-      req.on("response", (res) => (res.statusCode! < 300 ? resolve(res) : void refusal(res).then(reject)));
+      req.on("response", (res) => {
+        res.on("error", () => undefined); // cut off before the caller reads it: reading then fails
+        return res.statusCode! < 300 ? resolve(res) : void refusal(res).then(reject);
+      });
       if (body) pipeline(body, req).catch(reject);
       else req.end();
     });
@@ -105,7 +118,8 @@ export class BrowserApi {
   /** Opens a WebSocket and hands it over paused: its first message may come with the handshake, before a listener is there. */
   private connect(path: string, key: string): Promise<WebSocket> {
     const url = `${this.o.base.replace(/^http/, "ws")}/nodes/browser${path}`;
-    const ws = new WebSocket(url, { headers: bearer(key), agent: proxyAgentFor(url), maxPayload: MAX_MESSAGE, perMessageDeflate: false, handshakeTimeout: CONNECT_TIMEOUT_MS });
+    const ws = new WebSocket(url, { headers: bearer(key), agent: proxyAgentFor(url), maxPayload: MAX_MESSAGE, perMessageDeflate: false, handshakeTimeout: this.timing.answerMs });
+    ws.once("upgrade", (res) => keepAlive(ws, res.socket, this.timing.pingMs));
     const abort = () => ws.terminate();
     this.o.signal.addEventListener("abort", abort, { once: true });
     return new Promise<WebSocket>((resolve, reject) => {
@@ -117,6 +131,21 @@ export class BrowserApi {
       ws.on("error", (err) => reject(new Error(`cannot reach the platform's browser: ${err.message}`)));
     }).finally(() => this.o.signal.removeEventListener("abort", abort));
   }
+}
+
+/**
+ * Pings the console and ends a connection that stayed silent since, so one lost without a word does
+ * not swallow commands. Any byte counts: a pong waits behind a big message still on its way.
+ */
+function keepAlive(ws: WebSocket, socket: Socket, everyMs: number): void {
+  let seen = -1;
+  const timer = setInterval(() => {
+    if (ws.isPaused) return void (seen = -1); // held back for a slow client: nothing is read
+    if (socket.bytesRead === seen) return ws.terminate();
+    seen = socket.bytesRead;
+    ws.ping();
+  }, everyMs);
+  ws.once("close", () => clearInterval(timer));
 }
 
 const bearer = (key: string) => ({ Authorization: `Bearer ${key}` });

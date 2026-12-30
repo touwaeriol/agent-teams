@@ -1,11 +1,12 @@
 import { constants } from "node:fs";
-import { lstat, open, realpath, rm, type FileHandle } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
+import { open, realpath, type FileHandle } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { sanitizeName } from "../sessions/attachments.js";
-import { ensureDir, writeNew } from "../toolhost/download.js";
+import { ensureDir } from "../toolhost/download.js";
+import { openedPath } from "../util/opened.js";
 import type { BrowserApi } from "./api.js";
+import { DownloadDir, type DownloadAllowance } from "./downloads.js";
 
 /** One file, either way (server browsers.MaxFile). */
 export const MAX_FILE = 200 * 1024 * 1024;
@@ -13,7 +14,6 @@ export const MAX_FILE = 200 * 1024 * 1024;
 export const BROWSER_DOWNLOAD_DIR = ".browser-downloads";
 const GITIGNORE = "# Files downloaded in the browser; never committed.\n*\n";
 const GUID = /^[A-Za-z0-9-]{1,100}$/;
-const MAX_SAME_NAME = 1000;
 
 export interface BrowserFilesOptions {
   api: BrowserApi;
@@ -21,6 +21,7 @@ export interface BrowserFilesOptions {
   cwd: string;
   /** Why the session may not read this path (secrets, read-only roots); null when it may. */
   denyRead: (path: string) => string | null;
+  allowance: DownloadAllowance;
 }
 
 /** Moves files between the session's node and its browser: what an upload names, what a page downloads. */
@@ -40,22 +41,29 @@ export class BrowserFiles {
     }
   }
 
-  /** Opens a regular file the employee may read, checked by its given and its real path. */
+  /** Opens a regular file the employee may read, checked by its given and its real path, and again once it is open. */
   private async openReadable(path: string): Promise<FileHandle> {
     const real = await realpath(path).catch(() => {
       throw new Error(`no such file: ${path}`);
     });
     const denied = this.o.denyRead(path) ?? this.o.denyRead(real);
     if (denied) throw new Error(`${path}: ${denied}`);
-    // Never follow a link swapped in after the check, nor wait for a FIFO's writer.
+    // O_NONBLOCK: never wait for a FIFO's writer.
     const fh = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((err: NodeJS.ErrnoException) => {
       throw new Error(`${path}: cannot read (${err.code})`);
     });
-    const st = await fh.stat();
-    const why = !st.isFile() ? "not a regular file" : st.size > MAX_FILE ? tooLarge : null;
+    const why = await this.unfit(fh, real);
     if (!why) return fh;
     await fh.close();
     throw new Error(`${path}: ${why}`);
+  }
+
+  /** Why an open file is not sent. Its place is checked again: a directory on the way may have become a link since. */
+  private async unfit(fh: FileHandle, path: string): Promise<string | null> {
+    const actual = await openedPath(fh, path);
+    if (!actual) return "changed while it was being opened";
+    const st = await fh.stat();
+    return this.o.denyRead(actual) ?? (!st.isFile() ? "not a regular file" : st.size > MAX_FILE ? tooLarge : null);
   }
 
   /** The name the page gave a download (downloadWillBegin). */
@@ -63,11 +71,15 @@ export class BrowserFiles {
     this.names.set(guid, suggested);
   }
 
+  nameOf(guid: string): string {
+    return this.names.get(guid) || "download";
+  }
+
   /** Fetches a finished download into the working directory, once however many events report it; returns its path. */
   receive(guid: string): Promise<string> {
     const known = this.fetched.get(guid);
     if (known) return known;
-    const p = this.save(guid);
+    const p = this.o.allowance.slot(() => this.save(guid));
     this.fetched.set(guid, p);
     p.catch(() => this.fetched.delete(guid));
     return p;
@@ -75,17 +87,30 @@ export class BrowserFiles {
 
   private async save(guid: string): Promise<string> {
     if (!GUID.test(guid)) throw new Error("bad download id");
-    const dir = await ensureDir(join(await realpath(this.o.cwd), BROWSER_DOWNLOAD_DIR));
-    if (!(await lstat(join(dir, ".gitignore")).catch(() => null))) await writeNew(join(dir, ".gitignore"), Buffer.from(GITIGNORE), true);
-    const res = await this.o.api.download(guid);
-    const { path, fh } = await createUnique(dir, sanitizeName(this.names.get(guid) ?? "download"));
+    this.o.allowance.check();
+    const path = await ensureDir(join(await realpath(this.o.cwd), BROWSER_DOWNLOAD_DIR));
+    const dir = await DownloadDir.open(path);
     try {
-      await pipeline(res, limit(path), fh.createWriteStream());
-      return path;
+      const ignore = await dir.create(".gitignore");
+      if (ignore) await ignore.writeFile(GITIGNORE).finally(() => ignore.close());
+      return join(path, await this.fetchInto(dir, guid));
+    } finally {
+      await dir.close();
+    }
+  }
+
+  private async fetchInto(dir: DownloadDir, guid: string): Promise<string> {
+    const { allowance, api } = this.o;
+    const res = await api.download(guid);
+    const { name, fh } = await dir.createUnique(sanitizeName(this.nameOf(guid)));
+    try {
+      await fh.writeFile(allowance.meter(limit(name)(res)));
     } catch (err) {
-      await rm(path, { force: true });
+      await dir.discard(name, fh);
       throw err;
     }
+    await fh.close();
+    return name;
   }
 }
 
@@ -101,19 +126,4 @@ function limit(what: string): (src: AsyncIterable<Buffer>) => AsyncGenerator<Buf
       yield chunk;
     }
   };
-}
-
-/** Creates name, name-1, name-2… : an earlier download is never overwritten and no link at the name is followed. */
-async function createUnique(dir: string, name: string): Promise<{ path: string; fh: FileHandle }> {
-  const ext = extname(name);
-  const stem = name.slice(0, name.length - ext.length);
-  for (let i = 0; i < MAX_SAME_NAME; i++) {
-    const path = join(dir, i ? `${stem}-${i}${ext}` : name);
-    const fh = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === "EEXIST") return null;
-      throw err;
-    });
-    if (fh) return { path, fh };
-  }
-  throw new Error(`too many downloads named ${name}`);
 }

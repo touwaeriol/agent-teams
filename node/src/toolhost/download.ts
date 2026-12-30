@@ -90,11 +90,10 @@ function splitFiles(dl: { files: { path: string; size: number; sha256: string }[
 
 /** Creates the directory if needed; an existing entry must be a real directory, not a symlink or file. */
 export async function ensureDir(path: string): Promise<string> {
-  const st = await lstat(path).catch(() => null);
-  if (!st) {
-    await mkdir(path, { mode: 0o755 });
-    return path;
-  }
+  await mkdir(path, { mode: 0o755 }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "EEXIST") throw err; // there already, or another download was faster
+  });
+  const st = await lstat(path);
   if (st.isSymbolicLink() || !st.isDirectory()) throw new DownloadError(`${path} exists and is not a directory`);
   return path;
 }
