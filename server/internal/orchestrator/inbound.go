@@ -121,7 +121,7 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 		}
 		state := string(m.State)
 		if state == "closed" {
-			return core.CloseSession(ctx, tx, s.ID, "node_closed")
+			return o.sessionEnded(ctx, tx, s.ID, "node_closed")
 		}
 		if state == "starting" {
 			state = "opening"
@@ -186,7 +186,7 @@ func (o *Orchestrator) HandleClosed(ctx context.Context, m *protocol.SessionClos
 		if m.Reason != nil {
 			reason = *m.Reason
 		}
-		return core.CloseSession(ctx, tx, s.ID, reason)
+		return o.sessionEnded(ctx, tx, s.ID, reason)
 	})
 }
 

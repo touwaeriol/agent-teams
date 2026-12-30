@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"log/slog"
+	"net/http"
 
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -72,3 +73,6 @@ func InvalidMsg(field string, m msg.Text) error { return invalidField(field, m) 
 func Audit(ctx context.Context, st *store.Store, log *slog.Logger, userID, action, targetType, targetID string, detail any) {
 	audit(ctx, st, log, userID, action, targetType, targetID, detail)
 }
+
+// WriteError answers a raw route (a WebSocket that is not accepted) with an API error.
+func WriteError(w http.ResponseWriter, err error) { writeError(w, err) }

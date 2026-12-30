@@ -47,6 +47,9 @@ func (s *Service) releaseCall(ctx context.Context, tx *core.Tx, q core.Question,
 	if waiting, err := callWaiting(ctx, tx, q); err != nil || !waiting {
 		return err
 	}
+	if core.BrowserHelp(q) != nil {
+		return s.Complete(ctx, tx, *q.SessionID, *q.CallID, okText(note)) // no outcome yet
+	}
 	var items []protocol.QuestionAnswerItem
 	for _, sq := range structuredQuestions(q) {
 		header := sq.Header

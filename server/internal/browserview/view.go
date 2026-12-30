@@ -245,3 +245,10 @@ func poke(ch chan struct{}) {
 	default: // already due
 	}
 }
+
+// Refuse ends a view whose page could not be reached, the way one that lost it ends.
+func Refuse(ctx context.Context, conn *websocket.Conn, code string) {
+	v := &view{conn: conn, opts: Options{Closed: func(context.Context) string { return code }}}
+	v.goodbye(ctx)
+	conn.CloseNow()
+}

@@ -198,6 +198,9 @@ func (s *Service) AnswerQuestion(ctx context.Context, user store.User, convID, q
 
 // recordChoices stores a structured card's answers in detail.answers and returns the answer text.
 func (s *Service) recordChoices(ctx context.Context, tx *core.Tx, q core.Question, answer string, choices []AnswerChoice) (string, error) {
+	if core.BrowserHelp(q) != nil {
+		return helpAnswer(answer)
+	}
 	qs := structuredQuestions(q)
 	if qs == nil {
 		if strings.TrimSpace(answer) == "" {
@@ -281,6 +284,9 @@ func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, 
 	}
 	if serverGitRequest(q) != nil {
 		return true, s.serverGitAnswered(ctx, tx, q, answer, by)
+	}
+	if core.BrowserHelp(q) != nil {
+		return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, helpResult(q, answer))
 	}
 	res := okJSON(answer, protocol.AskUserResult{QuestionID: protocol.QuestionID(q.ID), Answer: &answer, Answers: storedAnswers(q)})
 	return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, res)

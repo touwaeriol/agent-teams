@@ -49,6 +49,20 @@ func EmitSchedule(ctx context.Context, tx *Tx, projectID string, threadID *strin
 	return err
 }
 
+// EmitBrowser tells the project's pages to read its browsers again; browserID and conversationID
+// narrow it down (both empty: the project's settings, every conversation).
+func (tx *Tx) EmitBrowser(ctx context.Context, projectID, browserID, conversationID string) error {
+	payload := map[string]any{}
+	if browserID != "" {
+		payload["browser_id"] = browserID
+	}
+	if conversationID != "" {
+		payload["conversation_id"] = conversationID
+	}
+	_, err := tx.Emit(ctx, projectID, nil, EvBrowser, "", payload)
+	return err
+}
+
 // ProjectChannel is the pub/sub channel of a project's events.
 func ProjectChannel(projectID string) string { return "project:" + projectID }
 

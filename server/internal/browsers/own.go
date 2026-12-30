@@ -130,3 +130,29 @@ func NodeURL(address, current string) string {
 	u.Host = c.Hostname() + strings.TrimPrefix(u.Host, u.Hostname())
 	return u.String()
 }
+
+// Place is a conversation as a browser's owner.
+type Place struct {
+	UserID, ProjectID, ConversationID string
+	ThreadID                          *string
+	Session                           bool // a plain session: its own browser is KindSession
+}
+
+// New is a browser of kind for the place: its row before Create.
+func (p Place) New(kind Kind) Browser {
+	if kind == KindTask && p.Session {
+		kind = KindSession
+	}
+	return Browser{UserID: p.UserID, ProjectID: p.ProjectID, ThreadID: p.ThreadID, ConversationID: &p.ConversationID, Kind: kind}
+}
+
+// May reports whether the place's people may use b: its own browser, or its project's.
+func (p Place) May(b Browser) bool {
+	if b.UserID != p.UserID {
+		return false
+	}
+	if b.Kind == KindProject {
+		return b.ProjectID == p.ProjectID && !p.Session
+	}
+	return *b.ConversationID == p.ConversationID
+}
