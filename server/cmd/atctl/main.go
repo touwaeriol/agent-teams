@@ -24,6 +24,9 @@ commands:
   storage migrate|verify|purge-data|restore [--table attachments|shared|all] [--dry-run]
                                 move attachment and shared-file bytes to the object store (AGENT_TEAMS_S3_*), check, clear, roll back
   admin reseal                  re-encrypt sealed secrets (and re-wrap remote server credentials) with the first AGENT_TEAMS_SECRET_KEYS key
+  browserd [healthcheck]        generate and isolate the cloud browsers (needs the Docker socket; deploy/browser/README.md)
+  browser-egress [healthcheck]  the browsers' way out: public addresses and employees' localhost only
+  browser-shim                  start Chrome inside a browser container (internal)
 `
 
 var commands = map[string]func(ctx context.Context, args []string) error{
@@ -33,6 +36,10 @@ var commands = map[string]func(ctx context.Context, args []string) error{
 	"openapi":     openapi,
 	"admin":       admin,
 	"storage":     storageCmd,
+
+	"browserd":       browserdCmd,
+	"browser-egress": browserEgressCmd,
+	"browser-shim":   browserShimCmd,
 }
 
 func main() {

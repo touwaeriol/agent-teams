@@ -31,7 +31,7 @@ func TestSkillsAPIAndRoleSkills(t *testing.T) {
 	other, _ := h.signUp("b@example.com")
 	var list SkillsBody
 	c.must(200, "GET", "/api/skills", nil, &list)
-	if len(list.Skills) != 2 || !list.Skills[0].Builtin || list.Skills[0].Name != "design" {
+	if len(list.Skills) != 3 || !list.Skills[0].Builtin || list.Skills[1].Name != "design" {
 		t.Fatalf("builtins %+v", list.Skills)
 	}
 	var sk skills.Skill
@@ -55,7 +55,7 @@ func TestSkillsAPIAndRoleSkills(t *testing.T) {
 	designer.Skills = append(designer.Skills, "pitch")
 	next := append(append([]store.Role{}, body.Roles...), designer)
 	c.must(200, "PUT", "/api/roles", map[string]any{"roles": next}, &body)
-	if got := body.Roles[3].Skills; len(got) != 3 || got[2] != "pitch" {
+	if got := body.Roles[3].Skills; len(got) != 4 || got[3] != "pitch" {
 		t.Fatalf("saved skills %v", got)
 	}
 	next = append([]store.Role{}, body.Roles...)
@@ -69,7 +69,7 @@ func TestSkillsAPIAndRoleSkills(t *testing.T) {
 	}
 	c.must(204, "DELETE", "/api/skills/"+sk.ID, nil, nil)
 	c.must(200, "GET", "/api/roles", nil, &body)
-	if got := body.Roles[3].Skills; len(got) != 2 {
+	if got := body.Roles[3].Skills; len(got) != 3 {
 		t.Fatalf("skill not removed from role: %v", got)
 	}
 }
@@ -86,7 +86,7 @@ func TestAdminSkillsAPI(t *testing.T) {
 	admin.must(201, "POST", "/api/admin/skills", map[string]any{"files": file}, &sk)
 	var list SkillsBody
 	c.must(200, "GET", "/api/skills", nil, &list)
-	if len(list.Skills) != 3 || list.Skills[2].Name != "brand" || !list.Skills[2].Builtin {
+	if len(list.Skills) != 4 || list.Skills[3].Name != "brand" || !list.Skills[3].Builtin {
 		t.Fatalf("admin built-in skill not visible: %+v", list.Skills)
 	}
 	if r := c.do("POST", "/api/skills", map[string]any{"files": file}); r.Status != 422 {
@@ -97,7 +97,7 @@ func TestAdminSkillsAPI(t *testing.T) {
 	}
 	admin.must(204, "DELETE", "/api/admin/skills/"+sk.ID, nil, nil)
 	c.must(200, "GET", "/api/skills", nil, &list)
-	if len(list.Skills) != 2 {
+	if len(list.Skills) != 3 {
 		t.Fatalf("after delete %+v", list.Skills)
 	}
 }

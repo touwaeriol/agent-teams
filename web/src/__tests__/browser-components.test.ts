@@ -50,7 +50,9 @@ const ask = (id: string, target: string, own = {}) => ({
   id: `q:${id}`, kind: "question", project_id: "p1", project_name: "P", thread_no: 14, thread_title: "落地页", conversation_id: "t14", question_id: id, title: `请处理 ${id}`, detail: "", url: "", at: `2026-12-30T01:00:0${++seq}Z`, asker: "a3",
   browser: { browser_id: "b1", target_id: target, what: "login" }, ...own,
 });
-let state: { waiting: unknown[]; down: boolean; calls: string[]; bodies: unknown[]; settings: Record<string, unknown> };
+let state: { waiting: unknown[]; down: boolean; phase: string; tabs: unknown[]; calls: string[]; bodies: unknown[]; settings: Record<string, unknown> };
+
+const BROWSER = () => ({ id: "b1", kind: "project", conversation_id: null, name: "", phase: state.phase, error: "", external: false, setup: { device: "desktop", width: 1280, height: 800 }, tabs: state.tabs });
 
 function serve() {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -65,7 +67,13 @@ function serve() {
       if (state.down) return json({ error: "没有启用", code: "browser_unavailable" }, 503);
       if (path.endsWith("/test")) return json({ ok: false, browser: "", error: "连不上：地址没有响应" });
       if (path.startsWith("/api/projects/")) return json(state.settings);
-      return json({ default: "project", browsers: [{ id: "b1", kind: "project", conversation_id: null, name: "", phase: "live", error: "", external: false, setup: { device: "desktop", width: 1280, height: 800 }, tabs: [tab("T1", "a1"), tab("T3", "a3"), tab("T4", "a4")] }] });
+      if (path.endsWith("/open")) state.phase = "live";
+      if (path.endsWith("/tabs")) {
+        state.tabs = [tab("U1", "", { url: "about:blank" })];
+        return json(state.tabs[0], 201);
+      }
+      if (path.endsWith("/open")) return json({ ...BROWSER(), tabs: state.tabs });
+      return json({ default: "project", browsers: [BROWSER()] });
     }
     return json({});
   });
@@ -113,7 +121,7 @@ beforeEach(() => {
   viewer.value = CLOSED;
   looked.clear();
   service.heard();
-  state = { waiting: [], down: false, calls: [], bodies: [], settings: { default: "project", external_saved: false, external_saved_at: null, sites: [] } };
+  state = { waiting: [], down: false, phase: "live", tabs: [tab("T1", "a1"), tab("T3", "a3"), tab("T4", "a4")], calls: [], bodies: [], settings: { default: "project", external_saved: false, external_saved_at: null, sites: [] } };
   screen(1440);
   serve();
 });
@@ -181,6 +189,17 @@ describe("the window on wide screens", () => {
     expect(Socket.all.map((s) => [/tabs\/(\w+)/.exec(s.url)?.[1], s.closed])).toEqual([["T3", false]]);
     await click('[data-tab="T1"]');
     expect(Socket.all.map((s) => [/tabs\/(\w+)/.exec(s.url)?.[1], s.closed])).toEqual([["T3", true], ["T1", false]]);
+  });
+
+  it("opens the project's browser nobody used yet, with a tab of the user's own", async () => {
+    Object.assign(state, { phase: "idle", tabs: [] });
+    await put(BrowserHost);
+    viewer.value = { ...CLOSED, on: true, cid: "t14", pid: "p1", key: "", shape: "small" } as typeof viewer.value;
+    await settle();
+    expect($("[data-browser-note]")?.textContent).toContain("还没有打开网页");
+    await click("[data-browser-note]");
+    await vi.waitFor(() => expect(current()).toBe("U1"));
+    expect(state.calls.filter((c) => c.startsWith("POST"))).toEqual(["POST /api/browsers/b1/open", "POST /api/browsers/b1/tabs"]);
   });
 
   it("stays usable over an open dialog, and its keys do not close that", async () => {

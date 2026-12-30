@@ -1,0 +1,4 @@
+# Build context (repository root): only the Go server.
+**
+!protocol/gen/go/
+!server/

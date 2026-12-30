@@ -287,11 +287,12 @@ export class SessionManager implements SessionHost {
     return this.openFailed(session, err.message);
   }
 
-  /** Drops a session that never opened from the map and the disk (only if it is still the registered one). */
+  /** Drops a session that never opened from the map and the disk, with what its driver set up (only if it is still the registered one). */
   private unregister(session: Session): void {
     if (this.sessions.get(session.id) !== session) return;
     this.sessions.delete(session.id);
     rmSync(this.recordPath(session.id), { force: true });
+    this.d.onSessionGone?.(session.id, session.absCwd);
   }
 
   /**

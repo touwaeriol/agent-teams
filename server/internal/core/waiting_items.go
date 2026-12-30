@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -35,20 +36,22 @@ var WaitingKinds = []string{
 
 // WaitingItem is one thing waiting on the user (等你处理).
 type WaitingItem struct {
-	ID             string    `json:"id" doc:"Names the thing while it waits (also the notification's source)"`
-	Kind           string    `json:"kind" enum:"question,approval,acceptance,ai_request,milestones,reminder,stalled,failed,lead_down"`
-	ProjectID      string    `json:"project_id"`
-	Project        string    `json:"project_name"`
-	ThreadID       *string   `json:"-"`
-	ThreadNo       *int      `json:"thread_no" doc:"null: the project's coordinator"`
-	ThreadTitle    string    `json:"thread_title"`
-	ConversationID string    `json:"conversation_id" doc:"Where to answer it"`
-	QuestionID     *string   `json:"question_id" doc:"question, approval: the card (POST /conversations/{cid}/questions/{qid}/answer)"`
-	Title          string    `json:"title" doc:"What waits: the question, the command to approve, the thread"`
-	Detail         string    `json:"detail" doc:"Who waits, or why"`
-	Asker          string    `json:"asker,omitempty" doc:"question, approval, ai_request: who asks (an employee's name, as on the card)"`
-	URL            string    `json:"url" doc:"Page to open (a path of this site)"`
-	At             time.Time `json:"at" doc:"Since when it waits"`
+	ID             string  `json:"id" doc:"Names the thing while it waits (also the notification's source)"`
+	Kind           string  `json:"kind" enum:"question,approval,acceptance,ai_request,milestones,reminder,stalled,failed,lead_down"`
+	ProjectID      string  `json:"project_id"`
+	Project        string  `json:"project_name"`
+	ThreadID       *string `json:"-"`
+	ThreadNo       *int    `json:"thread_no" doc:"null: the project's coordinator"`
+	ThreadTitle    string  `json:"thread_title"`
+	ConversationID string  `json:"conversation_id" doc:"Where to answer it"`
+	QuestionID     *string `json:"question_id" doc:"question, approval: the card (POST /conversations/{cid}/questions/{qid}/answer)"`
+	Title          string  `json:"title" doc:"What waits: the question, the command to approve, the thread"`
+	Detail         string  `json:"detail" doc:"Who waits, or why"`
+	Asker          string  `json:"asker,omitempty" doc:"question, approval, ai_request: who asks (an employee's name, as on the card)"`
+	// Browser: a request for the user's help in the browser (request_browser_help).
+	Browser *browsers.HelpRequest `json:"browser,omitempty" gorm:"-" doc:"question: the browser and tab an employee wants help in, answered done or skipped (absent on any other)"`
+	URL     string                `json:"url" doc:"Page to open (a path of this site)"`
+	At      time.Time             `json:"at" doc:"Since when it waits"`
 
 	Words
 }
@@ -113,10 +116,20 @@ func waitingCards(ctx context.Context, q DB, userID, projectID string) ([]Waitin
 		if it.Title == "" {
 			it.Title = firstQuestion(r.Card)
 		}
+		it.Browser = helpOfCard(r.Card)
 		it.URL = ProjectPath(it.ProjectID, r.Session, it.ThreadNo) + "?card=" + *it.QuestionID
 		out[i] = it
 	}
 	return out, err
+}
+
+// helpOfCard is BrowserHelp of a question's detail as stored.
+func helpOfCard(card []byte) *browsers.HelpRequest {
+	var q Question
+	if json.Unmarshal(card, &q.Detail) != nil {
+		return nil
+	}
+	return BrowserHelp(q)
 }
 
 // firstQuestion is the text of a card that holds several questions.

@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -175,7 +176,33 @@ func (tx *Tx) EmitQuestion(ctx context.Context, q Question) error {
 		tx.NotifyProjectWaiting(pid)
 	}
 	_, err = tx.Emit(ctx, pid, q.ThreadID, EvQuestion, q.Asker, map[string]any{"thread_no": no, "question": QuestionViewOf(q, no)})
-	return err
+	help := BrowserHelp(q)
+	if err != nil || help == nil {
+		return err
+	}
+	return tx.EmitBrowser(ctx, pid, help.BrowserID, q.ConversationID) // the tab shows who asks
+}
+
+// BrowserHelp is what a request_browser_help card asks for (nil for any other card).
+func BrowserHelp(q Question) *browsers.HelpRequest {
+	d, ok := q.Detail[BrowserHelpKey].(map[string]any)
+	if !ok {
+		return nil
+	}
+	h := &browsers.HelpRequest{}
+	h.BrowserID, _ = d["browser_id"].(string)
+	h.TargetID, _ = d["target_id"].(string)
+	h.What, _ = d["what"].(string)
+	return h
+}
+
+// BrowserHelpKey is where a question's detail has its browsers.HelpRequest.
+const BrowserHelpKey = "browser"
+
+// OpenBrowserHelp lists a session's open requests for help in the browser.
+func OpenBrowserHelp(ctx context.Context, q DB, sessionID string) ([]Question, error) {
+	return find[Question](questions(ctx, q).Where("session_id = ? AND status = 'open' AND jsonb_exists(detail, ?)", sessionID, BrowserHelpKey).
+		Order("created_at, id"))
 }
 
 // threadNoOf returns the thread number for an optional thread id.

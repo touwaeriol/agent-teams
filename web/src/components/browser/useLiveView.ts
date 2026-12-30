@@ -3,6 +3,7 @@ import { coalesce } from "@/lib/browser/coalesce";
 import { browserDeps, openLink, type Link, type LinkState } from "@/lib/browser/connection";
 import { painter } from "@/lib/browser/painter";
 import type { FrameSize, ViewInput, ViewState } from "@/lib/browser/wire";
+import { serverText } from "@/i18n";
 import { toast } from "@/lib/toast";
 
 export interface LiveTarget {
@@ -42,7 +43,7 @@ export function useLiveView(target: () => LiveTarget | null, onLost: () => void)
         onFrame: paint.show,
         onMessage: (m) => {
           if (m.type === "state") page.value = m.state;
-          if (m.type === "error") toast.error(m.message);
+          if (m.type === "error") toast.error(serverText({ key: m.message }, m.message));
         },
         onState: (s) => {
           link.value = s;

@@ -106,7 +106,7 @@ func Bypass(e core.Employee) bool { return Writer(e) && e.Spec.PermissionMode !=
 // files. The team tools of a lead (tasks, merge queue, PRs, other threads, memory, schedules) do
 // not exist in a session.
 var soloTools = []string{"ask_user", "close_question", "tell_user", "notify_user", "set_status", "publish_file", "publish_deliverable",
-	"read_deliverable", "list_deliverables"}
+	"read_deliverable", "list_deliverables", "request_browser_help", "use_browser"}
 
 // platformTools are the platform tools an employee's (or a run's) session gets.
 func platformTools(e core.Employee) ([]protocol.PlatformToolSpec, error) {

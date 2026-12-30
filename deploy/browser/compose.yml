@@ -1,0 +1,98 @@
+# The browser service: cloud browsers for employees, next to the control plane but in a project of
+# its own. See README.md. From this directory:
+#   cp env.example .env     # fill in BROWSER_DENY
+#   docker compose up -d
+#
+# browserd is the only process with the Docker socket and has no network; browser-egress is the only
+# one with a network and has no Docker socket. No port is published: the control plane talks to
+# browserd over a socket in the volume agent-teams-browser-sock.
+name: ${BROWSER_NAME:-agent-teams-browser}
+
+x-service: &service
+  image: ${BROWSER_IMAGE:-agent-teams-browser:latest}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  browserd:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/browser/Dockerfile
+    command: [browserd]
+    user: "0:0"
+    network_mode: none
+    # Hand the socket directories to their users and read what the browsers wrote.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+    mem_limit: 1g
+    stop_grace_period: 20s # it finishes closing browsers for up to 15 s
+    # Deleting a deep directory tree takes a file handle per level.
+    ulimits:
+      nofile: 524288
+    cpus: 1
+    pids_limit: 256
+    environment:
+      GOMEMLIMIT: 800MiB
+      BROWSER_NAME: ${BROWSER_NAME:-agent-teams-browser}
+      BROWSER_IMAGE: ${BROWSER_IMAGE:-agent-teams-browser:latest}
+      BROWSER_SOCKET_VOLUME: ${BROWSER_SOCKET_VOLUME:-agent-teams-browser-sock}
+      BROWSER_DATA_VOLUME: ${BROWSER_DATA_VOLUME:-agent-teams-browser-data}
+      BROWSER_MAX: ${BROWSER_MAX:-8}
+      BROWSER_MEMORY_MB: ${BROWSER_MEMORY_MB:-2048}
+      BROWSER_CPUS: ${BROWSER_CPUS:-1}
+      BROWSER_PIDS: ${BROWSER_PIDS:-512}
+      BROWSER_DISK_MB: ${BROWSER_DISK_MB:-5120}
+      BROWSER_MAX_FILES: ${BROWSER_MAX_FILES:-200000}
+      BROWSER_MIN_FREE_GB: ${BROWSER_MIN_FREE_GB:-20}
+      BROWSER_MIN_FREE_INODES_PERCENT: ${BROWSER_MIN_FREE_INODES_PERCENT:-5}
+      BROWSER_DISK_DEVICE: ${BROWSER_DISK_DEVICE:-}
+      BROWSER_DISK_WRITE_MBPS: ${BROWSER_DISK_WRITE_MBPS:-50}
+      BROWSER_HEARTBEAT_MINUTES: ${BROWSER_HEARTBEAT_MINUTES:-30}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sock:/run/agent-teams-browser
+      - data:/data
+    healthcheck: &healthcheck
+      test: ["CMD", "/atctl", "browserd", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  browser-egress:
+    <<: *service
+    command: [browser-egress]
+    # The group of the socket directory: enough for loopback.sock, not for browserd.sock.
+    user: "10002:65532"
+    networks: [egress]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 256
+    environment:
+      GOMEMLIMIT: 400MiB
+      BROWSER_DENY: ${BROWSER_DENY:?set BROWSER_DENY to the public IPv4 and IPv6 addresses of this machine}
+    volumes:
+      - sock:/run/agent-teams-browser
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/atctl", "browser-egress", "healthcheck"]
+    depends_on:
+      browserd:
+        condition: service_healthy
+
+networks:
+  egress:
+    name: ${BROWSER_NAME:-agent-teams-browser}-egress
+
+volumes:
+  # Made by the control plane's compose project, which mounts it too.
+  sock:
+    external: true
+    name: ${BROWSER_SOCKET_VOLUME:-agent-teams-browser-sock}
+  data:
+    name: ${BROWSER_DATA_VOLUME:-agent-teams-browser-data}

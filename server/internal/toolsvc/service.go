@@ -2,7 +2,7 @@
 // (architecture.md §6.3): the daemon forwards an MCP call as tool.call, the
 // console runs it here and answers with tool.result. Calls are idempotent by
 // (session_id, call_id) in at_tool_calls; blocking tools (ask_lead, member
-// ask_user, push_branch, server_git_access) stay "waiting" and are answered
+// ask_user, request_browser_help, push_branch, server_git_access) stay "waiting" and are answered
 // when the answer arrives — also after console or daemon restarts.
 package toolsvc
 
@@ -20,6 +20,7 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/blobstore"
+	"github.com/touwaeriol/agent-teams/server/internal/browserhub"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
@@ -89,6 +90,8 @@ type Service struct {
 	ServerGit ServerGit
 	// Runs is the sub-agent run engine (spawn_agent and the other run tools; agentrun).
 	Runs Runs
+	// Browsers runs the employees' browsers (request_browser_help, use_browser); nil: this console has none.
+	Browsers browserhub.Browsers
 	// Notify raises the system notification of a notify_user call (notify.Engine).
 	Notify Notifier
 }
@@ -140,6 +143,7 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolScheduleCreate:     s.scheduleCreate, protocol.ToolScheduleList: s.scheduleList,
 		protocol.ToolScheduleUpdate: s.scheduleUpdate, protocol.ToolScheduleCancel: s.scheduleCancel,
 		protocol.ToolReadAttachment: s.readAttachment, protocol.ToolServerGitAccess: s.serverGitAccess,
+		protocol.ToolRequestBrowserHelp: s.requestBrowserHelp, protocol.ToolUseBrowser: s.useBrowser,
 	}
 }
 
@@ -331,6 +335,9 @@ func (s *Service) unavailable(e core.Employee, tool string) string {
 	if meta.Requires == "can_delegate" && !e.Spec.CanDelegate {
 		return "this role may not assign subtasks"
 	}
+	if meta.Requires == "browser" && s.Browsers == nil {
+		return "this session has no browser"
+	}
 	if meta.Requires == "agent_run" && !e.IsRun() {
 		return "only a sub-agent run can use " + tool
 	}
@@ -483,7 +490,7 @@ func (s *Service) cancelQuestionOf(ctx context.Context, tx *core.Tx, sessionID, 
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return err
 	}
-	return s.refreshThread(ctx, tx, closed.ThreadID)
+	return s.orch.RefreshThread(ctx, tx, closed.ThreadID)
 }
 
 // Reconcile cancels the session's pending calls the daemon no longer has (sessions.report);
@@ -491,25 +498,6 @@ func (s *Service) cancelQuestionOf(ctx context.Context, tx *core.Tx, sessionID, 
 func (s *Service) Reconcile(ctx context.Context, tx *core.Tx, sessionID string, pending []string) error {
 	return tx.Gorm(ctx).Table("at_tool_calls").Where("session_id = ? AND NOT (call_id = ANY(?))", sessionID,
 		store.TextArray(pending)).Where(liveCall).Updates(cancelled()).Error
-}
-
-// refreshThread recomputes running ↔ waiting after a question opened or closed.
-func (s *Service) refreshThread(ctx context.Context, tx *core.Tx, threadID *string) error {
-	if threadID == nil {
-		return nil
-	}
-	next, err := core.RefreshWaiting(ctx, tx, *threadID)
-	if err != nil {
-		return err
-	}
-	if next == "" {
-		return tx.EmitThread(ctx, *threadID)
-	}
-	t, err := core.ThreadByID(ctx, tx, *threadID)
-	if err != nil {
-		return err
-	}
-	return s.orch.SetStatus(ctx, tx, t, next, "")
 }
 
 func requireThread(c *call) (core.Thread, error) {

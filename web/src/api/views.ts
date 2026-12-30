@@ -323,9 +323,7 @@ export interface QuestionDetail {
 }
 
 /** Which tab the user is asked to help in, and with what: login, captcha, confirm or other. */
-export interface BrowserHelp extends BrowserRef {
-  what: string;
-}
+export type BrowserHelp = S["HelpRequest"];
 /** A tab in one of the employees' browsers. */
 export interface BrowserRef {
   browser_id: string;
@@ -648,8 +646,7 @@ export interface WaitingView {
 }
 
 // The redesign (thread #175, docs/v2/redesign.md): project home, milestones, observer, inbox.
-/** browser: the tab, when it is a request for help in one (the server's field is on its way into the schema, #191). */
-export type WaitingItem = S["WaitingItem"] & { browser?: BrowserHelp | null };
+export type WaitingItem = S["WaitingItem"];
 export type WaitingList = S["WaitingList"];
 export type Milestone = S["Milestone"];
 /** The lists of the home, the milestones and the observer are always arrays (Go nil slices are filled), though openapi marks them nullable. */

@@ -60,7 +60,7 @@ const requests = useHelpRequests();
 const request = computed(() => requests.value.find((r) => r.cid === props.cid && (tab.value ? r.tab === tab.value.id : r.browser === browser.value?.id)));
 
 const actions = useBrowserActions(() => props.cid);
-/** The user's own new browser gets a tab as soon as it runs, and a new tab the cursor in its address. */
+/** A browser the user opened with nothing in it gets a tab as soon as it runs, and a new tab the cursor in its address. */
 const made = ref({ browser: "", tab: "" });
 const create = (kind: "task" | "incognito", setup?: BrowserSetup) =>
   actions.create.mutate({ kind, setup }, {
@@ -92,7 +92,12 @@ function closeTab(id: string) {
   if (id === tab.value?.id) emit("select", browser.value!.id);
   actions.closeTab.mutate({ browser: browser.value!.id, tab: id });
 }
-const reopen = () => browser.value && actions.open.mutate(browser.value.id);
+function reopen() {
+  const b = browser.value;
+  if (!b) return;
+  if (!list.value.length) made.value.browser = b.id;
+  actions.open.mutate(b.id);
+}
 
 const blank = computed(() => live.value && Boolean(tab.value) && !tab.value!.who && isBlank(tab.value!.url));
 const address = ref<InstanceType<typeof AddressBar> | null>(null);
@@ -177,7 +182,7 @@ const TOOL = "flex size-11 shrink-0 items-center justify-center rounded-lg text-
       <div v-else ref="stage" :class="['scroll-thin flex min-h-0 min-w-0 flex-1', zoomed ? 'overflow-auto overscroll-contain' : 'overflow-hidden']" @click="onStage">
         <LiveStage v-if="tab && live && width" :key="tab.id" :view="view" :width="width" :height="Math.floor(width / ratio)" :pan="zoomed" :dim="phase === 'reconnecting'" :class="phone || small ? 'm-auto' : 'mx-auto mt-3 self-start rounded-lg'" />
       </div>
-      <StageNote v-if="browser && phase && phase !== 'live'" :browser="browser" :phase="phase" :busy="actions.open.isPending.value" @open="reopen" />
+      <StageNote v-if="browser && phase && phase !== 'live'" :browser="browser" :phase="phase" :unused="!list.length" :busy="actions.open.isPending.value" @open="reopen" />
       <Loading v-else-if="live && tab && !view.frame.value" class="pointer-events-none absolute inset-0" />
       <button v-if="nudge || (tight && request)" type="button" class="absolute bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-medium text-primary-foreground shadow-lg" data-browser-nudge @click="emit('enlarge')"><Maximize2 class="size-3.5" :stroke-width="2" />{{ $t("放大更好点") }}</button>
     </div>

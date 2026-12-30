@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { existsSync, readdirSync } from "node:fs";
@@ -6,6 +6,7 @@ import { ghOnPath } from "../git/gh-install.js";
 import type { CredSocketRequest } from "./server.js";
 import { shellQuote } from "../git/platform.js";
 import { gitSshCommand, type GitSshKey } from "./gitssh.js";
+import { runInherited } from "../util/proc.js";
 
 /** A standalone Git repository's host the session may get credentials for (session.open git_hosts). */
 export interface GitHost {
@@ -125,11 +126,7 @@ export async function ghMain(argv: string[], env: NodeJS.ProcessEnv, cwd = proce
     return 127;
   }
   if (plan.note) process.stderr.write(`agent-teams: ${plan.note}\n`);
-  return new Promise((resolve) => {
-    const child = spawn(plan.bin, argv, { stdio: "inherit", env: plan.env, cwd });
-    child.on("close", (code) => resolve(code ?? 1));
-    child.on("error", () => resolve(127));
-  });
+  return runInherited(plan.bin, argv, plan.env, cwd);
 }
 
 export type GhPlan = { bin: string; env: NodeJS.ProcessEnv; note?: string } | { error: string };
