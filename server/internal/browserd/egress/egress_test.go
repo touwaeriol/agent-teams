@@ -16,9 +16,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
 )
@@ -429,5 +431,131 @@ func TestParseProxyKeepsPasswordsOut(t *testing.T) {
 		if _, err := ParseProxy(s); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%q: %v", s, err)
 		}
+	}
+}
+
+func TestMailPortsAreClosed(t *testing.T) {
+	w := newWorld(t, fakeDNS{"mail.example": {"93.184.216.34"}, "proxy.example": {"93.184.216.40"}})
+	addr, asked := upstreamHTTP(t)
+	w.at("93.184.216.40:3128", addr)
+	w.apply(t, Browser{ID: "br_1"}, Browser{ID: "br_2", Proxy: "http://proxy.example:3128"}, Browser{ID: "br_3", Proxy: "http://proxy.example:25"})
+	for _, id := range []string{"br_1", "br_2"} {
+		for _, port := range []string{"25", "465", "587"} {
+			if code, _ := w.connect(t, id, "mail.example:"+port, ""); code != http.StatusForbidden {
+				t.Errorf("%s CONNECT %s: %d", id, port, code)
+			}
+			if code, _ := get(t, w.client(t, id), "http://mail.example:"+port+"/", nil); code != http.StatusForbidden {
+				t.Errorf("%s GET %s: %d", id, port, code)
+			}
+		}
+	}
+	if code, _ := w.connect(t, "br_3", "mail.example:443", ""); code != http.StatusForbidden {
+		t.Errorf("proxy at a mail port: %d", code)
+	}
+	if len(w.dialed) > 0 || len(*asked) > 0 {
+		t.Errorf("connected to %v, asked %v", w.dialed, *asked)
+	}
+}
+
+// openTunnel returns a tunnel that echoes, after it has done so once.
+func (w *world) openTunnel(t *testing.T, id, addr string) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("unix", BrowserSocket(w.dir, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nping", addr, addr)
+	got := make([]byte, len("HTTP/1.1 200 Connection Established\r\n\r\nping"))
+	if _, err := io.ReadFull(conn, got); err != nil || !strings.HasSuffix(string(got), "ping") {
+		t.Fatalf("%q %v", got, err)
+	}
+	return conn
+}
+
+func TestChangedExitEndsItsTunnels(t *testing.T) {
+	for name, next := range map[string][]Browser{
+		"blocked": {{ID: "br_1", Blocked: true}},
+		"proxied": {{ID: "br_1", Proxy: "http://proxy.example"}},
+		"removed": {},
+	} {
+		w := newWorld(t, fakeDNS{"example.com": {"93.184.216.34"}})
+		w.at("93.184.216.34:443", echo(t))
+		other := Browser{ID: "br_2"}
+		w.apply(t, Browser{ID: "br_1"}, other)
+		gone, kept := w.openTunnel(t, "br_1", "example.com:443"), w.openTunnel(t, "br_2", "example.com:443")
+		w.apply(t, Browser{ID: "br_1"}, other) // the regular update changes nothing
+		if _, err := gone.Write([]byte("x")); err != nil {
+			t.Fatal(name, err)
+		}
+		if _, err := io.ReadFull(gone, make([]byte, 1)); err != nil {
+			t.Fatalf("%s: closed without a change: %v", name, err)
+		}
+		w.apply(t, append(next, other)...)
+		var timeout net.Error
+		if _, err := gone.Read(make([]byte, 1)); err == nil || errors.As(err, &timeout) && timeout.Timeout() {
+			t.Errorf("%s: the old tunnel is still open", name)
+		}
+		if _, err := kept.Write([]byte("x")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := io.ReadFull(kept, make([]byte, 1)); err != nil {
+			t.Errorf("%s: another browser's tunnel was closed: %v", name, err)
+		}
+	}
+}
+
+// One browser opens all the connections it can, each with an endless request head.
+func TestFloodLeavesRoomForOthers(t *testing.T) {
+	w := newWorld(t, fakeDNS{"example.com": {"93.184.216.34"}})
+	w.at("93.184.216.34:80", site(t, "example"))
+	w.apply(t, Browser{ID: "br_1"}, Browser{ID: "br_2"})
+	heap := func() int64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := heap()
+	head := []byte("GET http://example.com/ HTTP/1.1\r\nX-A: " + strings.Repeat("a", 900<<10))
+	var wg sync.WaitGroup
+	for range 600 {
+		conn, err := net.Dial("unix", BrowserSocket(w.dir, "br_1"))
+		if err != nil {
+			break // the backlog is full
+		}
+		t.Cleanup(func() { conn.Close() })
+		wg.Go(func() {
+			_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			_, _ = conn.Write(head)
+		})
+	}
+	start := time.Now()
+	if code, _ := get(t, w.client(t, "br_2"), "http://example.com/", nil); code != http.StatusOK || time.Since(start) > 2*time.Second {
+		t.Errorf("the other browser: %d after %v", code, time.Since(start))
+	}
+	wg.Wait()
+	if used := heap() - before; used > 64<<20 {
+		t.Errorf("one browser takes %d MB", used>>20)
+	}
+}
+
+func TestHeadsAreBounded(t *testing.T) {
+	w := newWorld(t, fakeDNS{"example.com": {"93.184.216.34"}})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Big", strings.Repeat("a", 1<<20))
+	}))
+	t.Cleanup(srv.Close)
+	w.at("93.184.216.34:80", srv.Listener.Addr().String())
+	w.apply(t, Browser{ID: "br_1"})
+	if code, _ := get(t, w.client(t, "br_1"), "http://example.com/", nil); code != http.StatusBadGateway {
+		t.Errorf("a response head of 1 MB: %d", code)
+	}
+	if code, _ := get(t, w.client(t, "br_1"), "http://example.com/", http.Header{"X-Big": {strings.Repeat("a", 200<<10)}}); code != http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("a request head of 200 KB: %d", code)
+	}
+	if n := w.browsers["br_1"].exit.Load().transport.MaxIdleConns; n < 1 || n > 64 {
+		t.Errorf("%d idle connections", n)
 	}
 }

@@ -37,18 +37,26 @@ type containerSpec struct {
 }
 
 type hostConfig struct {
-	NetworkMode    string
-	Init           bool
-	Memory         int64
-	MemorySwap     int64
-	NanoCpus       int64
-	PidsLimit      int64
-	CapDrop        []string
-	SecurityOpt    []string
-	ReadonlyRootfs bool
-	Tmpfs          map[string]string
-	Mounts         []mount
-	LogConfig      logConfig
+	NetworkMode         string
+	Init                bool
+	Memory              int64
+	MemorySwap          int64
+	NanoCpus            int64
+	PidsLimit           int64
+	CpuShares           int64
+	OomScoreAdj         int
+	BlkioDeviceWriteBps []deviceRate `json:",omitempty"`
+	CapDrop             []string
+	SecurityOpt         []string
+	ReadonlyRootfs      bool
+	Tmpfs               map[string]string
+	Mounts              []mount
+	LogConfig           logConfig
+}
+
+type deviceRate struct {
+	Path string
+	Rate int64 // bytes per second
 }
 
 type mount struct {
@@ -83,6 +91,8 @@ func (c Config) container(e *entry, s browsers.Spec) containerSpec {
 			MemorySwap:     memory,
 			NanoCpus:       int64(c.CPUs * 1e9),
 			PidsLimit:      c.PIDs,
+			CpuShares:      256, // a quarter of what others get when the machine is busy
+			OomScoreAdj:    500, // and the first to go when its memory runs out
 			CapDrop:        []string{"ALL"},
 			SecurityOpt:    []string{"no-new-privileges", "seccomp=" + chromeSeccomp},
 			ReadonlyRootfs: true,
@@ -93,6 +103,9 @@ func (c Config) container(e *entry, s browsers.Spec) containerSpec {
 			Mounts:    []mount{volume(c.SocketVolume, shim.Root, path.Join("browsers", e.id))},
 			LogConfig: logConfig{Type: "json-file", Config: map[string]string{"max-size": "1m", "max-file": "1"}},
 		},
+	}
+	if c.DiskDevice != "" {
+		spec.HostConfig.BlkioDeviceWriteBps = []deviceRate{{Path: c.DiskDevice, Rate: c.WriteMBps << 20}}
 	}
 	if s.Proxy != "" {
 		spec.Labels[labelProxied] = "1" // only the fact: the address holds a password

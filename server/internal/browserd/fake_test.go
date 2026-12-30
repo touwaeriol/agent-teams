@@ -34,8 +34,11 @@ type fakeDocker struct {
 	created    []string // raw bodies
 	subnets    []string // nil: /networks fails
 	events     chan string
-	noChrome   bool // containers exit at once
-	stuck      bool // containers cannot be removed
+	noChrome   bool              // containers exit at once
+	written    map[string]int64  // disk writes by container name
+	stopQuery  map[string]string // the last stop of each container
+	streamEnd  chan struct{}     // ends the event stream once
+	stuck      bool              // containers cannot be removed
 	peak       int
 	chrome     func(dir string) (stop func()) // starts a real one instead
 }
@@ -47,7 +50,8 @@ type fakeContainer struct {
 }
 
 func newFakeDocker(t *testing.T, dir string) (*fakeDocker, string) {
-	d := &fakeDocker{dir: dir, containers: map[string]*fakeContainer{}, subnets: []string{"172.42.0.0/16"}, events: make(chan string, 4)}
+	d := &fakeDocker{dir: dir, containers: map[string]*fakeContainer{}, subnets: []string{"172.42.0.0/16"}, events: make(chan string, 4),
+		written: map[string]int64{}, stopQuery: map[string]string{}, streamEnd: make(chan struct{})}
 	mux := http.NewServeMux()
 	handle := func(pattern string, h http.HandlerFunc) {
 		method, path, _ := strings.Cut(pattern, " ")
@@ -59,8 +63,11 @@ func newFakeDocker(t *testing.T, dir string) (*fakeDocker, string) {
 	handle("POST /containers/{name}/stop", d.stop)
 	handle("DELETE /containers/{name}", d.remove)
 	handle("GET /containers/{name}/json", d.inspect)
-	handle("GET /containers/{name}/stats", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"memory_stats":{"usage":1000,"stats":{"inactive_file":300}}}`)
+	handle("GET /containers/{name}/stats", func(w http.ResponseWriter, r *http.Request) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		fmt.Fprintf(w, `{"memory_stats":{"usage":1000,"stats":{"inactive_file":300}},"blkio_stats":{"io_service_bytes_recursive":[{"op":"read","value":9},{"op":"write","value":%d}]}}`,
+			d.written[r.PathValue("name")])
 	})
 	handle("GET /networks", d.networks)
 	handle("GET /events", d.stream)
@@ -165,6 +172,7 @@ func (d *fakeDocker) kill(name string) {
 func (d *fakeDocker) stop(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.stopQuery[r.PathValue("name")] = r.URL.RawQuery
 	switch c := d.containers[r.PathValue("name")]; {
 	case d.stuck:
 		dockerFail(w, 500, "stuck")
@@ -226,6 +234,8 @@ func (d *fakeDocker) stream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case e := <-d.events:
 			fmt.Fprintln(w, e)
+		case <-d.streamEnd:
+			return
 		case <-r.Context().Done():
 			return
 		}
@@ -340,6 +350,7 @@ func newBench(t *testing.T, change ...func(*Config)) *bench {
 		t.Fatal(err)
 	}
 	cfg.Chown = func(string, int, int) error { return nil }
+	cfg.Statfs = func(string) (space, error) { return space{free: 1 << 40, inodes: 100, inodesFree: 90}, nil }
 	for _, f := range change {
 		f(&cfg)
 	}
@@ -403,4 +414,16 @@ func eventually(t *testing.T, what string, ok func() bool) {
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
+}
+
+func (d *fakeDocker) write(id string, bytes int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.written["agent-teams-browser-"+id] = bytes
+}
+
+func (d *fakeDocker) stopped(id string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stopQuery["agent-teams-browser-"+id]
 }

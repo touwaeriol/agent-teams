@@ -30,8 +30,10 @@ const (
 	// BrowserHeader tells the control plane which browser a localhost request came from.
 	BrowserHeader = "X-AT-Browser"
 
-	// maxConns bounds what one browser can hold open in this shared process.
-	maxConns = 512
+	// maxConns bounds what one browser can hold open in this shared process. Chrome opens at most 32
+	// to a proxy, plus WebSockets. One connection costs up to 130 KB of heap (a request head of
+	// sock.maxHeader) and 210 KB of socket buffer: 8 browsers stay below 350 of the container's 512 MB.
+	maxConns = 128
 	maxState = 4 << 20
 )
 
@@ -127,33 +129,59 @@ func (s *Server) applyBrowser(spec Browser) error {
 		delete(s.browsers, spec.ID)
 		cur = nil
 	}
-	if cur != nil && cur.exit.Load().spec == spec {
+	if cur != nil && cur.spec == spec {
 		return nil
 	}
-	x, err := s.newExit(spec)
+	exit, err := s.newExit(spec)
 	if err != nil {
 		return err
 	}
 	if cur != nil {
-		cur.exit.Swap(x).transport.CloseIdleConnections()
+		cur.spec = spec
+		cur.exit.Swap(exit).close()
 		return nil
 	}
-	b, err := s.listen(spec.ID, x)
+	b, err := s.listen(spec, exit)
 	if err != nil {
+		exit.close()
 		return err
 	}
 	s.browsers[spec.ID] = b
 	return nil
 }
 
-// exit is a browser's current way out; it is replaced as a whole when its proxy changes.
-type exit struct {
-	spec      Browser
-	route     route
+// lane is one way requests go. Closing it ends everything on it, tunnels too.
+type lane struct {
+	ctx       context.Context
+	cancel    context.CancelFunc
+	open      dialFunc // for CONNECT
 	transport *http.Transport
+	proxy     *httputil.ReverseProxy
+	fail      func(http.ResponseWriter, *http.Request, error)
 }
 
-func (s *Server) newExit(spec Browser) (*exit, error) {
+func (s *Server) newLane(id string, open dialFunc, t *http.Transport, rewrite func(*httputil.ProxyRequest)) *lane {
+	ctx, cancel := context.WithCancel(context.Background())
+	fail := func(w http.ResponseWriter, r *http.Request, err error) { s.fail(id, w, r, err) }
+	return &lane{ctx: ctx, cancel: cancel, open: open, transport: t, fail: fail, proxy: &httputil.ReverseProxy{
+		Rewrite: func(p *httputil.ProxyRequest) {
+			p.Out.Host = p.Out.URL.Host
+			p.Out.Header.Del(BrowserHeader)
+			rewrite(p)
+		},
+		Transport:    t,
+		ErrorHandler: fail,
+		ErrorLog:     log.New(io.Discard, "", 0), // its lines carry URLs
+	}}
+}
+
+func (l *lane) close() {
+	l.cancel()
+	l.transport.CloseIdleConnections()
+}
+
+// newExit is the way to the internet: direct, through an upstream proxy, or none.
+func (s *Server) newExit(spec Browser) (*lane, error) {
 	r := route{direct: direct{policy: s.policy, dial: s.dial}}
 	if spec.Proxy != "" {
 		u, err := ParseProxy(spec.Proxy)
@@ -162,46 +190,52 @@ func (s *Server) newExit(spec Browser) (*exit, error) {
 		}
 		r.proxy = u
 	}
-	return &exit{spec: spec, route: r, transport: r.transport()}, nil
+	open, t := r.tunnel, r.transport()
+	if spec.Blocked {
+		open = func(context.Context, string, string) (net.Conn, error) { return nil, ErrDenied }
+		t = newTransport(open)
+	}
+	return s.newLane(spec.ID, open, t, func(*httputil.ProxyRequest) {}), nil
+}
+
+// newLocal is the way to the employee's localhost, through the control plane.
+func (s *Server) newLocal(id string) *lane {
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) { return sock.Dial(ctx, LoopbackSocket(s.dir)) }
+	t := newTransport(dial)
+	// The control plane is addressed as a proxy so that it gets the absolute URL unchanged.
+	t.Proxy = http.ProxyURL(&url.URL{Scheme: "http", Host: "control-plane"})
+	open := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+		defer cancel()
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return connectVia(ctx, conn, addr, http.Header{BrowserHeader: {id}})
+	}
+	return s.newLane(id, open, t, func(p *httputil.ProxyRequest) { p.Out.Header.Set(BrowserHeader, id) })
 }
 
 type browser struct {
-	id       string
-	loopback string // the control plane's socket
-	local    *http.Transport
-	exit     atomic.Pointer[exit]
-	proxy    *httputil.ReverseProxy
+	spec     Browser // guarded by Server.mu
+	local    *lane
+	exit     atomic.Pointer[lane] // replaced as a whole when the spec changes
 	listener net.Listener
 	stop     context.CancelFunc
-	log      *slog.Logger
 }
 
-func (s *Server) listen(id string, x *exit) (*browser, error) {
-	path := BrowserSocket(s.dir, id)
+func (s *Server) listen(spec Browser, exit *lane) (*browser, error) {
 	// 0666: the container runs as another user; only it and this process can enter the directory.
-	l, err := sock.Listen(path, 0o666)
+	l, err := sock.Listen(BrowserSocket(s.dir, spec.ID), 0o666)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &browser{id: filepath.Base(filepath.Dir(path)), loopback: LoopbackSocket(s.dir), listener: l, stop: cancel, log: s.log}
-	b.exit.Store(x)
-	b.local = &http.Transport{
-		// The control plane is addressed as a proxy so that it gets the absolute URL unchanged.
-		Proxy:              http.ProxyURL(&url.URL{Scheme: "http", Host: "control-plane"}),
-		DialContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return sock.Dial(ctx, b.loopback) },
-		DisableCompression: true,
-		IdleConnTimeout:    30 * time.Second,
-	}
-	b.proxy = &httputil.ReverseProxy{
-		Rewrite:      b.rewrite,
-		Transport:    roundTripper(b.roundTrip),
-		ErrorHandler: b.fail,
-		ErrorLog:     log.New(io.Discard, "", 0), // its lines carry URLs
-	}
+	b := &browser{spec: spec, local: s.newLocal(spec.ID), listener: l, stop: cancel}
+	b.exit.Store(exit)
 	go func() {
 		if err := sock.Serve(ctx, netutil.LimitListener(l, maxConns), b); err != nil && ctx.Err() == nil {
-			s.log.Error("browser socket stopped", "browser", id, "error", err)
+			s.log.Error("browser socket stopped", "browser", spec.ID, "error", err)
 		}
 	}()
 	return b, nil
@@ -210,96 +244,62 @@ func (s *Server) listen(id string, x *exit) (*browser, error) {
 func (b *browser) close() {
 	b.stop()
 	b.listener.Close() // now, not when the server notices: it deletes the path, where a new socket may follow
-	b.local.CloseIdleConnections()
-	b.exit.Load().transport.CloseIdleConnections()
+	b.local.close()
+	b.exit.Load().close()
 }
 
 func (b *browser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	l := b.exit.Load()
+	if loopback(r.URL.Hostname()) {
+		l = b.local
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(l.ctx, cancel)()
+	r = r.WithContext(ctx)
 	switch {
 	case r.Method == http.MethodConnect:
-		b.connect(w, r)
+		b.connect(l, w, r)
 	case r.URL.Scheme == "http" && r.URL.Host != "":
-		b.proxy.ServeHTTP(w, r)
+		l.proxy.ServeHTTP(w, r)
 	default:
 		http.Error(w, "this is a proxy: send an absolute http:// URL or CONNECT", http.StatusBadRequest)
 	}
 }
 
-type roundTripper func(*http.Request) (*http.Response, error)
-
-func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func (b *browser) rewrite(p *httputil.ProxyRequest) {
-	p.Out.Host = p.Out.URL.Host
-	p.Out.Header.Del(BrowserHeader)
-	if loopback(p.Out.URL.Hostname()) {
-		p.Out.Header.Set(BrowserHeader, b.id)
-	}
-}
-
-func (b *browser) roundTrip(r *http.Request) (*http.Response, error) {
-	if loopback(r.URL.Hostname()) {
-		return b.local.RoundTrip(r)
-	}
-	x := b.exit.Load()
-	if x.spec.Blocked {
-		return nil, ErrDenied
-	}
-	return x.transport.RoundTrip(r)
-}
-
-func (b *browser) connect(w http.ResponseWriter, r *http.Request) {
-	host, _, err := net.SplitHostPort(r.Host)
-	if err != nil {
+func (b *browser) connect(l *lane, w http.ResponseWriter, r *http.Request) {
+	if _, _, err := net.SplitHostPort(r.Host); err != nil {
 		http.Error(w, "CONNECT needs host:port", http.StatusBadRequest)
 		return
 	}
-	up, err := b.open(r.Context(), host, r.Host)
+	up, err := l.open(r.Context(), "tcp", r.Host)
 	if err != nil {
-		b.fail(w, r, err)
+		l.fail(w, r, err)
 		return
 	}
+	defer up.Close()
 	conn, rw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
-		up.Close()
 		return
 	}
-	_ = conn.SetDeadline(time.Time{})
-	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+	defer conn.Close()
+	defer context.AfterFunc(l.ctx, func() {
 		conn.Close()
 		up.Close()
+	})()
+	_ = conn.SetDeadline(time.Time{})
+	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}
 	sock.Pipe(sock.Buffered(conn, rw.Reader), up)
 }
 
-func (b *browser) open(ctx context.Context, host, addr string) (net.Conn, error) {
-	if loopback(host) {
-		return b.openLocal(ctx, addr)
-	}
-	x := b.exit.Load()
-	if x.spec.Blocked {
-		return nil, ErrDenied
-	}
-	return x.route.tunnel(ctx, "tcp", addr)
-}
-
-func (b *browser) openLocal(ctx context.Context, addr string) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	conn, err := sock.Dial(ctx, b.loopback)
-	if err != nil {
-		return nil, err
-	}
-	return connectVia(ctx, conn, addr, http.Header{BrowserHeader: {b.id}})
-}
-
 // fail answers without details: errors may name addresses inside the machine.
-func (b *browser) fail(w http.ResponseWriter, r *http.Request, err error) {
+func (s *Server) fail(id string, w http.ResponseWriter, r *http.Request, err error) {
 	var status statusError
 	switch {
 	case errors.Is(err, ErrDenied):
-		b.log.Info("denied", "browser", b.id, "host", r.URL.Hostname())
+		s.log.Info("denied", "browser", id, "host", r.URL.Hostname())
 		http.Error(w, "address not allowed", http.StatusForbidden)
 	case errors.As(err, &status) && status >= 400 && status != http.StatusProxyAuthRequired: // 407 would make Chrome ask for a password
 		http.Error(w, "the proxy refused the connection", int(status))

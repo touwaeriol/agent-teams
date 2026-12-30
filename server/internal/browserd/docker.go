@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
 )
@@ -105,9 +108,9 @@ func (d *docker) running(ctx context.Context, name string) (bool, error) {
 	return out.State.Running, err
 }
 
-// remove stops a container, giving Chrome time to save its profile, and deletes it.
-func (d *docker) remove(ctx context.Context, name string) error {
-	err := d.call(ctx, http.MethodPost, "/containers/"+name+"/stop", url.Values{"t": {"10"}}, nil, nil)
+// remove stops a container, killing it after grace, and deletes it.
+func (d *docker) remove(ctx context.Context, name string, grace time.Duration) error {
+	err := d.call(ctx, http.MethodPost, "/containers/"+name+"/stop", url.Values{"t": {strconv.Itoa(int(grace.Seconds()))}}, nil, nil)
 	if err != nil && !isDockerStatus(err, http.StatusNotFound) {
 		return err
 	}
@@ -118,8 +121,13 @@ func (d *docker) remove(ctx context.Context, name string) error {
 	return err
 }
 
-// memory is what the container uses without the reclaimable file cache, as `docker stats` shows it.
-func (d *docker) memory(ctx context.Context, name string) (int64, error) {
+// containerStats is what a container uses.
+type containerStats struct {
+	memory  int64 // without the reclaimable file cache, as `docker stats` shows it
+	written int64 // bytes written to disk since it started
+}
+
+func (d *docker) stats(ctx context.Context, name string) (containerStats, error) {
 	var out struct {
 		Memory struct {
 			Usage int64 `json:"usage"`
@@ -127,9 +135,21 @@ func (d *docker) memory(ctx context.Context, name string) (int64, error) {
 				InactiveFile int64 `json:"inactive_file"`
 			} `json:"stats"`
 		} `json:"memory_stats"`
+		Blkio struct {
+			Bytes []struct {
+				Op    string `json:"op"`
+				Value int64  `json:"value"`
+			} `json:"io_service_bytes_recursive"`
+		} `json:"blkio_stats"`
 	}
 	err := d.call(ctx, http.MethodGet, "/containers/"+name+"/stats", url.Values{"stream": {"0"}, "one-shot": {"1"}}, nil, &out)
-	return max(0, out.Memory.Usage-out.Memory.Stats.InactiveFile), err
+	st := containerStats{memory: max(0, out.Memory.Usage-out.Memory.Stats.InactiveFile)}
+	for _, b := range out.Blkio.Bytes {
+		if strings.EqualFold(b.Op, "write") {
+			st.written += b.Value
+		}
+	}
+	return st, err
 }
 
 // networks lists the subnets of every Docker network. One it cannot read is an error: callers deny
@@ -157,13 +177,15 @@ func (d *docker) networks(ctx context.Context) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// watchNetworks calls changed after every network event until the stream ends.
+// watchNetworks calls changed once it listens, for what happened before, and after every network
+// event until the stream ends.
 func (d *docker) watchNetworks(ctx context.Context, changed func()) error {
 	resp, err := d.send(ctx, http.MethodGet, "/events", filters(map[string][]string{"type": {"network"}}), nil)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	changed()
 	for dec := json.NewDecoder(resp.Body); ; {
 		var event json.RawMessage
 		if err := dec.Decode(&event); err != nil {

@@ -2,6 +2,7 @@ package browserd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -76,6 +78,13 @@ func TestDownload(t *testing.T) {
 		if code, _ := b.do(t, "DELETE", "/browsers/br_1/files/"+name, ""); code != 204 || exists(filepath.Join(down, name)) {
 			t.Errorf("DELETE %s: %d", name, code)
 		}
+	}
+	// A sparse file claims any size at no cost.
+	if err := os.Truncate(plantFile(t, filepath.Join(down, "sparse")), browsers.MaxFile+1); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := b.do(t, "GET", "/browsers/br_1/files/sparse", ""); code != 413 || !strings.Contains(body, "too_large") {
+		t.Errorf("sparse: %d %.80s", code, body)
 	}
 	if !exists(secret) {
 		t.Error("a link was followed")
@@ -144,5 +153,66 @@ func TestCDPRelay(t *testing.T) {
 	}
 	if _, _, err := c.Read(t.Context()); err == nil {
 		t.Error("the connection outlived the browser")
+	}
+}
+
+func plantFile(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLargeMessagesShareTheirBuffers(t *testing.T) {
+	b := newBench(t)
+	b.open(t, "br_1", `{}`)
+	b.open(t, "br_2", `{}`)
+	send := func(id string, size int) error {
+		c, _, err := websocket.Dial(t.Context(), b.api.URL+"/browsers/"+id+"/cdp", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.CloseNow()
+		c.SetReadLimit(-1)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		if err := c.Write(ctx, websocket.MessageText, make([]byte, size)); err != nil {
+			return err
+		}
+		_, got, err := c.Read(ctx)
+		if err == nil && len(got) != size {
+			t.Errorf("%d bytes back", len(got))
+		}
+		return err
+	}
+	const large = smallMessage + 1
+	// br_1 is in the middle of a large message: it waits, others do not.
+	_, done, err := b.largeBuffer(t.Context(), b.running("br_1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if send("br_1", large) == nil {
+		t.Error("br_1 got a second buffer")
+	}
+	if err := send("br_1", smallMessage); err != nil {
+		t.Errorf("a small message had to wait: %v", err)
+	}
+	if err := send("br_2", large); err != nil {
+		t.Errorf("br_2 had to wait for br_1: %v", err)
+	}
+	done()
+	if err := send("br_1", large); err != nil {
+		t.Errorf("the buffer did not come back: %v", err)
+	}
+	var taken [][]byte
+	for range largeMessageCount {
+		taken = append(taken, <-b.largeMessages)
+	}
+	if send("br_2", large) == nil {
+		t.Error("more large messages than buffers")
+	}
+	for _, buf := range taken {
+		b.largeMessages <- buf
 	}
 }

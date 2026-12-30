@@ -3,10 +3,12 @@ package browserd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -48,7 +50,8 @@ func (s *Service) cdpPath(ctx context.Context, id string) (string, error) {
 // Chrome does not take fragmented messages.
 func (s *Service) relayCDP(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
-	if !s.live(id) {
+	e := s.running(id)
+	if e == nil {
 		return errNotRunning
 	}
 	path, err := s.cdpPath(r.Context(), id)
@@ -69,25 +72,87 @@ func (s *Service) relayCDP(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	go func() {
 		defer cancel()
-		copyMessages(ctx, chrome, caller)
+		s.copyMessages(ctx, e, chrome, caller)
 	}()
-	copyMessages(ctx, caller, chrome)
+	s.copyMessages(ctx, e, caller, chrome)
 	return nil
 }
 
+const (
+	smallMessage = 1 << 20
+	// Larger messages share this many buffers of browsers.MaxMessage, so that all browsers together
+	// cannot exhaust this process. A browser gets one of them, for a limited time.
+	largeMessageCount = 4
+	largeMessageTime  = 30 * time.Second
+)
+
+func newLargeMessages() chan []byte {
+	c := make(chan []byte, largeMessageCount)
+	for range largeMessageCount {
+		c <- nil // allocated when first used
+	}
+	return c
+}
+
 // copyMessages passes messages on until one side ends, and closes the other with the same code.
-func copyMessages(ctx context.Context, dst, src *websocket.Conn) {
+func (s *Service) copyMessages(ctx context.Context, e *entry, dst, src *websocket.Conn) {
 	src.SetReadLimit(browsers.MaxMessage)
 	for {
-		kind, data, err := src.Read(ctx)
-		if err != nil {
+		if err := s.copyMessage(ctx, e, dst, src); err != nil {
 			closeLike(dst, err)
 			return
 		}
-		if err := dst.Write(ctx, kind, data); err != nil {
-			return
-		}
 	}
+}
+
+func (s *Service) copyMessage(ctx context.Context, e *entry, dst, src *websocket.Conn) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	kind, r, err := src.Reader(ctx)
+	if err != nil {
+		return err
+	}
+	head, err := io.ReadAll(io.LimitReader(r, smallMessage+1))
+	if err != nil {
+		return err
+	}
+	if len(head) <= smallMessage {
+		return dst.Write(ctx, kind, head)
+	}
+	defer time.AfterFunc(largeMessageTime, cancel).Stop()
+	buf, done, err := s.largeBuffer(ctx, e)
+	if err != nil {
+		return err
+	}
+	defer done()
+	n := copy(buf, head)
+	more, err := io.ReadFull(r, buf[n:])
+	if !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return dst.Write(ctx, kind, buf[:n+more])
+}
+
+// largeBuffer waits for a buffer; done gives it back.
+func (s *Service) largeBuffer(ctx context.Context, e *entry) (buf []byte, done func(), err error) {
+	select {
+	case e.largeMessage <- struct{}{}:
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+	select {
+	case buf = <-s.largeMessages:
+	case <-ctx.Done():
+		<-e.largeMessage
+		return nil, nil, ctx.Err()
+	}
+	if buf == nil {
+		buf = make([]byte, browsers.MaxMessage+2) // never filled: reading on tells the end from too much
+	}
+	return buf, func() {
+		s.largeMessages <- buf
+		<-e.largeMessage
+	}, nil
 }
 
 func closeLike(c *websocket.Conn, err error) {

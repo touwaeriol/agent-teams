@@ -39,6 +39,8 @@ var (
 	errFull        = &Error{http.StatusConflict, "full", "all browsers are in use"}
 	errProfileBusy = &Error{http.StatusConflict, "profile_busy", "another browser has this profile open"}
 	errProfileFull = &Error{http.StatusInsufficientStorage, "profile_full", "the profile is over the disk limit; delete it first"}
+	errDiskLow     = &Error{http.StatusInsufficientStorage, "disk_low", "the machine is short of disk space"}
+	errProxyFixed  = &Error{http.StatusConflict, "proxy_fixed", "the proxy of a running browser cannot change; close it first"}
 	errNotFound    = &Error{http.StatusNotFound, "not_found", "no such file"}
 	errNotRunning  = &Error{http.StatusNotFound, "not_running", "the browser is not running"}
 	errTooLarge    = &Error{http.StatusRequestEntityTooLarge, "too_large", "the file is too large"}

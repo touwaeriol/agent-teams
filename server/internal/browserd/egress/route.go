@@ -2,6 +2,7 @@ package egress
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -28,6 +29,9 @@ const (
 
 var proxyPorts = map[string]string{"http": "80", "https": "443", "socks5": "1080", "socks5h": "1080"}
 
+// mailPorts are closed: a taken-over browser would send spam from this machine's address.
+var mailPorts = map[string]bool{"25": true, "465": true, "587": true}
+
 // ParseProxy checks an upstream proxy address. Its errors never contain the address: it may hold a password.
 func ParseProxy(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
@@ -53,6 +57,9 @@ func (d direct) DialContext(ctx context.Context, network, addr string) (net.Conn
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
+	}
+	if mailPorts[port] {
+		return nil, ErrDenied
 	}
 	addrs, err := d.policy.Resolve(ctx, host)
 	if err != nil {
@@ -110,12 +117,15 @@ func (r route) tunnel(ctx context.Context, network, addr string) (net.Conn, erro
 	return r.socks(ctx, addr)
 }
 
-// target is what the upstream proxy is asked for: literal addresses must pass the policy, and
+// target is what the upstream proxy is asked for: no mail ports, literal addresses must pass the policy, and
 // socks5:// (unlike socks5h://) means names are resolved here.
 func (r route) target(ctx context.Context, addr string) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return "", err
+	}
+	if mailPorts[port] {
+		return "", ErrDenied
 	}
 	if _, err := netip.ParseAddr(host); err != nil && r.proxy.Scheme != "socks5" {
 		return addr, nil
@@ -170,15 +180,21 @@ func (r route) connect(ctx context.Context, addr string) (net.Conn, error) {
 	return connectVia(ctx, conn, addr, h)
 }
 
+// newTransport is a transport with little to hold: all browsers share this process's memory.
+func newTransport(dial dialFunc) *http.Transport {
+	return &http.Transport{DialContext: dial, DisableCompression: true, IdleConnTimeout: 30 * time.Second,
+		MaxIdleConns: 32, MaxResponseHeaderBytes: 256 << 10}
+}
+
 // transport serves plain http:// requests of this route.
 func (r route) transport() *http.Transport {
-	t := &http.Transport{DialContext: r.tunnel, DisableCompression: true, IdleConnTimeout: 30 * time.Second}
+	t := newTransport(r.tunnel)
 	if !r.httpProxy() {
 		return t
 	}
 	t.DialContext = r.direct.DialContext
 	t.Proxy = func(req *http.Request) (*url.URL, error) {
-		_, err := r.target(req.Context(), net.JoinHostPort(req.URL.Hostname(), "80"))
+		_, err := r.target(req.Context(), net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), "80")))
 		return r.proxy, err
 	}
 	return t

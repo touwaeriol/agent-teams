@@ -72,6 +72,7 @@ func (s *Service) prepareRoot() error {
 		dirSpec{filepath.Join(s.cfg.Dir, "egress"), egressUID, 0, 0o700},
 		dirSpec{filepath.Join(s.cfg.DataDir, "profiles"), 0, 0, 0o700},
 		dirSpec{s.trashDir(), 0, 0, 0o700},
+		dirSpec{s.strayDir(), 0, 0, 0o700},
 	)
 }
 
@@ -98,37 +99,24 @@ func (s *Service) profileDir(profile string) string {
 	return filepath.Join(s.cfg.DataDir, "profiles", profile)
 }
 
+// What is thrown away waits here for its deletion: a rename stays within one volume.
 func (s *Service) trashDir() string { return filepath.Join(s.cfg.DataDir, "trash") }
+func (s *Service) strayDir() string { return filepath.Join(s.cfg.Dir, "trash") }
 
-// emptyTrash finishes profile deletions that were interrupted.
+// emptyTrash finishes deletions that were interrupted.
 func (s *Service) emptyTrash() {
-	left, _ := os.ReadDir(s.trashDir())
-	for _, d := range left {
-		if err := os.RemoveAll(filepath.Join(s.trashDir(), d.Name())); err != nil {
-			s.log.Warn("could not delete an old profile", "error", err)
+	for _, dir := range []string{s.trashDir(), s.strayDir()} {
+		left, _ := os.ReadDir(dir)
+		for _, d := range left {
+			s.empty(filepath.Join(dir, d.Name()))
 		}
 	}
 }
 
-// diskUsage adds up the files under dirs; what vanishes meanwhile does not count.
-func diskUsage(dirs ...string) int64 {
-	var total int64
-	for _, dir := range dirs {
-		_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			info, err := d.Info()
-			if err != nil {
-				return nil
-			}
-			if st, ok := info.Sys().(*syscall.Stat_t); ok {
-				total += st.Blocks * 512 // sparse files count what they occupy
-			}
-			return nil
-		})
+func (s *Service) empty(path string) {
+	if err := os.RemoveAll(path); err != nil {
+		s.log.Warn("could not delete what was thrown away", "error", err)
 	}
-	return total
 }
 
 func (s *Service) upload(w http.ResponseWriter, r *http.Request) error {
@@ -192,9 +180,13 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	size := info.Size()
+	if size > browsers.MaxFile {
+		return errTooLarge
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-	_, _ = io.CopyN(w, f, info.Size())
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	_, _ = io.CopyN(w, f, size) // no more, should the container go on writing
 	return nil
 }
 

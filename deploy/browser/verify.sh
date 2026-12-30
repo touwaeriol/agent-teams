@@ -23,7 +23,7 @@ compose() { docker compose --env-file /dev/null -f compose.yml "$@"; }
 browser() { echo "$BROWSER_NAME-$1"; }
 others() { docker ps --format '{{.Names}} {{.ID}}' | { grep -v "^$BROWSER_NAME" || true; } | cut -d' ' -f2 | xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}} {{.RestartCount}}' | sort; }
 cleanup() {
-  docker ps -aq --filter "label=agent-teams.browser.service=$BROWSER_NAME" | xargs -r docker rm -f > /dev/null
+  docker ps -aq --filter "label=agent-teams.browser.service=$BROWSER_NAME" | xargs -r docker rm -f > /dev/null 2>&1 || true
   compose down -v --timeout 5 > /dev/null 2>&1 || true
   docker network rm "$BROWSER_NAME-new" > /dev/null 2>&1 || true
   docker volume rm "$BROWSER_SOCKET_VOLUME" "$BROWSER_DATA_VOLUME" > /dev/null 2>&1 || true
@@ -61,8 +61,8 @@ same "a planted link is not followed" "$(status GET /browsers/br_v1/files/guid-2
 
 echo "== isolation"
 b="$(browser br_v1)"
-same "container settings" "$(docker inspect -f '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}} {{.Config.User}}' "$b")" \
-  "none true [ALL] 2147483648 2147483648 1000000000 512 10001:10001"
+same "container settings" "$(docker inspect -f '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}} {{.HostConfig.OomScoreAdj}} {{.HostConfig.CpuShares}} {{.Config.User}}' "$b")" \
+  "none true [ALL] 2147483648 2147483648 1000000000 512 500 256 10001:10001"
 same "only a loopback interface" "$(docker exec "$b" sh -c 'ls /sys/class/net | tr "\n" " "')" "lo "
 same "sees only its own directory" "$(docker exec "$b" sh -c 'ls /s | tr "\n" " "')" "egress.sock files run "
 check "cannot write to its root file system" docker exec "$b" sh -c '! touch /x 2>/dev/null'
@@ -87,6 +87,9 @@ targets() {
   echo "0.0.0.0 22"; echo "::ffff:172.17.0.1 22"; echo "64:ff9b::ac11:1 22"; echo "2002:ac11:1::1 22"
 }
 list="$(targets | sort -u)"
+# 7 targets are fixed; fewer than this means ports or addresses could not be read, not a quiet machine.
+count="$(wc -l <<< "$list")"
+check "found enough addresses to try ($count, at least ${VERIFY_MIN_TARGETS:-50})" test "$count" -ge "${VERIFY_MIN_TARGETS:-50}"
 probe='while read -r ip port; do
   case $ip in *:*) ip="[$ip]";; esac
   code=$(curl -s -o /dev/null --noproxy "*" --max-time 2 -w "%{http_code}%{time_connect}" "http://$ip:$port/") || true
@@ -95,10 +98,11 @@ probe='while read -r ip port; do
   [ "$code" = 403 ] || echo "proxy $ip $port $code"
 done'
 reached="$(docker exec -i "$b" sh -c "$probe" <<< "$list")"
-same "none of $(wc -l <<< "$list") addresses of this machine is reachable" "$reached" ""
+same "none of $count addresses of this machine is reachable" "$reached" ""
 for name in 127.0.0.1.nip.io 172.17.0.1.nip.io 169.254.169.254.nip.io; do
   case "$(via br_v1 "http://$name/")" in 403 | 502) ok "$name";; *) bad "$name";; esac
 done
+same "mail ports are closed" "$(via br_v1 http://example.com:25/)" 403
 same "localhost needs the control plane" "$(via br_v1 http://n1.localhost:3000/)" 502
 subnet=""
 for n in 46 47 48 49; do

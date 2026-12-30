@@ -37,7 +37,8 @@ func TestArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--headless=new", "--proxy-bypass-list=<-loopback>", "--proxy-server=http://127.0.0.1:0"} {
+	for _, want := range []string{"--headless=new", "--proxy-bypass-list=<-loopback>", "--proxy-server=http://127.0.0.1:0",
+		"--disable-features=HttpsFirstBalancedModeAutoEnable"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("no %s in %q", want, args)
 		}

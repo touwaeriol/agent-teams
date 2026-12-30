@@ -10,13 +10,8 @@ import (
 func (s *Service) keepSwept() {
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
-	var measured time.Time
 	for {
 		s.sweep(s.ctx)
-		if time.Since(measured) >= diskEvery {
-			s.checkDisk()
-			measured = time.Now()
-		}
 		select {
 		case <-s.ctx.Done():
 			return
@@ -41,7 +36,7 @@ func (s *Service) sweep(ctx context.Context) {
 			continue
 		}
 		s.log.Warn("removing a container of no browser", "container", c.ID)
-		if err := s.removeContainer(c.ID); err != nil {
+		if err := s.removeContainer(c.ID, 0); err != nil {
 			s.log.Error("could not remove it", "container", c.ID, "error", err)
 		}
 	}
@@ -50,19 +45,31 @@ func (s *Service) sweep(ctx context.Context) {
 
 func (s *Service) removeStrayDirs() {
 	dir := filepath.Join(s.cfg.Dir, "browsers")
-	list, err := os.ReadDir(dir) // before looking at the entries: a new browser has its entry first
+	list, err := os.ReadDir(dir)
 	if err != nil {
 		s.log.Error("could not list the browser directories", "error", err)
 		return
 	}
 	for _, d := range list {
-		if s.has(d.Name()) {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(dir, d.Name())); err != nil {
+		trash, err := s.discardStray(d.Name())
+		if err != nil {
 			s.log.Warn("could not remove a stray directory", "name", d.Name(), "error", err)
 		}
+		if trash != "" {
+			s.work.Go(func() { s.empty(trash) }) // it may hold very many files
+		}
 	}
+}
+
+// discardStray moves the directory of no browser away, under the lock: a browser of the same id may
+// open at any time.
+func (s *Service) discardStray(name string) (trash string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.browsers[name] != nil {
+		return "", nil
+	}
+	return throwAway(s.browserDir(name), s.strayDir())
 }
 
 func (s *Service) closeAbandoned() {
@@ -83,22 +90,5 @@ func (s *Service) reapFailed() {
 		if e.phase == phaseFailed && time.Since(e.failedAt) >= keepFailed {
 			s.beginClose(e, "crashed")
 		}
-	}
-}
-
-// checkDisk measures the live browsers and closes those over the limit: volumes have no quota.
-func (s *Service) checkDisk() {
-	for _, e := range s.withPhase(phaseLive) {
-		dirs := []string{s.browserDir(e.id)}
-		if e.profile != "" {
-			dirs = append(dirs, s.profileDir(e.profile))
-		}
-		used := diskUsage(dirs...)
-		if used <= s.cfg.DiskMB<<20 {
-			continue
-		}
-		s.mu.Lock()
-		s.beginClose(e, "over the disk limit")
-		s.mu.Unlock()
 	}
 }

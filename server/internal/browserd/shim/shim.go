@@ -114,6 +114,8 @@ func (o Options) args(ctx context.Context) ([]string, error) {
 		"--proxy-server=http://" + o.ProxyAddr,
 		"--proxy-bypass-list=<-loopback>", // localhost goes through the proxy too
 		"--no-first-run",
+		// Or Chrome puts a warning page in front of public sites that only speak http.
+		"--disable-features=HttpsFirstBalancedModeAutoEnable",
 		"--disable-dev-shm-usage",
 	}
 	if o.Lang != "" {

@@ -27,7 +27,8 @@ func TestContainerIsIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := got.HostConfig
-	if h.NetworkMode != "none" || !h.ReadonlyRootfs || !h.Init || h.Memory != 2<<30 || h.MemorySwap != 2<<30 || h.NanoCpus != 1e9 || h.PidsLimit != 512 {
+	if h.NetworkMode != "none" || !h.ReadonlyRootfs || !h.Init || h.Memory != 2<<30 || h.MemorySwap != 2<<30 || h.NanoCpus != 1e9 || h.PidsLimit != 512 ||
+		h.OomScoreAdj != 500 || h.CpuShares != 256 || h.BlkioDeviceWriteBps != nil {
 		t.Errorf("%+v", h)
 	}
 	if !slices.Equal(h.CapDrop, []string{"ALL"}) || h.SecurityOpt[0] != "no-new-privileges" || !strings.HasPrefix(h.SecurityOpt[1], `seccomp={"defaultAction": "SCMP_ACT_ERRNO"`) {
@@ -284,23 +285,6 @@ func TestSilentControlPlane(t *testing.T) {
 	eventually(t, "all closed", func() bool { return len(b.docker.names()) == 0 })
 }
 
-func TestDiskLimit(t *testing.T) {
-	b := newBench(t, func(c *Config) { c.DiskMB = 1 })
-	b.open(t, "br_1", `{"profile":"p-1"}`)
-	b.checkDisk()
-	if !b.live("br_1") {
-		t.Fatal("closed below the limit")
-	}
-	if err := os.WriteFile(filepath.Join(b.profileDir("p-1"), "big"), make([]byte, 2<<20), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.checkDisk()
-	eventually(t, "closed over the limit", func() bool { return !b.has("br_1") })
-	if code, body := b.do(t, "PUT", "/browsers/br_2", `{"profile":"p-1"}`); code != 507 || !strings.Contains(body, "profile_full") {
-		t.Errorf("%d %s", code, body)
-	}
-}
-
 func TestNetworksReachTheProxy(t *testing.T) {
 	b := newBench(t)
 	b.work.Go(b.keepEgress)
@@ -320,6 +304,14 @@ func TestNetworksReachTheProxy(t *testing.T) {
 	if time.Since(start) > sweepEvery/2 {
 		t.Error("the event was not used")
 	}
+	// The stream breaks, and a network appears while nobody listens.
+	b.docker.setSubnets("172.42.0.0/16", "172.46.0.0/16")
+	start = time.Now()
+	b.docker.streamEnd <- struct{}{}
+	eventually(t, "network made during the break", func() bool { return has("172.46.0.0/16") })
+	if time.Since(start) > sweepEvery/2 {
+		t.Error("not read again after the stream came back")
+	}
 	b.docker.setSubnets()
 	b.docker.events <- `{"Type":"network","Action":"destroy"}`
 	eventually(t, "everything denied", func() bool { return !b.egress.last().NetworksOK })
@@ -336,4 +328,46 @@ func TestLoadConfig(t *testing.T) {
 			t.Errorf("%v accepted", bad)
 		}
 	}
+}
+
+func TestProxyOfARunningBrowserIsFixed(t *testing.T) {
+	b := newBench(t)
+	b.open(t, "br_1", `{}`)
+	b.open(t, "br_2", `{"proxy":"http://proxy.example"}`)
+	for _, id := range []string{"br_1", "br_2"} {
+		code, body := b.do(t, "PUT", "/browsers/"+id, `{"proxy":"http://u:hunter2@other.example"}`)
+		if code != 409 || !strings.Contains(body, `"code":"proxy_fixed"`) || strings.Contains(body, "hunter2") {
+			t.Errorf("%s: %d %s", id, code, body)
+		}
+	}
+	b.open(t, "br_2", `{"proxy":"http://proxy.example"}`)
+	b.restart(t)
+	if _, err := b.syncEgress(b.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := b.egress.browser("br_1"); e.Proxy != "" || e.Blocked {
+		t.Errorf("br_1 never had a proxy: %+v", e)
+	}
+	if e, _ := b.egress.browser("br_2"); !e.Blocked {
+		t.Errorf("br_2 goes out directly: %+v", e)
+	}
+}
+
+func TestReopeningRacesWithStrayRemoval(t *testing.T) {
+	b := newBench(t)
+	for i := range 40 {
+		id := fmt.Sprintf("br_%d", i)
+		if err := os.MkdirAll(b.browserDir(id), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		wg.Go(b.removeStrayDirs)
+		wg.Go(func() { b.open(t, id, `{}`) })
+		wg.Wait()
+		if !exists(filepath.Join(b.browserDir(id), downloadDir)) {
+			t.Fatal("the directory of a running browser was removed")
+		}
+		b.do(t, "DELETE", "/browsers/"+id, "")
+	}
+	eventually(t, "trash emptied", func() bool { left, _ := os.ReadDir(b.strayDir()); return len(left) == 0 })
 }

@@ -52,17 +52,42 @@ docker ps -aq --filter label=agent-teams.browser.service=agent-teams-browser | x
 |---|---|---|
 | `BROWSER_MAX` | 8 | 同时开几个。内存最多用 `BROWSER_MAX × BROWSER_MEMORY_MB`，默认 16 GB |
 | `BROWSER_MEMORY_MB` / `BROWSER_CPUS` / `BROWSER_PIDS` | 2048 / 1 / 512 | 每个浏览器 |
-| `BROWSER_DISK_MB` | 5120 | 每个浏览器的登录数据加上传下载；每分钟量一次，超了就关 |
+| `BROWSER_DISK_MB` / `BROWSER_MAX_FILES` | 5120 / 200000 | 每个浏览器的登录数据加上传下载，大小和文件数；约每 10 秒量一次，超了就关 |
+| `BROWSER_MIN_FREE_GB` / `BROWSER_MIN_FREE_INODES_PERCENT` | 20 / 5 | 数据卷和 socket 卷所在磁盘的保底，每 3 秒查一次 |
+| `BROWSER_DISK_DEVICE` / `BROWSER_DISK_WRITE_MBPS` | 空 / 50 | 每个浏览器的写盘速度；不填设备就不限 |
 | `BROWSER_HEARTBEAT_MINUTES` | 30 | 控制面这么久没有任何请求，就关掉全部 |
+
+### 磁盘
+
+剩余空间或 inode 低于保底线时：不再打开新的（507 `disk_low`），并立刻关掉写得最快的浏览器；都没在猛写就关占用最大的。
+空间还不够就接着关下一个，恢复后自动放开。**不管磁盘是被谁写满的都会这样**，所以部署前先确认剩余空间明显高于保底线。
+
+限写入速度要填整块盘，不能填分区：
+
+```bash
+dir=$(docker info -f '{{.DockerRootDir}}')
+findmnt -no SOURCE -T "$dir"                      # 例如 /dev/md3 或 /dev/sda2
+lsblk -no PKNAME "$(findmnt -no SOURCE -T "$dir")"  # 分区所在的整块盘，例如 sda；为空或 RAID、LVM 时直接用上一行
+stat -fc %T /sys/fs/cgroup                        # 要是 cgroup2fs，否则普通写入限不住
+```
+
+填错设备时浏览器打不开，日志里有 Docker 的报错。
+
+**残余风险**：Docker 卷没有硬配额，这里也没有用 loop 文件系统或 XFS quota。被攻破的浏览器在被发现之前仍能写一阵：没设写入限速时，
+快盘上几秒能写掉几 GB，保底线就是留给这段时间的。删掉但仍打开的文件不计入单个浏览器的占用，只能靠保底线和 Docker 的写入统计发现，
+关掉后空间立即释放。写盘也会占用同机服务的磁盘带宽，设了 `BROWSER_DISK_DEVICE` 才有上限。
 
 ## 接口
 
 请求、类型和错误见 `docs/v2/browser.md` §4（Go 侧是 `browsers.Service`）。这里只写实现上的补充：
 
 - `PUT` 等 Chrome 能用才返回，最长约 60 秒，回一个 `Instance`。`DELETE` 等清理干净才返回；删 profile 时先关掉正用着它的浏览器。
-- §4 之外的错误码：`invalid` 400，`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）409，`too_large` 413，`not_ready`、`start_failed` 502，`profile_full` 507。
+- §4 之外的错误码：`invalid` 400，`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）、`proxy_fixed`（想换运行中浏览器的代理）409，`too_large` 413，`not_ready`、`start_failed` 502，`profile_full`、`disk_low`（整机磁盘不足）507。
 - 崩溃的浏览器显示 `failed`，不占名额，5 分钟后清理；再 `PUT` 同一个 id 会重新生成。正在关闭的不列出。
 - browserd 重启后，带上级代理的浏览器显示 `failed`、按 `not_running` 处理；带着 `proxy` 再 `PUT` 一次就原样恢复，容器不重建。
+- 代理只能在打开时定。运行中加代理或换代理回 `proxy_fixed`，要先关掉再开。
+- 下载单个上限 200 MB，超了回 413。大于 1 MiB 的 CDP 消息，每个浏览器同时只转一条，全部合计 4 条，单条最多 30 秒。
+- 25、465、587 端口不通。
 - 下载：`Browser.setDownloadBehavior` 用 `allowAndName`，`downloadPath` 用 Go 常量 `shim.DownloadDir`（`/s/files/down`）。
 - `mobile` 只管 User-Agent 和触摸；视口缩放要控制面自己用 `Emulation.setDeviceMetricsOverride`。
 - 上级代理支持 `http`、`https`、`socks5`（域名在本机解析）、`socks5h`（域名由代理解析）。

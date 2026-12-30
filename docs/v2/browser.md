@@ -55,25 +55,25 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 | --- | --- |
 | `GET /healthz` | 200 = 可用 |
 | `GET /browsers` | `Instance` 数组：`id`、`phase`、`started_at`、`mem`（字节） |
-| `PUT /browsers/{id}` | 请求体 `Spec`：`profile`（空 = 放内存，关掉就没了）、`lang`、`tz`、`width`、`height`、`mobile`、`proxy`。已在运行就什么都不做；满了 409 `full` |
+| `PUT /browsers/{id}` | 请求体 `Spec`：`profile`（空 = 放内存，关掉就没了）、`lang`、`tz`、`width`、`height`、`mobile`、`proxy`。已在运行就什么都不做（代理不能中途换，见下）；满了 409 `full` |
 | `DELETE /browsers/{id}`、`DELETE /profiles/{profile}` | 没有也算成功 |
 | `GET /browsers/{id}/cdp` | WebSocket，原样接到 Chrome 的浏览器级端点，单条消息上限 64 MiB（`MaxMessage`） |
 | `POST /browsers/{id}/files?name=` | 请求体是文件内容，回 `path`（容器内路径） |
-| `GET`、`DELETE /browsers/{id}/files/{guid}` | 页面下载的文件，`guid` 是 CDP 的下载 guid |
+| `GET`、`DELETE /browsers/{id}/files/{guid}` | 页面下载的文件，`guid` 是 CDP 的下载 guid；超过 200 MB 回 413 `too_large` |
 
-错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。其他错误码：`invalid` 400；`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）409；`too_large` 413；`not_ready`、`start_failed` 502；`profile_full`（登录数据超过磁盘上限）507。
+错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。其他错误码：`invalid` 400；`profile_busy`（另一个浏览器正用这个 profile）、`closed`（启动途中被关）、`proxy_fixed`（想给运行中的浏览器加代理或换代理）409；`too_large` 413；`not_ready`、`start_failed` 502；`profile_full`（登录数据超过磁盘上限）、`disk_low`（整机磁盘不足，恢复后自动放开）507。
 
 `PUT`（`Start`）等 Chrome 能用才返回，最长约 60 秒。
 
-代理地址（含密码）browserd 只放在内存里，所以它重启后，带上级代理的浏览器会断网，`phase` 显示 `failed`，CDP 和文件接口回 `not_running`。带着 `proxy` 再 `PUT` 一次就恢复，容器不重建；不要先 `DELETE`，否则不保留登录的浏览器会丢掉里面的内容。
+代理地址（含密码）browserd 只放在内存里，所以它重启后，带上级代理的浏览器会断网，`phase` 显示 `failed`，CDP 和文件接口回 `not_running`。带着 `proxy` 再 `PUT` 一次就恢复，容器不重建。除此之外运行中的浏览器不能加代理或换代理，否则重启后会变成直连；不要先 `DELETE`，否则不保留登录的浏览器会丢掉里面的内容。
 
 **隔离**
 - 容器 `--network none`，到不了宿主机、同机服务和其他容器；只挂自己的 `browsers/<id>/` 子目录，看不到 `browserd.sock` 和 `loopback.sock`。
-- Chrome 的全部流量（包括 `localhost`）走 egress。egress 解析域名后逐个检查 IP，再连检查过的那个 IP（防 DNS 重绑定）；只放行公网单播，另外拒绝本机的公网 IPv4、IPv6 /64 和所有 Docker 网段（定时从 docker 读，读不到就全部拒绝）。用户填的代理地址也要过这套检查。
+- Chrome 的全部流量（包括 `localhost`）走 egress。egress 解析域名后逐个检查 IP，再连检查过的那个 IP（防 DNS 重绑定）；只放行公网单播，不通 25、465、587 端口，另外拒绝本机的公网 IPv4、IPv6 /64 和所有 Docker 网段（定时从 docker 读，读不到就全部拒绝）。用户填的代理地址也要过这套检查。
 - `*.localhost` 和环回地址由 egress 转到控制面监听的 `loopback.sock`，带 `X-AT-Browser: <id>`；id 由 socket 所在目录得出，不信容器自报。
 - 共享卷固定名 `agent-teams-browser-sock`，`browserd.sock` 属主是控制面（uid 65532），权限 0600。不用组权限，因为 egress 要靠同一个组（65532）连 `loopback.sock`，给了组权限它就也能打开 `browserd.sock`。
 
-**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。每个浏览器的登录数据加上传下载最多 5 GB（`BROWSER_DISK_MB`），每分钟量一次，超了就关掉。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
+**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。每个浏览器的登录数据加上传下载最多 5 GB（`BROWSER_DISK_MB`）、20 万个文件（`BROWSER_MAX_FILES`），约每 10 秒量一次，超了就关掉。卷所在磁盘剩余低于 20 GB 或 5% inode 时（每 3 秒查一次）不再打开新的，并关掉写得最快或占用最大的浏览器。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
 
 ## 5. 节点
 
