@@ -44,6 +44,7 @@
 | `node` | `{node: NodeBrief}` | 该项目用到的节点上下线、槽位变化 |
 | `context` | `{thread_no, conversation_id, session_id, reason: "turn"\|"refresh", refresh_id?, error?, updated_at?}` | 会话（多仓库会话）的上下文细分存好了（每轮结束或刷新），或刷新失败（`error`）；网页重新拉 `GET /api/conversations/{cid}/context/detail` |
 | `milestones`、`observer` | `{project_id}` | 里程碑变了；观察员的检查或发现变了（#175，[redesign.md](redesign.md) §3）：网页重新拉 |
+| `browser` | `{browser_id?, conversation_id?}` | 员工浏览器、标签页、协助请求或项目的浏览器设置变了（[browser.md](browser.md) §6）：网页重新拉 |
 | `layout` | `{layout_id, version}` | 办公室布局更新（前端重新拉布局并重画） |
 | `reset` | `{}` | 补发窗口不够，前端需整体重新拉取 |
 
@@ -597,6 +598,10 @@ v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/
 ### 3.14 新版界面（#175）
 
 项目首页、里程碑、变化、动态、观察员的接口，以及已有视图加的字段：见 [redesign.md](redesign.md) §3。
+
+### 3.15 员工浏览器（#191）
+
+接口、画面 WebSocket 和错误码：见 [browser.md](browser.md) §6、§7。
 
 ## 4. 网页路由（v2）
 

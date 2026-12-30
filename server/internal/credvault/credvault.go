@@ -306,6 +306,10 @@ func UserFsAAD(userID, volume string, generation int) []byte {
 // user and the server's id, so the values never open for another user or server.
 func McpAAD(userID, serverID string) []byte { return fields("at-mcp:v1", userID, serverID) }
 
+// BrowserAAD is the AAD of a browser address with a secret in it (docs/v2/browser.md §3): the user
+// and the row it belongs to, a browser (its proxy) or a project (its own browser).
+func BrowserAAD(userID, id string) []byte { return fields("at-browser:v1", userID, id) }
+
 // PushDeviceAAD is the AAD of a push device's address (at_push_devices.sealed): the user, the
 // platform and the hash of the address, so a row's token never opens for another user or device.
 func PushDeviceAAD(userID, platform, tokenHash string) []byte {

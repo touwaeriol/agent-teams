@@ -34,6 +34,13 @@ export type OpenGen = number;
  */
 export type ApprovalDecision = "allow" | "allow_always" | "deny";
 /**
+ * One localhost connection of a browser: random, used once.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "BrowserStreamId".
+ */
+export type BrowserStreamId = string;
+/**
  * Console message id: m_ + ULID (at_messages).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -617,6 +624,35 @@ export interface ApprovalResolve {
     [k: string]: unknown;
   } | null;
   decided_by: string;
+}
+/**
+ * A page in the session's browser opened a localhost address (docs/v2/browser.md §5): connect to that port on this node (127.0.0.1, then ::1), then join it to GET /nodes/browser/streams/{stream_id} (WebSocket, binary frames, the session key). A connection that fails answers browser.dial_result. Best effort: not in the outbox, a lost one times out on the console. Only sent to daemons with the browser feature.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "BrowserDial".
+ */
+export interface BrowserDial {
+  stream_id: BrowserStreamId;
+  session_id: SessionId;
+  port: number;
+}
+/**
+ * browser.dial failed; a connection that works sends none, it opens the stream instead.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "BrowserDialResult".
+ */
+export interface BrowserDialResult {
+  stream_id: BrowserStreamId;
+  session_id: SessionId;
+  /**
+   * refused: nothing listens on the port; timeout: no answer; unknown_session: not a live session of this node; failed: anything else.
+   */
+  error: "refused" | "timeout" | "unknown_session" | "failed";
+  /**
+   * Details for the log.
+   */
+  message?: string;
 }
 /**
  * An image the user attached to a message (at_attachments). The daemon downloads it with GET <console>/nodes/attachments/<id> and its node token, then hands it to the runtime: Claude gets an image content block (a document block for a PDF), Codex a localImage input item (a PDF is saved and its path named in the text).
@@ -1288,7 +1324,7 @@ export interface Hello {
   capacity?: Capacity;
   runtimes?: Runtimes;
   /**
-   * Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs), agent_spec (session.open.agent instead of the per-runtime options block), transcript (session.transcript, session.transcribed, /nodes/transcripts), run_entries (session.open.run, session.entries, session.archive, session.archived, /nodes/runs/{id}/transcript).
+   * Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs), agent_spec (session.open.agent instead of the per-runtime options block), transcript (session.transcript, session.transcribed, /nodes/transcripts), run_entries (session.open.run, session.entries, session.archive, session.archived, /nodes/runs/{id}/transcript), browser (session.open.browser, browser.dial, browser.dial_result, /nodes/browser).
    */
   features?: string[];
   /**
@@ -2983,6 +3019,16 @@ export interface SessionOpen {
    */
   mcp_servers?: {
     [k: string]: McpServer;
+  };
+  /**
+   * The employee may use a browser (docs/v2/browser.md §5): the daemon gets a session key (POST /nodes/browser/keys), opens its local CDP address and sets the AGENT_BROWSER_* environment. Only sent to daemons with the browser feature while the console has a browser service; omitted = no browser.
+   */
+  browser?: {
+    enabled: boolean;
+    /**
+     * This node's name in the browser: its localhost pages are http://<host_label>.localhost:<port>, so nodes sharing a browser keep apart. The same for every session of the node.
+     */
+    host_label: string;
   };
 }
 /**
@@ -5630,6 +5676,33 @@ export interface ReportResultInput {
       ];
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "RequestBrowserHelpResult".
+ */
+export interface RequestBrowserHelpResult {
+  question_id: string;
+  /**
+   * done: the user says it is done; skipped: go on without it.
+   */
+  outcome: "done" | "skipped";
+}
+/**
+ * Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "RequestBrowserHelpInput".
+ */
+export interface RequestBrowserHelpInput {
+  /**
+   * What the user should do and why, in their language, one or two sentences.
+   */
+  reason: string;
+  /**
+   * The kind of step (default other).
+   */
+  what?: "login" | "captcha" | "confirm" | "other";
+}
+/**
  * Decide a member's permission request ("[Permission request q5 from dev-1 ...]"). allow lets the member run it once, deny refuses it (the reason goes to the member), ask_user hands it to the user. Choose ask_user when unsure, or when it touches secrets, production, money, other people or anything irreversible. Decide quickly: the member waits.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -7898,6 +7971,31 @@ export interface UpdatePlanInput {
     | [string, string, string, string, string, string, string, string]
     | [string, string, string, string, string, string, string, string, string]
     | [string, string, string, string, string, string, string, string, string, string];
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "UseBrowserResult".
+ */
+export interface UseBrowserResult {
+  browser_id: string;
+  kind: "project" | "task" | "session" | "incognito";
+  name: string;
+  /**
+   * queued: every browser is in use, commands work once one is free.
+   */
+  phase: "starting" | "queued" | "live" | "idle" | "failed";
+}
+/**
+ * Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "UseBrowserInput".
+ */
+export interface UseBrowserInput {
+  /**
+   * project, task, incognito, or a browser id (br_…).
+   */
+  browser: string;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema

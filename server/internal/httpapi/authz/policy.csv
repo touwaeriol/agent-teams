@@ -40,7 +40,8 @@ p, public, /node-docker.md, GET
 p, public, /node/dist/:file, GET
 p, public, /readyz, GET
 
-# Daemons (node token): the node WebSocket and attachment fetches.
+# Daemons (node token; /nodes/browser past keys: the session key): the node WebSocket, attachment
+# fetches, SSH and browsers.
 p, node-token, /nodes/attachments/:id, GET
 p, node-token, /nodes/attachments/:id/url, GET
 p, node-token, /nodes/connect, GET
@@ -50,10 +51,22 @@ p, node-token, /nodes/transcripts/:id, PUT
 p, node-token, /nodes/runs/:run_id/transcript, PUT
 p, node-token, /nodes/v2/connect, GET
 p, node-token, /nodes/ssh, GET
+p, node-token, /nodes/browser/keys, POST
+p, node-token, /nodes/browser/cdp, GET
+p, node-token, /nodes/browser/streams/:id, GET
+p, node-token, /nodes/browser/files, POST
+p, node-token, /nodes/browser/files/:guid, GET
 
 # Signed-in users: their own account, projects, threads, libraries and nodes.
 p, user, /api/attachments/:id, GET
 p, user, /api/attachments/:id/save-shared, POST
+p, user, /api/browsers/:id, DELETE
+p, user, /api/browsers/:id/open, POST
+p, user, /api/browsers/:id/tabs, POST
+p, user, /api/browsers/:id/tabs/:tab, DELETE
+p, user, /api/browsers/:id/tabs/:tab/view, GET
+p, user, /api/conversations/:cid/browsers, GET
+p, user, /api/conversations/:cid/browsers, POST
 p, user, /api/conversations/:cid/commands, GET
 p, user, /api/conversations/:cid/context, GET
 p, user, /api/conversations/:cid/context/detail, GET
@@ -144,6 +157,11 @@ p, user, /api/projects/:pid/uploads/:upload_id/parts, POST
 p, user, /api/projects/:pid/ci/detect, GET
 p, user, /api/projects/:pid/ci/setup-pr, POST
 p, user, /api/projects/:pid/coordinator, GET
+p, user, /api/projects/:pid/browser, GET
+p, user, /api/projects/:pid/browser, PUT
+p, user, /api/projects/:pid/browser/sites, DELETE
+p, user, /api/projects/:pid/browser/sites/:site, DELETE
+p, user, /api/projects/:pid/browser/test, POST
 p, user, /api/projects/:pid/deliverables, GET
 p, user, /api/projects/:pid/deliverables, POST
 p, user, /api/projects/:pid/deliverables/request, POST

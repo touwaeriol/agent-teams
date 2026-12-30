@@ -44,6 +44,24 @@
       ]
     },
     {
+      "type": "browser.dial",
+      "name": "BrowserDial",
+      "direction": "console_to_node",
+      "reliable": false,
+      "key": [
+        "stream_id"
+      ]
+    },
+    {
+      "type": "browser.dial_result",
+      "name": "BrowserDialResult",
+      "direction": "node_to_console",
+      "reliable": false,
+      "key": [
+        "stream_id"
+      ]
+    },
+    {
       "type": "cred.request",
       "name": "CredRequest",
       "direction": "node_to_console",
@@ -2052,6 +2070,49 @@
       }
     },
     {
+      "name": "request_browser_help",
+      "input": "RequestBrowserHelpInput",
+      "result": "RequestBrowserHelpResult",
+      "tiers": [
+        "coordinator",
+        "lead",
+        "member"
+      ],
+      "blocking": [
+        "coordinator",
+        "lead",
+        "member"
+      ],
+      "requires": "browser",
+      "description": "Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.",
+      "input_schema": {
+        "description": "Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.",
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "What the user should do and why, in their language, one or two sentences.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "what": {
+            "description": "The kind of step (default other).",
+            "type": "string",
+            "enum": [
+              "login",
+              "captcha",
+              "confirm",
+              "other"
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "review_permission",
       "input": "ReviewPermissionInput",
       "result": null,
@@ -2733,6 +2794,34 @@
               "minLength": 1,
               "maxLength": 40
             }
+          }
+        }
+      }
+    },
+    {
+      "name": "use_browser",
+      "input": "UseBrowserInput",
+      "result": "UseBrowserResult",
+      "tiers": [
+        "coordinator",
+        "lead",
+        "member"
+      ],
+      "blocking": [],
+      "requires": "browser",
+      "description": "Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.",
+      "input_schema": {
+        "description": "Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.",
+        "type": "object",
+        "required": [
+          "browser"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "browser": {
+            "description": "project, task, incognito, or a browser id (br_…).",
+            "type": "string",
+            "pattern": "^(project|task|incognito|br_[0-9a-z]+)$"
           }
         }
       }

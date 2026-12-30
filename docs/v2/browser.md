@@ -1,0 +1,198 @@
+# 员工浏览器（#191）
+
+平台在自己的机器上给员工生成浏览器。员工在节点上用 agent-browser（或任何 CDP 工具）操作，用户在网页上看画面，也可以同时点击和输入。节点不装 Chrome。没有部署浏览器服务的环境，所有行为和以前一样。
+
+本文是各部分共同遵守的约定；类型以代码为准：`server/internal/browsers`（领域类型、库访问、服务接口、画面格式）、`server/internal/orchapi/browsers.go`（接口）、`protocol/schemas`（节点消息和工具）。
+
+## 1. 架构
+
+```
+员工会话 ──ws 127.0.0.1──► 守护进程 ──wss /nodes/browser/*──► 控制面 ──browserd.sock──► browserd ──► 浏览器容器
+                                                             ▲   ▲                       （--network none）
+用户网页 ──wss /api/browsers/…/view──────────────────────────┘   └──loopback.sock── egress ◄──egress.sock── Chrome 的代理
+```
+
+| 部分 | 做什么 | 代码 |
+| --- | --- | --- |
+| 浏览器服务 `atctl browserd` | 起停容器、限额、存登录数据；唯一挂 docker.sock 的进程 | `server/internal/browserd`、`deploy/browser` |
+| 上网代理 `atctl browser-egress` | 浏览器唯一的出口：只放行公网；`localhost` 转给控制面 | 同上 |
+| 控制面 | 谁能用哪个浏览器、排队、CDP 转发和过滤、`localhost` 转发、画面、协助、设置、清理 | `server/internal/browsers`、`orchapi/browsers.go`、`toolsvc/browser.go` |
+| 守护进程 | 装 agent-browser、本机转发地址、拨本机端口、搬运上传下载的文件 | `node/src/browser` |
+| 网页 | 小窗、卡片、协助、项目设置 | `web/src/components/browser` |
+
+**开关**：控制面读 `AGENT_TEAMS_BROWSER_DIR`（默认 `/run/agent-teams-browser`）。目录里没有 `browserd.sock`，或 `GET /healthz` 不通，就是没有浏览器服务：接口回 503 `browser_unavailable`，`session.open` 不带 `browser`，技能和工具不下发，网页不显示入口。
+
+## 2. 浏览器的种类和状态
+
+| `kind` | 归谁 | 登录 | 数量 |
+| --- | --- | --- | --- |
+| `project` | 项目里所有任务共用 | 保留（profile `p-<project_id>`） | 每个项目一个 |
+| `task` | 一个任务 | 关掉就没了 | 不限，可以各有语言、时区、设备、窗口大小和代理 |
+| `session` | 一个普通会话 | 关掉就没了 | 每个会话一个 |
+| `incognito` | 一个任务或会话 | 从空的开始，关掉就没了 | 不限 |
+
+`phase`：`starting` → `live`；名额满了是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
+
+**cid** 是会话 id：任务的就是任务 id，普通会话是它自己的 id。项目浏览器不属于任何会话，所以它的每个标签页各自记着 `conversation_id`。
+
+## 3. 数据（迁移 01050）
+
+- `at_browsers`：每个浏览器一行。`setup` 是用户选的项（`BrowserSetup`）。代理地址带密码时，整条地址用 credvault 加密存 `proxy_sealed`，`setup.proxy` 只留去掉密码的写法。用户写的代理协议原样传给 Chrome，不改写。
+- `at_browser_tabs`：标签页归谁（`target_id` → 会话）。`session_id` 为空是用户自己开的。要落库，控制面重启后还认得；容器停了 `target_id` 就失效，用 `browsers.DropTabs` 清掉。
+- `at_browser_sites`：项目浏览器登录过的主机名和时间，不存 cookie。
+- `at_projects.browser_default`（`project` / `task`）、`browser_external_sealed`、`browser_external_at`：默认用哪种，以及项目自己的浏览器地址（加密，接口只回存没存、什么时候存的）。
+- 协助请求不建表：`at_questions.detail.browser` = `HelpRequest`（`browser_id`、`target_id`、`what`）。
+- 迁移给每个 member 岗位的 `skills` 加上 `browser`（满 16 个的跳过）。
+- 加密的地址随 `atctl admin reseal` 换主密钥。
+
+库里的行随用户、项目、任务级联删除，容器和 profile 不会：清理任务要把 `Service.List` 里库中没有的容器停掉，删项目时要 `DeleteProfile`。
+
+## 4. 浏览器服务接口
+
+HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Service`，每个动作一个方法；测试用 `browserstest.Fake`。
+
+| 请求 | 说明 |
+| --- | --- |
+| `GET /healthz` | 200 = 可用 |
+| `GET /browsers` | `Instance` 数组：`id`、`phase`、`started_at`、`mem`（字节） |
+| `PUT /browsers/{id}` | 请求体 `Spec`：`profile`（空 = 放内存，关掉就没了）、`lang`、`tz`、`width`、`height`、`mobile`、`proxy`。已在运行就什么都不做；满了 409 `full` |
+| `DELETE /browsers/{id}`、`DELETE /profiles/{profile}` | 没有也算成功 |
+| `GET /browsers/{id}/cdp` | WebSocket，原样接到 Chrome 的浏览器级端点，单条消息上限 64 MiB（`MaxMessage`） |
+| `POST /browsers/{id}/files?name=` | 请求体是文件内容，回 `path`（容器内路径） |
+| `GET`、`DELETE /browsers/{id}/files/{guid}` | 页面下载的文件，`guid` 是 CDP 的下载 guid |
+
+错误回 JSON：`code`、`detail`。浏览器不在运行是 404 `not_running`，文件不存在是 404 `not_found`。
+
+**隔离**
+- 容器 `--network none`，到不了宿主机、同机服务和其他容器；只挂自己的 `browsers/<id>/` 子目录，看不到 `browserd.sock` 和 `loopback.sock`。
+- Chrome 的全部流量（包括 `localhost`）走 egress。egress 解析域名后逐个检查 IP，再连检查过的那个 IP（防 DNS 重绑定）；只放行公网单播，另外拒绝本机的公网 IPv4、IPv6 /64 和所有 Docker 网段（定时从 docker 读，读不到就全部拒绝）。用户填的代理地址也要过这套检查。
+- `*.localhost` 和环回地址由 egress 转到控制面监听的 `loopback.sock`，带 `X-AT-Browser: <id>`；id 由 socket 所在目录得出，不信容器自报。
+- 共享卷固定名 `agent-teams-browser-sock`，socket 用组权限放行控制面（uid 65532），不用 0666。
+
+**限额**（环境变量可改）：每个 2 GB、1 核、512 进程，总共 8 个。闲置由控制面判断后调 DELETE；控制面 30 分钟没有心跳时 browserd 自己关掉全部。browserd 重启后按容器 label `agent-teams.browser=<id>` 认回在用的浏览器。
+
+## 5. 节点
+
+特性名 `browser`，消息见 protocol.md §8.2。节点收到 `session.open` 的 `browser` 才做下面的事。
+
+| 请求 | 身份 | 说明 |
+| --- | --- | --- |
+| `POST /nodes/browser/keys` | 节点令牌 + `X-AT-Session` + `X-AT-Open-Gen` | 回 `key`、`expires_at`。10 分钟有效，到期前 3 分钟换新的 |
+| `GET /nodes/browser/cdp` | 会话密钥 | WebSocket，CDP 文本消息，已经按会话过滤 |
+| `GET /nodes/browser/streams/{id}` | 会话密钥 | WebSocket，二进制帧是 TCP 字节流，对应一条 `browser.dial` |
+| `POST /nodes/browser/files?name=` | 会话密钥 | 请求体是文件内容，回 `path`，填进 `DOM.setFileInputFiles` |
+| `GET /nodes/browser/files/{guid}` | 会话密钥 | 页面下载的文件 |
+
+- 会话密钥放在 `Authorization: Bearer`，只在守护进程内存里。每次连接都再查会话还有效；会话结束，密钥作废，连接断开。单个文件上限 200 MB（`MaxFile`）。
+- 员工的环境变量由守护进程注入（agy 每条命令是独立子 shell，不能靠 source）：`AGENT_BROWSER_CDP=ws://127.0.0.1:<端口>/<本机随机串>/devtools/browser/<会话>`、`AGENT_BROWSER_SESSION`、`AGENT_BROWSER_PIN_TAB=1`、`AGENT_BROWSER_NO_VERSION_CHECK=1`。`NO_PROXY` 必须包含 `127.0.0.1` 和 `localhost`，有的节点给员工配了代理。
+- `localhost`：员工的页面在浏览器里是 `http://<host_label>.localhost:<端口>`，`host_label` 按节点固定，所以换了会话本地登录还在。
+
+### 工具
+
+两个工具都带 `requires: "browser"`，只有会话有浏览器时才下发（`protocol.PlatformTools` 的 `browser` 标记）。
+- `request_browser_help`：阻塞，和 `ask_user` 同一套卡片、推送和回答；结果的 `outcome` 是 `done` 或 `skipped`。
+- `use_browser`：切换这个会话后面的命令用哪个浏览器。切换时断开旧的 CDP 连接，agent-browser 自己会重连。普通会话里 `task` 指会话自己的浏览器。
+
+## 6. 网页接口
+
+登录身份，都按用户过滤；类型见 `web/src/api/schema.d.ts`。没有浏览器服务时全部回 503 `browser_unavailable`。
+
+| 请求 | 说明 |
+| --- | --- |
+| `GET /api/conversations/{cid}/browsers` | `ConversationBrowsers`：默认用哪种，和能用的浏览器；`tabs` 只有本会话的 |
+| `POST /api/conversations/{cid}/browsers` | 新建独立（`task`）或无痕（`incognito`）浏览器 |
+| `POST /api/browsers/{id}/open` | 重新启动闲置或打不开的 |
+| `DELETE /api/browsers/{id}` | 关闭浏览器和它的标签页 |
+| `POST /api/browsers/{id}/tabs` | 开标签页。请求体要带 `conversation_id`：项目浏览器很多任务共用 |
+| `DELETE /api/browsers/{id}/tabs/{tab}` | 关标签页 |
+| `GET /api/browsers/{id}/tabs/{tab}/view` | 画面，§7 |
+| `GET`、`PUT /api/projects/{pid}/browser` | 项目设置 |
+| `POST /api/projects/{pid}/browser/test` | 试连外部浏览器地址；连不上也是 200，看 `ok` |
+| `DELETE /api/projects/{pid}/browser/sites`、`…/sites/{site}` | 退出全部或一个网站的登录 |
+
+- 错误码：`browser_unavailable`（503）、`browser_full`（409）、`browser_not_running`（409）。
+- 协助的回答走现有问题接口。浏览器、标签页、协助或设置变了，项目事件流发 `browser`，网页重新拉。
+
+## 7. 画面 WebSocket
+
+`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，和 `/api/voice/stream` 相同。
+
+### 下行：画面（二进制）
+
+24 字节定长头，大端，后面全部是 JPEG：
+
+| 偏移 | 长度 | 类型 | 内容 |
+| --- | --- | --- | --- |
+| 0 | 1 | uint8 | 版本，1 |
+| 1 | 1 | uint8 | 格式，1 = JPEG |
+| 2 | 2 | uint16 | 保留，0 |
+| 4 | 2 | uint16 | 画面宽 `width`，像素 |
+| 6 | 2 | uint16 | 画面高 `height`，像素 |
+| 8 | 4 | float32 | 页面可视宽 `device_width`，CSS 像素 |
+| 12 | 4 | float32 | 页面可视高 `device_height`，CSS 像素 |
+| 16 | 4 | float32 | 页面在画面里的纵向偏移 `offset_top`，CSS 像素 |
+| 20 | 4 | float32 | 页面缩放 `page_scale`，仅供参考 |
+
+版本不认识就丢掉这一帧。网页用 `DataView` 读，`getFloat32(8)` 默认就是大端。
+
+坐标由网页换算，用**正在显示的那一帧**的头。画面上的点（px, py）对应：
+
+```
+x = px * device_width / width
+y = py * device_width / width - offset_top
+```
+
+画面缩放显示时，先把显示坐标换成画面像素。可视高度不是窗口高度，不能写死。静止的页面不会一直发帧。帧由控制面就近向 Chrome 确认，用户端跟不上就丢帧，不积压。
+
+### 下行：状态（JSON 文本）
+
+| `type` | 字段 | 说明 |
+| --- | --- | --- |
+| `state` | `url`、`title`、`loading`、`can_back`、`can_forward` | 连上先发一条，之后变了就发，每次都是全部字段；没带的是空或 false |
+| `error` | `code`、`message` | 上一个输入被拒绝，例如地址不允许；连接还在 |
+| `closed` | `code` | 关闭前的最后一条：`tab_closed`、`browser_closed` |
+
+### 上行（JSON 文本）
+
+坐标都是换算后的页面坐标。数值没带就是 0。单条上限 1 MiB。
+
+| `type` | 字段 |
+| --- | --- |
+| `mouse` | `action`（`move`、`down`、`up`）、`x`、`y`、`button`（`left`、`middle`、`right`，没按着就不带）、`clicks`（`MouseEvent.detail`）、`modifiers` |
+| `wheel` | `x`、`y`、`dx`、`dy`（CSS 像素，方向同 `WheelEvent`）、`modifiers` |
+| `key` | `action`（`down`、`up`）、`key`、`code`、`key_code`（`KeyboardEvent` 的同名字段）、`modifiers` |
+| `text` | `text`：输入法上屏或粘贴的文字，输入到当前焦点 |
+| `navigate` | `url` |
+| `back`、`forward`、`reload` | 无 |
+| `size` | `width`、`height`：画面显示的大小，设备像素（CSS 像素 × `devicePixelRatio`）。只影响画面清晰度，不改页面窗口 |
+
+`modifiers` 是位的和：Alt 1、Ctrl 2、Meta 4、Shift 8。能产生文字的按键只发 `key`，不要再发一次 `text`；输入法组字期间的按键不发。
+
+## 8. CDP 转发规则
+
+控制面对每个会话只放出它自己的标签页：
+1. 归属：`createTarget` 的结果，以及由自己的页打开的弹窗。`createTarget` 的事件会先于响应到达，有创建在途时先扣住未知目标的事件。
+2. 列表和事件（`Target.getTargets`、`targetCreated`、`attachedToTarget`……）去掉别人的；自动附着到别人的目标时，先 `runIfWaitingForDebugger` 再 detach，否则会卡住对方的页面。
+3. 点名别人的 `targetId`，回「No target with given id found」。
+4. 浏览器级命令用允许清单；`Browser.close` 假装成功。
+5. `Page.navigate` 和 `createTarget` 都拒绝 `file:`、`chrome:`、`devtools:`、`view-source:`。
+6. 上传：节点拦下 `DOM.setFileInputFiles`，把文件传上来换成容器路径；转发层只接受自己发出的路径。
+7. 下载：控制面统一设 `setDownloadBehavior`，任何连接断开后重设；节点取回文件后才放行完成事件，并补上 `filePath`。
+8. `localhost`：地址改成 `<host_label>.localhost`；代理把请求的 Host、Origin、Referer 改回 `localhost`，响应的 Location 和 CORS 头改成带名字的，去掉 `Domain=localhost`。裸 `localhost` 只按 Origin / Referer 判断归属，判断不出就回 502，不猜。
+9. 公网页面用 fetch 或 WebSocket 打节点 `localhost` 一律拒绝（`Sec-Fetch-Site`、Origin）。
+10. 每个标签页开焦点模拟，后台标签页才会一直出画面。员工命令在途时，用户的键盘输入短暂排队，减少串字。
+
+**日志**：密钥、代理和外部浏览器地址、网址里的 query、键入的内容、cookie 都不进日志。
+
+## 9. 已知限制
+
+- 本地 HTTPS 服务打不开。`agent-browser download` 不能用，改用 `click` + `wait --download`。
+- 两人同时在同一标签页打字可能串字。
+- 页面代码写死判断 `location.hostname === "localhost"` 会不成立；Chrome 禁用的端口（如 22）打不开；QUIC 和 WebRTC 不可用。
+- 登录全项目共用：一个员工清 cookie，所有人的登录都没了。
+- 浏览器服务重启、机器重启时浏览器会断开；任务级的要重新打开。
+- 第一版不做：给外部程序的用户密钥、显卡和画布指纹伪装、自动识别验证码。
+
+## 10. 升级和回滚
+
+01050 只加表和列。只换镜像回滚到 2.2.6 时，旧版不认识岗位里的 `browser` 技能，保存岗位会报「没有这个技能」；要么先做 goose down 到 1040，要么执行 `UPDATE at_roles SET skills = array_remove(skills, 'browser')`。

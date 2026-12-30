@@ -50,6 +50,8 @@
 "close_subthread":[{"no":13},{"no":13,"reason":"Result received."}],
 "message_coordinator":[{"text":"Thread #14 changes the same API; please tell its lead to wait for my PR."},{"text":"Thread #14 changes the same API; please tell its lead to wait for my PR.","attachments":["img_01jd3v0000000000000000att1"]}],
 "read_attachment":[{"id":"img_01jd3v0000000000000000att1"}],
+"request_browser_help":[{"reason":"请登录访问统计，我要导出近 30 天的数据","what":"login"},{"reason":"Please confirm deleting the two old records."}],
+"use_browser":[{"browser":"project"},{"browser":"br_01jd3v0000000000000000b001"}],
 "server_git_access":[{"server":"web"},{"server":"web","repo":"acme/app","write":true,"minutes":30}]
 },
 "invalid": {
@@ -74,6 +76,8 @@
 "message_coordinator":[{"text":""}],
 "send_message":[{"to":"dev-2","text":"x","attachments":["sf_1"]},{"to":"dev-2","text":"x","attachments":["img_0","img_1","img_2","img_3","img_4","img_5","img_6","img_7","img_8","img_9","img_10","img_11","img_12","img_13","img_14","img_15","img_16","img_17","img_18","img_19","img_20"]},{"to":"dev-2","text":"x","attachments":"img_1"}],
 "read_attachment":[{},{"id":"x_1"},{"id":"img_01jd3v0000000000000000att1","extra":1}],
+"request_browser_help":[{},{"reason":"x","what":"payment"}],
+"use_browser":[{},{"browser":"session"}],
 "server_git_access":[{},{"server":"web","minutes":120},{"server":"web","token":"x"}]
 }
 }
