@@ -232,6 +232,10 @@ export const messages = {
     msg("a5", "leader", "lead-12", "已改，按钮换成一行三个，红框那块去掉了。目前进度：\n\n| 步骤 | 状态 |\n| --- | --- |\n| 后端通信 | 已合并 |\n| 审批走 permission-prompt-tool | 审查中 |\n| 网页卡片 | 进行中 |\n\n- `pnpm test` 全部通过\n- dev-2 想加一个依赖做长列表虚拟滚动，我拿不准，**需要你定一下**（下面的卡片）。", 8),
   ],
   t13: [], t11: [], t10: [], t9: [],
+  t14: [
+    msg("w1", "leader", "lead-14", "先看同行的定价页怎么排，再定我们的首屏。", 12),
+    { ...msg("w2", "employee", "a1", "", 11, { browser: { browser_id: "br_p", target_id: "T2" } }), kind: "browser" },
+  ],
 };
 
 const task = (id, thread_no, main, role, who, status, instruction, extra = {}) => ({
@@ -498,7 +502,7 @@ export const sessionThreads = [
   { ...solo("s4", "整理周会纪要", "running", "claude", soloEmp("es4", "dev-2", "claude", RC), { cwd: "/srv/agent/projects/s4/threads/1/lead", context_used: 23000, context_max: 1000000 }), branch: "", repos: [] },
 ];
 Object.assign(messages, {
-  ts1: [msg("s1a", "user", "lin", "登录后应该回到原来的页面，现在总是跳到首页。", 30), msg("s1b", "leader", "dev-1", "找到了：`/login` 没带 `redirect` 参数。我改成登录前记下原地址，登录后跳回去，再补一个测试。", 28)],
+  ts1: [msg("s1a", "user", "lin", "登录后应该回到原来的页面，现在总是跳到首页。", 30), msg("s1b", "leader", "dev-1", "找到了：`/login` 没带 `redirect` 参数。我改成登录前记下原地址，登录后跳回去，再补一个测试。", 28), { ...msg("s1c", "leader", "dev-1", "", 27, { browser: { browser_id: "br_s", target_id: "T6" } }), kind: "browser" }],
   ts2: [msg("s2a", "user", "lin", "把 approvals 包的回归用例补齐。", 26), msg("s2b", "leader", "qa-1", "好，先跑一遍现有用例看哪些分支没覆盖。", 25)],
   ts4: [msg("s4a", "user", "lin", "把这几次周会的纪要整理成一份 Markdown，放在文件夹里。", 12), msg("s4b", "leader", "dev-2", "整理好了：`周会纪要-11月.md` 在工作目录里，按议题分了五节，待办单独列在最后。", 8)],
   ts3: [msg("s3a", "user", "lin", "README 的安装步骤过时了，整理一下。", 130), msg("s3b", "leader", "rev-1", "改好了：安装、登录、开会话三段，PR 已开。", 121)],

@@ -119,6 +119,11 @@ const pad = computed(() => (props.phone || props.small ? 0 : 24));
 const fit = computed(() => Math.max(0, Math.floor(Math.min(pageWidth.value * 1.25, box.value.w - pad.value, (box.value.h - pad.value) * ratio.value))));
 const width = computed(() => (zoomed.value ? box.value.w * 2.1 : fit.value));
 watch(() => tab.value?.id, () => (zoomed.value = false));
+watch(zoomed, async (on) => {
+  await nextTick();
+  const el = stage.value;
+  if (on && el) el.scrollTo((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2);
+});
 
 /** A click into a picture shown at less than 60%: it works, and offers the large one for a moment. */
 const tight = computed(() => props.small && live.value && Boolean(tab.value) && !blank.value && fit.value / pageWidth.value < 0.6);

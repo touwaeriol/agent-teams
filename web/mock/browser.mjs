@@ -36,7 +36,7 @@ export function browserMock({ state, json, fail, body, emit, now, ago, threadByI
   let browsers = [
     browser("br_p", "project", null, [
       tab("T1", "t14", "lead-14", "组长", "preview.console.example.com/", "小队指挥台", "停在落地页预览"),
-      tab("T2", "t14", "a2", "调研", "pilot.example/zh/plans", "Pilot 团队版", "正在对比第二家的套餐和限制", true),
+      tab("T2", "t14", "a1", "开发", "pilot.example/zh/plans", "Pilot 团队版", "正在对比第二家的套餐和限制", true),
       tab("T3", "t14", "a3", "测试", "stats.example.com/login", "登录 · 数览统计", "正在核对近 30 天的访问来源", true),
       tab("T9", "t15", "a1", "开发", "dns.example.net/zones", "域名解析", "正在核对域名解析", true),
     ]),

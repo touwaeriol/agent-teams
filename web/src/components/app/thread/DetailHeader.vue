@@ -67,7 +67,7 @@ const PILL = "border border-border bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
 
 <template>
   <MobileThreadBar v-if="phone" :thread="thread" :full-href="fullHref" :nav="nav" :short="short" @back="emit('back')" @view="(v) => emit('view', v)" />
-  <header v-else class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2.5">
+  <header v-else :class="['flex h-14 shrink-0 items-center border-b border-border px-2.5', compact ? 'gap-1' : 'gap-2']">
     <el-tooltip :content="$t('任务列表')" placement="bottom" :show-after="300" :hide-after="0" :disabled="!active" effect="dark" :show-arrow="false">
       <button
         type="button"

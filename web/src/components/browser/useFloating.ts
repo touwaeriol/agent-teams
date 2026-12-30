@@ -1,4 +1,5 @@
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { useIsFetching } from "@tanstack/vue-query";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { avoid, clampIcon, clampRect, homeIcon, homeRect, resized, type Rect, type Room, type Spot } from "@/lib/browser/floating";
 
 const room = (): Room => ({ width: innerWidth, height: innerHeight });
@@ -17,6 +18,7 @@ function column(): { left: number; right: number } {
   return { left, right: task && task.left - left > 480 ? task.left : innerWidth };
 }
 
+let held = false;
 /** Follows the pointer from a pointerdown until it is let go. */
 function dragging(e: PointerEvent, onMove: (dx: number, dy: number) => void, onEnd: () => void): void {
   if (e.button !== 0) return;
@@ -26,8 +28,10 @@ function dragging(e: PointerEvent, onMove: (dx: number, dy: number) => void, onE
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", end);
     el.removeEventListener("pointercancel", end);
+    held = false;
     onEnd();
   };
+  held = true;
   el.setPointerCapture(e.pointerId);
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", end);
@@ -46,6 +50,7 @@ export function useFloating(left: () => Left, keep: (at: Left) => void) {
   const rect = ref<Rect>({ x: 0, y: 0, w: 0 });
   const icon = ref<Spot>({ x: 0, y: 0 });
   function settle() {
+    if (held) return;
     const { window: at, icon: spot } = left();
     const boxes = messageBoxes();
     rect.value = avoid(at ? clampRect(at, room()) : homeRect(column(), room()), boxes, room());
@@ -53,6 +58,9 @@ export function useFloating(left: () => Left, keep: (at: Left) => void) {
   }
   settle();
   const later = () => void nextTick(() => setTimeout(settle, SETTLE_MS));
+  // It can come up before the page under it has its columns and message boxes.
+  const loading = useIsFetching();
+  watch(loading, (n) => n || later());
   onMounted(() => {
     window.addEventListener("resize", settle);
     // A message box grows while the user types in it.

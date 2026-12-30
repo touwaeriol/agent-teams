@@ -36,8 +36,8 @@ function submit() {
     <div class="grid grid-cols-2 gap-x-3 gap-y-4" data-new-browser>
       <Field :label="$t('设备')"><SegmentedTabs v-model="form.device" :items="DEVICES" :aria-label="$t('设备')" class="w-full [&>button]:flex-1" /></Field>
       <Field v-slot="{ id }" :label="$t('窗口大小')"><el-select :id="id" v-model="form.size"><el-option v-for="s in SIZES[form.device]" :key="s" :value="s" :label="s.replace('x', ' × ')" /></el-select></Field>
-      <Field v-slot="{ id }" :label="$t('语言')"><el-select :id="id" v-model="form.language"><el-option v-for="l in languages" :key="l.value" :value="l.value" :label="l.label" /></el-select></Field>
-      <Field v-slot="{ id }" :label="$t('时区')"><el-select :id="id" v-model="form.timezone"><el-option v-for="z in timezones" :key="z.value" :value="z.value" :label="z.label" /></el-select></Field>
+      <Field v-slot="{ id }" :label="$t('语言')"><el-select :id="id" v-model="form.language" :empty-values="[null, undefined]"><el-option v-for="l in languages" :key="l.value" :value="l.value" :label="l.label" /></el-select></Field>
+      <Field v-slot="{ id }" :label="$t('时区')"><el-select :id="id" v-model="form.timezone" :empty-values="[null, undefined]"><el-option v-for="z in timezones" :key="z.value" :value="z.value" :label="z.label" /></el-select></Field>
       <Field v-slot="{ id }" :label="$t('代理（选填）')" class="col-span-2"><el-input :id="id" v-model="form.proxy" placeholder="http://user:password@host:port" autocomplete="off" /></Field>
     </div>
   </FormDialog>
