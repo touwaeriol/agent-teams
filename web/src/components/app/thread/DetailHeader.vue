@@ -10,6 +10,7 @@ import { $t } from "@/i18n";
 import { ChevronLeft, Maximize2, Minimize2, X } from "lucide-vue-next";
 import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
+import BrowserEntry from "@/components/browser/BrowserEntry.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import { useSubtreeActive } from "@/lib/active";
 import { ctxThread } from "@/lib/contextAttrs";
@@ -93,6 +94,7 @@ const PILL = "border border-border bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
     </div>
     <span class="contents" @click.capture="emit('outline')"><OutlineButton :cid="thread.id" /></span>
     <WakeupButton :pid="thread.project_id" :no="thread.no" :compact="compact" @task="emit('view', 'agents')" />
+    <BrowserEntry :cid="thread.id" :pid="thread.project_id" place="header" />
     <AgentsPill :tid="thread.id" place="header" :compact="compact" @open="emit('view', 'agents')" />
     <div :class="[PILL, 'flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-0.5 [&_button]:rounded-full']" data-capsule="actions">
       <span class="mr-1 flex"><NodeStatus :thread="thread" /></span>

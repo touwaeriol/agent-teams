@@ -36,6 +36,7 @@ const props = defineProps<{
   speakerName?: string;
   compact?: boolean;
   pid: string;
+  cid?: string;
   messageUrl?: (id: number | string) => string;
   /** The user's bubbles offer "转发到任务" (project chat). */
   forwardable?: boolean;
@@ -61,7 +62,7 @@ const remove = () => local.value && dropPending(local.value.key);
 </script>
 
 <template>
-  <ChatCard v-if="block.kind === 'card'" :message="block.message" :pid="pid" />
+  <ChatCard v-if="block.kind === 'card'" :message="block.message" :pid="pid" :cid="cid" />
   <div
     v-else-if="block.kind === 'user'"
     :id="messageAnchor(block.message.id)"

@@ -19,6 +19,7 @@
 import { computed, ref } from "vue";
 import { RouterView, useRoute } from "vue-router";
 import NotificationRuntime from "@/components/app/notifications/NotificationRuntime.vue";
+import BrowserHost from "@/components/browser/BrowserHost.vue";
 import { foldBoxes, usePane } from "@/lib/layout";
 import { useMainScroller } from "@/lib/mainScroll";
 import { cn } from "@/lib/utils";
@@ -69,5 +70,6 @@ useBackGestures(page);
       <TabBar v-if="tabs" />
     </div>
     <NotificationRuntime />
+    <BrowserHost />
   </div>
 </template>

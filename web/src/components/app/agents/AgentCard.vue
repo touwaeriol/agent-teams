@@ -8,6 +8,7 @@ import { GitBranch, GitMerge } from "lucide-vue-next";
 import { computed, onBeforeUnmount } from "vue";
 import { RouterLink } from "vue-router";
 import type { QuestionView } from "@/api/views";
+import AgentBrowser from "@/components/browser/AgentBrowser.vue";
 import { markdownText } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import LiveDot from "../LiveDot.vue";
@@ -47,6 +48,9 @@ const resolvedThreadTitle = computed(() => props.threadTitle || props.run.thread
 const threadHref = computed(() =>
   props.pid && props.run.thread_no ? `/projects/${props.pid}/threads/${props.run.thread_no}` : "",
 );
+
+/** In a task's own list: across tasks each card would ask for another task's browsers. */
+const browserPid = computed(() => (!props.showThread && runActive(props.run) ? props.pid : undefined));
 
 // Long press opens the menu on touch screens (pointer held 500 ms without moving).
 let hold: ReturnType<typeof setTimeout> | null = null;
@@ -106,6 +110,7 @@ onBeforeUnmount(release);
     <span class="min-w-0 flex-1 truncate">{{ run.title || run.handle }}</span>
     <span v-if="waitingQuestion" class="shrink-0 rounded-full bg-[hsl(var(--warn)/0.15)] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--warn))]">{{ $t("等你处理") }}</span>
     <span v-else-if="timeoutWarn" class="shrink-0 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10px] font-medium text-destructive">{{ $t("超时预警") }}</span>
+    <AgentBrowser v-if="browserPid" :cid="run.thread_id" :pid="browserPid" :handle="run.handle" mark />
     <span v-if="duration" class="shrink-0 text-[11px] text-muted-foreground">{{ duration }}</span>
     <span v-if="run.node_name" class="max-w-[28%] shrink-0 truncate text-[11px] text-muted-foreground">{{ run.node_name }}</span>
   </div>
@@ -176,6 +181,8 @@ onBeforeUnmount(release);
     <span v-if="run.status === 'queued' && run.queue_reason" class="at-wrap rounded-md bg-[hsl(var(--warn)/0.12)] px-2.5 py-1 text-xs text-[hsl(var(--warn))]" data-queue-reason>{{ run.queue_reason }}</span>
     <span v-else-if="run.progress && runActive(run)" class="at-wrap rounded-md bg-raised px-2.5 py-1 text-xs text-foreground" data-progress-line>{{ markdownText(run.progress) }}</span>
     <span v-else-if="run.result?.summary && !runActive(run) && !run.error_kind" class="at-wrap line-clamp-2 text-xs text-muted-foreground">{{ markdownText(run.result.summary) }}</span>
+
+    <AgentBrowser v-if="browserPid" :cid="run.thread_id" :pid="browserPid" :handle="run.handle" />
 
     <span v-if="run.error_kind" class="at-wrap text-xs text-destructive" data-error-kind>
       {{ errorKindLabel(run.error_kind) }}<template v-if="run.result?.summary"> — {{ markdownText(run.result.summary) }}</template>

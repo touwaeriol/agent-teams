@@ -4,12 +4,14 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { batchById } from "@/lib/batch";
+import { service } from "@/lib/browser/service";
 import { threadPRs } from "@/lib/present";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { apiUrl } from "@/lib/runtimeOrigin";
 import { ApiError, client, list, unwrap } from "./client";
 import type {
   AdminSettings,
+  ConversationBrowsers,
   DeliverableView,
   FeedPage,
   GitCredentialView,
@@ -126,6 +128,9 @@ export const keys = {
   sessionOptions: (role: string, runtime: string, model: string) => ["session-options", role, runtime, model] as const,
   conversationCommands: (cid: string) => ["c", cid, "commands"] as const,
   contextDetail: (cid: string) => ["c", cid, "context-detail"] as const,
+  /** The employees' browsers a conversation can use, with its tabs; `browser` events refetch them. */
+  browsers: (cid: string) => ["c", cid, "browsers"] as const,
+  projectBrowser: (pid: string) => ["p", pid, "browser"] as const,
   /** The latest project event context of a conversation (written by events.ts, read by the 刷新 button). */
   contextEvent: (cid: string) => ["c", cid, "context-event"] as const,
   /** One version's files; version 0 (the newest) is keyed by the newest version known, so a new version is a new key. */
@@ -402,6 +407,26 @@ export const useQuestions = (cid: Arg<string | undefined>) =>
     () => fetchQuestions(val(cid)),
     { enabled: has(cid), staleTime: liveStaleTime },
   );
+
+/** null: this console has no browser service (lib/browser/service.ts), or nothing is known yet. */
+export function useBrowsers(cid: Arg<string | undefined>) {
+  const q = useKeyed(
+    () => keys.browsers(val(cid)),
+    () => service.ask(async () => (await unwrap(client.GET("/api/conversations/{cid}/browsers", path({ cid: val(cid) })))) as ConversationBrowsers),
+    { enabled: () => has(cid)() && service.up.value, staleTime: liveStaleTime },
+  );
+  return { data: computed(() => (service.up.value ? (q.data.value ?? null) : null)), isLoading: q.isLoading };
+}
+
+/** The project's browser settings; null like useBrowsers. */
+export function useProjectBrowser(pid: Arg) {
+  const q = useKeyed(
+    () => keys.projectBrowser(val(pid)),
+    () => service.ask(() => unwrap(client.GET("/api/projects/{pid}/browser", path({ pid: val(pid) })))),
+    { enabled: () => has(pid)() && service.up.value },
+  );
+  return { data: computed(() => (service.up.value ? (q.data.value ?? null) : null)), isLoading: q.isLoading };
+}
 
 /** The conversation's user turns (rail, outline): fetched once, then new messages are appended by events.ts. */
 export const useUserTurns = (cid: Arg<string | undefined>) =>
