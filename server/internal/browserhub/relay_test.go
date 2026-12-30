@@ -2,6 +2,8 @@ package browserhub
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -113,7 +115,7 @@ func TestAddresses(t *testing.T) {
 	page, err := w.hub.Attach(w.ctx, b.ID, target)
 	ok(t, err)
 	defer page.Close()
-	is(t, page.Call(w.ctx, "Page.navigate", args{"url": "file:///etc/passwd"}, nil), ErrBadURL)
+	is(t, page.Call(w.ctx, "Page.navigate", args{"url": "file:///etc/passwd"}, nil), browsers.ErrBadURL)
 	ok(t, page.Call(w.ctx, "Page.navigate", args{"url": "http://127.0.0.1:81/"}, nil))
 	nav := cs.of(b.ID).sent("Page.navigate")
 	if got := string(nav[len(nav)-1].Params); !strings.Contains(got, HostLabel("n1")+".localhost:81") {
@@ -131,7 +133,7 @@ func TestAddresses(t *testing.T) {
 
 // TestFiles: a page gets only files its employee uploaded; a download only goes to its session.
 func TestFiles(t *testing.T) {
-	w, cs := withChromes(t, nil)
+	w, cs := withChromes(t, func(d *Deps) { d.Cfg.KeepTaken = 50 * time.Millisecond })
 	b, err := w.hub.SessionBrowser(w.ctx, "s1")
 	ok(t, err)
 	a1, a2 := w.agent("s1"), w.agent("s2")
@@ -161,19 +163,27 @@ func TestFiles(t *testing.T) {
 	if len(a2.events(begun)) != 0 || a2.heard("guid-1") {
 		t.Fatal("the other session heard of the download")
 	}
-	_, err = w.hub.Download(w.ctx, w.access("s2"), "guid-1")
+	_, _, err = w.hub.Download(w.ctx, w.access("s2"), "guid-1")
 	is(t, err, browsers.ErrNotFound)
-	r, err := w.hub.Download(w.ctx, w.access("s1"), "guid-1")
-	ok(t, err)
-	buf := make([]byte, 16)
-	n, _ := r.Read(buf)
-	_, _ = r.Read(buf[n:])
-	ok(t, r.Close())
-	if string(buf[:n]) != "data" {
-		t.Fatalf("read %q", buf[:n])
+	take := func() (taken func()) {
+		t.Helper()
+		r, taken, err := w.hub.Download(w.ctx, w.access("s1"), "guid-1")
+		ok(t, err)
+		data, err := io.ReadAll(r)
+		ok(t, err)
+		ok(t, r.Close())
+		if string(data) != "data" {
+			t.Fatalf("read %q", data)
+		}
+		return taken
 	}
-	_, err = w.svc.Download(w.ctx, b.ID, "guid-1")
-	is(t, err, browsers.ErrNotFound) // taken: removed
+	take()
+	time.Sleep(100 * time.Millisecond)
+	take()() // the first time it did not arrive
+	eventually(t, "the file to be removed", func() bool {
+		_, err := w.svc.Download(w.ctx, b.ID, "guid-1")
+		return errors.Is(err, browsers.ErrNotFound)
+	})
 }
 
 // TestTypingWaits: the user's keys wait for an employee's fill, but only for a moment.
@@ -220,6 +230,12 @@ func TestKeys(t *testing.T) {
 	a := w.agent("s1")
 	a.must("", "Browser.getVersion", nil, nil)
 	key := w.keys["s1"]
+	ok(t, w.kv.Del(w.ctx, grantKey(key))) // it expired: no new connection, the open one stays
+	_, err = w.hub.Open(w.ctx, key)
+	is(t, err, errKey)
+	w.hub.recheck(w.ctx)
+	a.must("", "Browser.getVersion", nil, nil)
+	key = w.key("s1")
 	ok(t, w.core.InTx(w.ctx, func(tx *core.Tx) error { _, err := core.BumpOpenGen(w.ctx, tx, "s1"); return err }))
 	select {
 	case <-a.done:

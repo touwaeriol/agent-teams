@@ -281,6 +281,7 @@ func (r route) host() string { return fmt.Sprintf("%s.%s:%d", r.label, r.browser
 func rewriteRequest(p *httputil.ProxyRequest) {
 	to := p.In.Context().Value(routeKey{}).(route)
 	p.Out.URL = &url.URL{Scheme: "http", Host: to.host(), Path: p.In.URL.Path, RawPath: p.In.URL.RawPath, RawQuery: p.In.URL.RawQuery}
+	p.Out.Header.Del(headerBrowser) // inside a tunnel the page wrote it
 	p.Out.Host = "localhost:" + strconv.Itoa(to.port)
 	for _, k := range []string{"Origin", "Referer"} {
 		if v := p.Out.Header.Get(k); labelOf(hostOf(v)) == to.label {

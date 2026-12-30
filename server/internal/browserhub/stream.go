@@ -128,7 +128,7 @@ func (h *Hub) take(stream string, a Access) *dial {
 func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, a Access, stream string) {
 	d := h.take(stream, a)
 	if d == nil {
-		http.Error(w, "unknown stream", http.StatusNotFound)
+		Refuse(w, errStream)
 		return
 	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})

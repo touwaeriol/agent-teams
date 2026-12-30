@@ -1,7 +1,6 @@
 package orchapi
 
 import (
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -32,11 +31,6 @@ func (a *API) registerBrowserNodes(r gin.IRoutes) {
 	r.GET("/nodes/browser/files/:guid", keyed(a.downloadBrowserFile))
 }
 
-func browserNodeFail(c *gin.Context, err error) {
-	status, code := browserhub.ServeStatus(err)
-	c.JSON(status, gin.H{"code": code})
-}
-
 func (a *API) browserKeys(c *gin.Context) {
 	node, tokenHash, err := a.e.Gateway.AuthenticateHash(c.Request)
 	if err != nil {
@@ -46,12 +40,12 @@ func (a *API) browserKeys(c *gin.Context) {
 	gen, err := strconv.Atoi(c.GetHeader(sshgw.HeaderOpenGen))
 	session := c.GetHeader(sshgw.HeaderSession)
 	if session == "" || err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request"})
+		browserhub.Refuse(c.Writer, browserhub.ErrBadRequest)
 		return
 	}
 	key, err := a.e.Browsers.IssueKey(c.Request.Context(), node.ID, tokenHash, session, gen)
 	if err != nil {
-		browserNodeFail(c, err)
+		browserhub.Refuse(c.Writer, err)
 		return
 	}
 	c.JSON(http.StatusOK, key)
@@ -63,7 +57,7 @@ func (a *API) withBrowserKey(h func(*gin.Context, browserhub.Access)) gin.Handle
 		key, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		x, err := a.e.Browsers.Open(c.Request.Context(), strings.TrimSpace(key))
 		if err != nil {
-			browserNodeFail(c, err)
+			browserhub.Refuse(c.Writer, err)
 			return
 		}
 		h(c, x)
@@ -73,31 +67,29 @@ func (a *API) withBrowserKey(h func(*gin.Context, browserhub.Access)) gin.Handle
 func (a *API) uploadBrowserFile(c *gin.Context, x browserhub.Access) {
 	name := c.Query("name")
 	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request"})
+		browserhub.Refuse(c.Writer, browserhub.ErrBadRequest)
 		return
 	}
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, browsers.MaxFile)
 	file, err := a.e.Browsers.Upload(c.Request.Context(), x, name, body)
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) || c.Request.ContentLength > browsers.MaxFile {
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"code": "file_too_large"})
-		return
-	}
 	if err != nil {
-		browserNodeFail(c, err)
+		browserhub.Refuse(c.Writer, err)
 		return
 	}
 	c.JSON(http.StatusOK, file)
 }
 
 func (a *API) downloadBrowserFile(c *gin.Context, x browserhub.Access) {
-	f, err := a.e.Browsers.Download(c.Request.Context(), x, c.Param("guid"))
+	f, taken, err := a.e.Browsers.Download(c.Request.Context(), x, c.Param("guid"))
 	if err != nil {
-		browserNodeFail(c, err)
+		browserhub.Refuse(c.Writer, err)
 		return
 	}
 	defer f.Close()
 	c.Header("Content-Type", "application/octet-stream")
 	c.Status(http.StatusOK)
-	_, _ = io.Copy(c.Writer, f)
+	if _, err := io.Copy(c.Writer, f); err != nil {
+		panic(http.ErrAbortHandler) // a normal end would pass a part off as the file
+	}
+	taken()
 }

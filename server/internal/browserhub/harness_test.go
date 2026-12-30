@@ -118,8 +118,7 @@ func (w *world) routes() http.Handler {
 		return func(rw http.ResponseWriter, r *http.Request) {
 			a, err := w.hub.Open(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 			if err != nil {
-				status, code := ServeStatus(err)
-				http.Error(rw, code, status)
+				Refuse(rw, err)
 				return
 			}
 			h(rw, r, a)

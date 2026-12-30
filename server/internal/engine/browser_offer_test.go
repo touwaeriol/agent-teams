@@ -100,7 +100,7 @@ func TestSessionBrowserOffer(t *testing.T) {
 	expect(409, "GET", "/nodes/browser/files/guid", key.Key, "", 0)
 	expect(400, "POST", "/nodes/browser/files", key.Key, "", 0)
 
-	own, err := browsers.Create(tm.w.ctx, tm.w.e.Core.Pool, nil, browsers.Browser{UserID: projectOwner(t, tm), ProjectID: tm.projectID,
+	own, err := browsers.Create(tm.w.ctx, tm.w.e.Core.Pool, nil, browsers.Browser{UserID: tm.userID(), ProjectID: tm.projectID,
 		ThreadID: &th2.ID, ConversationID: &th2.ID, Kind: browsers.KindTask})
 	if err != nil {
 		t.Fatal(err)
@@ -108,15 +108,6 @@ func TestSessionBrowserOffer(t *testing.T) {
 	tm.b.must(200, "POST", "/api/threads/"+th2.ID+"/archive", nil, nil)
 	eventually(t, "the task's browser to close", func() bool { _, err := browsers.ByID(tm.w.ctx, tm.w.e.Core.Pool, own.ID); return err != nil })
 	expect(401, "GET", "/nodes/browser/files/guid", key.Key, "", 0)
-}
-
-func projectOwner(t *testing.T, tm *team) string {
-	t.Helper()
-	var id string
-	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT user_id FROM at_projects WHERE id = ?`, tm.projectID).Scan(&id).Error; err != nil {
-		t.Fatal(err)
-	}
-	return id
 }
 
 // TestBrowserCard: an employee's first tab in a conversation puts one card there, which only the web sees.

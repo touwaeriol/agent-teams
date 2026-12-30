@@ -20,6 +20,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/artifacts"
+	"github.com/touwaeriol/agent-teams/server/internal/browserhub"
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
@@ -189,6 +190,7 @@ var errorMap = []struct {
 	{browsers.ErrNotRunning, 409, "browser_not_running"},
 	{browsers.ErrBadProxy, 422, "validation"},
 	{browsers.ErrBadURL, 422, "validation"},
+	{browserhub.ErrNoLocal, 422, "validation"},
 	{browsers.ErrBadExternal, 422, "validation"},
 	{core.ErrMilestonesStale, 409, "stale"},
 	{core.ErrMilestoneUnknown, 422, "validation"},

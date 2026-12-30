@@ -85,7 +85,7 @@ func TestAgentBrowser(t *testing.T) {
 	if bin == "" {
 		t.Skip("AGENT_BROWSER_BIN not set")
 	}
-	w, _, id := realWorld(t)
+	w, id := realWorld(t)
 	home, err := os.MkdirTemp("", "ab")
 	ok(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })

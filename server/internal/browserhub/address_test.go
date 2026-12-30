@@ -1,10 +1,14 @@
 package browserhub
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
+
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
 func TestHostLabels(t *testing.T) {
@@ -81,5 +85,22 @@ func TestResponseHeaders(t *testing.T) {
 	}
 	if c := h["Set-Cookie"]; c[0] != "a=1; Path=/" || c[1] != "b=2; Path=/" || c[2] != "c=3; Domain=example.com" {
 		t.Errorf("cookies %q", c)
+	}
+}
+
+// TestRefusals: the daemon gets a code and words for the employee; only a bad key makes it ask for another.
+func TestRefusals(t *testing.T) {
+	for err, want := range map[error]string{
+		errKey:           `401 {"code":"unauthorized"`,
+		browsers.ErrFull: `409 {"code":"browser_full"`,
+		fmt.Errorf("up: %w", &http.MaxBytesError{}):                               `413 {"code":"file_too_large","detail":"the file is larger than 200 MB"`,
+		&browsers.ServiceError{Status: 507, Code: "disk_low"}:                     `507 {"code":"disk_low"`,
+		&browsers.ServiceError{Status: 502, Code: "x", Detail: "/var/lib/secret"}: `500 {"code":"internal","detail":"something went wrong`,
+	} {
+		w := httptest.NewRecorder()
+		Refuse(w, err)
+		if got := fmt.Sprintf("%d %s", w.Code, w.Body); !strings.HasPrefix(got, want) {
+			t.Errorf("%v: %s, want %s", err, got, want)
+		}
 	}
 }

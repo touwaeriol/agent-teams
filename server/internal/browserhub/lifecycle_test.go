@@ -249,6 +249,27 @@ func TestLostBrowser(t *testing.T) {
 	w.phase(b.ID, browsers.PhaseLive)
 }
 
+// TestProxyForgotten: after a restart of the browser service a browser with a proxy gets it again and
+// keeps its tabs: it is never stopped.
+func TestProxyForgotten(t *testing.T) {
+	w, cs := withChromes(t, nil)
+	b := w.create(browsers.KindTask, "c1")
+	w.exec(`UPDATE at_browsers SET setup = '{"proxy": "socks5h://proxy.example:1080"}' WHERE id = '` + b.ID + `'`)
+	ok(t, w.hub.UseBrowser(w.ctx, "s1", b))
+	a := w.agent("s1")
+	target, _ := a.open("about:blank")
+	w.svc.Set(func(f *browserstest.Fake) { f.Forgotten = map[string]bool{b.ID: true} })
+	cs.of(b.ID).crash()
+	<-a.done
+	eventually(t, "the connection to be back", func() bool { return w.hub.running(b.ID) != nil })
+	if got := w.agent("s1").targets(); len(got) != 1 || got[0] != target {
+		t.Fatalf("tabs after the restart: %v", got)
+	}
+	if c, _ := w.svc.Running(b.ID); c.Spec.Proxy != "socks5h://proxy.example:1080" || c.Starts != 2 {
+		t.Fatalf("container %+v", c)
+	}
+}
+
 // TestRestart: a new console takes over the browsers that run, knows whose their tabs are, gives up
 // the ones that are gone and stops containers nobody knows.
 func TestRestart(t *testing.T) {

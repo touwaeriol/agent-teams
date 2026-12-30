@@ -25,6 +25,7 @@ func (e *Engine) wireBrowsers(d Deps, vault *credvault.Vault) {
 	}
 	e.Browsers = browserhub.New(browserhub.Deps{Store: d.Store, KV: cache, Vault: vault, Service: service, Nodes: e.Gateway,
 		Fan: e.Fan, Log: d.Log, Cfg: d.Browser, Changed: e.browserChanged, EmployeeTab: e.employeeTab})
+	e.Tools.Browsers = e.Browsers
 	e.Orch.Browser = e.offerBrowser
 	cleanup := e.Orch.ThreadEnded
 	e.Orch.ThreadEnded = func(ctx context.Context, tx *core.Tx, threadID string) error {

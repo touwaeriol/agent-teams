@@ -3,6 +3,7 @@ package browsers_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -128,3 +129,25 @@ func TestPublicAddr(t *testing.T) {
 		t.Error("parsed nonsense")
 	}
 }
+
+// TestUploadTooLong: a body over its limit is the caller's fault, not a service that is away.
+func TestUploadTooLong(t *testing.T) {
+	dir, err := os.MkdirTemp("", "bd")
+	ok(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	l, err := net.Listen("unix", filepath.Join(dir, browsers.ServiceSocket))
+	ok(t, err)
+	srv := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body) })}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	body := http.MaxBytesReader(nil, io.NopCloser(io.LimitReader(zeros{}, 2<<20)), 1<<20)
+	_, err = browsers.NewClient(dir).Upload(context.Background(), "br_1", "big", body)
+	var long *http.MaxBytesError
+	if !errors.As(err, &long) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }

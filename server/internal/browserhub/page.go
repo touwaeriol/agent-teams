@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -14,8 +13,6 @@ import (
 )
 
 var (
-	// ErrBadURL: an address a tab may not be sent to.
-	ErrBadURL = msg.Err("只能打开 http 或 https 地址")
 	// ErrNoLocal: localhost in a tab that belongs to no single node.
 	ErrNoLocal = msg.Err("不知道 localhost 是哪台机器：请在员工打开的标签页里访问")
 )
@@ -35,12 +32,13 @@ type page struct {
 var _ Page = (*page)(nil)
 
 // Pages implements Browsers.
-func (h *Hub) Pages(_ context.Context, browserID string) (map[string]PageInfo, error) {
+func (h *Hub) Pages(ctx context.Context, browserID string) (map[string]PageInfo, error) {
 	out := map[string]PageInfo{}
 	l := h.running(browserID)
 	if l == nil {
 		return out, nil
 	}
+	l.readTitles(ctx)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for id, t := range l.tabs {
@@ -51,11 +49,29 @@ func (h *Hub) Pages(_ context.Context, browserID string) (map[string]PageInfo, e
 	return out, nil
 }
 
+// readTitles asks for the pages' titles: Chrome announces an address that changed, not a title. Without an
+// answer the last ones stay.
+func (l *live) readTitles(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, titlesWait)
+	defer cancel()
+	var out struct{ TargetInfos []targetInfo }
+	if l.cdp.call(ctx, "", "Target.getTargets", nil, &out) != nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, i := range out.TargetInfos {
+		if t := l.tabs[i.TargetID]; t != nil {
+			t.info.Title = i.Title
+		}
+	}
+}
+
 // pageAddress checks an address a user sends a tab to and names the node when it is localhost.
 func (l *live) pageAddress(ctx context.Context, owner browsers.Tab, url string) (string, error) {
 	u, err := checkURL(url)
 	if err != nil {
-		return "", ErrBadURL
+		return "", browsers.ErrBadURL
 	}
 	if !bareLocal(u.Hostname()) || l.b.External {
 		return url, nil
@@ -311,21 +327,4 @@ func (l *live) forget(ctx context.Context, site string) error {
 func sameSite(domain, host string) bool {
 	domain = strings.TrimPrefix(domain, ".")
 	return domain == host || strings.HasSuffix(host, "."+domain) || strings.HasSuffix(domain, "."+host)
-}
-
-// ServeStatus maps the hub's errors to the answers of the daemon's routes.
-func ServeStatus(err error) (status int, code string) {
-	switch {
-	case errors.Is(err, browsers.ErrUnavailable):
-		return http.StatusServiceUnavailable, "browser_unavailable"
-	case errors.Is(err, browsers.ErrFull):
-		return http.StatusConflict, "browser_full"
-	case errors.Is(err, browsers.ErrNotRunning):
-		return http.StatusConflict, "browser_not_running"
-	case errors.Is(err, browsers.ErrNotFound):
-		return http.StatusNotFound, "not_found"
-	case errors.Is(err, errKey):
-		return http.StatusUnauthorized, "unauthorized"
-	}
-	return http.StatusInternalServerError, "internal"
 }

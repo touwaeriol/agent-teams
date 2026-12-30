@@ -23,9 +23,6 @@ const (
 	LoopbackSocket = "loopback.sock" // the console's: localhost requests of the browsers' pages
 )
 
-// DownloadDir is where a container keeps its page's downloads, named by their CDP guid.
-const DownloadDir = "/s/files/down"
-
 // Client is the browser service behind its unix socket.
 type Client struct {
 	path string
@@ -58,6 +55,10 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		var long *http.MaxBytesError
+		if errors.As(err, &long) { // the caller's body, not the service
+			return nil, long
+		}
 		return nil, ErrUnavailable
 	}
 	if resp.StatusCode < 300 {
@@ -67,13 +68,23 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	return nil, serviceError(resp)
 }
 
+// ServiceError is a refusal of the browser service that has no error of its own here.
+type ServiceError struct {
+	Status       int
+	Code, Detail string
+}
+
+func (e *ServiceError) Error() string {
+	return fmt.Sprintf("browser service: %d %s: %s", e.Status, e.Code, e.Detail)
+}
+
 func serviceError(resp *http.Response) error {
 	var e struct{ Code, Detail string }
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
 	if known := serviceErrors[e.Code]; known != nil {
 		return known
 	}
-	return fmt.Errorf("browser service: %d %s: %s", resp.StatusCode, e.Code, e.Detail)
+	return &ServiceError{resp.StatusCode, e.Code, e.Detail}
 }
 
 // call is do for answers that are JSON (out) or nothing (nil).

@@ -264,16 +264,10 @@ func (h *Hub) regained(b browsers.Browser) bool {
 		if try > 0 {
 			time.Sleep(h.cfg.Reconnect)
 		}
-		there, err := h.stillThere(b)
-		if errors.Is(err, browsers.ErrUnavailable) {
-			continue // the service is restarting
+		err := h.revive(b)
+		if err == nil {
+			err = h.connect(context.Background(), b)
 		}
-		if err != nil || !there {
-			return false
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), attachTimeout)
-		err = h.connect(ctx, b)
-		cancel()
 		if err == nil {
 			return true
 		}
@@ -284,23 +278,27 @@ func (h *Hub) regained(b browsers.Browser) bool {
 	return false
 }
 
-// stillThere reports whether the browser's container runs (an external one: it may).
-func (h *Hub) stillThere(b browsers.Browser) (bool, error) {
+// revive reports whether the browser's container is there (ErrNotFound: it is not; an external one: it
+// may). One with a proxy fails when the browser service restarts, which kept the proxy in memory
+// only: started again as it is, never stopped first, it goes on where it was.
+func (h *Hub) revive(b browsers.Browser) error {
 	if b.External {
-		return true, nil
+		return nil
 	}
-	ctx, cancel := background()
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 	list, err := h.Service.List(ctx)
-	return liveIn(list)[b.ID], err
-}
-
-func liveIn(list []browsers.Instance) map[string]bool {
-	out := map[string]bool{}
-	for _, i := range list {
-		out[i.ID] = i.Phase == "live"
+	if err != nil {
+		return err
 	}
-	return out
+	i := slices.IndexFunc(list, func(i browsers.Instance) bool { return i.ID == b.ID })
+	switch {
+	case i >= 0 && list[i].Phase == string(browsers.PhaseLive):
+		return nil
+	case i >= 0 && list[i].Phase == string(browsers.PhaseFailed) && b.Setup.Proxy != "":
+		return h.launch(ctx, b)
+	}
+	return browsers.ErrNotFound
 }
 
 // lost records a browser that ended by itself, unless somebody closed or restarted it meanwhile.
@@ -489,11 +487,11 @@ func (h *Hub) Sweep(ctx context.Context) (string, error) {
 	for _, id := range asked {
 		waits[id] = true
 	}
-	there, known := liveIn(list), map[string]bool{}
+	known := map[string]bool{}
 	idle := 0
 	for _, b := range rows {
 		known[b.ID] = true
-		h.settle(b, there[b.ID])
+		h.settle(b)
 		if !waits[b.ID] && h.goIdle(b) {
 			idle++
 		}
@@ -526,7 +524,7 @@ func summary(idle, orphans, ended int) string {
 
 // settle makes a row and its container agree: after a restart of the console the browsers that run
 // are taken over, and one whose container is gone is lost.
-func (h *Hub) settle(b browsers.Browser, there bool) {
+func (h *Hub) settle(b browsers.Browser) {
 	h.mu.Lock()
 	busy := h.live[b.ID] != nil || h.starts[b.ID] != nil
 	h.mu.Unlock()
@@ -537,11 +535,7 @@ func (h *Hub) settle(b browsers.Browser, there bool) {
 		h.start(b) // the console restarted in the middle; a container that runs is only connected to
 		return
 	}
-	if b.External || there {
-		h.single(b, h.regain)
-		return
-	}
-	h.lost(b)
+	h.single(b, h.regain)
 }
 
 // goIdle stops a live browser nobody used for Config.IdleAfter.

@@ -18,8 +18,10 @@ import (
 
 // Fake is a browsers.Service whose containers are map entries. Set the fields before use, later with Set.
 type Fake struct {
-	Max  int   // slots; 0 = no limit
-	Down error // what every call fails with (browsers.ErrUnavailable), nil = up
+	Max int // slots; 0 = no limit
+	// Forgotten are browsers whose proxy the service lost in a restart: failed until started again.
+	Forgotten map[string]bool
+	Down      error // what every call fails with (browsers.ErrUnavailable), nil = up
 	// Dial stands in for Chrome: CDP hands out what it returns. nil = ErrUnavailable.
 	Dial func(ctx context.Context, id string) (*websocket.Conn, error)
 
@@ -36,6 +38,7 @@ type Container struct {
 	Spec      browsers.Spec
 	StartedAt time.Time
 	Files     map[string][]byte // uploads by container path
+	Starts    int               // how often it was started, running or not
 }
 
 // Set changes the fields of a service in use.
@@ -86,7 +89,11 @@ func (f *Fake) List(context.Context) ([]browsers.Instance, error) {
 	}
 	out := []browsers.Instance{}
 	for _, id := range slices.Sorted(maps.Keys(f.running)) {
-		out = append(out, browsers.Instance{ID: id, Phase: "live", StartedAt: f.running[id].StartedAt})
+		phase := browsers.PhaseLive
+		if f.Forgotten[id] {
+			phase = browsers.PhaseFailed
+		}
+		out = append(out, browsers.Instance{ID: id, Phase: string(phase), StartedAt: f.running[id].StartedAt})
 	}
 	return out, nil
 }
@@ -98,7 +105,12 @@ func (f *Fake) Start(_ context.Context, id string, s browsers.Spec) error {
 	if f.Down != nil {
 		return f.Down
 	}
-	if _, ok := f.running[id]; ok {
+	if c, ok := f.running[id]; ok {
+		if s.Proxy != "" {
+			delete(f.Forgotten, id)
+		}
+		c.Starts++
+		f.running[id] = c
 		return nil
 	}
 	if f.Max > 0 && len(f.running) >= f.Max {
@@ -107,7 +119,7 @@ func (f *Fake) Start(_ context.Context, id string, s browsers.Spec) error {
 	if f.running == nil {
 		f.running, f.profiles = map[string]Container{}, map[string]bool{}
 	}
-	f.running[id] = Container{Spec: s, StartedAt: time.Now(), Files: map[string][]byte{}}
+	f.running[id] = Container{Spec: s, StartedAt: time.Now(), Files: map[string][]byte{}, Starts: 1}
 	if s.Profile != "" {
 		f.profiles[s.Profile] = true
 	}
@@ -142,7 +154,7 @@ func (f *Fake) up(id string) error {
 	if f.Down != nil {
 		return f.Down
 	}
-	if _, ok := f.running[id]; !ok {
+	if _, ok := f.running[id]; !ok || f.Forgotten[id] {
 		return browsers.ErrNotRunning
 	}
 	return nil

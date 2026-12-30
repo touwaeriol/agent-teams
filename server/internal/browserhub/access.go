@@ -160,48 +160,27 @@ func (h *Hub) Upload(ctx context.Context, a Access, name string, r io.Reader) (b
 	return browsers.UploadedFile{Path: path}, nil
 }
 
-// Download reads a file a page of the session downloaded; closing it after the end removes it.
-func (h *Hub) Download(ctx context.Context, a Access, guid string) (io.ReadCloser, error) {
+// Download reads a file a page of the session downloaded. Taken removes it later: until then the node
+// may ask again.
+func (h *Hub) Download(ctx context.Context, a Access, guid string) (file io.ReadCloser, taken func(), err error) {
 	l, err := h.connected(ctx, a)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	l.mu.Lock()
 	mine := l.downloads[guid] == a.emp.ID
 	l.mu.Unlock()
 	if !mine {
-		return nil, browsers.ErrNotFound
+		return nil, nil, browsers.ErrNotFound
 	}
-	r, err := h.Service.Download(ctx, l.b.ID, guid)
-	if err != nil {
-		return nil, err
-	}
-	return &takenFile{ReadCloser: r, remove: func() {
-		dctx, cancel := background()
-		defer cancel()
-		_ = h.Service.DeleteDownload(dctx, l.b.ID, guid)
-	}}, nil
-}
-
-// takenFile removes its source once it was read to the end.
-type takenFile struct {
-	io.ReadCloser
-	remove func()
-	ended  bool
-}
-
-func (f *takenFile) Read(p []byte) (int, error) {
-	n, err := f.ReadCloser.Read(p)
-	f.ended = f.ended || errors.Is(err, io.EOF)
-	return n, err
-}
-
-func (f *takenFile) Close() error {
-	err := f.ReadCloser.Close()
-	if f.ended {
-		f.remove()
-	}
-	return err
+	file, err = h.Service.Download(ctx, l.b.ID, guid)
+	return file, func() {
+		time.AfterFunc(h.cfg.KeepTaken, func() {
+			dctx, cancel := background()
+			defer cancel()
+			_ = h.Service.DeleteDownload(dctx, l.b.ID, guid)
+		})
+	}, err
 }
 
 // connected is the running browser the session works in; files make no sense in another.

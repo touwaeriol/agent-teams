@@ -1,173 +1,22 @@
 package browserhub
 
 import (
-	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
-	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/browsers/browserstest"
 )
 
 // The hub in front of a real Chromium (CHROME_BIN, or playwright's headless shell): what the fake
-// cannot vouch for. Chromium runs as in production except for the container: every request goes to a
-// proxy, which hands localhost to loopback.sock.
-
-func chromeBinary(t *testing.T) string {
-	t.Helper()
-	if p := os.Getenv("CHROME_BIN"); p != "" {
-		return p
-	}
-	home, _ := os.UserHomeDir()
-	for _, pattern := range []string{"chromium-*/chrome-linux*/chrome", "chromium_headless_shell-*/chrome-*/chrome-headless-shell", "chromium_headless_shell-*/chrome-linux/headless_shell"} {
-		if found, _ := filepath.Glob(filepath.Join(home, ".cache/ms-playwright", pattern)); len(found) > 0 {
-			return found[len(found)-1]
-		}
-	}
-	t.Skip("no Chromium: set CHROME_BIN or install playwright's")
-	return ""
-}
-
-// realService is the fake service with one real Chromium behind every browser.
-type realService struct {
-	*browserstest.Fake
-	dir, ws string
-}
-
-func (s *realService) CDP(ctx context.Context, id string) (*websocket.Conn, error) {
-	if _, up := s.Running(id); !up {
-		return nil, browsers.ErrNotRunning
-	}
-	ws, _, err := websocket.Dial(ctx, s.ws, nil)
-	if err == nil {
-		ws.SetReadLimit(browsers.MaxMessage)
-	}
-	return ws, err
-}
-
-func (s *realService) Upload(_ context.Context, _, name string, r io.Reader) (string, error) {
-	f, err := os.Create(filepath.Join(s.dir, "up-"+name))
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	_, err = io.Copy(f, r)
-	return f.Name(), err
-}
-
-func (s *realService) Download(_ context.Context, _, guid string) (io.ReadCloser, error) {
-	return os.Open(filepath.Join(s.dir, "down", guid))
-}
-
-func (s *realService) DeleteDownload(_ context.Context, _, guid string) error {
-	return os.Remove(filepath.Join(s.dir, "down", guid))
-}
-
-var devtools = regexp.MustCompile(`ws://\S+`)
-
-func startChrome(t *testing.T, bin, dir string, proxy *testProxy) string {
-	t.Helper()
-	cmd := exec.Command(bin, "--headless=new", "--remote-debugging-port=0", "--user-data-dir="+filepath.Join(dir, "profile"),
-		"--proxy-server="+proxy.url, "--proxy-bypass-list=<-loopback>", "--no-first-run", "--disable-gpu", "about:blank")
-	cmd.Env = append(os.Environ(), "TMPDIR="+dir)
-	out, err := cmd.StderrPipe()
-	ok(t, err)
-	ok(t, cmd.Start())
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	found := make(chan string, 1)
-	go func() {
-		for sc := bufio.NewScanner(out); sc.Scan(); {
-			if m := devtools.FindString(sc.Text()); m != "" {
-				found <- m
-			}
-		}
-	}()
-	select {
-	case ws := <-found:
-		return ws
-	case <-time.After(20 * time.Second):
-		t.Fatal("Chromium did not start")
-		return ""
-	}
-}
-
-// testProxy is the egress proxy of the browser service, as far as the hub sees it: localhost goes to
-// loopback.sock with the browser's id, evil.test to a site on this machine.
-type testProxy struct {
-	url    string
-	id     string
-	sock   string
-	public string
-}
-
-func newTestProxy(t *testing.T, sock, public string) *testProxy {
-	p := &testProxy{sock: sock, public: public}
-	local := &http.Transport{
-		Proxy:       http.ProxyURL(&url.URL{Scheme: "http", Host: "console"}),
-		DialContext: func(context.Context, string, string) (net.Conn, error) { return net.Dial("unix", sock) },
-	}
-	rp := &httputil.ReverseProxy{Transport: local, Rewrite: func(r *httputil.ProxyRequest) {
-		r.Out.Host = r.Out.URL.Host
-		r.Out.Header.Set(headerBrowser, p.id)
-	}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.URL.Hostname()
-		switch {
-		case r.Method == http.MethodConnect:
-			p.connect(w, r)
-		case bareLocal(host) || labelOf(host) != "":
-			rp.ServeHTTP(w, r)
-		case host == "evil.test":
-			out, _ := http.NewRequest(r.Method, public+r.URL.RequestURI(), nil)
-			resp, err := http.DefaultTransport.RoundTrip(out)
-			if err != nil {
-				w.WriteHeader(http.StatusBadGateway)
-				return
-			}
-			defer resp.Body.Close()
-			w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-			_, _ = io.Copy(w, resp.Body)
-		default:
-			w.WriteHeader(http.StatusBadGateway)
-		}
-	}))
-	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
-	p.url = srv.URL
-	return p
-}
-
-func (p *testProxy) connect(w http.ResponseWriter, r *http.Request) {
-	up, err := net.Dial("unix", p.sock)
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		return
-	}
-	defer up.Close()
-	_, _ = fmt.Fprintf(up, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s: %s\r\n\r\n", r.Host, r.Host, headerBrowser, p.id)
-	c, rw, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		return
-	}
-	defer c.Close()
-	go func() { _, _ = io.Copy(up, rw); _ = up.Close() }()
-	_, _ = io.Copy(c, up)
-}
+// cannot vouch for.
 
 // nodeApp is a web app on a node's localhost: a page, an API on another port and a WebSocket.
 func nodeApp(t *testing.T, name string) string {
@@ -232,32 +81,21 @@ func (a *agent) shows(session, js, want string) {
 	a.t.Fatalf("%s = %q, want %q", js, got, want)
 }
 
-func realWorld(t *testing.T) (*world, *testProxy, string) {
+func realWorld(t *testing.T) (*world, string) {
 	t.Helper()
-	bin := chromeBinary(t)
-	dir, err := os.MkdirTemp("", "hub") // short: unix socket paths are
-	ok(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, "<title>evil</title>")
-	}))
-	t.Cleanup(public.Close)
-	proxy := newTestProxy(t, filepath.Join(dir, browsers.LoopbackSocket), public.URL)
-	svc := &realService{dir: dir, ws: startChrome(t, bin, dir, proxy)}
+	var chrome *browserstest.Chrome
 	w := newWorld(t, func(d *Deps) {
-		svc.Fake = d.Service.(*browserstest.Fake)
-		d.Service, d.Cfg.Dir, d.Cfg.DownloadDir = svc, dir, filepath.Join(dir, "down")
+		chrome = browserstest.StartChrome(t, d.Service.(*browserstest.Fake), "<title>evil</title>")
+		d.Service, d.Cfg.Dir, d.Cfg.DownloadDir = chrome, chrome.Dir, chrome.Downloads()
 	})
 	b, err := w.hub.SessionBrowser(w.ctx, "s1")
 	ok(t, err)
-	proxy.id = b.ID
 	one, two := nodeApp(t, "one"), nodeApp(t, "two")
 	w.mu.Lock()
 	w.ports["n1"] = map[int]string{3000: one, 8080: one, 80: one}
 	w.ports["n2"] = map[int]string{3000: two, 8080: two, 80: two}
 	w.mu.Unlock()
-	return w, proxy, b.ID
+	return w, b.ID
 }
 
 const title = "document.title"
@@ -265,7 +103,7 @@ const title = "document.title"
 // TestChromeLocalhost: two employees on two machines open localhost:3000 side by side; each gets its
 // own, with its own cookies, API, WebSocket and redirects, and no other site can reach either.
 func TestChromeLocalhost(t *testing.T) {
-	w, _, id := realWorld(t)
+	w, id := realWorld(t)
 	a1, a2 := w.agent("s1"), w.agent("s2")
 	_, p1 := a1.open("http://localhost:3000/")
 	_, p2 := a2.open("http://localhost:3000/")
@@ -325,13 +163,18 @@ func blockedOrOpaque(a *agent, session, host string) string {
 
 // TestChromeTabs: popups, isolation, files both ways and a broken connection, with a real Chromium.
 func TestChromeTabs(t *testing.T) {
-	w, _, id := realWorld(t)
+	w, id := realWorld(t)
 	a1, a2 := w.agent("s1"), w.agent("s2")
 	auto := args{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}
 	a2.must("", "Target.setAutoAttach", auto, nil)
 	a2.must("", "Target.setDiscoverTargets", args{"discover": true}, nil)
 	mine, p1 := a1.open("http://localhost:3000/")
 	a1.shows(p1, title, "one") // s2's debugger did not hold it up
+	a1.eval(p1, `document.title="renamed"`)
+	if pages, err := w.hub.Pages(w.ctx, id); err != nil || pages[mine].Title != "renamed" {
+		t.Fatalf("pages %+v %v", pages, err)
+	}
+	a1.eval(p1, `document.title="one"`)
 	var created struct{ TargetID string }
 	a2.must("", "Target.createTarget", args{"url": "http://localhost:3000/"}, &created)
 	theirs, p2 := created.TargetID, ""
@@ -399,7 +242,7 @@ func TestChromeTabs(t *testing.T) {
 		}
 		return guid != ""
 	})
-	r, err := w.hub.Download(w.ctx, w.access("s1"), guid)
+	r, _, err := w.hub.Download(w.ctx, w.access("s1"), guid)
 	ok(t, err)
 	data, err := io.ReadAll(r)
 	ok(t, err)

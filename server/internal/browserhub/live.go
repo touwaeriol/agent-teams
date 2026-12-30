@@ -17,6 +17,7 @@ const (
 	handsStuck   = time.Second            // a click that opened a dialog is never answered
 	typingWait   = 500 * time.Millisecond
 	ownerWait    = 2 * time.Second // a page asks for localhost before it is known whose it is
+	titlesWait   = 2 * time.Second
 	hintEvery    = 2 * time.Second
 	pageEvents   = 256
 	pendingWrite = 1024

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/browserd/shim"
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
@@ -31,7 +32,7 @@ const (
 // Config holds the hub's limits; zero values take the defaults.
 type Config struct {
 	Dir         string         // the directory shared with the browser service; "" = no localhost listener
-	DownloadDir string         // where Chrome puts downloads, as it sees it (browsers.DownloadDir)
+	DownloadDir string         // where Chrome puts downloads, as it sees it (shim.DownloadDir)
 	Deny        []netip.Prefix // public addresses an external browser may not have: this machine's
 	IdleAfter   time.Duration  // a browser nobody uses is stopped after this (15 min)
 	Stuck       time.Duration  // a command without an answer keeps its browser from idling this long (1 h)
@@ -40,6 +41,7 @@ type Config struct {
 	DialWait    time.Duration  // how long a node has to connect a localhost port (10 s)
 	Recheck     time.Duration  // how often open connections are checked against their session (30 s)
 	Reconnect   time.Duration  // pause between tries to get a lost browser back (2 s, 15 tries)
+	KeepTaken   time.Duration  // how long a download stays after a node read it: the last bytes may be lost on the way (5 min)
 	Resolver    interface {    // resolves an external browser's host (net.DefaultResolver)
 		LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 	}
@@ -60,8 +62,9 @@ func (c Config) withDefaults() Config {
 	def(&c.DialWait, 10*time.Second)
 	def(&c.Recheck, 30*time.Second)
 	def(&c.Reconnect, 2*time.Second)
+	def(&c.KeepTaken, 5*time.Minute)
 	if c.DownloadDir == "" {
-		c.DownloadDir = browsers.DownloadDir
+		c.DownloadDir = shim.DownloadDir
 	}
 	if c.Public == nil {
 		deny := c.Deny
