@@ -33,7 +33,7 @@ func TestSessionBrowserOffer(t *testing.T) {
 	svc := &browserstest.Fake{}
 	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Browsers.Service = svc })
 	eventually(t, "the browser service", func() bool { return tm.w.e.Browsers.Available(tm.w.ctx) })
-	th, _ := tm.openThread(t, "Old daemon", nil) // the team's node lacks the feature
+	tm.openThread(t, "Old daemon", nil) // the team's node lacks the feature
 	var node struct{ ID string }
 	db := tm.w.e.Core.Pool.Gorm(tm.w.ctx)
 	if err := db.Raw(`SELECT id FROM at_nodes LIMIT 1`).Scan(&node).Error; err != nil {
@@ -52,7 +52,7 @@ func TestSessionBrowserOffer(t *testing.T) {
 	}
 
 	tm.n.Close()
-	tm.n = tm.w.connect(tm.token, nodetest.Options{Features: append(slices.Clone(runFeatures), nodegw.FeatureBrowser)})
+	tm.n = tm.w.connect(tm.token, nodetest.Options{Epoch: "e2", Features: append(slices.Clone(runFeatures), nodegw.FeatureBrowser)})
 	var th2 struct {
 		ID string
 		No int
@@ -106,7 +106,6 @@ func TestSessionBrowserOffer(t *testing.T) {
 	tm.b.must(200, "POST", "/api/threads/"+th2.ID+"/archive", nil, nil)
 	eventually(t, "the task's browser to close", func() bool { _, err := browsers.ByID(tm.w.ctx, tm.w.e.Core.Pool, own.ID); return err != nil })
 	expect(401, "GET", "/nodes/browser/files/guid", key.Key, "", 0)
-	_ = th
 }
 
 func (tm *team) userID(t *testing.T) string {
