@@ -38,29 +38,6 @@ func SetExternalUse(ctx context.Context, db store.DB, id string, external bool) 
 	return store.Affected(store.Exec(ctx, db, `UPDATE at_browsers SET external = $2 WHERE id = $1 AND closed_at IS NULL`, id, external))
 }
 
-// ForDefault returns the conversation's own browser of kind k without a setup, creating it at first
-// use; the advisory lock makes employees who come at once share one.
-func ForDefault(ctx context.Context, db store.DB, b Browser) (Browser, error) {
-	var out Browser
-	err := store.InTx(ctx, db, func(tx store.DB) error {
-		if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('browser:' || $1))`, b.ProjectID); err != nil {
-			return err
-		}
-		found, err := list(ctx, tx, `user_id = $1 AND project_id = $2 AND kind = $3 AND conversation_id IS NOT DISTINCT FROM $4
-			AND name = '' AND setup = '{}'`, b.UserID, b.ProjectID, string(b.Kind), b.ConversationID)
-		if err != nil {
-			return err
-		}
-		if len(found) > 0 {
-			out = found[0]
-			return nil
-		}
-		out, err = Create(ctx, tx, nil, b)
-		return err
-	})
-	return out, err
-}
-
 // Asked lists the browsers an open request_browser_help waits in.
 func Asked(ctx context.Context, db store.DB) ([]string, error) {
 	return store.Strings(ctx, db, `SELECT DISTINCT detail->'browser'->>'browser_id' FROM at_questions

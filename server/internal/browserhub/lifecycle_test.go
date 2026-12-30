@@ -471,3 +471,61 @@ func TestExternal(t *testing.T) {
 		t.Fatal("the address is in the log")
 	}
 }
+
+// TestExternalAtStart: a browser starts where the project's settings say at that moment, one that waited
+// in the queue too; one that runs stays.
+func TestExternalAtStart(t *testing.T) {
+	chrome := newFakeChrome(t)
+	w, _ := withChromes(t, nil)
+	w.hub.cfg.Public = func(netip.Addr) bool { return true }
+	w.svc.Set(func(f *browserstest.Fake) { f.Max = 1 })
+	blocker, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
+	ok(t, err)
+	b, err := w.hub.SessionBrowser(w.ctx, "s1")
+	ok(t, err)
+	b, err = w.hub.Ensure(w.ctx, b)
+	if err != nil || b.Phase != browsers.PhaseQueued {
+		t.Fatalf("%+v %v", b, err)
+	}
+	ok(t, browsers.SetExternal(w.ctx, w.db.Pool, w.hub.Vault, "u1", "p1", chrome.srv.URL)) // the row still says container
+	w.hub.kick()
+	w.phase(b.ID, browsers.PhaseLive)
+	if _, up := w.svc.Running(b.ID); up || !w.browser(b.ID).External {
+		t.Fatal("started in a container")
+	}
+	ok(t, browsers.SetExternal(w.ctx, w.db.Pool, w.hub.Vault, "u1", "p1", ""))
+	if now, err := w.hub.Ensure(w.ctx, b); err != nil || !w.browser(b.ID).External || now.Phase != browsers.PhaseLive {
+		t.Fatalf("moved while it ran: %+v %v", now, err)
+	}
+	ok(t, w.hub.Close(w.ctx, blocker))
+	w.exec(`UPDATE at_browsers SET phase = 'idle' WHERE id = '` + b.ID + `'`)
+	ok(t, w.hub.halt(w.browser(b.ID)))
+	_, err = w.hub.Ensure(w.ctx, b)
+	ok(t, err)
+	w.phase(b.ID, browsers.PhaseLive)
+	if _, up := w.svc.Running(b.ID); !up || w.browser(b.ID).External {
+		t.Fatal("still external")
+	}
+}
+
+// TestOneTaskBrowser: employees of a task who come at once share its browser.
+func TestOneTaskBrowser(t *testing.T) {
+	w, _ := withChromes(t, nil)
+	w.exec(`UPDATE at_projects SET browser_default = 'task'`)
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			c1 := "c1"
+			if _, err := browsers.OwnBrowser(w.ctx, w.db.Pool, browsers.Browser{UserID: "u1", ProjectID: "p1", Kind: browsers.KindTask, ConversationID: &c1, ThreadID: &c1}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	b, err := w.hub.SessionBrowser(w.ctx, "s1")
+	ok(t, err)
+	list, err := browsers.OwnOfConversation(w.ctx, w.db.Pool, "c1")
+	if err != nil || len(list) != 1 || list[0].ID != b.ID {
+		t.Fatalf("%d browsers, %v", len(list), err)
+	}
+}

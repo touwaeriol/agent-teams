@@ -33,7 +33,7 @@
 
 `phase`：`starting` → `live`；名额满了是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
 
-- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得，磁盘不足（`disk_low`）也一样排队，`error` 写原因，恢复后一分钟内自动启动；换代理只能关掉再开一个（`proxy_fixed`）；容器意外退出是 `failed`，下次使用时重新启动。
+- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得，磁盘不足（`disk_low`）也一样排队，`error` 写原因，恢复后一分钟内自动启动；换代理只能关掉再开一个（`proxy_fixed`）；项目浏览器每次启动时按当时的项目设置决定用容器还是外部地址，正在运行的不挪；容器意外退出是 `failed`，下次使用时重新启动。
 - **员工这边**：连上 CDP 不启动浏览器，第一条命令才启动，最多等 20 秒；等不到就用英文错误回答命令（排队中、还在启动、启动失败），不会一直挂着。
 - **用哪个**：普通会话总用自己的 `session` 浏览器；统筹和任务按项目的 `browser_default`。会话用过浏览器以后就固定下来，改项目设置不影响它，只能用 `use_browser` 换。选择存在 Valkey 里（30 天），丢了就按它的标签页认。
 - **结束**：任务完成、失败或归档，它的 `task` 和 `incognito` 浏览器就关闭，在项目浏览器里的标签页也关掉；普通会话归档或结束同样处理。重新打开后再用就是新的。员工会话结束时关掉它自己的标签页。后台任务 `browsers`（每分钟）处理闲置、排队，并补做漏掉的清理。
@@ -203,7 +203,7 @@ y = py * device_width / width - offset_top
 7. 下载：只有平台自己的连接设 `setDownloadBehavior` 并收下载事件，再转给标签页的主人；员工设的假装成功，所以员工断开不会重置它。节点取回文件后才放行完成事件，并补上 `filePath`。
 8. `localhost`：地址改成 `<host_label>.localhost`；代理把请求的 Host、Origin、Referer 改回 `localhost`，响应的 Location 和 CORS 头改成带名字的，去掉 `Domain=localhost`。裸 `localhost` 只按 Origin / Referer 判断归属，判断不出就回 502，不猜。
 9. 公网页面用 fetch 或 WebSocket 打节点 `localhost` 一律拒绝（`Sec-Fetch-Site`、Origin）。
-10. 每个标签页开焦点模拟，后台标签页才会一直出画面。员工命令在途时，用户的键盘输入短暂排队，减少串字。
+10. 平台自己的连接给每个标签页开焦点模拟，后台标签页才会一直出画面；画面或员工的连接断开都不影响它（`TestChromeViews` 用真 Chromium 验证）。员工命令在途时，用户的键盘输入短暂排队，减少串字。
 
 **localhost 只能到这些节点**：属于同一用户，并且现在有会话在用这个浏览器。每个请求都查，不能靠猜 `host_label` 拨到别的机器。用户自己开的标签页里写 `localhost`，只有这个任务的员工都在同一个节点上才认得出来。
 

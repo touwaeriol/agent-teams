@@ -12,10 +12,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserhub"
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
@@ -87,8 +92,9 @@ func realNode(t *testing.T, url, token string) func() (cwd string, env []string)
 }
 
 // TestBrowserEndToEnd: agent-browser → the real daemon → this console → a real Chromium, whose
-// localhost comes back to the node. Needs AT_E2E_NODE=1, node/node_modules and a Chromium; the
-// daemon downloads agent-browser unless AT_E2E_TOOLS names a directory that has it.
+// localhost comes back to the node; the user helps, watches and types. Needs AT_E2E_NODE=1, node/node_modules and a Chromium; the
+// daemon downloads agent-browser unless AT_E2E_TOOLS names a directory that has it. AT_E2E_OUT names a
+// directory for a picture of the view.
 func TestBrowserEndToEnd(t *testing.T) {
 	if os.Getenv("AT_E2E_NODE") == "" {
 		t.Skip("AT_E2E_NODE not set")
@@ -120,7 +126,7 @@ func TestBrowserEndToEnd(t *testing.T) {
 			return
 		}
 		rw.Header().Set("Content-Type", "text/html")
-		_, _ = fmt.Fprintf(rw, `<title>app</title><p>host %s</p><a id=d href=/file>get</a>
+		_, _ = fmt.Fprintf(rw, `<title>app</title><input id=t oninput="document.title='typed:'+this.value" style="position:fixed;left:0;top:200px;width:300px;height:100px"><p>host %s</p><a id=d href=/file>get</a>
 			<input type=file id=f onchange="this.files[0].text().then(t=>document.title=this.files[0].name+':'+t)">`, r.Host)
 	}))
 	t.Cleanup(app.Close)
@@ -171,9 +177,119 @@ func TestBrowserEndToEnd(t *testing.T) {
 		t.Fatalf("cards %+v", cards)
 	}
 
+	browser := list.Browsers[0]
+	tab := browser.Tabs[len(browser.Tabs)-1]
+	for _, x := range browser.Tabs {
+		if x.URL != "about:blank" {
+			tab = x
+		}
+	}
+
+	// The employee asks for help and waits until the user has answered.
+	b.must(202, "POST", path+"/messages", map[string]any{"content": `use request_browser_help {"reason":"log in please","what":"login"}`}, nil)
+	question := ""
+	eventually(t, "the request for help", func() bool {
+		b.must(200, "GET", path+"/browsers", nil, &list)
+		for _, x := range list.Browsers[0].Tabs {
+			if x.Asking != nil {
+				question = x.Asking.QuestionID
+			}
+		}
+		return question != ""
+	})
+	said := func(what string) bool {
+		b.must(200, "GET", path+"/messages", nil, &page)
+		return slices.ContainsFunc(page.Items, func(m core.MessageView) bool { return m.Role == "leader" && strings.Contains(m.Content, what) })
+	}
+	time.Sleep(time.Second)
+	if said("tool ok") || said("tool error") {
+		t.Fatal("the call did not wait")
+	}
+
+	// Meanwhile the user looks at the tab and types into it.
+	view, _, err := websocket.Dial(w.ctx, "ws"+strings.TrimPrefix(w.srv.URL, "http")+"/api/browsers/"+browser.ID+"/tabs/"+tab.ID+"/view",
+		&websocket.DialOptions{HTTPClient: &http.Client{Jar: b.http.Jar}, Subprotocols: []string{browsers.ViewProtocol, "csrf." + b.csrf()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.CloseNow()
+	view.SetReadLimit(browsers.MaxMessage)
+	watch := watchView(w.ctx, view)
+	eventually(t, "a picture", func() bool { _, _, n := watch(); return n > 0 })
+	for _, in := range []browsers.ViewInput{
+		{Type: "mouse", Action: "down", X: 50, Y: 250, Button: "left", Clicks: 1}, {Type: "mouse", Action: "up", X: 50, Y: 250, Button: "left", Clicks: 1},
+		{Type: "key", Action: "down", Key: "a", Code: "KeyA", KeyCode: 65}, {Type: "key", Action: "up", Key: "a", Code: "KeyA", KeyCode: 65},
+		{Type: "text", Text: "你好"},
+	} {
+		raw, _ := json.Marshal(in)
+		if err := view.Write(w.ctx, websocket.MessageText, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "the user's typing in the view's title", func() bool { m, _, _ := watch(); return m.Title == "typed:a你好" && m.URL == local+"/" })
+	has(run("get", "title"), "typed:a你好") // and the employee sees it
+	if out := os.Getenv("AT_E2E_OUT"); out != "" {
+		_, picture, _ := watch()
+		_ = os.WriteFile(filepath.Join(out, "view.jpg"), picture.JPEG, 0o644)
+	}
+
+	b.must(200, "POST", path+"/questions/"+question+"/answer", map[string]string{"answer": "done"}, nil)
+	eventually(t, "the call to return", func() bool { return said("tool ok: The user says it is done.") })
+
+	// The end of the session takes everything along: browser, tabs, view, the tool's process and files.
+	socks := ""
+	for _, v := range env {
+		if dir, ok := strings.CutPrefix(v, "AGENT_BROWSER_SOCKET_DIR="); ok {
+			socks = dir
+		}
+	}
+	pid := 0
+	if files, _ := filepath.Glob(filepath.Join(socks, "*.pid")); len(files) == 1 {
+		raw, _ := os.ReadFile(files[0])
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
+	}
+	if pid == 0 || syscall.Kill(pid, 0) != nil {
+		t.Fatalf("no agent-browser process in %q", socks)
+	}
 	b.must(200, "POST", "/api/threads/"+created.ThreadID+"/archive", nil, nil)
 	eventually(t, "the session's browser to close", func() bool {
-		_, err := browsers.ByID(w.ctx, w.e.Core.Pool, list.Browsers[0].ID)
+		_, err := browsers.ByID(w.ctx, w.e.Core.Pool, browser.ID)
 		return errors.Is(err, browsers.ErrNotFound)
 	})
+	eventually(t, "the view to be told", func() bool { m, _, _ := watch(); return m.Type == browsers.ViewClosed }) // the tab or the browser, whichever went first
+	m, _, _ := watch()
+	t.Logf("view closed: %s", m.Code)
+	eventually(t, "agent-browser to end", func() bool { return syscall.Kill(pid, 0) != nil })
+	eventually(t, "its directory to go", func() bool { _, err := os.Stat(socks); return os.IsNotExist(err) })
+	if tabs, err := browsers.Tabs(w.ctx, w.e.Core.Pool, browser.ID); err != nil || len(tabs) != 0 {
+		t.Fatalf("tabs left %v %v", tabs, err)
+	}
+}
+
+// watchView reads a view: the last state or goodbye, the last picture and how many there were.
+func watchView(ctx context.Context, view *websocket.Conn) func() (browsers.ViewMessage, browsers.Frame, int) {
+	var mu sync.Mutex
+	var last browsers.ViewMessage
+	var picture browsers.Frame
+	pictures := 0
+	go func() {
+		for {
+			kind, raw, err := view.Read(ctx)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			if f, err := browsers.DecodeFrame(raw); kind == websocket.MessageBinary && err == nil {
+				picture, pictures = f, pictures+1
+			} else if kind == websocket.MessageText {
+				_ = json.Unmarshal(raw, &last)
+			}
+			mu.Unlock()
+		}
+	}()
+	return func() (browsers.ViewMessage, browsers.Frame, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return last, picture, pictures
+	}
 }

@@ -59,16 +59,17 @@ func (h *Hub) Ensure(ctx context.Context, b browsers.Browser) (browsers.Browser,
 	return browsers.ByID(ctx, h.Store.Pool, b.ID)
 }
 
-// placed settles where the project's browser runs, as its settings say now.
+// placed settles where the project's browser starts, as its settings say now; one that runs stays there.
 func (h *Hub) placed(ctx context.Context, b browsers.Browser) (browsers.Browser, error) {
 	b, err := browsers.ByID(ctx, h.Store.Pool, b.ID)
-	if err != nil || b.Kind != browsers.KindProject {
+	if err != nil || b.Kind != browsers.KindProject || b.Phase == browsers.PhaseLive {
 		return b, err
 	}
 	set, err := browsers.SettingsOf(ctx, h.Store.Pool, b.UserID, b.ProjectID)
 	if err != nil || (set.ExternalAt != nil) == b.External {
 		return b, err
 	}
+	_ = h.stopContainer(b) // what is left of it
 	b.External = set.ExternalAt != nil
 	return b, browsers.SetExternalUse(ctx, h.Store.Pool, b.ID, b.External)
 }
@@ -146,7 +147,10 @@ func (h *Hub) bringUp(b browsers.Browser) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	err := h.launch(ctx, b)
+	b, err := h.placed(ctx, b) // the setting may have changed while it waited
+	if err == nil {
+		err = h.launch(ctx, b)
+	}
 	switch {
 	case err == nil:
 		err = h.connect(ctx, b)

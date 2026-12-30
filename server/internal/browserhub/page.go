@@ -266,7 +266,7 @@ func (h *Hub) SignedIn(ctx context.Context, browserID, targetID string) error {
 func (h *Hub) ForgetSite(ctx context.Context, userID, projectID, site string) error {
 	b, err := browsers.OfProject(ctx, h.Store.Pool, userID, projectID)
 	if errors.Is(err, browsers.ErrNotFound) { // closed since: its profile is still there
-		b, err = browsers.ForDefault(ctx, h.Store.Pool, browsers.Browser{UserID: userID, ProjectID: projectID, Kind: browsers.KindProject})
+		b, err = browsers.ProjectBrowser(ctx, h.Store.Pool, userID, projectID)
 	}
 	if err != nil {
 		return err

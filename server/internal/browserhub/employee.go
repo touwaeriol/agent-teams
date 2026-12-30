@@ -144,11 +144,11 @@ func (h *Hub) defaultBrowser(ctx context.Context, e employee) (browsers.Browser,
 	if err != nil {
 		return browsers.Browser{}, err
 	}
-	b := browsers.Browser{UserID: e.UserID, ProjectID: e.ProjectID, Kind: kind}
-	if kind != browsers.KindProject {
-		b.ConversationID, b.ThreadID = &e.ConversationID, e.ThreadID
+	if kind == browsers.KindProject {
+		return browsers.ProjectBrowser(ctx, h.Store.Pool, e.UserID, e.ProjectID)
 	}
-	return browsers.ForDefault(ctx, h.Store.Pool, b)
+	return browsers.OwnBrowser(ctx, h.Store.Pool, browsers.Browser{UserID: e.UserID, ProjectID: e.ProjectID, Kind: kind,
+		ConversationID: &e.ConversationID, ThreadID: e.ThreadID})
 }
 
 // defaultKind: a plain session always has its own, a task what the project says.

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -282,4 +283,75 @@ func TestChromeTabs(t *testing.T) {
 	p1 = a1.attach(mine)
 	a1.eval(p1, `location.href="http://localhost:3000/again"`)
 	a1.shows(p1, "location.pathname", "/again")
+}
+
+// TestChromeViews: every tab stays awake and focused though none is in front, and a view that ends
+// changes nothing for the employee or for another view of the same tab.
+func TestChromeViews(t *testing.T) {
+	w, id := realWorld(t)
+	a1, a2 := w.agent("s1"), w.agent("s2")
+	mine, p1 := a1.open("http://localhost:3000/")
+	_, p2 := a2.open("http://localhost:3000/") // in front of s1's now
+	for a, p := range map[*agent]string{a1: p1, a2: p2} {
+		a.eval(p, "void setInterval(()=>{document.body.style.background='#'+Math.random().toString(16).slice(2,8)},50)")
+	}
+	awake := func(when string) {
+		t.Helper()
+		for a, p := range map[*agent]string{a1: p1, a2: p2} {
+			got := a.eval(p, `new Promise(ok=>{let n=0;const f=()=>++n<5?requestAnimationFrame(f):ok("painting");f();setTimeout(()=>ok("asleep"),3000)}).then(r=>[document.hasFocus(),document.visibilityState,r].join())`)
+			if got != "true,visible,painting" {
+				t.Errorf("%s: %s", when, got)
+			}
+		}
+	}
+	awake("before")
+	watch := func() (Page, *atomic.Int64) {
+		t.Helper()
+		p, err := w.hub.Attach(w.ctx, id, mine)
+		ok(t, err)
+		pictures := new(atomic.Int64)
+		go func() {
+			for e := range p.Events() {
+				var f struct{ SessionID int }
+				if e.Method == "Page.screencastFrame" && json.Unmarshal(e.Params, &f) == nil {
+					pictures.Add(1)
+					_ = p.Call(w.ctx, "Page.screencastFrameAck", args{"sessionId": f.SessionID}, nil)
+				}
+			}
+		}()
+		ok(t, p.Call(w.ctx, "Page.enable", nil, nil))
+		ok(t, p.Call(w.ctx, "Page.startScreencast", args{"format": "jpeg", "everyNthFrame": 1}, nil))
+		return p, pictures
+	}
+	moving := func(when string, pictures *atomic.Int64) {
+		t.Helper()
+		before := pictures.Load()
+		for end := time.Now().Add(5 * time.Second); pictures.Load() < before+5; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: %d pictures in 5 s", when, pictures.Load()-before)
+			}
+		}
+	}
+	one, first := watch()
+	two, second := watch()
+	moving("the first view", first)
+	moving("the second view", second)
+	awake("watched")
+	one.Close() // its connection broke: nobody stopped the screencast
+	time.Sleep(300 * time.Millisecond)
+	moving("the first view gone", second)
+	awake("one view left")
+	three, _ := watch()
+	ok(t, three.Call(w.ctx, "Page.stopScreencast", nil, nil)) // as browserview leaves
+	three.Close()
+	moving("the third view stopped", second)
+	two.Close()
+	time.Sleep(300 * time.Millisecond)
+	awake("both views left")
+	a2.close()
+	a2 = w.agent("s2")
+	for _, target := range a2.targets() {
+		p2 = a2.attach(target)
+	}
+	awake("the employee came back")
 }
