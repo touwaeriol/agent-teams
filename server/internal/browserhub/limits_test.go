@@ -2,6 +2,8 @@ package browserhub
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -83,6 +85,76 @@ func TestExternalMovedUnheard(t *testing.T) {
 	w.agent("s1").open("https://example.com/second")
 	if two.at("https://example.com/second") != 1 {
 		t.Fatal("not in the new browser")
+	}
+}
+
+// TestExternalMovedMeanwhile: the address changes while the old one is still being connected to.
+func TestExternalMovedMeanwhile(t *testing.T) {
+	for name, change := range map[string]bool{"changed": true, "removed": false} {
+		t.Run(name, func(t *testing.T) {
+			one, two := newFakeChrome(t), newFakeChrome(t)
+			w, cs := withChromes(t, nil)
+			w.hub.cfg.Public = func(netip.Addr) bool { return true }
+			gate := make(chan struct{})
+			one.mu.Lock()
+			one.hold["Target.setDiscoverTargets"] = gate
+			one.mu.Unlock()
+			ok(t, browsers.SaveExternal(w.ctx, w.db.Pool, w.hub.Vault, "u1", "p1", one.srv.URL))
+			b, err := w.hub.SessionBrowser(w.ctx, "s1")
+			ok(t, err)
+			go func() { _, _ = w.hub.Ensure(w.ctx, b) }()
+			eventually(t, "the hub to connect", func() bool { return len(one.sent("Target.setDiscoverTargets")) > 0 })
+			next, now := "", func() *fakeChrome { return cs.of(b.ID) }
+			if change {
+				next, now = two.srv.URL, func() *fakeChrome { return two }
+			}
+			ok(t, browsers.SaveExternal(w.ctx, w.db.Pool, w.hub.Vault, "u1", "p1", next))
+			w.hub.ExternalChanged(w.ctx, "u1", "p1")
+			close(gate)
+			w.phase(b.ID, browsers.PhaseIdle) // let go of, without anybody asking
+			w.agent("s1").open("https://example.com/next")
+			if one.at("https://example.com/next") != 0 || now().at("https://example.com/next") != 1 {
+				t.Fatal("still at the old address")
+			}
+		})
+	}
+}
+
+// gatedStart is a browser service whose Start waits.
+type gatedStart struct {
+	browsers.Service
+	in, gate chan struct{}
+}
+
+func (s *gatedStart) Start(ctx context.Context, id string, x browsers.Spec) error {
+	s.in <- struct{}{}
+	<-s.gate
+	return s.Service.Start(ctx, id, x)
+}
+
+// TestDeletedWhileStarting: a start that comes after the project was deleted leaves no profile; one
+// whose browser was only closed keeps the project's sign-ins.
+func TestDeletedWhileStarting(t *testing.T) {
+	for name, deleted := range map[string]bool{"deleted": true, "closed": false} {
+		t.Run(name, func(t *testing.T) {
+			svc := &gatedStart{in: make(chan struct{}), gate: make(chan struct{})}
+			w, _ := withChromes(t, func(d *Deps) { svc.Service = d.Service; d.Service = svc })
+			b, err := w.hub.SessionBrowser(w.ctx, "s1")
+			ok(t, err)
+			settled := w.hub.start(b)
+			<-svc.in
+			if deleted {
+				ok(t, w.db.DeleteProject(w.ctx, "u1", "p1"))
+				w.hub.ProjectGone("p1")
+			} else {
+				ok(t, w.hub.Close(w.ctx, b))
+			}
+			close(svc.gate)
+			<-settled
+			if _, up := w.svc.Running(b.ID); up || w.svc.HasProfile("p-p1") == deleted {
+				t.Fatalf("container up: %v, profile: %v", up, w.svc.HasProfile("p-p1"))
+			}
+		})
 	}
 }
 
@@ -209,6 +281,107 @@ func TestShare(t *testing.T) {
 	eventually(t, "one that waited to start", func() bool {
 		return w.browser(queued[0].ID).Phase == browsers.PhaseLive || w.browser(queued[1].ID).Phase == browsers.PhaseLive
 	})
+}
+
+// TestShareFreed: whichever way a browser ends, the one waiting for its user's share starts at once.
+func TestShareFreed(t *testing.T) {
+	for name, end := range map[string]func(w *world, b browsers.Browser){
+		"crash": func(w *world, b browsers.Browser) {
+			w.svc.Set(func(f *browserstest.Fake) {
+				dial := f.Dial
+				f.Dial = func(ctx context.Context, id string) (*websocket.Conn, error) {
+					if id == b.ID {
+						return nil, browsers.ErrNotFound
+					}
+					return dial(ctx, id)
+				}
+			})
+			w.hub.running(b.ID).cdp.close()
+		},
+		"sign-ins removed": func(w *world, _ browsers.Browser) { ok(w.t, w.hub.ForgetProfile(w.ctx, "u1", "p1")) },
+		"idle": func(w *world, b browsers.Browser) {
+			w.hub.cfg.IdleAfter = time.Nanosecond
+			w.hub.goIdle(w.browser(b.ID))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := withChromes(t, func(d *Deps) { d.Cfg.MaxPerUser = 1 })
+			b, err := w.hub.SessionBrowser(w.ctx, "s1")
+			ok(t, err)
+			b, err = w.hub.Ensure(w.ctx, b)
+			ok(t, err)
+			next, err := w.hub.Ensure(w.ctx, w.create(browsers.KindTask, "c1"))
+			if err != nil || next.Error != whyShare {
+				t.Fatalf("%+v %v", next, err)
+			}
+			end(w, b)
+			w.phase(next.ID, browsers.PhaseLive)
+		})
+	}
+}
+
+// TestChromeSlowClient: an employee's client that takes nothing keeps no other task's new tab
+// waiting, and is cut off when too much piles up.
+func TestChromeSlowClient(t *testing.T) {
+	for name, answers := range map[string]int{"some waits": 1, "too much waits": 4} {
+		t.Run(name, func(t *testing.T) {
+			w, id := realWorld(t)
+			a2 := w.agent("s2")
+			_, p2 := a2.open("http://localhost:3000/")
+			a2.shows(p2, title, "two")
+			ws, _, err := websocket.Dial(w.ctx, w.url("/cdp"), bearer(w.key("s1")))
+			ok(t, err)
+			defer ws.CloseNow()
+			ws.SetReadLimit(browsers.MaxMessage)
+			call := func(n int, rest string) (out struct{ TargetID, SessionID string }) {
+				t.Helper()
+				ok(t, ws.Write(w.ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"id":%d,%s}`, n, rest))))
+				for {
+					_, raw, err := ws.Read(w.ctx)
+					ok(t, err)
+					var m message
+					if _ = json.Unmarshal(raw, &m); m.ID == int64(n) {
+						_ = json.Unmarshal(m.Result, &out)
+						return out
+					}
+				}
+			}
+			target := call(1, `"method":"Target.createTarget","params":{"url":"about:blank"}`).TargetID
+			session := call(2, fmt.Sprintf(`"method":"Target.attachToTarget","params":{"targetId":%q,"flatten":true}`, target)).SessionID
+			call(3, `"method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}`)
+			for i := range answers {
+				ok(t, ws.Write(w.ctx, websocket.MessageText, []byte(fmt.Sprintf(
+					`{"id":%d,"sessionId":%q,"method":"Runtime.evaluate","params":{"expression":"'x'.repeat(50000000)","returnByValue":true}}`, 10+i, session))))
+			}
+			waiting := func() bool {
+				l := w.hub.running(id)
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				for r := range l.relays {
+					r.out.mu.Lock()
+					size := r.out.size
+					r.out.mu.Unlock()
+					if r.sess.ID == "s1" && size > 1<<20 {
+						return true
+					}
+				}
+				return false
+			}
+			if answers == 1 {
+				eventually(t, "the answer to wait", waiting)
+			} else {
+				eventually(t, "the client to be cut", func() bool { return strings.Contains(w.log.String(), "does not take its data") })
+			}
+			for range 6 { // some start before Chrome pauses them for the other client
+				start := time.Now()
+				_, p := a2.open("http://localhost:3000/")
+				a2.shows(p, title, "two")
+				if took := time.Since(start); took > 5*time.Second {
+					t.Fatalf("another task's new tab took %v", took)
+				}
+			}
+		})
+	}
 }
 
 // TestConnectionLimit: a session has no use for more CDP connections, and each can cost much memory.

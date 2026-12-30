@@ -3,6 +3,7 @@
 package publicip
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -75,11 +76,18 @@ func ParseDeny(s string) ([]netip.Prefix, error) {
 
 func parseDeny(item string) (netip.Prefix, error) {
 	if strings.Contains(item, "/") {
-		return netip.ParsePrefix(item)
+		p, err := netip.ParsePrefix(item)
+		if err == nil && p.Addr().Is4In6() { // Is compares unmapped addresses: such a range would match none
+			return p.Addr().Unmap().Prefix(p.Bits() - 96) // an error below /96
+		}
+		return p, err
 	}
 	a, err := netip.ParseAddr(item)
 	if err != nil {
 		return netip.Prefix{}, err
+	}
+	if a.Zone() != "" {
+		return netip.Prefix{}, errors.New("an address with a zone is not public")
 	}
 	if a = a.Unmap(); a.Is4() {
 		return a.Prefix(32)

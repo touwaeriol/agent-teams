@@ -60,6 +60,13 @@ func LeftProfiles(ctx context.Context, db store.DB) ([]string, error) {
 	return store.Strings(ctx, db, `SELECT project_id FROM at_browser_left_profiles ORDER BY created_at`)
 }
 
+// ProfileLeft puts a project there that is deleted already: its browser was still being started.
+func ProfileLeft(ctx context.Context, db store.DB, projectID string) error {
+	_, err := store.Exec(ctx, db, `INSERT INTO at_browser_left_profiles (project_id)
+		SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM at_projects WHERE id = $1) ON CONFLICT DO NOTHING`, projectID)
+	return err
+}
+
 func ProfileGone(ctx context.Context, db store.DB, projectID string) error {
 	_, err := store.Exec(ctx, db, `DELETE FROM at_browser_left_profiles WHERE project_id = $1`, projectID)
 	return err
