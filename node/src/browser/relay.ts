@@ -4,7 +4,6 @@ import type { BrowserFiles } from "./files.js";
 
 /** A direction that holds more than this many bytes stops reading until some went out. */
 const HIGH_WATER = 8 * 1024 * 1024;
-const PING_MS = 30_000;
 /** A refused client gets the reason as the answer to its first command; it is cut off after this. */
 const REFUSED_LINGER_MS = 2_000;
 
@@ -43,7 +42,6 @@ export function relayCdp(o: RelayOptions): () => void {
     if (ended) return void ws.terminate();
     pump(ws, (raw) => fromBrowser(raw, client, o.files(), log), cut);
     ws.on("close", (code, reason) => closeLike(client, code, reason));
-    keepAlive(ws);
     ws.resume();
   });
   opening.catch((err: Error) => {
@@ -106,13 +104,24 @@ async function fromBrowser(raw: Buffer, client: WebSocket, files: BrowserFiles |
   const guid = String(m.params?.guid ?? "");
   if (event === "downloadWillBegin") files.name(guid, String(m.params?.suggestedFilename ?? ""));
   if (event !== "downloadProgress" || m.params?.state !== "completed") return send(client, raw);
-  void files.receive(guid).then(
-    (filePath) => ({ ...m.params, filePath }),
-    (err: Error) => {
-      log.warn({ err: err.message }, "browser download could not be fetched");
-      return { ...m.params, state: "canceled" };
-    },
-  ).then((params) => send(client, JSON.stringify({ ...m, params }))).catch(() => undefined); // the client left meanwhile
+  const announce = async () => {
+    try {
+      const filePath = await files.receive(guid);
+      await send(client, JSON.stringify({ ...m, params: { ...m.params, filePath } }));
+    } catch (err) {
+      const why = `download of ${files.nameOf(guid)} was not saved: ${(err as Error).message}`;
+      log.warn({ err: (err as Error).message }, "browser download not saved");
+      if (m.sessionId) await send(client, consoleError(m.sessionId, why));
+      await send(client, JSON.stringify({ ...m, params: { ...m.params, state: "canceled" } }));
+    }
+  };
+  void announce().catch(() => undefined); // the client left meanwhile
+}
+
+/** A line in the page's console: a canceled download has no field for a reason, `agent-browser console` shows this one. */
+function consoleError(sessionId: string, text: string): string {
+  const params = { type: "error", args: [{ type: "string", value: `agent-teams: ${text}` }], executionContextId: 0, timestamp: Date.now() };
+  return JSON.stringify({ method: "Runtime.consoleAPICalled", params, sessionId });
 }
 
 function parse(raw: Buffer): CdpMessage {
@@ -132,16 +141,4 @@ function closeLike(ws: WebSocket, code: number, reason: Buffer): void {
   const sendable = code === 1000 || code === 1001 || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999);
   if (ws.isPaused) ws.resume(); // a paused socket never sees the answer to its close
   ws.close(sendable ? code : 1011, reason);
-}
-
-/** Pings the console so a connection lost without a word ends instead of swallowing commands. */
-function keepAlive(ws: WebSocket): void {
-  let alive = true;
-  ws.on("pong", () => (alive = true));
-  const timer = setInterval(() => {
-    if (!alive && !ws.isPaused) return ws.terminate();
-    alive = ws.isPaused; // held back for a slow client: the pong is not read either
-    ws.ping();
-  }, PING_MS);
-  ws.on("close", () => clearInterval(timer));
 }

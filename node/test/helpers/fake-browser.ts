@@ -17,6 +17,8 @@ export class FakeBrowserPlatform {
   readonly uploads: Array<{ name: string; body: Buffer }> = [];
   readonly downloads = new Map<string, Buffer>();
   readonly downloadHits: string[] = [];
+  /** Runs before a file request is answered (delays, counting). */
+  beforeFile: () => Promise<void> = async () => undefined;
   readonly cdp: WebSocket[] = [];
   readonly streams: string[] = [];
   /** Answers a CDP command (default: echo the frame back). */
@@ -50,6 +52,7 @@ export class FakeBrowserPlatform {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     if (refused) return void res.writeHead(refused.status).end(refused.body);
+    await this.beforeFile();
     if (req.method === "POST") {
       this.uploads.push({ name: url.searchParams.get("name") ?? "", body: Buffer.concat(chunks) });
       return void res.end(JSON.stringify({ path: this.storeUpload(this.uploads.length) }));

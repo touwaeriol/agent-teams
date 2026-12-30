@@ -88,7 +88,8 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 - 另外注入 `AGENT_BROWSER_SOCKET_DIR=/tmp/at-browser-<uid>-<哈希>/s-<随机>`：Codex 的 workspace-write 沙箱里 `~/.agent-browser` 不可写，路径也要短（unix socket 约 100 字节）。会话结束时先 `agent-browser close --all` 收掉常驻进程，再删目录。
 - `agent-browser` 命令在 `<platform>/browser-bin`，只有带浏览器的会话把它放进 PATH；第一次使用时由守护进程下载固定版本并校验哈希（`node/src/browser/install.ts`）。Codex 用 `bash -lc` 也找得到：PATH 写在 `shell_environment_policy.set` 里，和 gh、ssh 一样。
 - 平台拒绝连接时，原因作为第一条 CDP 命令的错误返回，agent-browser 只显示这一种。控制面的 `code` 有固定的英文说明，其余显示 `detail` 或响应正文，请写成英文。
-- 下载的文件放在会话工作目录的 `.browser-downloads/`（自带 `.gitignore`），`wait --download` 会打印路径。客户端自己设的下载目录不采用，免得守护进程替它写到沙箱外面。
+- 下载的文件放在会话工作目录的 `.browser-downloads/`（自带 `.gitignore`），`wait --download` 会打印路径。客户端自己设的下载目录不采用，免得守护进程替它写到沙箱外面；目录被中途换成链接也不会写出去。每个会话同时取 2 个，累计上限 2 GB（休眠后继续累计）。没存下来的下载报成取消，原因写进页面控制台，用 `agent-browser console` 看。
+- 文件传输允许 5 分钟没有字节往来（上传传完后，控制面还要放进浏览器）；密钥和建立连接是 60 秒，控制面要在这之内答复。
 - 开了 Bash 沙箱的 Claude 会话不给浏览器（沙箱里连不到本机地址），和远程服务器一样。会话休眠时断开连接、丢弃密钥，本机地址和 agent-browser 的状态保留，醒来接着用原来的标签页。
 - `localhost`：员工的页面在浏览器里是 `http://<host_label>.localhost:<端口>`，`host_label` 按节点固定，所以换了会话本地登录还在。
 
