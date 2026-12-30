@@ -32,7 +32,7 @@ func (a *API) registerBrowserNodes(r gin.IRoutes) {
 	r.GET("/nodes/browser/files/:guid", keyed(a.downloadBrowserFile))
 }
 
-func browserFail(c *gin.Context, err error) {
+func browserNodeFail(c *gin.Context, err error) {
 	status, code := browserhub.ServeStatus(err)
 	c.JSON(status, gin.H{"code": code})
 }
@@ -51,7 +51,7 @@ func (a *API) browserKeys(c *gin.Context) {
 	}
 	key, err := a.e.Browsers.IssueKey(c.Request.Context(), node.ID, tokenHash, session, gen)
 	if err != nil {
-		browserFail(c, err)
+		browserNodeFail(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, key)
@@ -63,7 +63,7 @@ func (a *API) withBrowserKey(h func(*gin.Context, browserhub.Access)) gin.Handle
 		key, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		x, err := a.e.Browsers.Open(c.Request.Context(), strings.TrimSpace(key))
 		if err != nil {
-			browserFail(c, err)
+			browserNodeFail(c, err)
 			return
 		}
 		h(c, x)
@@ -84,7 +84,7 @@ func (a *API) uploadBrowserFile(c *gin.Context, x browserhub.Access) {
 		return
 	}
 	if err != nil {
-		browserFail(c, err)
+		browserNodeFail(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, file)
@@ -93,7 +93,7 @@ func (a *API) uploadBrowserFile(c *gin.Context, x browserhub.Access) {
 func (a *API) downloadBrowserFile(c *gin.Context, x browserhub.Access) {
 	f, err := a.e.Browsers.Download(c.Request.Context(), x, c.Param("guid"))
 	if err != nil {
-		browserFail(c, err)
+		browserNodeFail(c, err)
 		return
 	}
 	defer f.Close()
