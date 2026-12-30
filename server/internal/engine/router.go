@@ -80,6 +80,9 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 		return e.Delivery.Credential(ctx, node, m)
 	case *protocol.SshCertRequest:
 		return e.SSH.CertRequest(ctx, node, m)
+	case *protocol.BrowserDialResult:
+		e.Browsers.DialFailed(node.ID, m)
+		return nil
 	case *protocol.StreamDelta:
 		e.Events.Delta(string(m.SessionID), m.Text)
 		return nil

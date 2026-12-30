@@ -5869,7 +5869,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay).",
+            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, browser).",
             "type": "string"
           },
           "meta": {

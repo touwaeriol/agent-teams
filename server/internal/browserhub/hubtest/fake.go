@@ -71,13 +71,18 @@ func (h *Hub) ForgetSite(_ context.Context, _, _, site string) error {
 	return nil
 }
 
+// ExternalChanged implements browserhub.Browsers.
+func (h *Hub) ExternalChanged(_ context.Context, _, projectID string) {
+	h.record("address of " + projectID)
+}
+
 func (h *Hub) record(what string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.forgot = append(h.forgot, what)
 }
 
-// Forgotten lists the ForgetProfile and ForgetSite calls.
+// Forgotten lists the ForgetProfile, ForgetSite and ExternalChanged calls.
 func (h *Hub) Forgotten() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -159,13 +159,5 @@ func (a *API) registerBrowsers(api huma.API, r gin.IRoutes) {
 	huma.Register(api, op("forget-browser-sites", "DELETE", "/api/projects/{pid}/browser/sites", t, gone,
 		summary("Sign the project's browser out everywhere")), a.forgetBrowserSites)
 
-	// The daemon's (docs/v2/browser.md §5): the first with the node token, the others with the session key.
-	r.POST("/nodes/browser/keys", notYetRaw)
-	r.GET("/nodes/browser/cdp", notYetRaw)
-	r.GET("/nodes/browser/streams/:id", notYetRaw)
-	r.POST("/nodes/browser/files", notYetRaw)
-	r.GET("/nodes/browser/files/:guid", notYetRaw)
+	a.registerBrowserNodes(r)
 }
-
-// notYetRaw stands in for the daemon's handlers until they exist (#191).
-func notYetRaw(c *gin.Context) { c.String(http.StatusNotImplemented, "not implemented") }

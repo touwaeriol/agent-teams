@@ -42,7 +42,7 @@ type Service interface {
 	Healthy(ctx context.Context) error
 	// List returns every container, also those the platform no longer knows.
 	List(ctx context.Context) ([]Instance, error)
-	// Start starts the container, or does nothing when it runs; ErrFull when every slot is taken.
+	// Start starts the container, or does nothing when it runs; ErrFull or ErrDiskLow when it has to wait.
 	Start(ctx context.Context, id string, s Spec) error
 	// Stop ends the container; one that is gone is fine.
 	Stop(ctx context.Context, id string) error

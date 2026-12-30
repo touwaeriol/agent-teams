@@ -62,7 +62,7 @@ describe("a session with a browser", () => {
       const env = await sessionEnvOf(runtime, { browser, env: { AGENT_BROWSER_CDP: "ws://elsewhere/", HTTPS_PROXY: "http://u:p@proxy:1" } }, { passEnv: ["NO_PROXY"] });
       expect(env.AGENT_BROWSER_CDP).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/[\w-]{43}\/devtools\/browser\/s_B1$/);
       expect(env).toMatchObject({
-        AGENT_BROWSER_SESSION: "s_B1", AGENT_BROWSER_PIN_TAB: "1", AGENT_BROWSER_NO_VERSION_CHECK: "1",
+        AGENT_BROWSER_SESSION: "s_B1", AGENT_BROWSER_NO_VERSION_CHECK: "1",
         NO_PROXY: "corp.example,127.0.0.1,localhost", HTTPS_PROXY: "http://u:p@proxy:1",
       });
       expect(existsSync(env.AGENT_BROWSER_SOCKET_DIR!)).toBe(true);

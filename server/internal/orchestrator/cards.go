@@ -19,12 +19,14 @@ import (
 //	artifact  a deliverable published with publish_file / publish_deliverable
 //	image     a screenshot or image sent with publish_file: not a deliverable, kept as an
 //	          attachment (meta.attachments) so the chat shows it
+//	browser   an employee began to work in a browser (meta.browser), once per employee and conversation
 //	resumed   "会话已恢复": the session was rebuilt from a recap after its transcript was lost
 const (
 	CardTodos    = "todos"
 	CardPlan     = "plan"
 	CardArtifact = "artifact"
 	CardImage    = "image"
+	CardBrowser  = "browser"
 	CardResumed  = "resumed"
 )
 
@@ -89,6 +91,24 @@ func (o *Orchestrator) RecordImage(ctx context.Context, tx *core.Tx, e core.Empl
 	}
 	meta := withImages(map[string]any{"employee": e.Name, "title": title}, []core.AttachmentRef{img})
 	return o.recordCard(ctx, tx, e, conv, CardImage, fmt.Sprintf("%s 上传了截图：%s", e.Name, title), meta)
+}
+
+// RecordBrowser shows that an employee has a browser tab, the first time it has one in the
+// conversation. Only the web shows it: nothing is delivered, notified or counted.
+func (o *Orchestrator) RecordBrowser(ctx context.Context, tx *core.Tx, conv, employee, browserID, targetID string) error {
+	if err := core.LockKey(ctx, tx, "browser-card:"+conv+":"+employee); err != nil {
+		return err
+	}
+	if _, err := core.LatestCard(ctx, tx, conv, CardBrowser, employee); !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "system", Author: employee, Kind: CardBrowser,
+		Content: employee + " 打开了浏览器", Meta: map[string]any{"employee": employee,
+			"browser": map[string]string{"browser_id": browserID, "target_id": targetID}}})
+	if err != nil {
+		return err
+	}
+	return tx.EmitInConversation(ctx, m)
 }
 
 func (o *Orchestrator) recordCard(ctx context.Context, tx *core.Tx, e core.Employee, conv, kind, content string, meta map[string]any) error {

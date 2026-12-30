@@ -119,10 +119,12 @@ QuestionView    = {id, thread_no, asker, task_id, audience: "lead"|"user", kind:
                    blocking, answer, status, decided_by,
                    created_at, answered_at}
 MessageView     = {id, role: "user"|"leader"|"employee"|"system"|"error", author,
-                   kind: "chat"|"note"|"interrupt"|"todos"|"plan"|"artifact"|"image"|"resumed",   // 后五种是对话卡片（architecture.md §6.6）
+                   kind: "chat"|"note"|"interrupt"|"todos"|"plan"|"artifact"|"image"|"browser"|"resumed",   // 后六种是对话卡片（architecture.md §6.6）
                    content, meta: {thread_no?, task_id?, opens_thread?: number, employee?, todos?: [{content, status, active_form?}],
                    deliverable?: {id, kind, title, url, hosted, entry, render, version},
-                   attachments?: [{id, name, content_type, size}], title?}, created_at}   // image 卡片：员工用 publish_file 发的截图（不是交付物）
+                   attachments?: [{id, name, content_type, size}], title?,
+                   browser?: {browser_id, target_id}}, created_at}   // image 卡片：员工用 publish_file 发的截图（不是交付物）
+                   // browser 卡片：员工在这个会话里第一次有了自己的标签页（browser.md §6），每个员工每个会话一条；只在网页显示，不通知、不计未读、不投递给任何会话
                    // todos 卡片原地更新：同一 id 的 message 事件再来一次，网页按 id 替换
 MailView        = {id, sender, recipient, body, created_at}
 EmployeeBrief   = {id, name, tier, role, title, runtime, agent_id, node: {id, name, online} | null, look: Look,

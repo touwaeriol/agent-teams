@@ -19,7 +19,7 @@ unix socket 使用它；目录里没有 `browserd.sock` 就等于没有浏览器
 
 ```bash
 docker build -f deploy/browser/Dockerfile -t agent-teams-browser:<sha> .   # 在仓库根目录
-cp env.example .env     # 填 BROWSER_DENY（本机全部公网地址）和 BROWSER_IMAGE
+cp env.example .env     # 填 BROWSER_DENY（本机全部公网地址）和 BROWSER_IMAGE；仓库根的 .env 里也写同样的 BROWSER_DENY，控制面要用
 ./verify.sh agent-teams-browser:<sha>   # 用独立的名字验收，跑完自己清理
 docker compose up -d
 docker compose ps       # 两个容器都是 healthy

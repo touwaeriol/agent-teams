@@ -3812,5 +3812,17 @@
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
   "；浏览器也会连这个地址": "; browsers connect to this address too",
-  "；跨项目的偏好在": "; cross-project preferences are in"
+  "；跨项目的偏好在": "; cross-project preferences are in",
+  "不知道 localhost 是哪台机器：请在员工打开的标签页里访问": "It is unclear which machine localhost is: open it in a tab an employee opened",
+  "关掉闲置 15 分钟的浏览器、启动排队的、停掉没有记录的容器、收尾已结束任务的浏览器和标签页；也是浏览器服务判断平台还在的心跳": "Stops browsers idle for 15 minutes, starts queued ones, removes containers without a record and closes the browsers and tabs of ended tasks; also the heartbeat that tells the browser service the platform is up",
+  "只能连接公网地址": "Only public addresses can be connected to",
+  "员工浏览器": "Employee browsers",
+  "浏览器启动失败，请稍后再试": "The browser failed to start. Try again later.",
+  "浏览器意外退出了，再次使用时会重新启动": "The browser stopped unexpectedly; it starts again the next time it is used",
+  "这个地址不是浏览器的 CDP 地址": "This is not a browser's CDP address",
+  "连不上这个地址": "Cannot reach this address",
+  "连不上项目填写的浏览器地址": "Cannot reach the browser address set for this project",
+  "磁盘空间不足，稍后自动启动": "Low disk space. It starts by itself later.",
+  "你同时运行的浏览器已到上限，关掉一个或等它闲置后会自动打开": "You are running as many browsers as you may at once. This one opens by itself when you close one or one goes idle.",
+  "服务器没有设置 BROWSER_DENY，不能使用自己的浏览器地址，请联系管理员": "BROWSER_DENY is not set on the server, so a browser address of your own cannot be used. Contact the administrator."
 }

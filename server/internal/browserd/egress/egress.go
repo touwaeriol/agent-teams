@@ -24,6 +24,7 @@ import (
 	"golang.org/x/net/netutil"
 
 	"github.com/touwaeriol/agent-teams/server/internal/browserd/sock"
+	"github.com/touwaeriol/agent-teams/server/internal/publicip"
 )
 
 const (
@@ -310,7 +311,7 @@ func (s *Server) fail(id string, w http.ResponseWriter, r *http.Request, err err
 
 // Command runs the proxy with its environment: AGENT_TEAMS_BROWSER_DIR and BROWSER_DENY.
 func Command(ctx context.Context, dir string, log *slog.Logger) error {
-	host, err := ParseDeny(os.Getenv("BROWSER_DENY"))
+	host, err := publicip.ParseDeny(os.Getenv("BROWSER_DENY"))
 	if err != nil {
 		return err
 	}

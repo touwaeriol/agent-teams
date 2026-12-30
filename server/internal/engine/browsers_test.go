@@ -8,17 +8,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/browserhub/hubtest"
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
+	"github.com/touwaeriol/agent-teams/server/internal/browserview"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // browserTeam is a team on a console with a (fake) browser service.
@@ -362,6 +365,9 @@ func TestProjectBrowserSettings(t *testing.T) {
 		t.Fatalf("removed %+v", v)
 	}
 	tm.b.must(422, "POST", path+"/test", map[string]string{}, nil)
+	// Both changes of the address were passed on, the change of the default was not.
+	moved := "address of " + tm.projectID
+	eventually(t, "the hub to hear of the address", func() bool { return slices.Equal(hub.Forgotten(), []string{moved, moved}) })
 
 	for _, site := range []string{"a.test", "b.test"} {
 		if err := browsers.SignedIn(tm.w.ctx, tm.w.db.Pool, tm.projectID, site); err != nil {
@@ -376,7 +382,7 @@ func TestProjectBrowserSettings(t *testing.T) {
 	}
 	tm.b.must(204, "DELETE", path+"/sites", nil, nil)
 	tm.b.must(200, "GET", path, nil, &v)
-	if len(v.Sites) != 0 || !slices.Equal(hub.Forgotten(), []string{"site a.test", "profile " + tm.projectID}) {
+	if len(v.Sites) != 0 || !slices.Equal(hub.Forgotten(), []string{moved, moved, "site a.test", "profile " + tm.projectID}) {
 		t.Fatalf("sites %+v, hub %v", v.Sites, hub.Forgotten())
 	}
 }
@@ -465,6 +471,73 @@ func TestBrowserViewSocket(t *testing.T) {
 	if m := last(conn); m.Code != browsers.ClosedBrowser {
 		t.Fatalf("browser not running: %+v", m)
 	}
+}
+
+// TestBrowserViewSignedOut: an open view ends once its user signed out.
+func TestBrowserViewSignedOut(t *testing.T) {
+	was := browserview.PingEvery
+	browserview.PingEvery = 100 * time.Millisecond
+	t.Cleanup(func() { browserview.PingEvery = was })
+	tm, hub := browserTeam(t)
+	b, tab := tm.openTabOf(hub, tm.dev, "a1")
+	url := "ws" + strings.TrimPrefix(tm.w.srv.URL, "http") + "/api/browsers/" + b.ID + "/tabs/" + tab.TargetID + "/view"
+	conn, _, err := websocket.Dial(tm.w.ctx, url, &websocket.DialOptions{HTTPClient: &http.Client{Jar: tm.b.http.Jar},
+		Subprotocols: []string{browsers.ViewProtocol, "csrf." + tm.b.csrf()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	ended := make(chan error, 1)
+	go func() {
+		for {
+			if _, _, err := conn.Read(tm.w.ctx); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-ended:
+		t.Fatalf("ended while signed in: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tm.w.db.DeleteUserSessions(tm.w.ctx, tm.userID(), ""); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ended:
+		if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the view goes on after signing out")
+	}
+	page := hub.PageOf(tab.TargetID)
+	eventually(t, "the page to be let go", page.Closed)
+}
+
+// TestBrowserHelpBeforeTx: the hub is asked before the call's transaction, not from inside it.
+func TestBrowserHelpBeforeTx(t *testing.T) {
+	tm, hub := browserTeam(t)
+	find, alone := hub.Default, make(chan bool, 1)
+	hub.Default = func(ctx context.Context, sessionID string) (browsers.Browser, error) {
+		free := false
+		for deadline := time.Now().Add(2 * time.Second); !free && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			n := 1
+			_ = store.QueryRow(ctx, tm.w.db.Pool, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'`).Scan(&n)
+			free = n == 0
+		}
+		select {
+		case alone <- free:
+		default:
+		}
+		return find(ctx, sessionID)
+	}
+	tm.dev.startCall("request_browser_help", `{"reason":"look"}`)
+	if !<-alone {
+		t.Fatal("a transaction was open while the hub was asked")
+	}
+	eventually(t, "the card", func() bool { return len(tm.openCards()) == 1 })
 }
 
 // TestSessionBrowser: a plain session's own browser is its default; it has one, and no project's.

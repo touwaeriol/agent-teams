@@ -22,20 +22,20 @@ var (
 
 // ProjectBrowser is the project's shared browser, its row made (idle, nothing started) on first use.
 func ProjectBrowser(ctx context.Context, db store.DB, userID, projectID string) (Browser, error) {
-	find := func() (Browser, error) { return OfProject(ctx, db, userID, projectID) }
-	return findOrMake(find, func() (Browser, error) {
+	find := func(db store.DB) (Browser, error) { return OfProject(ctx, db, userID, projectID) }
+	return findOrMake(ctx, db, find, func(db store.DB) (Browser, error) {
 		s, err := SettingsOf(ctx, db, userID, projectID)
 		if err != nil {
 			return Browser{}, err
 		}
 		return createIdle(ctx, db, Browser{UserID: userID, ProjectID: projectID, Kind: KindProject, External: s.ExternalAt != nil})
-	})
+	}, projectID)
 }
 
 // OwnBrowser is the oldest browser of b's kind (task or session) in b's conversation; without one
 // b's row is made (idle).
 func OwnBrowser(ctx context.Context, db store.DB, b Browser) (Browser, error) {
-	find := func() (Browser, error) {
+	find := func(db store.DB) (Browser, error) {
 		all, err := OfConversation(ctx, db, b.UserID, *b.ConversationID)
 		if err != nil {
 			return Browser{}, err
@@ -45,31 +45,37 @@ func OwnBrowser(ctx context.Context, db store.DB, b Browser) (Browser, error) {
 		}
 		return Browser{}, ErrNotFound
 	}
-	return findOrMake(find, func() (Browser, error) { return createIdle(ctx, db, b) })
+	return findOrMake(ctx, db, find, func(db store.DB) (Browser, error) { return createIdle(ctx, db, b) }, *b.ConversationID)
 }
 
-// findOrMake finds again when another request made the row first.
-func findOrMake(find, create func() (Browser, error)) (Browser, error) {
-	b, err := find()
+// findOrMake finds, or makes the row under a lock on owner: employees who come at once share one.
+func findOrMake(ctx context.Context, db store.DB, find, create func(store.DB) (Browser, error), owner string) (Browser, error) {
+	b, err := find(db)
 	if !errors.Is(err, ErrNotFound) {
 		return b, err
 	}
-	if b, err = create(); errors.Is(err, ErrExists) {
-		return find()
+	err = store.InTx(ctx, db, func(tx store.DB) error {
+		if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext('browser:' || $1))`, owner); err != nil {
+			return err
+		}
+		if b, err = find(tx); errors.Is(err, ErrNotFound) {
+			b, err = create(tx)
+		}
+		return err
+	})
+	if errors.Is(err, ErrExists) { // the user made it meanwhile
+		return find(db)
 	}
 	return b, err
 }
 
 func createIdle(ctx context.Context, db store.DB, b Browser) (Browser, error) {
-	err := store.InTx(ctx, db, func(tx store.DB) error {
-		var err error
-		if b, err = Create(ctx, tx, nil, b); err != nil {
-			return err
-		}
-		b.Phase = PhaseIdle
-		return SetPhase(ctx, tx, b.ID, PhaseIdle, "")
-	})
-	return b, err
+	b, err := Create(ctx, db, nil, b)
+	if err != nil {
+		return b, err
+	}
+	b.Phase = PhaseIdle
+	return b, SetPhase(ctx, db, b.ID, PhaseIdle, "")
 }
 
 // SaveExternal is SetExternal for the user's input: it checks the address and moves the project's

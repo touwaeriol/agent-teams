@@ -48,6 +48,12 @@ CREATE TABLE at_browser_sites (
   PRIMARY KEY (project_id, site)
 );
 
+-- Deleted projects whose profile (cookies) the browser service still has: no foreign key, they outlive the rows.
+CREATE TABLE at_browser_left_profiles (
+  project_id TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 ALTER TABLE at_projects
   ADD COLUMN browser_default TEXT NOT NULL DEFAULT 'project' CHECK (browser_default IN ('project', 'task')),
   ADD COLUMN browser_external_sealed JSONB,
@@ -61,6 +67,7 @@ UPDATE at_roles SET skills = array_append(skills, 'browser')
 -- Also takes the skill from roles whose user ticked it later: the previous version does not know it and refuses to save them.
 UPDATE at_roles SET skills = array_remove(skills, 'browser') WHERE 'browser' = ANY (skills);
 ALTER TABLE at_projects DROP COLUMN browser_external_at, DROP COLUMN browser_external_sealed, DROP COLUMN browser_default;
+DROP TABLE at_browser_left_profiles;
 DROP TABLE at_browser_sites;
 DROP TABLE at_browser_tabs;
 DROP TABLE at_browsers;

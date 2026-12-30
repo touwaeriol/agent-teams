@@ -16,10 +16,13 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 )
 
-// Fake is a browsers.Service whose containers are map entries. Set the fields before use.
+// Fake is a browsers.Service whose containers are map entries. Set the fields before use, later with Set.
 type Fake struct {
-	Max  int   // slots; 0 = no limit
-	Down error // what every call fails with (browsers.ErrUnavailable), nil = up
+	Max int // slots; 0 = no limit
+	// Forgotten are browsers whose proxy the service lost in a restart: failed until started again.
+	Forgotten map[string]bool
+	Full      error // what a new start fails with whatever Max says (browsers.ErrDiskLow)
+	Down      error // what every call fails with (browsers.ErrUnavailable), nil = up
 	// Dial stands in for Chrome: CDP hands out what it returns. nil = ErrUnavailable.
 	Dial func(ctx context.Context, id string) (*websocket.Conn, error)
 
@@ -36,6 +39,14 @@ type Container struct {
 	Spec      browsers.Spec
 	StartedAt time.Time
 	Files     map[string][]byte // uploads by container path
+	Starts    int               // how often it was started, running or not
+}
+
+// Set changes the fields of a service in use.
+func (f *Fake) Set(change func(*Fake)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
 }
 
 // Running returns the container of a browser.
@@ -64,7 +75,11 @@ func (f *Fake) PutDownload(id, guid string, data []byte) {
 }
 
 // Healthy implements browsers.Service.
-func (f *Fake) Healthy(context.Context) error { return f.Down }
+func (f *Fake) Healthy(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Down
+}
 
 // List implements browsers.Service.
 func (f *Fake) List(context.Context) ([]browsers.Instance, error) {
@@ -75,7 +90,11 @@ func (f *Fake) List(context.Context) ([]browsers.Instance, error) {
 	}
 	out := []browsers.Instance{}
 	for _, id := range slices.Sorted(maps.Keys(f.running)) {
-		out = append(out, browsers.Instance{ID: id, Phase: "live", StartedAt: f.running[id].StartedAt})
+		phase := browsers.PhaseLive
+		if f.Forgotten[id] {
+			phase = browsers.PhaseFailed
+		}
+		out = append(out, browsers.Instance{ID: id, Phase: string(phase), StartedAt: f.running[id].StartedAt})
 	}
 	return out, nil
 }
@@ -87,8 +106,16 @@ func (f *Fake) Start(_ context.Context, id string, s browsers.Spec) error {
 	if f.Down != nil {
 		return f.Down
 	}
-	if _, ok := f.running[id]; ok {
+	if c, ok := f.running[id]; ok {
+		if s.Proxy != "" {
+			delete(f.Forgotten, id)
+		}
+		c.Starts++
+		f.running[id] = c
 		return nil
+	}
+	if f.Full != nil {
+		return f.Full
 	}
 	if f.Max > 0 && len(f.running) >= f.Max {
 		return browsers.ErrFull
@@ -96,7 +123,7 @@ func (f *Fake) Start(_ context.Context, id string, s browsers.Spec) error {
 	if f.running == nil {
 		f.running, f.profiles = map[string]Container{}, map[string]bool{}
 	}
-	f.running[id] = Container{Spec: s, StartedAt: time.Now(), Files: map[string][]byte{}}
+	f.running[id] = Container{Spec: s, StartedAt: time.Now(), Files: map[string][]byte{}, Starts: 1}
 	if s.Profile != "" {
 		f.profiles[s.Profile] = true
 	}
@@ -131,7 +158,7 @@ func (f *Fake) up(id string) error {
 	if f.Down != nil {
 		return f.Down
 	}
-	if _, ok := f.running[id]; !ok {
+	if _, ok := f.running[id]; !ok || f.Forgotten[id] {
 		return browsers.ErrNotRunning
 	}
 	return nil
@@ -140,15 +167,15 @@ func (f *Fake) up(id string) error {
 // CDP implements browsers.Service.
 func (f *Fake) CDP(ctx context.Context, id string) (*websocket.Conn, error) {
 	f.mu.Lock()
-	err := f.up(id)
+	err, dial := f.up(id), f.Dial
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	if f.Dial == nil {
+	if dial == nil {
 		return nil, browsers.ErrUnavailable
 	}
-	return f.Dial(ctx, id)
+	return dial(ctx, id)
 }
 
 // Upload implements browsers.Service.

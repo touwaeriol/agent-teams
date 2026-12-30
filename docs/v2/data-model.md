@@ -1200,7 +1200,7 @@ run 的对话（发给它的消息、思考、工具调用）不进 PostgreSQL�
 
 `01040_flow_ci.sql`（#188）：对 GitHub CI 的要求也只在流程图里设，由组长自己做，平台不执行。`at_workflows.ci`（checks / background / off，默认 checks）取该用户未归档项目里最严的；`at_workflows.no_delivery`（默认 false）= 流程没有交付步骤；`at_threads.flows` 快照补上 `ci` = 所属项目当时的值，已有的不覆盖。`at_projects.delivery` 里的 `ci`、`gates` 停用但保留，为了能只换镜像回滚到 2.2.4。Down 删掉这两列和快照里的 `ci`、`no_delivery`。
 
-`01050_browsers.sql`（#191）：员工浏览器的 `at_browsers`、`at_browser_tabs`、`at_browser_sites`，`at_projects` 的 `browser_default`、`browser_external_sealed`、`browser_external_at`，并给 member 岗位的 `skills` 加 `browser`（满 16 个的跳过）。含义和回滚见 [browser.md](browser.md) §3、§10。Down 删表删列，并从所有岗位去掉 `browser` 技能。
+`01050_browsers.sql`（#191）：员工浏览器的 `at_browsers`、`at_browser_tabs`、`at_browser_sites`、`at_browser_left_profiles`，`at_projects` 的 `browser_default`、`browser_external_sealed`、`browser_external_at`，并给 member 岗位的 `skills` 加 `browser`（满 16 个的跳过）。含义和回滚见 [browser.md](browser.md) §3、§10。Down 删表删列，并从所有岗位去掉 `browser` 技能。
 
 #119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
 

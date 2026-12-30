@@ -108,9 +108,13 @@ func Bypass(e core.Employee) bool { return Writer(e) && e.Spec.PermissionMode !=
 var soloTools = []string{"ask_user", "close_question", "tell_user", "notify_user", "set_status", "publish_file", "publish_deliverable",
 	"read_deliverable", "list_deliverables", "request_browser_help", "use_browser"}
 
-// platformTools are the platform tools an employee's (or a run's) session gets.
-func platformTools(e core.Employee) ([]protocol.PlatformToolSpec, error) {
-	flags := []string{}
+// flagBrowser is the tool flag of a session with a browser (session.open.browser).
+const flagBrowser = "browser"
+
+// platformTools are the platform tools an employee's (or a run's) session gets; extra are flags the
+// role does not decide (flagBrowser).
+func platformTools(e core.Employee, extra ...string) ([]protocol.PlatformToolSpec, error) {
+	flags := slices.Clone(extra)
 	if e.Spec.CanDelegate && !e.IsRun() {
 		flags = append(flags, "can_delegate")
 	}
@@ -163,11 +167,17 @@ type sessionInput struct {
 	// runEntries: a run's session on a daemon with run_entries: marked run (the daemon keeps the
 	// run's entries, protocol.md §4.13).
 	runEntries bool
+	// browser is session.open.browser (nil: no browser, and none of its tools).
+	browser *protocol.SessionOpenBrowser
 }
 
 // buildOpen renders session.open for an employee.
 func buildOpen(in sessionInput) (protocol.SessionOpen, error) {
-	tools, err := platformTools(in.emp)
+	var flags []string
+	if in.browser != nil {
+		flags = append(flags, flagBrowser)
+	}
+	tools, err := platformTools(in.emp, flags...)
 	if err != nil {
 		return protocol.SessionOpen{}, err
 	}
@@ -175,7 +185,7 @@ func buildOpen(in sessionInput) (protocol.SessionOpen, error) {
 	open := protocol.SessionOpen{SessionID: protocol.SessionID(in.sess.ID), OpenGen: protocol.OpenGen(in.sess.OpenGen),
 		Employee: employeeRef(in.emp, in.thread), Runtime: protocol.Runtime(in.emp.Runtime), Cwd: protocol.RelPath(in.sess.Cwd),
 		PlatformTools: tools, Env: protocol.SessionOpenEnv{"LANG": "C.UTF-8"}, GitCredentials: &gitCreds,
-		FirstMessage: in.first, Resume: in.resume, Context: sessionContext(in.emp.Spec, in.defaults)}
+		FirstMessage: in.first, Resume: in.resume, Context: sessionContext(in.emp.Spec, in.defaults), Browser: in.browser}
 	if gitCreds {
 		open.GitHosts = in.gitHosts
 	}

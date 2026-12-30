@@ -120,7 +120,7 @@ func PromoteSegment(ctx context.Context, tx *Tx, conversationID, author, text, s
 	if err != nil {
 		return false, err
 	}
-	return true, tx.emitInConversation(ctx, m)
+	return true, tx.EmitInConversation(ctx, m)
 }
 
 // MessageByMsgID finds the message delivered with a session.send msg_id.
@@ -139,12 +139,12 @@ func MarkDelivered(ctx context.Context, tx *Tx, msgID string) (Message, bool, er
 	if err != nil {
 		return m, false, err
 	}
-	return m, true, tx.emitInConversation(ctx, m)
+	return m, true, tx.EmitInConversation(ctx, m)
 }
 
-// emitInConversation emits a message event where its conversation lives: a thread's
+// EmitInConversation emits a message event where its conversation lives: a thread's
 // conversation shares the thread's id, the coordinator's has none.
-func (tx *Tx) emitInConversation(ctx context.Context, m Message) error {
+func (tx *Tx) EmitInConversation(ctx context.Context, m Message) error {
 	c, err := take[Conversation](conversations(ctx, tx).Where("id = ?", m.ConversationID))
 	if err != nil || c.ProjectID == nil {
 		return err

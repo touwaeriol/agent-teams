@@ -9,6 +9,7 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/blobstore"
+	"github.com/touwaeriol/agent-teams/server/internal/browserhub"
 	"github.com/touwaeriol/agent-teams/server/internal/config"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
@@ -45,7 +46,8 @@ func wire(d httpapi.Deps) (httpapi.Deps, func(context.Context), error) {
 	fs := sharedFolders(d.Config.FS, d.Config.PublicURL, d.Store, vault, d.Log)
 	e, err := engine.New(engine.Deps{Store: d.Store, KV: d.KV, GitHub: d.GitHub, Tokens: d.Tokens,
 		Box: auth.NewSecretBox(d.Config.SecretKeys...), Log: d.Log, Gateway: nodegw.Config{Validate: true},
-		Vault: vault, Relay: d.Relay, Blobs: blobs, AttachmentTTL: d.Config.AttachmentTTL, FS: fs})
+		Vault: vault, Relay: d.Relay, Blobs: blobs, AttachmentTTL: d.Config.AttachmentTTL, FS: fs,
+		Browser: browserhub.Config{Dir: d.Config.BrowserDir, Deny: d.Config.BrowserDeny, MaxPerUser: d.Config.BrowserMaxPerUser}})
 	if err != nil {
 		return d, nil, err
 	}

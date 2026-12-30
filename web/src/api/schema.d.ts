@@ -5215,7 +5215,7 @@ export interface components {
             delivered_at?: string;
             /** Format: int64 */
             id: number;
-            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay). */
+            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, browser). */
             kind: string;
             /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
             meta: {

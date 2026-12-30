@@ -63,6 +63,7 @@ type call struct {
 	tool   string
 	args   json.RawMessage
 	upload *protocol.ToolUpload // publish_file: files the daemon sent as file.chunk
+	ahead  ahead
 }
 
 func (c *call) emp() core.Employee { return c.sc.Employee }
@@ -152,8 +153,9 @@ func (s *Service) HandleCall(ctx context.Context, m *protocol.ToolCall) error {
 	var later func(ctx context.Context) Result
 	sessionID, callID := string(m.SessionID), string(m.CallID)
 	s.warmFor(ctx, m)
+	ahead := s.lookAhead(ctx, m)
 	err := s.core.InTx(ctx, func(tx *core.Tx) error {
-		res, run, err := s.start(ctx, tx, m)
+		res, run, err := s.start(ctx, tx, m, ahead)
 		if err != nil || !run {
 			return err
 		}
@@ -197,7 +199,7 @@ func (s *Service) runLater(ctx context.Context, sessionID, callID string, fn fun
 }
 
 // start records the call and runs its handler; run=false for a duplicate.
-func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall) (Result, bool, error) {
+func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall, ahead ahead) (Result, bool, error) {
 	dup, err := s.duplicate(ctx, tx, m)
 	if err != nil || dup {
 		return Result{}, false, err
@@ -211,6 +213,7 @@ func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall) 
 	if c == nil {
 		return res, true, nil
 	}
+	c.ahead = ahead
 	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
 		var herr error
 		res, herr = s.handlers[m.Tool](ctx, sub, c)

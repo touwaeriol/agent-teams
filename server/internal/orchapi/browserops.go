@@ -365,8 +365,9 @@ func (a *API) viewBrowserTab(c *gin.Context) {
 		return
 	}
 	o := browserview.Options{Log: a.e.Logger(), TargetID: t.TargetID, OwnTab: t.SessionID == nil,
-		Used:   func(ctx context.Context) { _ = browsers.Touch(ctx, a.e.Core.Pool, b.ID) },
-		Closed: func(ctx context.Context) string { return a.whyClosed(ctx, b) }}
+		Allowed: func(ctx context.Context) bool { return httpapi.StillSignedIn(ctx, a.e.Store) },
+		Used:    func(ctx context.Context) { _ = browsers.Touch(ctx, a.e.Core.Pool, b.ID) },
+		Closed:  func(ctx context.Context) string { return a.whyClosed(ctx, b) }}
 	page, err := hub.Attach(ctx, b.ID, t.TargetID)
 	if err != nil {
 		browserview.Refuse(ctx, conn, o.Closed(ctx))
@@ -417,7 +418,7 @@ func (a *API) projectBrowserView(ctx context.Context, p store.Project) (*project
 }
 
 func (a *API) saveProjectBrowser(ctx context.Context, in *saveProjectBrowserInput) (*projectBrowserOutput, error) {
-	p, _, err := a.browserProject(ctx, in.PID)
+	p, hub, err := a.browserProject(ctx, in.PID)
 	if err != nil {
 		return nil, err
 	}
@@ -436,6 +437,9 @@ func (a *API) saveProjectBrowser(ctx context.Context, in *saveProjectBrowserInpu
 	})
 	if err != nil {
 		return nil, browserFail(err, "没有这个项目")
+	}
+	if in.Body.ExternalURL != nil {
+		go hub.ExternalChanged(context.WithoutCancel(ctx), p.UserID, p.ID)
 	}
 	httpapi.Audit(ctx, a.e.Store, a.e.Logger(), p.UserID, "browser_settings", "project", p.ID,
 		map[string]any{"default": in.Body.Default, "external_changed": in.Body.ExternalURL != nil})

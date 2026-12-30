@@ -15,6 +15,8 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/blobstore"
+	"github.com/touwaeriol/agent-teams/server/internal/browserhub"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
@@ -63,6 +65,10 @@ type Deps struct {
 	AttachmentTTL time.Duration
 	// FS provisions the users' shared folders (nil: not configured, sessions get none).
 	FS *userfs.Service
+	// Browser configures the employees' browsers; BrowserService is their service (nil: the one of
+	// Browser.Dir).
+	Browser        browserhub.Config
+	BrowserService browsers.Service
 	// JobsPoll is how often River looks for due jobs (0 = jobs.DefaultFetchPoll).
 	JobsPoll time.Duration
 }
@@ -94,7 +100,9 @@ type Engine struct {
 	// ServerGit installs and cleans up repository tokens on remote servers (server_git_access).
 	ServerGit *servergit.Service
 	FS        *userfs.Service
-	log       *slog.Logger
+	// Browsers runs the employees' browsers.
+	Browsers *browserhub.Hub
+	log      *slog.Logger
 	// memory keeps auto memory in the shared folders (nil: rows only).
 	memory *memfiles.Syncer
 }
@@ -149,6 +157,7 @@ func New(d Deps) (*Engine, error) {
 	e.ServerGit = &servergit.Service{Store: d.Store, Run: e.SSH, Tokens: e.Delivery, Box: d.Box, Log: d.Log}
 	e.Tools.ServerGit = e.ServerGit
 	e.UseSharedFolder(d.FS)
+	e.wireBrowsers(d, vault)
 	gw.SetHandler(&router{e: e})
 	if err := e.Jobs.Build(); err != nil { // every River worker is added by now
 		return nil, err
@@ -163,6 +172,7 @@ func (e *Engine) Start(ctx context.Context) {
 	}
 	go e.Fan.Run(ctx)
 	go e.SSH.Run(ctx)
+	go e.Browsers.Run(ctx)
 	e.registerJobs(ctx)
 	if err := e.Jobs.Start(ctx); err != nil {
 		e.log.Error("background jobs not started", "err", err)
