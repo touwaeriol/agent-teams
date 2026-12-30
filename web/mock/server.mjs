@@ -5,6 +5,8 @@
 // Not shipped: the production build only contains src/.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { browserMock } from "./browser.mjs";
+import { sitePage } from "./browserSite.mjs";
 import * as F from "./fixtures.mjs";
 import { home } from "./home.mjs";
 import { serverRoutes } from "./servers.mjs";
@@ -433,7 +435,8 @@ async function answer(res, cid, qid, req) {
     t.counts.waiting = Math.max(0, t.counts.waiting - 1);
     emit("thread", { thread: threadOut(t) });
   }
-  emit("question", { thread_no: q.thread_no, question: q });
+  browserView.answered(q);
+  emit("question", { thread_no: q.thread_no, question: q }, pidOf(cid));
   emit("project", { project_id: "p1", op: "waiting" }, "user"); // the sidebar badge refetches (#92)
   json(res, 200, q);
 }
@@ -1049,6 +1052,9 @@ routes.push(
 routes.push(...homeView.routes);
 // Remote servers (api.md §3.9.1): mock/servers.mjs.
 routes.push(...settingsRoutes({ json, fail, body, unread: homeView.waitingTotal }));
+// The employees' browsers (docs/v2/browser.md): mock/browser.mjs.
+const browserView = browserMock({ state, json, fail, body, emit, now, ago, threadById, pidOf, port: PORT });
+routes.push(...browserView.routes);
 routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles, projects: () => state.projects }));
 
 // Sessions (多仓库会话, #53; sessions.md, api.md): session-controls, session-options, POST
@@ -1256,6 +1262,8 @@ createServer(async (req, res) => {
   // The stand-in storage: presigned-style URLs, no cookie or CSRF (CORS like the RustFS bucket).
   if (url.pathname.startsWith("/api/mock-s3/") && req.method === "OPTIONS") return void res.writeHead(204, STORAGE_CORS).end();
   if (url.pathname.startsWith("/api/mock-s3/") && req.method === "PUT") return routes.find(([m, re]) => m === "PUT" && re.test(url.pathname))[2](req, res, url.pathname.match(/^\/api\/mock-s3\/([^/]+)\/(\d+)$/).slice(1), url);
+  // What the employees' browsers show (a real Chrome, MOCK_CDP).
+  if (url.pathname.startsWith("/mock-site/")) return void res.writeHead(200, { "Content-Type": "text/html" }).end(sitePage(url.pathname.slice(11)));
   const c = cookies(req);
   if (!PUBLIC.has(url.pathname) && !c.agent_teams_session) return fail(res, 401, "请先登录", "unauthenticated");
   const write = !["GET", "HEAD"].includes(req.method);
@@ -1265,7 +1273,7 @@ createServer(async (req, res) => {
     if (m) return handler(req, res, m.slice(1), url);
   }
   fail(res, 404, `mock: no route for ${req.method} ${url.pathname}`, "not_found");
-}).listen(PORT, () => console.log(`mock API on http://127.0.0.1:${PORT}`));
+}).on("upgrade", (req, socket, head) => browserView.upgrade(req, socket, head) || socket.destroy()).listen(PORT, () => console.log(`mock API on http://127.0.0.1:${PORT}`));
 
 // Shared files (api.md §3.5.1): in memory per project, the server's limits and path rule.
 const SHARED_LIMITS = { file_bytes: 200 << 20, project_bytes: 5 * 1024 ** 3, project_files: 1000 };
