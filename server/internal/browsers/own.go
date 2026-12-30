@@ -22,20 +22,18 @@ var (
 
 // ProjectBrowser is the project's shared browser, its row made (idle, nothing started) on first use.
 func ProjectBrowser(ctx context.Context, db store.DB, userID, projectID string) (Browser, error) {
-	b, err := OfProject(ctx, db, userID, projectID)
-	if !errors.Is(err, ErrNotFound) {
-		return b, err
-	}
-	s, err := SettingsOf(ctx, db, userID, projectID)
-	if err != nil {
-		return Browser{}, err
-	}
-	return orExisting(createIdle(ctx, db, Browser{UserID: userID, ProjectID: projectID, Kind: KindProject, External: s.ExternalAt != nil}))(
-		func() (Browser, error) { return OfProject(ctx, db, userID, projectID) })
+	find := func() (Browser, error) { return OfProject(ctx, db, userID, projectID) }
+	return findOrMake(find, func() (Browser, error) {
+		s, err := SettingsOf(ctx, db, userID, projectID)
+		if err != nil {
+			return Browser{}, err
+		}
+		return createIdle(ctx, db, Browser{UserID: userID, ProjectID: projectID, Kind: KindProject, External: s.ExternalAt != nil})
+	})
 }
 
-// OwnBrowser is the oldest browser of kind (task or session) of b's conversation, or b's row made
-// (idle) when it has none.
+// OwnBrowser is the oldest browser of b's kind (task or session) in b's conversation; without one
+// b's row is made (idle).
 func OwnBrowser(ctx context.Context, db store.DB, b Browser) (Browser, error) {
 	find := func() (Browser, error) {
 		all, err := OfConversation(ctx, db, b.UserID, *b.ConversationID)
@@ -47,20 +45,19 @@ func OwnBrowser(ctx context.Context, db store.DB, b Browser) (Browser, error) {
 		}
 		return Browser{}, ErrNotFound
 	}
-	if own, err := find(); !errors.Is(err, ErrNotFound) {
-		return own, err
-	}
-	return orExisting(createIdle(ctx, db, b))(find)
+	return findOrMake(find, func() (Browser, error) { return createIdle(ctx, db, b) })
 }
 
-// orExisting falls back to the row another request made first.
-func orExisting(b Browser, err error) func(find func() (Browser, error)) (Browser, error) {
-	return func(find func() (Browser, error)) (Browser, error) {
-		if errors.Is(err, ErrExists) {
-			return find()
-		}
+// findOrMake finds again when another request made the row first.
+func findOrMake(find, create func() (Browser, error)) (Browser, error) {
+	b, err := find()
+	if !errors.Is(err, ErrNotFound) {
 		return b, err
 	}
+	if b, err = create(); errors.Is(err, ErrExists) {
+		return find()
+	}
+	return b, err
 }
 
 func createIdle(ctx context.Context, db store.DB, b Browser) (Browser, error) {
