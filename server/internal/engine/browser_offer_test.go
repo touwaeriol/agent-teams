@@ -98,7 +98,7 @@ func TestSessionBrowserOffer(t *testing.T) {
 	expect(409, "GET", "/nodes/browser/files/guid", key.Key, "", 0)
 	expect(400, "POST", "/nodes/browser/files", key.Key, "", 0)
 
-	own, err := browsers.Create(tm.w.ctx, tm.w.e.Core.Pool, nil, browsers.Browser{UserID: tm.userID(t), ProjectID: tm.projectID,
+	own, err := browsers.Create(tm.w.ctx, tm.w.e.Core.Pool, nil, browsers.Browser{UserID: projectOwner(t, tm), ProjectID: tm.projectID,
 		ThreadID: &th2.ID, ConversationID: &th2.ID, Kind: browsers.KindTask})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestSessionBrowserOffer(t *testing.T) {
 	expect(401, "GET", "/nodes/browser/files/guid", key.Key, "", 0)
 }
 
-func (tm *team) userID(t *testing.T) string {
+func projectOwner(t *testing.T, tm *team) string {
 	t.Helper()
 	var id string
 	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT user_id FROM at_projects WHERE id = ?`, tm.projectID).Scan(&id).Error; err != nil {

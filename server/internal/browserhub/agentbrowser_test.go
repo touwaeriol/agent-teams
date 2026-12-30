@@ -94,7 +94,7 @@ func TestAgentBrowser(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Env = append(os.Environ(), "HOME="+home, "AGENT_BROWSER_SOCKET_DIR="+home, "AGENT_BROWSER_CDP="+address,
-			"AGENT_BROWSER_SESSION="+session, "AGENT_BROWSER_PIN_TAB=1", "AGENT_BROWSER_NO_VERSION_CHECK=1", "NO_PROXY=127.0.0.1,localhost")
+			"AGENT_BROWSER_SESSION="+session, "AGENT_BROWSER_NO_VERSION_CHECK=1", "NO_PROXY=127.0.0.1,localhost")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

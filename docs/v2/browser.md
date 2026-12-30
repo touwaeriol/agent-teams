@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 浏览器服务 `atctl browserd` | 起停容器、限额、存登录数据；唯一挂 docker.sock 的进程 | `server/internal/browserd`、`deploy/browser` |
 | 上网代理 `atctl browser-egress` | 浏览器唯一的出口：只放行公网；`localhost` 转给控制面 | 同上 |
-| 控制面 | 谁能用哪个浏览器、排队、CDP 转发和过滤、`localhost` 转发、画面、协助、设置、清理 | `server/internal/browsers`、`orchapi/browsers.go`、`toolsvc/browser.go` |
+| 控制面 | 谁能用哪个浏览器、排队、CDP 转发和过滤、`localhost` 转发、画面、协助、设置、清理 | `server/internal/browserhub`（运行中的浏览器）、`server/internal/browsers`、`orchapi/browsers.go`、`orchapi/browser_nodes.go`、`toolsvc/browser.go` |
 | 守护进程 | 装 agent-browser、本机转发地址、拨本机端口、搬运上传下载的文件 | `node/src/browser` |
 | 网页 | 小窗、卡片、协助、项目设置 | `web/src/components/browser` |
 
@@ -33,13 +33,19 @@
 
 `phase`：`starting` → `live`；名额满了是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
 
+- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得；容器意外退出是 `failed`，下次使用时重新启动。
+- **员工这边**：连上 CDP 不启动浏览器，第一条命令才启动，最多等 20 秒；等不到就用英文错误回答命令（排队中、还在启动、启动失败），不会一直挂着。
+- **用哪个**：普通会话总用自己的 `session` 浏览器；统筹和任务按项目的 `browser_default`。会话用过浏览器以后就固定下来，改项目设置不影响它，只能用 `use_browser` 换。选择存在 Valkey 里（30 天），丢了就按它的标签页认。
+- **结束**：任务完成、失败或归档，它的 `task` 和 `incognito` 浏览器就关闭，在项目浏览器里的标签页也关掉；普通会话归档或结束同样处理。重新打开后再用就是新的。员工会话结束时关掉它自己的标签页。后台任务 `browsers`（每分钟）处理闲置、排队，并补做漏掉的清理。
+- 旁观者和只有平台工具的会话不给浏览器。
+
 **cid** 是会话 id：任务的就是任务 id，普通会话是它自己的 id。项目浏览器不属于任何会话，所以它的每个标签页各自记着 `conversation_id`。
 
 ## 3. 数据（迁移 01050）
 
 - `at_browsers`：每个浏览器一行。`setup` 是用户选的项（`BrowserSetup`）。代理地址带密码时，整条地址用 credvault 加密存 `proxy_sealed`，`setup.proxy` 只留去掉密码的写法。用户写的代理协议原样传给 Chrome，不改写。
 - `at_browser_tabs`：标签页归谁（`target_id` → 会话）。`session_id` 为空是用户自己开的。要落库，控制面重启后还认得；容器停了 `target_id` 就失效，用 `browsers.DropTabs` 清掉。
-- `at_browser_sites`：项目浏览器登录过的主机名和时间，不存 cookie。
+- `at_browser_sites`：项目浏览器登录过的主机名和时间，不存 cookie。用户答完登录类协助时记下标签页当时的主机名（`browserhub.SignedIn`），所以只是「在这里登录过」的提示：员工自己登录的不会出现，网站自己让登录过期也不会消失。
 - `at_projects.browser_default`（`project` / `task`）、`browser_external_sealed`、`browser_external_at`：默认用哪种，以及项目自己的浏览器地址（加密，接口只回存没存、什么时候存的）。
 - 协助请求不建表：`at_questions.detail.browser` = `HelpRequest`（`browser_id`、`target_id`、`what`）。
 - 迁移给每个 member 岗位的 `skills` 加上 `browser`（满 16 个的跳过）。
@@ -174,13 +180,17 @@ y = py * device_width / width - offset_top
 1. 归属：`createTarget` 的结果，以及由自己的页打开的弹窗。`createTarget` 的事件会先于响应到达，有创建在途时先扣住未知目标的事件。
 2. 列表和事件（`Target.getTargets`、`targetCreated`、`attachedToTarget`……）去掉别人的；自动附着到别人的目标时，先 `runIfWaitingForDebugger` 再 detach，否则会卡住对方的页面。
 3. 点名别人的 `targetId`，回「No target with given id found」。
-4. 浏览器级命令用允许清单；`Browser.close` 假装成功。
-5. `Page.navigate` 和 `createTarget` 都拒绝 `file:`、`chrome:`、`devtools:`、`view-source:`。
+4. 浏览器级命令用允许清单（`browserhub/rules.go`）；`Browser`、`Target` 等域在页面会话上也要在清单里，Chrome 在那里也接受 `Target.createTarget`。附着必须 `flatten: true`。`Browser.close` 假装成功。
+5. `Page.navigate` 和 `createTarget` 只接受 `http`、`https`、`data`、`blob` 和 `about:blank`。
 6. 上传：节点拦下 `DOM.setFileInputFiles`，把文件传上来换成容器路径；转发层只接受自己发出的路径。
-7. 下载：控制面统一设 `setDownloadBehavior`，任何连接断开后重设；节点取回文件后才放行完成事件，并补上 `filePath`。
+7. 下载：只有平台自己的连接设 `setDownloadBehavior` 并收下载事件，再转给标签页的主人；员工设的假装成功，所以员工断开不会重置它。节点取回文件后才放行完成事件，并补上 `filePath`。
 8. `localhost`：地址改成 `<host_label>.localhost`；代理把请求的 Host、Origin、Referer 改回 `localhost`，响应的 Location 和 CORS 头改成带名字的，去掉 `Domain=localhost`。裸 `localhost` 只按 Origin / Referer 判断归属，判断不出就回 502，不猜。
 9. 公网页面用 fetch 或 WebSocket 打节点 `localhost` 一律拒绝（`Sec-Fetch-Site`、Origin）。
 10. 每个标签页开焦点模拟，后台标签页才会一直出画面。员工命令在途时，用户的键盘输入短暂排队，减少串字。
+
+**localhost 只能到这些节点**：属于同一用户，并且现在有会话在用这个浏览器。每个请求都查，不能靠猜 `host_label` 拨到别的机器。用户自己开的标签页里写 `localhost`，只有这个任务的员工都在同一个节点上才认得出来。
+
+**外部浏览器**：地址由控制面去连，只允许公网地址，解析后连检查过的那个 IP；`http` 地址先取 `/json/version`，返回的地址再查一遍，不跟随跳转。员工的 `localhost`、上传和下载在外部浏览器里不可用，错误会提示换任务浏览器。「退出全部登录」对它只清列表。控制面也读 `BROWSER_DENY`（和 egress 同一个变量）。
 
 **日志**：密钥、代理和外部浏览器地址、网址里的 query、键入的内容、cookie 都不进日志。
 
@@ -188,6 +198,8 @@ y = py * device_width / width - offset_top
 
 - 本地 HTTPS 服务打不开。`agent-browser download` 不能用，改用 `click` + `wait --download`。
 - 两人同时在同一标签页打字可能串字。
+- 控制面只能有一个副本：连接和 `loopback.sock` 都在它的内存和本机。控制面重启后，浏览器自动接回，员工的连接重连即可。
+- Puppeteer 的 `tab` 类型目标不支持，用 `page`。
 - 页面代码写死判断 `location.hostname === "localhost"` 会不成立；Chrome 禁用的端口（如 22）打不开；QUIC 和 WebRTC 不可用。
 - 登录全项目共用：一个员工清 cookie，所有人的登录都没了。
 - 浏览器服务重启、机器重启时浏览器会断开；任务级的要重新打开。
