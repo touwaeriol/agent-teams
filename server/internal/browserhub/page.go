@@ -158,11 +158,21 @@ func (h *Hub) Attach(ctx context.Context, browserID, targetID string) (Page, err
 	if err != nil {
 		return nil, gone(err)
 	}
-	p := &page{live: l, target: targetID, session: out.SessionID, events: make(chan Event, pageEvents)}
+	return l.view(targetID, out.SessionID)
+}
+
+// view registers the page of a CDP session on a tab.
+func (l *live) view(targetID, session string) (Page, error) {
+	p := &page{live: l, target: targetID, session: session, events: make(chan Event, pageEvents)}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.tabs[targetID] == nil {
 		return nil, browsers.ErrNotFound
+	}
+	select {
+	case <-l.done(): // over has been here: nobody would end the page
+		return nil, browsers.ErrNotRunning
+	default:
 	}
 	l.pages[p.session] = p
 	l.used = time.Now()

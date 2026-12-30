@@ -49,6 +49,12 @@ type waiting struct {
 // ServeCDP carries the CDP connection of the access's session until either side ends it. The browser
 // starts at the first command: agent-browser waits 30 s for an answer to that, but 2 s for its probe.
 func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
+	leave, err := h.enter(a.emp.ID)
+	if err != nil {
+		Refuse(w, err)
+		return
+	}
+	defer leave()
 	down, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
@@ -72,7 +78,7 @@ func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 		h.refuseAll(ctx, down, first, err)
 		return
 	}
-	up, err := h.dialCDP(ctx, l.b)
+	up, err := h.dialCDP(ctx, l.b, l.address)
 	if err != nil {
 		h.refuseAll(ctx, down, first, err)
 		return
@@ -91,6 +97,28 @@ func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 	}()
 	go rl.tell(ctx)
 	rl.fromClient(ctx, first)
+}
+
+// maxCDP is how many CDP connections a session may have: each can hold messages of MaxMessage.
+const maxCDP = 8
+
+// errMany: the session has maxCDP connections.
+var errMany = errors.New("too many browser connections")
+
+func (h *Hub) enter(sessionID string) (leave func(), err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cdps[sessionID] >= maxCDP {
+		return nil, errMany
+	}
+	h.cdps[sessionID]++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.cdps[sessionID]--; h.cdps[sessionID] == 0 {
+			delete(h.cdps, sessionID)
+		}
+	}, nil
 }
 
 // probe is what agent-browser asks first, to find out whether a hosted browser of another kind is there.
@@ -161,6 +189,8 @@ func (h *Hub) ready(ctx context.Context, pick func(context.Context) (browsers.Br
 		switch {
 		case b.Phase == browsers.PhaseQueued && b.Error == whyDisk:
 			queued = browsers.ErrDiskLow
+		case b.Phase == browsers.PhaseQueued && b.Error == whyShare:
+			queued = browsers.ErrShare
 		case b.Phase == browsers.PhaseQueued:
 			queued = browsers.ErrFull
 		}
@@ -189,6 +219,8 @@ func tellEmployee(err error) string {
 	switch {
 	case errors.Is(err, browsers.ErrFull):
 		return "All browser slots are in use. This browser is queued and starts when one is free: run the command again in a minute."
+	case errors.Is(err, browsers.ErrShare):
+		return "The user already runs as many browsers as one user may. This browser is queued and starts when another of theirs is closed or idles: try again in a few minutes, or use the project's browser (use_browser project)."
 	case errors.Is(err, browsers.ErrDiskLow):
 		return "The browsers' machine is short of disk space. This browser is queued and starts once there is some: try again in a few minutes, or go on without it."
 	case errors.Is(err, errSlow):

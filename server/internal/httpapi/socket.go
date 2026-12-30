@@ -1,13 +1,17 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // The users' WebSockets (voice input, a browser's live view). A page can't set headers on a
@@ -70,4 +74,15 @@ func SocketAccess(r *http.Request, protocol string) (*websocket.AcceptOptions, e
 func socketCSRF(r *http.Request, secret string) bool {
 	tok := socketToken(r, socketCSRFPrefix)
 	return secret != "" && tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
+}
+
+// StillSignedIn reports whether the session a WebSocket was opened with is still good: it stays open
+// long after that was checked. A database that does not answer signs nobody out.
+func StillSignedIn(ctx context.Context, s *store.Store) bool {
+	p := principalOf(ctx)
+	if p == nil {
+		return false
+	}
+	_, _, err := s.SessionUser(ctx, p.Session.TokenHash)
+	return !errors.Is(err, store.ErrNotFound)
 }

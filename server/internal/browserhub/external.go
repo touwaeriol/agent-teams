@@ -23,8 +23,8 @@ import (
 // repeat the address: it may hold a secret.
 
 var (
-	errExternalURL     = msg.Err("地址不对：要写成 ws、wss、http 或 https 开头的完整地址")
 	errExternalPrivate = msg.Err("只能连接公网地址")
+	errExternalOff     = msg.Err("服务器没有设置 BROWSER_DENY，不能使用自己的浏览器地址，请联系管理员")
 	errExternalReach   = msg.Err("连不上这个地址")
 	errExternalAnswer  = msg.Err("这个地址不是浏览器的 CDP 地址")
 )
@@ -42,7 +42,7 @@ func (h *Hub) externalClient() *http.Client {
 func (h *Hub) dialPublic(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return nil, errExternalURL
+		return nil, browsers.ErrBadExternal
 	}
 	addrs, err := h.resolve(ctx, host)
 	if err != nil {
@@ -78,10 +78,13 @@ func (h *Hub) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 func (h *Hub) dialExternal(ctx context.Context, address string) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, externalTimeout)
 	defer cancel()
+	if h.cfg.Public == nil {
+		return nil, errExternalOff
+	}
 	client := h.externalClient()
 	u, err := url.Parse(strings.TrimSpace(address))
 	if err != nil || u.Hostname() == "" {
-		return nil, errExternalURL
+		return nil, browsers.ErrBadExternal
 	}
 	switch u.Scheme {
 	case "ws", "wss":
@@ -90,7 +93,7 @@ func (h *Hub) dialExternal(ctx context.Context, address string) (*websocket.Conn
 			return nil, err
 		}
 	default:
-		return nil, errExternalURL
+		return nil, browsers.ErrBadExternal
 	}
 	conn, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: client, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
@@ -117,7 +120,7 @@ func discover(ctx context.Context, client *http.Client, base *url.URL) (*url.URL
 	at := base.JoinPath("json", "version")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at.String(), nil)
 	if err != nil {
-		return nil, errExternalURL
+		return nil, browsers.ErrBadExternal
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/touwaeriol/agent-teams/server/internal/browsers"
+	"github.com/touwaeriol/agent-teams/server/internal/publicip"
 )
 
 // Config is everything atctl needs from its environment (architecture.md §12.2).
@@ -63,6 +63,8 @@ type Config struct {
 	// BrowserDeny (BROWSER_DENY, the browser service's own setting) lists this machine's public
 	// addresses: a project's external browser may not be there.
 	BrowserDeny []netip.Prefix
+	// BrowserMaxPerUser (BROWSER_MAX_PER_USER) is how many browsers one user may run at once; 0 = the default.
+	BrowserMaxPerUser int
 }
 
 // FS is the AGENT_TEAMS_FS_* settings of the shared folder (one bucket, a prefix and a key per user).
@@ -251,8 +253,11 @@ func Load(getenv Getenv) (Config, error) {
 		BrowserDir:     first(getenv("AGENT_TEAMS_BROWSER_DIR"), "/run/agent-teams-browser"),
 	}
 	var err error
-	if cfg.BrowserDeny, err = browsers.ParseDeny(getenv("BROWSER_DENY")); err != nil {
+	if cfg.BrowserDeny, err = publicip.ParseDeny(getenv("BROWSER_DENY")); err != nil {
 		return cfg, err
+	}
+	if cfg.BrowserMaxPerUser, err = strconv.Atoi(first(getenv("BROWSER_MAX_PER_USER"), "0")); err != nil || cfg.BrowserMaxPerUser < 0 {
+		return cfg, errors.New("BROWSER_MAX_PER_USER must be a positive number")
 	}
 	ttl, err := attachmentTTL(getenv("AGENT_TEAMS_ATTACHMENT_TTL"))
 	if err != nil {

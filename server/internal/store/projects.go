@@ -528,9 +528,14 @@ func (s *Store) DeleteProject(ctx context.Context, userID, id string) error {
 }
 
 // dropProjectData removes what the cascade from at_projects does not reach: the objects (queued,
-// queueProjectObjects) and the event logs, partitioned tables without a foreign key.
+// queueProjectObjects), the event logs, partitioned tables without a foreign key, and the browser
+// profiles (queued too, for browserhub).
 func dropProjectData(ctx context.Context, tx *Store, ids []string) error {
 	if err := queueProjectObjects(ctx, tx, ids); err != nil {
+		return err
+	}
+	if _, err := Exec(ctx, tx.db, `INSERT INTO at_browser_left_profiles (project_id)
+		SELECT DISTINCT project_id FROM at_browsers WHERE project_id = ANY($1) AND kind = 'project' ON CONFLICT DO NOTHING`, ids); err != nil {
 		return err
 	}
 	for _, table := range []string{"at_events", "at_status_events"} {

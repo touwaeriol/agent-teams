@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,23 +110,6 @@ func TestClient(t *testing.T) {
 	}
 	_, err = c.Download(ctx, "br_1", "g2")
 	is(t, err, browsers.ErrNotFound)
-}
-
-func TestPublicAddr(t *testing.T) {
-	deny, err := browsers.ParseDeny("51.81.1.2, 2607:5300:203:1::7")
-	ok(t, err)
-	for a, want := range map[string]bool{"8.8.8.8": true, "2606:4700::1": true, "127.0.0.1": false, "10.1.2.3": false,
-		"172.42.0.1": true, "172.17.0.1": false, "100.64.0.1": false, "169.254.169.254": false, "0.0.0.0": false, "::1": false, "::": false,
-		"::ffff:10.0.0.1": false, "::ffff:8.8.8.8": true, "64:ff9b::a00:1": false, "2002:a00:1::": false, "fd00:ec2::254": false,
-		"fe80::1%eth0": false, "224.0.0.1": false, "255.255.255.255": false, "51.81.1.2": false, "2607:5300:203:1:ffff::1": false,
-		"2607:5300:203:2::1": true, "2606:4700::5efe:a00:1": false} {
-		if got := browsers.PublicAddr(netip.MustParseAddr(a), deny); got != want {
-			t.Errorf("%s public = %v", a, got)
-		}
-	}
-	if _, err := browsers.ParseDeny("nonsense"); err == nil {
-		t.Error("parsed nonsense")
-	}
 }
 
 // TestUploadTooLong: a body over its limit is the caller's fault, not a service that is away.

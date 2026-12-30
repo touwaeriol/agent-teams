@@ -16,6 +16,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/fanout"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
+	"github.com/touwaeriol/agent-teams/server/internal/publicip"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -45,7 +46,9 @@ type Config struct {
 	Resolver    interface {    // resolves an external browser's host (net.DefaultResolver)
 		LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 	}
-	// Public replaces browsers.PublicAddr with Deny (tests: an external browser on loopback).
+	MaxPerUser int // containers one user may run at once; more wait in the queue (4)
+	// Public replaces publicip.Is with Deny (tests: an external browser on loopback). Without Deny it
+	// stays nil: this machine's own addresses could not be told apart, so nothing external is used.
 	Public func(netip.Addr) bool
 }
 
@@ -63,12 +66,15 @@ func (c Config) withDefaults() Config {
 	def(&c.Recheck, 30*time.Second)
 	def(&c.Reconnect, 2*time.Second)
 	def(&c.KeepTaken, 5*time.Minute)
+	if c.MaxPerUser <= 0 {
+		c.MaxPerUser = 4
+	}
 	if c.DownloadDir == "" {
 		c.DownloadDir = shim.DownloadDir
 	}
-	if c.Public == nil {
+	if c.Public == nil && len(c.Deny) > 0 {
 		deny := c.Deny
-		c.Public = func(a netip.Addr) bool { return browsers.PublicAddr(a, deny) }
+		c.Public = func(a netip.Addr) bool { return publicip.Is(a, deny) }
 	}
 	return c
 }
@@ -110,10 +116,14 @@ type Hub struct {
 	settled chan struct{}            // closed and replaced whenever a start settles
 	conns   map[*conn]struct{}       // the daemons' open connections
 	dials   map[string]*dial         // browser.dial waiting for the node, by stream id
-	gone    map[string]bool          // deleted projects whose profile is still to be removed
+	cdps    map[string]int           // session → its CDP connections
 	last    map[string]string        // session → the tab it worked in last
 	seen    map[string]seenSession   // sessions looked up a moment ago (localhost requests)
 
+	shareMu  sync.Mutex
+	admitted map[string]string // browsers being started that count for their user's share: id → user
+
+	warnOnce sync.Once
 	healthMu sync.Mutex
 	healthAt time.Time
 	up       atomic.Bool
@@ -131,7 +141,7 @@ func New(d Deps) *Hub {
 	}
 	return &Hub{Deps: d, cfg: d.Cfg.withDefaults(), wake: make(chan struct{}, 1), live: map[string]*live{},
 		starts: map[string]chan struct{}{}, settled: make(chan struct{}), conns: map[*conn]struct{}{},
-		dials: map[string]*dial{}, gone: map[string]bool{}, last: map[string]string{}, seen: map[string]seenSession{}}
+		dials: map[string]*dial{}, cdps: map[string]int{}, admitted: map[string]string{}, last: map[string]string{}, seen: map[string]seenSession{}}
 }
 
 // Available implements Browsers.
@@ -145,6 +155,11 @@ func (h *Hub) Available(ctx context.Context) bool {
 	defer cancel()
 	h.up.Store(h.Service.Healthy(hctx) == nil)
 	h.healthAt = time.Now()
+	if h.up.Load() && h.cfg.Public == nil {
+		h.warnOnce.Do(func() {
+			h.Log.Warn("BROWSER_DENY is empty: projects cannot use a browser of their own. Set it to this machine's public addresses")
+		})
+	}
 	return h.up.Load()
 }
 

@@ -161,6 +161,3 @@ func (a *API) registerBrowsers(api huma.API, r gin.IRoutes) {
 
 	a.registerBrowserNodes(r)
 }
-
-// notYetRaw stands in for the daemon's handlers until they exist (#191).
-func notYetRaw(c *gin.Context) { c.String(http.StatusNotImplemented, "not implemented") }

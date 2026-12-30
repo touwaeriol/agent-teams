@@ -19,7 +19,7 @@ import (
 
 // Timing; variables so that tests can shorten them.
 var (
-	pingEvery    = 30 * time.Second
+	PingEvery    = 30 * time.Second
 	writeTimeout = 30 * time.Second
 	// stateEvery re-reads the tab's state: no CDP event tells a page changed its title.
 	stateEvery = 2 * time.Second
@@ -36,8 +36,10 @@ type Options struct {
 	TargetID string
 	// OwnTab: the user opened the tab, so nobody else answers its dialogs.
 	OwnTab bool
-	// Used is called while the user operates the page, at most once per pingEvery.
+	// Used is called while the user operates the page, at most once per PingEvery.
 	Used func(ctx context.Context)
+	// Allowed reports whether the user is still signed in; nil = yes. Asked every PingEvery.
+	Allowed func(ctx context.Context) bool
 	// Closed says why the page went away: a Closed* code.
 	Closed func(ctx context.Context) string
 }
@@ -155,9 +157,9 @@ func (v *view) markUsed() {
 	v.used = true
 }
 
-// keepAlive notices a user who is gone without a goodbye and reports use.
+// keepAlive notices a user who is gone without a goodbye or signed out, and reports use.
 func (v *view) keepAlive(ctx context.Context) {
-	every(ctx, pingEvery, func() bool {
+	every(ctx, PingEvery, func() bool {
 		v.mu.Lock()
 		used := v.used
 		v.used = false
@@ -165,7 +167,11 @@ func (v *view) keepAlive(ctx context.Context) {
 		if used && v.opts.Used != nil {
 			v.opts.Used(ctx)
 		}
-		pctx, cancel := context.WithTimeout(ctx, pingEvery)
+		if v.opts.Allowed != nil && !v.opts.Allowed(ctx) {
+			_ = v.conn.Close(websocket.StatusPolicyViolation, "signed out")
+			return false
+		}
+		pctx, cancel := context.WithTimeout(ctx, PingEvery)
 		defer cancel()
 		return v.conn.Ping(pctx) == nil
 	})

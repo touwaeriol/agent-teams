@@ -4,16 +4,26 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/touwaeriol/agent-teams/server/internal/publicip"
 )
+
+func mustPrefixes(list ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(list))
+	for i, s := range list {
+		out[i] = netip.MustParsePrefix(s)
+	}
+	return out
+}
 
 func testPolicy(t *testing.T, r Resolver) *Policy {
 	t.Helper()
-	host, err := ParseDeny("51.81.184.226, 2604:2dc0:203:e200::")
+	host, err := publicip.ParseDeny("51.81.184.226, 2604:2dc0:203:e200::")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := NewPolicy(host, r)
-	p.SetNetworks(prefixes("172.17.0.0/16", "172.42.0.0/16", "172.45.0.0/16", "2a01:4f8:1:2::/64"), true)
+	p.SetNetworks(mustPrefixes("172.17.0.0/16", "172.42.0.0/16", "172.45.0.0/16", "2a01:4f8:1:2::/64"), true)
 	return p
 }
 
@@ -75,24 +85,6 @@ func TestCheckNeedsFreshNetworks(t *testing.T) {
 	p.SetNetworks(nil, false)
 	if p.Check(public) == nil {
 		t.Error("allowed although Docker could not be read")
-	}
-}
-
-func TestParseDeny(t *testing.T) {
-	got, err := ParseDeny("51.81.184.226,2604:2dc0:203:e200::5 198.51.100.7/24,::ffff:1.2.3.4")
-	want := prefixes("51.81.184.226/32", "2604:2dc0:203:e200::/64", "198.51.100.0/24", "1.2.3.4/32")
-	if err != nil || len(got) != len(want) {
-		t.Fatalf("%v %v", got, err)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("%v, want %v", got[i], want[i])
-		}
-	}
-	for _, bad := range []string{"example.com", "1.2.3.4/33", "1.2.3"} {
-		if _, err := ParseDeny(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
 	}
 }
 

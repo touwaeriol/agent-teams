@@ -54,10 +54,10 @@ func (s *Service) requestBrowserHelp(ctx context.Context, tx *core.Tx, c *call) 
 	if reason == "" {
 		return Result{}, refuse("say in reason what the user should do")
 	}
-	help, err := s.helpRequest(ctx, c.sc.Session.ID) // before ask locks the project: the hub may write too
-	if err != nil {
-		return failure(err), nil
+	if c.ahead.err != nil {
+		return failure(c.ahead.err), nil
 	}
+	help := c.ahead.help
 	if in.What != nil {
 		help["what"] = string(*in.What)
 	}
@@ -67,6 +67,20 @@ func (s *Service) requestBrowserHelp(ctx context.Context, tx *core.Tx, c *call) 
 		return Result{}, err
 	}
 	return Result{Wait: true}, s.orch.RefreshThread(ctx, tx, q.ThreadID)
+}
+
+// ahead is what a call needs of the browsers, asked before its transaction: the hub has connections and
+// writes of its own.
+type ahead struct {
+	help map[string]any
+	err  error
+}
+
+func (s *Service) lookAhead(ctx context.Context, m *protocol.ToolCall) (a ahead) {
+	if m.Tool == protocol.ToolRequestBrowserHelp && s.Browsers != nil {
+		a.help, a.err = s.helpRequest(ctx, string(m.SessionID))
+	}
+	return a
 }
 
 // helpRequest is the browsers.HelpRequest of the session's tab; without one, of its browser.
@@ -146,6 +160,9 @@ func (s *Service) useBrowser(ctx context.Context, tx *core.Tx, c *call) (Result,
 
 func switched(b browsers.Browser) string {
 	text := fmt.Sprintf("Your next browser commands run in %s (%s).", b.ID, b.Kind)
+	if b.Phase == browsers.PhaseQueued && b.Error == browsers.ErrShare.Error() {
+		return text + " The user already runs as many browsers as one user may: it starts when another of theirs is closed or idles."
+	}
 	if b.Phase == browsers.PhaseQueued {
 		return text + " Every browser is in use now: it starts when one is free."
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 // Why a browser is failed or waits (at_browsers.error).
 var (
 	whyDisk     = browsers.ErrDiskLow.Error()
+	whyShare    = browsers.ErrShare.Error()
 	whyStart    = msg.K("浏览器启动失败，请稍后再试")
 	whyLost     = msg.K("浏览器意外退出了，再次使用时会重新启动")
 	whyExternal = msg.K("连不上项目填写的浏览器地址")
@@ -30,7 +30,7 @@ func (h *Hub) Ensure(ctx context.Context, b browsers.Browser) (browsers.Browser,
 	if !h.Available(ctx) {
 		return b, browsers.ErrUnavailable
 	}
-	if h.running(b.ID) != nil {
+	if l := h.running(b.ID); l != nil && !h.moved(ctx, l) {
 		b.Phase, b.Error = browsers.PhaseLive, ""
 		return b, nil
 	}
@@ -44,8 +44,8 @@ func (h *Hub) Ensure(ctx context.Context, b browsers.Browser) (browsers.Browser,
 		if err != nil {
 			return b, err
 		}
-		if len(waiting) > 0 { // others were first
-			work = func(b browsers.Browser) { h.queue(b, waiting[0].Error) }
+		if i := slices.IndexFunc(waiting, func(first browsers.Browser) bool { return first.Error != whyShare || first.UserID == b.UserID }); i >= 0 {
+			work = func(b browsers.Browser) { h.queue(b, waiting[i].Error) } // others were first
 		}
 	}
 	t := time.NewTimer(h.cfg.EnsureWait)
@@ -61,9 +61,12 @@ func (h *Hub) Ensure(ctx context.Context, b browsers.Browser) (browsers.Browser,
 
 // placed settles where the project's browser starts, as its settings say now; one that runs stays there.
 func (h *Hub) placed(ctx context.Context, b browsers.Browser) (browsers.Browser, error) {
-	b, err := browsers.ByID(ctx, h.Store.Pool, b.ID)
-	if err != nil || b.Kind != browsers.KindProject || b.Phase == browsers.PhaseLive {
-		return b, err
+	now, err := browsers.ByID(ctx, h.Store.Pool, b.ID)
+	if err != nil {
+		return b, err // closed meanwhile: what was started is still b's
+	}
+	if b = now; b.Kind != browsers.KindProject || b.Phase == browsers.PhaseLive {
+		return b, nil
 	}
 	set, err := browsers.SettingsOf(ctx, h.Store.Pool, b.UserID, b.ProjectID)
 	if err != nil || (set.ExternalAt != nil) == b.External {
@@ -148,6 +151,10 @@ func (h *Hub) bringUp(b browsers.Browser) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 	b, err := h.placed(ctx, b) // the setting may have changed while it waited
+	if err == nil && !h.admit(ctx, b, since) {
+		return
+	}
+	defer h.dismiss(b.ID)
 	if err == nil {
 		err = h.launch(ctx, b)
 	}
@@ -167,12 +174,59 @@ func (h *Hub) bringUp(b browsers.Browser) {
 	h.Log.Warn("browser did not start", "browser_id", b.ID, "external", b.External, "err", err)
 	_ = h.stopContainer(b)
 	_ = h.setPhase(b, browsers.PhaseFailed, whyFailed(b, err))
+	h.dismiss(b.ID)
+	h.kick() // its share is free
+}
+
+// admit lets a browser start unless its user runs as many as one may; then it is queued. An admitted
+// one counts until dismiss: a row says "starting" before anything was started.
+func (h *Hub) admit(ctx context.Context, b browsers.Browser, since time.Time) bool {
+	h.shareMu.Lock()
+	defer h.shareMu.Unlock()
+	if h.shareFull(ctx, b) {
+		h.enqueue(b, since, whyShare)
+		return false
+	}
+	if !b.External {
+		h.admitted[b.ID] = b.UserID
+	}
+	return true
+}
+
+func (h *Hub) dismiss(id string) {
+	h.shareMu.Lock()
+	defer h.shareMu.Unlock()
+	delete(h.admitted, id)
+}
+
+// shareFull is called under shareMu.
+func (h *Hub) shareFull(ctx context.Context, b browsers.Browser) bool {
+	if b.External {
+		return false
+	}
+	ids, err := browsers.Up(ctx, h.Store.Pool, b.UserID)
+	if err != nil {
+		h.Log.Warn("a user's running browsers not counted", "browser_id", b.ID, "err", err)
+	}
+	up := map[string]bool{}
+	for _, id := range ids {
+		up[id] = true
+	}
+	for id, user := range h.admitted {
+		if user == b.UserID {
+			up[id] = true
+		}
+	}
+	delete(up, b.ID)
+	return len(up) >= h.cfg.MaxPerUser
 }
 
 func whyFailed(b browsers.Browser, err error) string {
 	switch {
 	case errors.Is(err, browsers.ErrUnavailable):
 		return browsers.ErrUnavailable.Error()
+	case errors.Is(err, errExternalOff):
+		return errExternalOff.Error()
 	case b.External:
 		return whyExternal
 	}
@@ -207,11 +261,16 @@ func (h *Hub) spec(b browsers.Browser) (browsers.Spec, error) {
 func (h *Hub) connect(ctx context.Context, b browsers.Browser) error {
 	ctx, cancel := context.WithTimeout(ctx, attachTimeout)
 	defer cancel()
-	ws, err := h.dialCDP(ctx, b)
+	address, err := h.address(ctx, b)
+	if err != nil {
+		return err
+	}
+	ws, err := h.dialCDP(ctx, b, address)
 	if err != nil {
 		return err
 	}
 	l := newLive(h, b, ws)
+	l.address = address
 	if err := l.setUp(ctx); err != nil {
 		l.shut()
 		return fmt.Errorf("set up: %w", err)
@@ -230,16 +289,57 @@ func (h *Hub) connect(ctx context.Context, b browsers.Browser) error {
 	return nil
 }
 
+// address is where an external browser is, as the project's settings say now; "" for a container.
+func (h *Hub) address(ctx context.Context, b browsers.Browser) (string, error) {
+	if !b.External {
+		return "", nil
+	}
+	return browsers.External(ctx, h.Store.Pool, h.Vault, b.UserID, b.ProjectID)
+}
+
 // dialCDP connects to the browser-level endpoint, wherever the browser runs.
-func (h *Hub) dialCDP(ctx context.Context, b browsers.Browser) (*websocket.Conn, error) {
+func (h *Hub) dialCDP(ctx context.Context, b browsers.Browser, address string) (*websocket.Conn, error) {
 	if !b.External {
 		return h.Service.CDP(ctx, b.ID)
 	}
-	address, err := browsers.External(ctx, h.Store.Pool, h.Vault, b.UserID, b.ProjectID)
-	if err != nil {
-		return nil, err
-	}
 	return h.dialExternal(ctx, address)
+}
+
+// ExternalChanged implements Browsers.
+func (h *Hub) ExternalChanged(ctx context.Context, userID, projectID string) {
+	b, err := browsers.OfProject(ctx, h.Store.Pool, userID, projectID)
+	if err != nil {
+		return // it has none
+	}
+	if l := h.running(b.ID); l != nil {
+		h.moved(ctx, l)
+	}
+}
+
+// moved lets go of an external browser that is not at the project's address any more. A container goes
+// on until it is closed, also when the project names an address of its own.
+func (h *Hub) moved(ctx context.Context, l *live) bool {
+	address, err := h.address(ctx, l.b)
+	if err != nil || address == l.address {
+		return false
+	}
+	h.mu.Lock()
+	mine := h.live[l.b.ID] == l
+	if mine {
+		delete(h.live, l.b.ID)
+	}
+	h.mu.Unlock()
+	if !mine {
+		return true
+	}
+	l.closeOwned()
+	l.shut()
+	<-h.single(l.b, func(b browsers.Browser) {
+		if b.Phase == browsers.PhaseLive {
+			_ = h.setPhase(b, browsers.PhaseIdle, "")
+		}
+	})
+	return true
 }
 
 // whenGone looks after a browser whose connection broke by itself (the browser service restarted,
@@ -410,7 +510,6 @@ func (h *Hub) ProjectGone(projectID string) {
 		return
 	}
 	h.mu.Lock()
-	h.gone[projectID] = true
 	var own []browsers.Browser
 	for _, l := range h.live {
 		if l.b.ProjectID == projectID {
@@ -424,20 +523,22 @@ func (h *Hub) ProjectGone(projectID string) {
 	h.dropProfiles()
 }
 
+// dropProfiles removes the profiles of deleted projects and users.
 func (h *Hub) dropProfiles() {
-	h.mu.Lock()
-	ids := slices.Collect(maps.Keys(h.gone))
-	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
-	for _, id := range ids {
-		if err := h.Service.DeleteProfile(ctx, browsers.Profile(id)); err != nil {
-			h.Log.Warn("browser profile of a deleted project not removed yet", "project_id", id, "err", err)
-			continue
+	left, err := browsers.LeftProfiles(ctx, h.Store.Pool)
+	if err != nil {
+		h.Log.Warn("browser profiles of deleted projects", "err", err)
+	}
+	for _, id := range left {
+		err := h.Service.DeleteProfile(ctx, browsers.Profile(id))
+		if err == nil {
+			err = browsers.ProfileGone(ctx, h.Store.Pool, id)
 		}
-		h.mu.Lock()
-		delete(h.gone, id)
-		h.mu.Unlock()
+		if err != nil {
+			h.Log.Warn("browser profile of a deleted project not removed yet", "project_id", id, "err", err)
+		}
 	}
 }
 
@@ -461,17 +562,26 @@ func (h *Hub) startQueued(ctx context.Context) error {
 		return err
 	}
 	for _, b := range waiting {
+		if b.Error == whyShare && h.shareStillFull(ctx, b) {
+			continue // its user's own matter: others need not wait for it
+		}
 		select {
 		case <-h.start(b):
 		case <-ctx.Done():
 			return nil
 		}
 		now, err := browsers.ByID(ctx, h.Store.Pool, b.ID)
-		if err == nil && now.Phase == browsers.PhaseQueued {
+		if err == nil && now.Phase == browsers.PhaseQueued && now.Error != whyShare {
 			return nil // still full
 		}
 	}
 	return nil
+}
+
+func (h *Hub) shareStillFull(ctx context.Context, b browsers.Browser) bool {
+	h.shareMu.Lock()
+	defer h.shareMu.Unlock()
+	return h.shareFull(ctx, b)
 }
 
 // Sweep brings the rows and the containers in line and stops what nobody uses (the job browsers).
@@ -495,16 +605,22 @@ func (h *Hub) Sweep(ctx context.Context) (string, error) {
 	for _, id := range asked {
 		waits[id] = true
 	}
+	up := map[string]bool{}
+	for _, i := range list {
+		up[i.ID] = true
+	}
 	known := map[string]bool{}
-	idle := 0
+	idle, orphans := 0, 0
 	for _, b := range rows {
 		known[b.ID] = true
+		if up[b.ID] && h.leftover(b) {
+			orphans++
+		}
 		h.settle(b)
 		if !waits[b.ID] && h.goIdle(b) {
 			idle++
 		}
 	}
-	orphans := 0
 	for _, i := range list {
 		if !known[i.ID] {
 			orphans++
@@ -528,6 +644,28 @@ func summary(idle, orphans, ended int) string {
 		}
 	}
 	return strings.Join(parts, "，")
+}
+
+// leftover stops the container of a browser that should have none: stopping it failed before. Not one
+// that is being started.
+func (h *Hub) leftover(b browsers.Browser) bool {
+	spare := func(b browsers.Browser) bool {
+		return b.External || b.Phase == browsers.PhaseIdle || b.Phase == browsers.PhaseFailed
+	}
+	if !spare(b) {
+		return false
+	}
+	stop := func(browsers.Browser) { _ = h.stopContainer(browsers.Browser{ID: b.ID}) }
+	if h.running(b.ID) != nil { // an external one, elsewhere
+		stop(b)
+		return true
+	}
+	<-h.single(b, func(now browsers.Browser) {
+		if spare(now) {
+			stop(now)
+		}
+	})
+	return true
 }
 
 // settle makes a row and its container agree: after a restart of the console the browsers that run

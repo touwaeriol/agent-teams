@@ -75,7 +75,7 @@ func newWorld(t *testing.T, dns fakeDNS) *world {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	w := &world{dir: dir, logs: &syncBuffer{}, hosts: map[string]string{}}
-	w.Server = New(dir, prefixes("51.81.184.226/32"), dns, slog.New(slog.NewTextHandler(w.logs, nil)))
+	w.Server = New(dir, mustPrefixes("51.81.184.226/32"), dns, slog.New(slog.NewTextHandler(w.logs, nil)))
 	w.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		w.mu.Lock()
 		w.dialed = append(w.dialed, addr)
@@ -99,7 +99,7 @@ func (w *world) apply(t *testing.T, list ...Browser) {
 			t.Fatal(err)
 		}
 	}
-	res := w.Apply(State{Networks: prefixes("172.42.0.0/16"), NetworksOK: true, Browsers: list})
+	res := w.Apply(State{Networks: mustPrefixes("172.42.0.0/16"), NetworksOK: true, Browsers: list})
 	if len(res.Errors) > 0 {
 		t.Fatal(res.Errors)
 	}

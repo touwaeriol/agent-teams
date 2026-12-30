@@ -49,9 +49,20 @@ func OwnOfConversation(ctx context.Context, db store.DB, conversationID string) 
 	return list(ctx, db, `conversation_id = $1`, conversationID)
 }
 
-// ProjectsOf lists the projects of a user that have or had a shared browser.
-func ProjectsOf(ctx context.Context, db store.DB, userID string) ([]string, error) {
-	return store.Strings(ctx, db, `SELECT DISTINCT project_id FROM at_browsers WHERE user_id = $1 AND kind = 'project'`, userID)
+// Up lists the user's browsers whose containers run.
+func Up(ctx context.Context, db store.DB, userID string) ([]string, error) {
+	return store.Strings(ctx, db, `SELECT id FROM at_browsers WHERE user_id = $1 AND closed_at IS NULL AND NOT external AND phase = 'live'`, userID)
+}
+
+// LeftProfiles lists the deleted projects whose profile is still with the browser service
+// (store.DeleteProject and DeleteUser put them there); ProfileGone takes one off.
+func LeftProfiles(ctx context.Context, db store.DB) ([]string, error) {
+	return store.Strings(ctx, db, `SELECT project_id FROM at_browser_left_profiles ORDER BY created_at`)
+}
+
+func ProfileGone(ctx context.Context, db store.DB, projectID string) error {
+	_, err := store.Exec(ctx, db, `DELETE FROM at_browser_left_profiles WHERE project_id = $1`, projectID)
+	return err
 }
 
 // EndedConversations lists the ended tasks and sessions that still have a browser or a tab.

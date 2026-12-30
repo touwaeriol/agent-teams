@@ -398,7 +398,7 @@ func TestForget(t *testing.T) {
 	}
 	_, err = w.hub.Ensure(w.ctx, b)
 	ok(t, err)
-	w.exec(`DELETE FROM at_projects WHERE id = 'p1'`)
+	ok(t, w.db.DeleteProject(w.ctx, "u1", "p1"))
 	w.hub.ProjectGone("p1")
 	if _, up := w.svc.Running(b.ID); up || w.svc.HasProfile("p-p1") {
 		t.Fatal("the deleted project left its browser")
@@ -428,7 +428,7 @@ func TestExternal(t *testing.T) {
 	}
 	for _, address := range []string{"", "file:///etc/passwd", "127.0.0.1:9222", "ftp://example.com"} {
 		_, err := w.hub.TestExternal(w.ctx, address)
-		is(t, err, errExternalURL)
+		is(t, err, browsers.ErrBadExternal)
 	}
 	// What the debugging port answers is checked too: here it is reachable, the address it names is not.
 	public := func(a netip.Addr) bool { return a == netip.MustParseAddr("127.0.0.1") }
@@ -473,7 +473,7 @@ func TestExternal(t *testing.T) {
 }
 
 // TestExternalAtStart: a browser starts where the project's settings say at that moment, one that waited
-// in the queue too; one that runs stays.
+// in the queue too; without the address it waits for a container like any other.
 func TestExternalAtStart(t *testing.T) {
 	chrome := newFakeChrome(t)
 	w, _ := withChromes(t, nil)
@@ -494,14 +494,10 @@ func TestExternalAtStart(t *testing.T) {
 		t.Fatal("started in a container")
 	}
 	ok(t, browsers.SetExternal(w.ctx, w.db.Pool, w.hub.Vault, "u1", "p1", ""))
-	if now, err := w.hub.Ensure(w.ctx, b); err != nil || !w.browser(b.ID).External || now.Phase != browsers.PhaseLive {
-		t.Fatalf("moved while it ran: %+v %v", now, err)
+	if now, err := w.hub.Ensure(w.ctx, b); err != nil || now.External || now.Phase != browsers.PhaseQueued {
+		t.Fatalf("not waiting for a container: %+v %v", now, err)
 	}
 	ok(t, w.hub.Close(w.ctx, blocker))
-	w.exec(`UPDATE at_browsers SET phase = 'idle' WHERE id = '` + b.ID + `'`)
-	ok(t, w.hub.halt(w.browser(b.ID)))
-	_, err = w.hub.Ensure(w.ctx, b)
-	ok(t, err)
 	w.phase(b.ID, browsers.PhaseLive)
 	if _, up := w.svc.Running(b.ID); !up || w.browser(b.ID).External {
 		t.Fatal("still external")

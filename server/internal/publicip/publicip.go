@@ -1,4 +1,6 @@
-package browsers
+// Package publicip tells public addresses from inside ones: the one rule for what the employees' browsers
+// (browserd/egress) and the console (an external browser) may connect to.
+package publicip
 
 import (
 	"fmt"
@@ -27,8 +29,8 @@ func prefixes(list ...string) []netip.Prefix {
 	return out
 }
 
-// PublicAddr reports whether a is a public unicast address outside deny.
-func PublicAddr(a netip.Addr, deny []netip.Prefix) bool {
+// Is reports whether a is a public unicast address outside deny.
+func Is(a netip.Addr, deny []netip.Prefix) bool {
 	if a.Zone() != "" {
 		return false
 	}

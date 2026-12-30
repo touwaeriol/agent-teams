@@ -329,7 +329,7 @@ func TestGone(t *testing.T) {
 
 // TestUsed: operating the page counts as use, watching it does not.
 func TestUsed(t *testing.T) {
-	shorten(t, &pingEvery, 50*time.Millisecond)
+	shorten(t, &PingEvery, 50*time.Millisecond)
 	w := watch(t, hubtest.NewPage(), false)
 	go func() {
 		for w.ctx.Err() == nil { // answers the pings
@@ -339,7 +339,7 @@ func TestUsed(t *testing.T) {
 		}
 	}()
 	w.send(browsers.ViewInput{Type: "size", Width: 300, Height: 300})
-	time.Sleep(4 * pingEvery)
+	time.Sleep(4 * PingEvery)
 	if n := w.used.Load(); n != 0 {
 		t.Fatalf("watching counted as use %d times", n)
 	}

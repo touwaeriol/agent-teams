@@ -22,6 +22,9 @@ type Browsers interface {
 	ForgetProfile(ctx context.Context, userID, projectID string) error
 	// ForgetSite clears one host's cookies and storage in the project's browser, starting it if needed.
 	ForgetSite(ctx context.Context, userID, projectID, site string) error
+	// ExternalChanged lets go of the project's own browser when its address was changed or removed: the
+	// next use starts where the settings say now.
+	ExternalChanged(ctx context.Context, userID, projectID string)
 	// TestExternal tries an external CDP address; product is what the browser calls itself.
 	TestExternal(ctx context.Context, address string) (product string, err error)
 

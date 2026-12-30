@@ -31,6 +31,7 @@ var refusals = []struct {
 	{browsers.ErrDiskLow, refusal{http.StatusInsufficientStorage, "disk_low", "the browser's machine is short of disk space; try again later"}},
 	{browsers.ErrNotRunning, refusal{http.StatusConflict, "browser_not_running", "the browser is not running; open the page again first"}},
 	{browsers.ErrNotFound, refusal{http.StatusNotFound, "not_found", "no such file or session"}},
+	{errMany, refusal{http.StatusTooManyRequests, "too_many_connections", "this session has too many browser connections open; close some (agent-browser close --all) and try again"}},
 	{errStream, refusal{http.StatusNotFound, "not_found", "nobody waits for this connection any more"}},
 	{errKey, refusal{http.StatusUnauthorized, "unauthorized", "the session key is not valid any more"}},
 	{ErrBadRequest, refusal{http.StatusBadRequest, "bad_request", "the request is incomplete"}},

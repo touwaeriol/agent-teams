@@ -46,6 +46,9 @@ x-control-plane-env: &cp-env
   AGENT_TEAMS_FS_CAPACITY_GB: ${AGENT_TEAMS_FS_CAPACITY_GB:-}
   # Sockets of the browser service (deploy/browser); without that service the directory stays empty.
   AGENT_TEAMS_BROWSER_DIR: /run/agent-teams-browser
+  # This machine's public addresses, the same as in deploy/browser/.env (empty = projects cannot use a browser of their own).
+  BROWSER_DENY: ${BROWSER_DENY:-}
+  BROWSER_MAX_PER_USER: ${BROWSER_MAX_PER_USER:-}
 
 services:
   postgres:

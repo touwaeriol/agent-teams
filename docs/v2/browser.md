@@ -31,10 +31,10 @@
 | `session` | 一个普通会话 | 关掉就没了 | 每个会话一个 |
 | `incognito` | 一个任务或会话 | 从空的开始，关掉就没了 | 不限 |
 
-`phase`：`starting` → `live`；名额满了是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
+`phase`：`starting` → `live`；名额满了（全机的，或这个用户自己的）是 `queued`，有空位再启动；闲置 15 分钟关掉容器变成 `idle`，再用时重新启动（`POST …/open` 或员工的下一条命令）；`failed` 的原因在 `error`。`closed_at` 有值才是真的关闭，之后不再出现。
 
-- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得，磁盘不足（`disk_low`）也一样排队，`error` 写原因，恢复后一分钟内自动启动；换代理只能关掉再开一个（`proxy_fixed`）；项目浏览器每次启动时按当时的项目设置决定用容器还是外部地址，正在运行的不挪；容器意外退出是 `failed`，下次使用时重新启动。
-- **员工这边**：WebSocket 握手立即成功，第一条命令才启动浏览器，最多等 25 秒；等不到就用英文错误回答这条命令（还在启动、名额满或磁盘不足在排队、启动失败），启动在后台继续，重试同一条命令时接上。agent-browser 连上后先发一条探测 `session.status`，只等 2 秒，控制面立即回「没有这个方法」；之后的命令它等 30 秒。握手前就能确定的拒绝（没有浏览器服务、密钥失效）回 503 / 401 JSON。
+- **启动**：`browserhub.Ensure` 最多等 5 秒，没好就先回 `starting`，后台继续；启动失败回 `phase=failed` 和原因，不是接口错误。同一个浏览器同时只启动一次。排队先来先得，磁盘不足（`disk_low`）也一样排队，`error` 写原因，恢复后一分钟内自动启动；每个用户同时最多运行 4 个（`BROWSER_MAX_PER_USER`，外部浏览器不算），超出的排队并写原因，不挡别的用户；换代理只能关掉再开一个（`proxy_fixed`）；项目浏览器每次启动时按当时的项目设置决定用容器还是外部地址，正在运行的容器不挪；外部地址改了或删了，控制面立即断开旧的外部浏览器，关掉它里面自己开的标签页，下一条命令连到新地址或换回容器；容器意外退出是 `failed`，下次使用时重新启动。
+- **员工这边**：WebSocket 握手立即成功，第一条命令才启动浏览器，最多等 25 秒；等不到就用英文错误回答这条命令（还在启动、名额满或磁盘不足在排队、用户自己的名额满、启动失败），启动在后台继续，重试同一条命令时接上。agent-browser 连上后先发一条探测 `session.status`，只等 2 秒，控制面立即回「没有这个方法」；之后的命令它等 30 秒。握手前就能确定的拒绝（没有浏览器服务、密钥失效、这个会话已经有 8 条 CDP 连接）回 503 / 401 / 429 JSON。
 - **用哪个**：普通会话总用自己的 `session` 浏览器；统筹和任务按项目的 `browser_default`。会话用过浏览器以后就固定下来，改项目设置不影响它，只能用 `use_browser` 换。选择存在 Valkey 里（30 天），丢了就按它的标签页认。
 - **结束**：任务完成、失败或归档，它的 `task` 和 `incognito` 浏览器就关闭，在项目浏览器里的标签页也关掉；普通会话归档或结束同样处理。重新打开后再用就是新的。员工会话结束时关掉它自己的标签页。后台任务 `browsers`（每分钟）处理闲置、排队，并补做漏掉的清理。
 - 旁观者和只有平台工具的会话不给浏览器。
@@ -51,7 +51,9 @@
 - 迁移给每个 member 岗位的 `skills` 加上 `browser`（满 16 个的跳过）。
 - 加密的地址随 `atctl admin reseal` 换主密钥。
 
-库里的行随用户、项目、任务级联删除，容器和 profile 不会：清理任务要把 `Service.List` 里库中没有的容器停掉，删项目时要 `DeleteProfile`。
+- `at_browser_left_profiles`：删掉的项目里还没从浏览器服务删除的登录数据。`store.DeleteProject`、`DeleteUser` 在同一个事务里记下，删成功后去掉，所以浏览器服务当时不通、控制面重启都不会漏，删除失败也不会提前清登录。
+
+库里的行随用户、项目、任务级联删除，容器和 profile 不会：清理任务停掉 `Service.List` 里库中没有的容器，以及行已是 `idle` / `failed` 却还在的容器，并按上表补删 profile。
 
 ## 4. 浏览器服务接口
 
@@ -136,7 +138,7 @@ HTTP，走共享卷里的 unix socket `browserd.sock`。Go 侧是 `browsers.Serv
 
 ## 7. 画面 WebSocket
 
-`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，桌面和手机客户端没有 cookie，改带 `bearer.<会话令牌>`，和 `/api/voice/stream` 相同（`httpapi/socket.go`）。
+`GET /api/browsers/{id}/tabs/{tab}/view`。子协议 `agent-teams-browser`；浏览器里另外带一个 `csrf.<agent_teams_csrf cookie>`，桌面和手机客户端没有 cookie，改带 `bearer.<会话令牌>`，和 `/api/voice/stream` 相同（`httpapi/socket.go`）。登录是否还有效每 30 秒查一次，退出登录或改密码后画面断开（关闭码 1008）。
 
 ### 下行：画面（二进制）
 
@@ -196,24 +198,37 @@ y = py * device_width / width - offset_top
 控制面对每个会话只放出它自己的标签页：
 1. 归属：`createTarget` 的结果，以及由自己的页打开的弹窗。`createTarget` 的事件会先于响应到达，有创建在途时先扣住未知目标的事件。
 2. 列表和事件（`Target.getTargets`、`targetCreated`、`attachedToTarget`……）去掉别人的；自动附着到别人的目标时，先 `runIfWaitingForDebugger` 再 detach，否则会卡住对方的页面。
-3. 点名别人的 `targetId`，回「No target with given id found」。
-4. 浏览器级命令用允许清单（`browserhub/rules.go`）；`Browser`、`Target` 等域在页面会话上也要在清单里，Chrome 在那里也接受 `Target.createTarget`。附着必须 `flatten: true`。`Browser.close` 假装成功。
+3. 点名别人的 `targetId`，回「No target with given id found」。命令按准确的字段名解析，再重新编码转发，从不转发原文：Go 解析 JSON 不分大小写，`TARGETID` 会骗过检查。页面会话里的附着和目标事件也查归属。还在等回答的 id 不能再用。
+4. 命令都用允许清单（`browserhub/rules.go`）：浏览器级命令逐条列出；页面会话上另外放行下表这些域，其余拒绝。附着必须 `flatten: true`。`Browser.close` 假装成功；页面会话上的 `setDiscoverTargets`、项目浏览器里改窗口大小也假装成功（窗口是几个任务共用的，页面大小用 `Emulation`）。
 5. `Page.navigate` 和 `createTarget` 只接受 `http`、`https`、`data`、`blob` 和 `about:blank`。
 6. 上传：节点拦下 `DOM.setFileInputFiles`，把文件传上来换成容器路径；转发层只接受自己发出的路径。
 7. 下载：只有平台自己的连接设 `setDownloadBehavior` 并收下载事件，再转给标签页的主人；员工设的假装成功，所以员工断开不会重置它。节点取回文件后才放行完成事件，并补上 `filePath`。
 8. `localhost`：地址改成 `<host_label>.localhost`；代理把请求的 Host、Origin、Referer 改回 `localhost`，响应的 Location 和 CORS 头改成带名字的，去掉 `Domain=localhost`。裸 `localhost` 只按 Origin / Referer 判断归属，判断不出就回 502，不猜。
-9. 公网页面用 fetch 或 WebSocket 打节点 `localhost` 一律拒绝（`Sec-Fetch-Site`、Origin）。
+9. 公网页面打节点 `localhost` 一律拒绝（fetch、WebSocket、图片、iframe、表单，看 `Sec-Fetch-*`、Origin、Referer），只放行顶层页面的 GET / HEAD：点链接和 `?code=` 的登录回调。
 10. 平台自己的连接给每个标签页开焦点模拟，后台标签页才会一直出画面；画面或员工的连接断开都不影响它（`TestChromeViews` 用真 Chromium 验证）。员工命令在途时，用户的键盘输入短暂排队，减少串字。
+
+页面会话放行的域（`pageDomains`），依据是真 agent-browser 0.45.1 的全部常用命令（约 100 条，`TestAgentBrowserCommands`）和 Playwright 1.66 `connectOverCDP`（`TestPlaywright`）各跑一遍的记录：
+
+| 域 | 谁在用 |
+|---|---|
+| `Runtime`、`Page`、`DOM`、`Input`、`Emulation`、`Network`、`Fetch`、`IO` | 两者 |
+| `Accessibility`、`DOMSnapshot`、`WebMCP` | agent-browser（snapshot、标注截图、webmcp） |
+| `CSS`、`Debugger`、`Profiler`、`Log` | Playwright（覆盖率、控制台） |
+| `Performance` | 只读页面自己的指标，Puppeteer 的 `page.metrics()` |
+
+逐条放行：`HeapProfiler.collectGarbage`（Playwright `requestGC`；堆快照会带上同进程的别的页面，不放）、`Target.setAutoAttach`、`Storage` 的三条 cookie 命令。不放的域会碰到别的标签页：`Tracing` 录全浏览器，`ServiceWorker` 列出所有站点，`Storage`、`CacheStorage` 可以点名任意来源。升级 agent-browser 时重跑这两个用例：`bash .project-files/reports/thread191/e2e/run.sh <仓库>`，有命令被拒会失败并写出方法名。
 
 **localhost 只能到这些节点**：属于同一用户，并且现在有会话在用这个浏览器。每个请求都查，不能靠猜 `host_label` 拨到别的机器。用户自己开的标签页里写 `localhost`，只有这个任务的员工都在同一个节点上才认得出来。
 
-**外部浏览器**：地址由控制面去连，只允许公网地址，解析后连检查过的那个 IP；`http` 地址先取 `/json/version`，返回的地址再查一遍，不跟随跳转。员工的 `localhost`、上传和下载在外部浏览器里不可用，错误会提示换任务浏览器。「退出全部登录」对它只清列表。控制面也读 `BROWSER_DENY`（和 egress 同一个变量）。
+**外部浏览器**：地址由控制面去连，只允许公网地址，解析后连检查过的那个 IP；`http` 地址先取 `/json/version`，返回的地址再查一遍，不跟随跳转。员工的 `localhost`、上传和下载在外部浏览器里不可用，错误会提示换任务浏览器。「退出全部登录」对它只清列表。控制面也读 `BROWSER_DENY`（和 egress 同一个变量，规则共用 `internal/publicip`）；它为空就分不清本机的公网地址，所以拒绝所有外部地址，并在日志里告警。
 
 **日志**：密钥、代理和外部浏览器地址、网址里的 query、键入的内容、cookie 都不进日志。
 
 ## 9. 已知限制
 
 - 本地 HTTPS 服务打不开。`agent-browser download` 不能用，改用 `click` + `wait --download`。
+- agent-browser 的 `trace`、`profiler`、`window new` 和 Playwright 的 `newCDPSession`、`browser.newContext()` 不能用：它们要整个浏览器的权限。要干净的环境用 `use_browser incognito`。
+- 登录回调用 `response_mode=form_post`（公网页面跨站 POST 到 `localhost`）会被拒 403，改用 `?code=` 回调。公网页面也不能用 iframe 嵌本机页面。
 - 两人同时在同一标签页打字可能串字。
 - 控制面只能有一个副本：连接和 `loopback.sock` 都在它的内存和本机。控制面重启后，浏览器自动接回，员工的连接重连即可。
 - Puppeteer 的 `tab` 类型目标不支持，用 `page`。

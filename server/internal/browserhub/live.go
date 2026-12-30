@@ -57,6 +57,7 @@ type live struct {
 
 	mu        sync.Mutex
 	closing   bool
+	address   string // an external browser's, as it was connected to: never log it
 	tabs      map[string]*tab
 	turn      chan struct{}       // closed and replaced when a tab gets an owner or a session, or goes
 	sessions  map[string]string   // platform CDP session → its page's target id
