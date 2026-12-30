@@ -57,6 +57,7 @@ if (argv[0] === "acp") {
 function serve() {
   const env = {};
   for (const k of ["HOME", "AGY_CLI_DISABLE_AUTO_UPDATE", "GEMINI_API_KEY", "AT_CRED_SOCK", "AT_SSH_CONFIG", "GIT_AUTHOR_NAME"]) if (process.env[k] !== undefined) env[k] = process.env[k];
+  if (process.env.AGENT_BROWSER_CDP) for (const k of Object.keys(process.env)) if (/^(AGENT_BROWSER_.*|NO_PROXY|HTTPS_PROXY|PATH)$/.test(k)) env[k] = process.env[k];
   log({ method: "__start", pid: process.pid, argv, cwd: process.cwd(), env });
   if (process.env.FAKE_AGY_IGNORE_TERM) {
     process.on("SIGTERM", () => log({ method: "__sigterm" }));

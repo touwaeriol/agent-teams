@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDir } from "../ssh/config.js";
 import { randomSecret, sha256Hex } from "../util/ids.js";
@@ -32,6 +32,7 @@ export class CliHomes {
   async remove(dir: string): Promise<void> {
     if (this.cli.installed && readNames(dir).some((n) => n.endsWith(".sock"))) await this.closeAll(dir);
     rmSync(dir, { recursive: true, force: true });
+    if (isOwnDir(this.base) && readNames(this.base).length === 0) rmdirSync(this.base);
   }
 
   /** Clears what a previous daemon left behind. Anyone can put a link at a name in /tmp: only a real directory of ours is emptied. */

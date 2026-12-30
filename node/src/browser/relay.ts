@@ -139,8 +139,8 @@ function keepAlive(ws: WebSocket): void {
   let alive = true;
   ws.on("pong", () => (alive = true));
   const timer = setInterval(() => {
-    if (!alive) return ws.terminate();
-    alive = false;
+    if (!alive && !ws.isPaused) return ws.terminate();
+    alive = ws.isPaused; // held back for a slow client: the pong is not read either
     ws.ping();
   }, PING_MS);
   ws.on("close", () => clearInterval(timer));
