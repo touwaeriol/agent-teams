@@ -226,6 +226,7 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	if err != nil {
 		return err
 	}
+	s.helpClosed(tx, closed)
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return err
 	}

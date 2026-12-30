@@ -102,6 +102,7 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if err != nil {
 		return Result{}, err
 	}
+	s.helpClosed(tx, closed)
 	if err := tx.EmitQuestion(ctx, closed); err != nil {
 		return Result{}, err
 	}

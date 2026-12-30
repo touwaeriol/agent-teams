@@ -96,6 +96,7 @@ func helpOutcome(t *testing.T, r protocol.ToolResult) protocol.RequestBrowserHel
 // browser and the tab; the tab shows who asks for what; only done and skipped are answers.
 func TestBrowserHelp(t *testing.T) {
 	tm, hub := browserTeam(t)
+	hub.SignInErr = errors.New("browser went away") // only logged: the answer stands
 	stream := tm.b.stream("/api/projects/"+tm.projectID+"/events", "")
 	b, tab := tm.openTabOf(hub, tm.dev, "a1")
 	tm.dev.mustCall("report_progress", map[string]any{"text": "正在核对来源"})
@@ -139,6 +140,7 @@ func TestBrowserHelp(t *testing.T) {
 	}
 	stream.wait(t, "question", `"status":"answered"`, `"answer":"done"`, `"browser_id":"`+b.ID+`"`, `"target_id":"`+tab.TargetID+`"`)
 	stream.wait(t, "browser", b.ID, tm.thread.ID)
+	eventually(t, "the sign-in", func() bool { return len(hub.SignIns()) == 1 })
 	if v := tm.browsers().Browsers[0].Tabs[0]; v.Asking != nil {
 		t.Fatalf("still asking %+v", v.Asking)
 	}
@@ -155,6 +157,9 @@ func TestBrowserHelp(t *testing.T) {
 	tm.b.must(200, "POST", answer+cards[0].ID+"/answer", map[string]string{"answer": "skipped"}, nil)
 	if out := helpOutcome(t, tm.lead.result(other)); out.Outcome != "skipped" {
 		t.Fatalf("skipped: %+v", out)
+	}
+	if got := hub.SignIns(); !slices.Equal(got, []string{b.ID + " " + tab.TargetID}) {
+		t.Fatalf("sign-ins %v", got)
 	}
 }
 
@@ -190,7 +195,7 @@ func TestBrowserHelpInChat(t *testing.T) {
 	tm, hub := browserTeam(t)
 	tm.openTabOf(hub, tm.dev, "a1")
 	for _, c := range []struct{ words, outcome, told string }{{"登录好了，用的是测试账号", "done", "用的是测试账号"}, {"", "skipped", "skipped"}} {
-		ask := tm.dev.startCall("request_browser_help", `{"reason":"请登录"}`)
+		ask := tm.dev.startCall("request_browser_help", `{"reason":"请登录","what":"login"}`)
 		tm.dev.noResult(ask)
 		id := tm.openCards()[0].ID
 		args := map[string]string{"question_id": id}
@@ -206,6 +211,7 @@ func TestBrowserHelpInChat(t *testing.T) {
 			t.Fatalf("stored %+v %v", q.Answer, err)
 		}
 	}
+	eventually(t, "the sign-in", func() bool { return len(hub.SignIns()) == 1 }) // done only, not skipped
 	tm.lead.mustCall("ask_user", map[string]any{"question": "要不要暗色模式？"})
 	var me struct{ Items []core.WaitingItem }
 	tm.b.must(200, "GET", "/api/me/waiting", nil, &me)

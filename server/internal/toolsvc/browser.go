@@ -98,6 +98,27 @@ func helpResult(q core.Question) Result {
 	return okJSON(text+"\nThe page may have changed: take a new snapshot before you go on.", out)
 }
 
+// signInTimeout bounds recording a sign-in.
+const signInTimeout = 30 * time.Second
+
+// helpClosed records the sign-in of a login card answered done, once the answer is committed and
+// beside it: the answer does not wait for the browser.
+func (s *Service) helpClosed(tx *core.Tx, q core.Question) {
+	h := core.BrowserHelp(q)
+	if h == nil || h.What != browsers.HelpLogin || h.TargetID == "" || deref(q.Answer) != helpDone || s.Browsers == nil {
+		return
+	}
+	tx.AfterCommit(func(ctx context.Context) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signInTimeout)
+			defer cancel()
+			if err := s.Browsers.SignedIn(ctx, h.BrowserID, h.TargetID); err != nil {
+				s.log.Warn("record a browser sign-in", "browser_id", h.BrowserID, "question_id", q.ID, "err", err)
+			}
+		}()
+	})
+}
+
 // useBrowser switches the browser of the session's next commands; starting one is network work, so
 // it runs after the call is recorded.
 func (s *Service) useBrowser(ctx context.Context, tx *core.Tx, c *call) (Result, error) {

@@ -24,14 +24,17 @@ type Hub struct {
 	Default func(ctx context.Context, sessionID string) (browsers.Browser, error)
 	// External answers TestExternal.
 	External func(address string) (string, error)
+	// SignInErr is what SignedIn fails with.
+	SignInErr error
 
-	mu     sync.Mutex
-	pages  map[string]map[string]browserhub.PageInfo
-	attach map[string]*Page
-	uses   map[string]browsers.Browser
-	tabs   map[string]browsers.Tab
-	forgot []string
-	tabNo  int
+	mu       sync.Mutex
+	pages    map[string]map[string]browserhub.PageInfo
+	attach   map[string]*Page
+	uses     map[string]browsers.Browser
+	tabs     map[string]browsers.Tab
+	forgot   []string
+	signedIn []string
+	tabNo    int
 }
 
 var _ browserhub.Browsers = (*Hub)(nil)
@@ -125,6 +128,21 @@ func (h *Hub) SessionTab(_ context.Context, sessionID string) (browsers.Tab, err
 		return browsers.Tab{}, browsers.ErrNotFound
 	}
 	return t, nil
+}
+
+// SignedIn implements browserhub.Browsers.
+func (h *Hub) SignedIn(_ context.Context, browserID, targetID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.signedIn = append(h.signedIn, browserID+" "+targetID)
+	return h.SignInErr
+}
+
+// SignIns lists the SignedIn calls, "browser tab" each.
+func (h *Hub) SignIns() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.signedIn)
 }
 
 // Pages implements browserhub.Browsers.

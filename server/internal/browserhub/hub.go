@@ -31,6 +31,8 @@ type Browsers interface {
 	UseBrowser(ctx context.Context, sessionID string, b browsers.Browser) error
 	// SessionTab is the tab the session worked in last; ErrNotFound when it has none.
 	SessionTab(ctx context.Context, sessionID string) (browsers.Tab, error)
+	// SignedIn records the host the tab is on as signed in to (the project's browser only; anything else: nothing).
+	SignedIn(ctx context.Context, browserID, targetID string) error
 
 	// Pages lists the running browser's tabs by target id (empty when it does not run).
 	Pages(ctx context.Context, browserID string) (map[string]PageInfo, error)
