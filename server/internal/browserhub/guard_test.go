@@ -107,6 +107,8 @@ func TestExactKeys(t *testing.T) {
 	r.refused(5, noTarget)
 	r.send(`{"id":6,"method":"Target.attachToTarget","params":{"targetId":%q,"flatten":false,"FLATTEN":true}}`, mine)
 	r.refused(6, "flatten")
+	r.send(`{"id":12,"method":"Target.attachToTarget","params":{"targetId":%q,"autoAttach":false}}`, mine)
+	r.refused(12, "flatten")
 	r.send(`{"id":7,"method":"Target.detachFromTarget","params":{"sessionId":"other","SESSIONID":%q}}`, session)
 	r.refused(7, noSession)
 	r.send(`{"id":8,"method":"Browser.setWindowBounds","params":{"windowId":7,"WINDOWID":0}}`)
@@ -154,6 +156,34 @@ func TestRepeatedID(t *testing.T) {
 	r.send(`{"id":9,"method":"Browser.getVersion"}`) // free again
 	if m := r.answers(9, 1)[0]; m.Error != nil {
 		t.Fatal(m.Error)
+	}
+}
+
+// TestOddID: a command whose answer could not be told is refused. A createTarget waiting for ever
+// would hold back what Chrome says of others' new tabs, which stay paused meanwhile.
+func TestOddID(t *testing.T) {
+	w, cs := withChromes(t, nil)
+	r := w.raw("s1")
+	r.tab()
+	b, err := w.hub.SessionBrowser(w.ctx, "s1")
+	ok(t, err)
+	before := len(cs.of(b.ID).sent("Target.createTarget"))
+	for _, id := range []string{`"id":0,`, `"id":"a",`, `"id":7.5,`, `"id":null,`, `"id":-1,`, ``} {
+		r.send(`{%s"method":"Target.createTarget","params":{"url":"about:blank"}}`, id)
+		select {
+		case m := <-r.in:
+			for m.Method != "" {
+				m = <-r.in
+			}
+			if m.Error == nil {
+				t.Errorf("%s was let through: %s", id, asJSON(m))
+			}
+		case <-time.After(3 * time.Second):
+			t.Errorf("%s: no answer", id)
+		}
+	}
+	if n := len(cs.of(b.ID).sent("Target.createTarget")); n != before {
+		t.Errorf("%d reached Chrome", n-before)
 	}
 }
 

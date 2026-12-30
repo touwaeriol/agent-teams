@@ -54,7 +54,7 @@ func parseCommand(raw []byte) (message, bool) {
 	if params != nil {
 		m.Params = asJSON(params)
 	}
-	return m, m.Method != "" && m.ID >= 0 && m.ID < ownIDs
+	return m, m.Method != "" && m.ID > 0 && m.ID < ownIDs // 0: missing or no whole number, so its answer could not be told
 }
 
 // cdpError is Chrome's refusal of a command.

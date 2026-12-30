@@ -23,7 +23,8 @@ const ownIDs = 1 << 30
 type relay struct {
 	live *live
 	sess employee
-	down *websocket.Conn // the daemon
+	down *websocket.Conn // the daemon: read here, written to through out
+	out  *outbox
 	up   *websocket.Conn // Chrome
 
 	mu        sync.Mutex
@@ -37,7 +38,6 @@ type relay struct {
 	held      []message         // events about unknown targets meanwhile
 	downloads bool              // the client asked for download events
 	dlSession string            // on this session
-	news      chan message      // download events on their way to the client
 }
 
 type waiting struct {
@@ -84,8 +84,12 @@ func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 		return
 	}
 	defer up.CloseNow()
-	rl := &relay{live: l, sess: a.emp, down: down, up: up, next: ownIDs, waiting: map[int64]waiting{}, children: map[string]string{},
-		targets: map[string]bool{}, windows: map[int64]bool{}, shown: map[string]bool{}, news: make(chan message, 64)}
+	rl := &relay{live: l, sess: a.emp, down: down, out: newOutbox(down), up: up, next: ownIDs, waiting: map[int64]waiting{}, children: map[string]string{},
+		targets: map[string]bool{}, windows: map[int64]bool{}, shown: map[string]bool{}}
+	defer func() {
+		_ = down.CloseNow()
+		rl.out.finish()
+	}()
 	if !l.join(rl) {
 		h.refuseAll(ctx, down, first, browsers.ErrNotRunning)
 		return
@@ -93,9 +97,10 @@ func (h *Hub) ServeCDP(w http.ResponseWriter, r *http.Request, a Access) {
 	defer l.leave(rl)
 	go func() {
 		rl.fromChrome(ctx)
+		rl.out.finish() // what Chrome said last arrives
+		_ = down.Close(websocket.StatusGoingAway, "the browser stopped")
 		cancel()
 	}()
-	go rl.tell(ctx)
 	rl.fromClient(ctx, first)
 }
 
@@ -275,7 +280,7 @@ func (r *relay) fromClient(ctx context.Context, first []byte) {
 func (r *relay) command(raw []byte) bool {
 	m, ok := parseCommand(raw)
 	if !ok {
-		return writeMessage(r.down, message{ID: m.ID, Error: &cdpError{Code: -32600, Message: "Not a CDP command"}}) == nil
+		return r.say(message{ID: m.ID, Error: &cdpError{Code: -32600, Message: "Not a CDP command"}}) == nil
 	}
 	if r.waitsFor(m.ID) { // its answer would be taken for the other's
 		return r.reply(m, refuse("A command with this id is still waiting for its answer")) == nil
@@ -302,6 +307,17 @@ func (r *relay) waitsFor(id int64) bool {
 	return ok
 }
 
+// pass hands a message to the client, as it is; say encodes it first. Neither waits for the client.
+func (r *relay) pass(raw []byte) error {
+	err := r.out.put(raw)
+	if errors.Is(err, errOutboxFull) {
+		r.live.hub.Log.Warn("a session's browser connection was cut: it does not take its data", "session_id", r.sess.ID)
+	}
+	return err
+}
+
+func (r *relay) say(m message) error { return r.pass(asJSON(m)) }
+
 func (r *relay) reply(m message, v verdict) error {
 	out := message{ID: m.ID, SessionID: m.SessionID}
 	if v.refuse != "" {
@@ -310,7 +326,7 @@ func (r *relay) reply(m message, v verdict) error {
 	} else {
 		out.Result = asJSON(v.result)
 	}
-	return writeMessage(r.down, out)
+	return r.say(out)
 }
 
 // targetOf is the page a command is about.
@@ -372,7 +388,6 @@ func (r *relay) uploaded(path string) bool {
 // ---- Chrome → client ----
 
 func (r *relay) fromChrome(ctx context.Context) {
-	defer r.down.Close(websocket.StatusGoingAway, "the browser stopped")
 	for {
 		_, raw, err := r.up.Read(ctx)
 		if err != nil {
@@ -394,7 +409,7 @@ func (r *relay) fromChrome(ctx context.Context) {
 			}
 			continue
 		}
-		if r.show(m) && writeRaw(r.down, raw) != nil {
+		if r.show(m) && r.pass(raw) != nil {
 			return
 		}
 	}
@@ -412,18 +427,18 @@ func (r *relay) answered(id int64, raw []byte) bool {
 	w.end()
 	look := answers[w.method]
 	if look == nil {
-		return writeRaw(r.down, raw) == nil
+		return r.pass(raw) == nil
 	}
 	var m message
 	if json.Unmarshal(raw, &m) != nil {
 		return true
 	}
 	for _, e := range look(r, w, &m) {
-		if r.show(e) && writeMessage(r.down, e) != nil {
+		if r.show(e) && r.say(e) != nil {
 			return false
 		}
 	}
-	return writeMessage(r.down, m) == nil
+	return r.say(m) == nil
 }
 
 // answers are the commands whose answers the relay learns from or changes; what they return are held
@@ -615,7 +630,7 @@ func (r *relay) detached(_ message, p targetEvent) bool {
 }
 
 // download takes a download event of the session's page. It is called on the platform's reader, so
-// the client's pace must not matter.
+// nothing in it may wait.
 func (r *relay) download(m message) {
 	r.mu.Lock()
 	on := r.downloads
@@ -624,19 +639,5 @@ func (r *relay) download(m message) {
 	if !on {
 		return
 	}
-	select {
-	case r.news <- m:
-	default:
-	}
-}
-
-func (r *relay) tell(ctx context.Context) {
-	for {
-		select {
-		case m := <-r.news:
-			_ = writeMessage(r.down, m)
-		case <-ctx.Done():
-			return
-		}
-	}
+	_ = r.say(m)
 }

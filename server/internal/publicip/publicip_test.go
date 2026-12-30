@@ -25,8 +25,8 @@ func TestIs(t *testing.T) {
 }
 
 func TestParseDeny(t *testing.T) {
-	got, err := ParseDeny("51.81.184.226,2604:2dc0:203:e200::5 198.51.100.7/24,::ffff:1.2.3.4")
-	want := prefixes("51.81.184.226/32", "2604:2dc0:203:e200::/64", "198.51.100.0/24", "1.2.3.4/32")
+	got, err := ParseDeny("51.81.184.226,2604:2dc0:203:e200::5 198.51.100.7/24,::ffff:1.2.3.4,::ffff:51.81.1.0/120")
+	want := prefixes("51.81.184.226/32", "2604:2dc0:203:e200::/64", "198.51.100.0/24", "1.2.3.4/32", "51.81.1.0/24")
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("%v %v", got, err)
 	}
@@ -35,7 +35,7 @@ func TestParseDeny(t *testing.T) {
 			t.Errorf("%v, want %v", got[i], want[i])
 		}
 	}
-	for _, bad := range []string{"example.com", "1.2.3.4/33", "1.2.3"} {
+	for _, bad := range []string{"example.com", "1.2.3.4/33", "1.2.3", "::ffff:0:0/90", "fe80::1%eth0"} {
 		if _, err := ParseDeny(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

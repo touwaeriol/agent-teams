@@ -145,8 +145,7 @@ func ownChild(r *relay, m *message) verdict {
 // flat: the old way of attaching wraps messages in messages, which the relay does not look into.
 func flat(_ *relay, m *message) verdict {
 	p := m.params()
-	auto := field[*bool](p, "autoAttach")
-	off := auto != nil && !*auto
+	off := m.Method == "Target.setAutoAttach" && !field[bool](p, "autoAttach")
 	if !off && !field[bool](p, "flatten") {
 		return refuse(m.Method + " needs flatten: true")
 	}

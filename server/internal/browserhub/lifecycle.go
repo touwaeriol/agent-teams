@@ -173,9 +173,24 @@ func (h *Hub) bringUp(b browsers.Browser) {
 	}
 	h.Log.Warn("browser did not start", "browser_id", b.ID, "external", b.External, "err", err)
 	_ = h.stopContainer(b)
-	_ = h.setPhase(b, browsers.PhaseFailed, whyFailed(b, err))
 	h.dismiss(b.ID)
-	h.kick() // its share is free
+	if errors.Is(h.setPhase(b, browsers.PhaseFailed, whyFailed(b, err)), browsers.ErrNotFound) {
+		h.goneMeanwhile(b)
+	}
+}
+
+// goneMeanwhile: the start may have made a deleted project's profile anew. A project that is still
+// there keeps its own.
+func (h *Hub) goneMeanwhile(b browsers.Browser) {
+	if b.Kind != browsers.KindProject || b.External {
+		return
+	}
+	ctx, cancel := background()
+	defer cancel()
+	if err := browsers.ProfileLeft(ctx, h.Store.Pool, b.ProjectID); err != nil {
+		h.Log.Warn("browser profile of a deleted project not noted", "project_id", b.ProjectID, "err", err)
+	}
+	h.dropProfiles()
 }
 
 // admit lets a browser start unless its user runs as many as one may; then it is queued. An admitted
@@ -286,6 +301,7 @@ func (h *Hub) connect(ctx context.Context, b browsers.Browser) error {
 		return err
 	}
 	go h.whenGone(l)
+	go h.moved(context.Background(), l) // the address may have changed while this one was connected to
 	return nil
 }
 
@@ -317,13 +333,19 @@ func (h *Hub) ExternalChanged(ctx context.Context, userID, projectID string) {
 }
 
 // moved lets go of an external browser that is not at the project's address any more. A container goes
-// on until it is closed, also when the project names an address of its own.
+// on until it is closed, also when the project names an address of its own. It waits for a start that
+// goes on, so nothing in single may call it.
 func (h *Hub) moved(ctx context.Context, l *live) bool {
 	address, err := h.address(ctx, l.b)
 	if err != nil || address == l.address {
 		return false
 	}
 	h.mu.Lock()
+	if starting := h.starts[l.b.ID]; starting != nil {
+		h.mu.Unlock()
+		<-starting
+		h.mu.Lock()
+	}
 	mine := h.live[l.b.ID] == l
 	if mine {
 		delete(h.live, l.b.ID)
@@ -438,6 +460,9 @@ func (h *Hub) setPhase(b browsers.Browser, p browsers.Phase, why string) error {
 		return err
 	}
 	h.changed(b, "", true)
+	if p == browsers.PhaseIdle || p == browsers.PhaseFailed {
+		h.kick() // only now its place in the user's share is free
+	}
 	return nil
 }
 

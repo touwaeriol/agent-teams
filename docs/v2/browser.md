@@ -198,7 +198,7 @@ y = py * device_width / width - offset_top
 控制面对每个会话只放出它自己的标签页：
 1. 归属：`createTarget` 的结果，以及由自己的页打开的弹窗。`createTarget` 的事件会先于响应到达，有创建在途时先扣住未知目标的事件。
 2. 列表和事件（`Target.getTargets`、`targetCreated`、`attachedToTarget`……）去掉别人的；自动附着到别人的目标时，先 `runIfWaitingForDebugger` 再 detach，否则会卡住对方的页面。
-3. 点名别人的 `targetId`，回「No target with given id found」。命令按准确的字段名解析，再重新编码转发，从不转发原文：Go 解析 JSON 不分大小写，`TARGETID` 会骗过检查。页面会话里的附着和目标事件也查归属。还在等回答的 id 不能再用。
+3. 点名别人的 `targetId`，回「No target with given id found」。命令按准确的字段名解析，再重新编码转发，从不转发原文：Go 解析 JSON 不分大小写，`TARGETID` 会骗过检查。页面会话里的附着和目标事件也查归属。`id` 必须是正整数，还在等回答的 id 不能再用。员工不收数据时，别人的标签页不受影响；积压超过 64 MiB，或一条消息 30 秒写不出去，就断开这条连接。
 4. 命令都用允许清单（`browserhub/rules.go`）：浏览器级命令逐条列出；页面会话上另外放行下表这些域，其余拒绝。附着必须 `flatten: true`。`Browser.close` 假装成功；页面会话上的 `setDiscoverTargets`、项目浏览器里改窗口大小也假装成功（窗口是几个任务共用的，页面大小用 `Emulation`）。
 5. `Page.navigate` 和 `createTarget` 只接受 `http`、`https`、`data`、`blob` 和 `about:blank`。
 6. 上传：节点拦下 `DOM.setFileInputFiles`，把文件传上来换成容器路径；转发层只接受自己发出的路径。
@@ -240,3 +240,5 @@ y = py * device_width / width - offset_top
 ## 10. 升级和回滚
 
 01050 只加表和列。只换镜像回滚到 2.2.6 时，旧版不认识岗位里的 `browser` 技能，保存岗位会报「没有这个技能」；要么先做 goose down 到 1040，要么执行 `UPDATE at_roles SET skills = array_remove(skills, 'browser')`。
+
+做 goose down 会丢掉 `at_browser_left_profiles`（已删项目里还没删掉的登录数据的名单）。先在浏览器服务正常时等后台任务 `browsers` 跑一轮，确认这张表是空的再 down。回滚期间旧版删掉的项目不会记进名单：重新升级后，把浏览器服务的 profile（`p-<项目 id>`）和 `at_projects` 对一遍，多出来的手工删掉。

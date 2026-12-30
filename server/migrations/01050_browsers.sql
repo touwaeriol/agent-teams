@@ -64,6 +64,7 @@ UPDATE at_roles SET skills = array_append(skills, 'browser')
   WHERE tier = 'member' AND NOT 'browser' = ANY (skills) AND cardinality(skills) < 16;
 
 -- +goose Down
+-- Loses at_browser_left_profiles: finish that list first (browser.md §10), or those profiles stay with the browser service.
 -- Also takes the skill from roles whose user ticked it later: the previous version does not know it and refuses to save them.
 UPDATE at_roles SET skills = array_remove(skills, 'browser') WHERE 'browser' = ANY (skills);
 ALTER TABLE at_projects DROP COLUMN browser_external_at, DROP COLUMN browser_external_sealed, DROP COLUMN browser_default;
