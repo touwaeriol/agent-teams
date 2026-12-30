@@ -1,10 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { randomSecret } from "../util/ids.js";
 import type { Logger } from "../util/log.js";
+import { safeEqual } from "../util/secret.js";
 import type { CredBroker } from "./broker.js";
 
 /** Unix socket paths must fit sun_path (108 bytes on Linux, 104 on macOS). */
@@ -195,10 +196,4 @@ function parse(line: string): CredSocketRequest | null {
   } catch {
     return null;
   }
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
 }
