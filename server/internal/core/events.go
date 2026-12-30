@@ -35,6 +35,7 @@ const (
 	// switch saved, answered, waiting, done or failed; {conversation_id}, #143).
 	EvConversationModel = "conversation_model"
 	EvMilestones        = "milestones" // the project's milestones changed (the page refetches them)
+	EvBrowser           = "browser"    // a browser, its tabs or the project's settings changed ({browser_id?, conversation_id?}; refetch)
 	EvObserver          = "observer"   // the observer's findings or check changed (refetch)
 )
 
@@ -45,6 +46,20 @@ const EvFeed = "feed"
 // tool, a run moving it on, a thread or task ending its wake-ups, or the user on the page.
 func EmitSchedule(ctx context.Context, tx *Tx, projectID string, threadID *string, id string) error {
 	_, err := tx.Emit(ctx, projectID, threadID, EvSchedule, "", map[string]any{"id": id, "thread_id": threadID})
+	return err
+}
+
+// EmitBrowser tells the project's pages to read its browsers again; browserID and conversationID
+// narrow it down (both empty: the project's settings, every conversation).
+func (tx *Tx) EmitBrowser(ctx context.Context, projectID, browserID, conversationID string) error {
+	payload := map[string]any{}
+	if browserID != "" {
+		payload["browser_id"] = browserID
+	}
+	if conversationID != "" {
+		payload["conversation_id"] = conversationID
+	}
+	_, err := tx.Emit(ctx, projectID, nil, EvBrowser, "", payload)
 	return err
 }
 

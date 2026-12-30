@@ -17,7 +17,7 @@ const okSkill = "---\nname: pitch\ndescription: \"Write pitch decks\"\n---\n# Pi
 
 func TestBuiltinsParse(t *testing.T) {
 	names := BuiltinNames()
-	if len(names) != 2 || names[0] != "design" || names[1] != "docs" {
+	if strings.Join(names, ",") != "browser,design,docs" {
 		t.Fatalf("builtins %v", names)
 	}
 	for _, s := range Builtin() {
@@ -25,8 +25,13 @@ func TestBuiltinsParse(t *testing.T) {
 			t.Fatalf("bad builtin %+v", s)
 		}
 	}
-	if !strings.Contains(Builtin()[0].Files[0].Content, "publish_file") {
-		t.Fatal("design skill must tell the model to publish_file")
+	for name, tools := range map[string][]string{"design": {"publish_file"}, Browser: {protocol.ToolRequestBrowserHelp, protocol.ToolUseBrowser}} {
+		s, _ := builtin(name)
+		for _, tool := range tools {
+			if !strings.Contains(s.Files[0].Content, tool) {
+				t.Fatalf("%s skill must tell the model of %s", name, tool)
+			}
+		}
 	}
 }
 
@@ -213,11 +218,11 @@ func TestAdminBuiltins(t *testing.T) {
 		t.Fatalf("user upload with a built-in name: %v", err)
 	}
 	list, _ := List(ctx, pool, "u1")
-	if len(list) != 3 || list[2].Name != "brand" || !list[2].Builtin || list[2].ID == "" {
+	if len(list) != 4 || list[3].Name != "brand" || !list[3].Builtin || list[3].ID == "" {
 		t.Fatalf("u1 list %+v", list)
 	}
 	list2, _ := List(ctx, pool, "u2")
-	if len(list2) != 3 || list2[2].ID != mine.ID || list2[2].Builtin {
+	if len(list2) != 4 || list2[3].ID != mine.ID || list2[3].Builtin {
 		t.Fatalf("u2's own skill must shadow the built-in: %+v", list2)
 	}
 	got, _ := Bundles(ctx, pool, "u2", []string{"brand"})

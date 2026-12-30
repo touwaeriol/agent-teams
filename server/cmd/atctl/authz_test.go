@@ -21,6 +21,8 @@ var (
 	nodeRoutes = map[string]bool{
 		"GET /nodes/connect": true, "GET /nodes/v2/connect": true, "GET /nodes/attachments/:id": true, "GET /nodes/moves/:id": true, "PUT /nodes/moves/:id": true, "PUT /nodes/transcripts/:id": true, "PUT /nodes/runs/:run_id/transcript": true, "GET /nodes/ssh": true,
 		"GET /nodes/attachments/:id/url": true,
+		"POST /nodes/browser/keys":       true, "GET /nodes/browser/cdp": true, "GET /nodes/browser/streams/:id": true,
+		"POST /nodes/browser/files": true, "GET /nodes/browser/files/:guid": true,
 	}
 	subjects = []string{httpapi.SubjectAnonymous, httpapi.SubjectNode, httpapi.SubjectUser, httpapi.SubjectAdmin}
 )

@@ -126,7 +126,7 @@ func (c *client) voiceWS(t *testing.T, query string, protocols []string, header 
 	defer cancel()
 	u := "ws" + strings.TrimPrefix(c.h.srv.URL, "http") + "/api/voice/stream" + query
 	if protocols == nil {
-		protocols = []string{voiceStreamProtocol, voiceCSRFPrefix + c.cookie(CSRFCookie)}
+		protocols = []string{voiceStreamProtocol, socketCSRFPrefix + c.cookie(CSRFCookie)}
 	}
 	conn, res, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: c.http, Subprotocols: protocols, HTTPHeader: header})
 	if conn != nil {
@@ -279,7 +279,7 @@ func TestVoiceStreamAuth(t *testing.T) {
 	}
 	for name, protos := range map[string][]string{
 		"no csrf":    {voiceStreamProtocol},
-		"wrong csrf": {voiceStreamProtocol, voiceCSRFPrefix + "nope"},
+		"wrong csrf": {voiceStreamProtocol, socketCSRFPrefix + "nope"},
 	} {
 		if _, res, err := user.voiceWS(t, "", protos, nil); err == nil || res == nil || res.StatusCode != 403 {
 			t.Fatalf("%s = %v %v", name, err, res)
@@ -292,7 +292,7 @@ func TestVoiceStreamAuth(t *testing.T) {
 		t.Fatalf("bad language = %v %v", err, res)
 	}
 	// Without our subprotocol (an old client) the stream is refused with a message.
-	conn, _, err := user.voiceWS(t, "", []string{voiceCSRFPrefix + user.cookie(CSRFCookie)}, nil)
+	conn, _, err := user.voiceWS(t, "", []string{socketCSRFPrefix + user.cookie(CSRFCookie)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,12 @@ func TestVoiceStreamAuth(t *testing.T) {
 	}
 	if _, _, _, sessions, _, _ := fake.snapshot(); len(sessions) != 0 {
 		t.Fatalf("refused streams reached OpenAI: %d", len(sessions))
+	} // The desktop and mobile clients have no cookie, only the token, also as a subprotocol.
+	bearer := socketBearerPrefix + user.cookie(SessionCookie)
+	if _, _, err := anon.voiceWS(t, "", []string{voiceStreamProtocol, bearer}, http.Header{"Origin": {"app://bundle"}}); err != nil {
+		t.Fatalf("bearer subprotocol: %v", err)
 	}
+
 }
 
 func TestVoiceStreamLimits(t *testing.T) {

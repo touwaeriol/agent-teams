@@ -44,6 +44,11 @@ x-control-plane-env: &cp-env
   AGENT_TEAMS_FS_SECRET_KEY: ${AGENT_TEAMS_FS_SECRET_KEY:-}
   AGENT_TEAMS_FS_BUCKET: ${AGENT_TEAMS_FS_BUCKET:-}
   AGENT_TEAMS_FS_CAPACITY_GB: ${AGENT_TEAMS_FS_CAPACITY_GB:-}
+  # Sockets of the browser service (deploy/browser); without that service the directory stays empty.
+  AGENT_TEAMS_BROWSER_DIR: /run/agent-teams-browser
+  # This machine's public addresses, the same as in deploy/browser/.env (empty = projects cannot use a browser of their own).
+  BROWSER_DENY: ${BROWSER_DENY:-}
+  BROWSER_MAX_PER_USER: ${BROWSER_MAX_PER_USER:-}
 
 services:
   postgres:
@@ -97,6 +102,7 @@ services:
       - ${OFFICE_HOST_DIR:-./office}:/srv/office:ro
       # Mirrors of standalone Git repositories (git-repos.md §5): a cache, rebuilt from the upstream when lost.
       - git-mirrors:/var/lib/agent-teams/git-mirrors
+      - browser-sock:/run/agent-teams-browser
     ports:
       - "${BIND:-127.0.0.1}:${PORT}:${PORT}"
     depends_on:
@@ -107,3 +113,6 @@ services:
 
 volumes:
   git-mirrors:
+  # Shared with the compose project in deploy/browser, hence the fixed name.
+  browser-sock:
+    name: ${BROWSER_SOCKET_VOLUME:-agent-teams-browser-sock}

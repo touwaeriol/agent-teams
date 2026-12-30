@@ -25,6 +25,7 @@ import SessionWorkspace from "@/components/app/session/SessionWorkspace.vue";
 import LeadComposer from "@/components/app/thread/LeadComposer.vue";
 import ThreadChat from "@/components/app/thread/ThreadChat.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
+import BrowserEntry from "@/components/browser/BrowserEntry.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import { useIsWide } from "@/lib/media";
@@ -100,6 +101,7 @@ function goOn() {
         <StatusPill v-if="look" :tone="look.tone" :label="look.label" :spin="look.spin" :icon="look.icon" data-testid="session-status" />
         <div class="ml-auto flex items-center gap-1.5">
           <OutlineButton :cid="thread.id" />
+          <BrowserEntry :cid="thread.id" :pid="pid" place="header" />
           <WakeupButton :pid="pid" :no="thread.no" />
           <button
             type="button"
@@ -124,7 +126,7 @@ function goOn() {
       <div v-if="thread.main_tasks.length" class="hide-on-short-keyboard at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
-      <ComposerTop :cid="thread.id" :wakeups="{ pid, no: thread.no }" class="at-reading px-3 sm:px-6" />
+      <ComposerTop :cid="thread.id" :pid="pid" :wakeups="{ pid, no: thread.no }" class="at-reading px-3 sm:px-6" />
       <LeadComposer :pid="pid" :thread="thread" session class="at-reading px-3 pb-3 sm:px-6 sm:pb-5" />
     </div>
     <aside v-if="wide && panel" :aria-label="$t('会话信息')" class="flex w-[340px] shrink-0 flex-col border-l bg-sidebar" data-testid="session-panel">

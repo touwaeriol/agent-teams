@@ -3,7 +3,7 @@
 // (`visit`, router.ts); components read and change the rest through useProjectUi.
 import { useQueryClient } from "@tanstack/vue-query";
 import { defineStore } from "pinia";
-import { computed, shallowReactive, toValue, type MaybeRefOrGetter } from "vue";
+import { computed, onScopeDispose, shallowReactive, toValue, type MaybeRefOrGetter } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import { currentUserId, useMe } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
@@ -15,7 +15,8 @@ import { changed, chatPlace, lastPlace, parseProjectUi, visitOf, type ProjectUi,
 
 /** The signed-in user's id; undefined while it is not known: changes then stay in this page and are never stored. */
 type User = string | undefined;
-export const projectUiKey = (user: User, pid: string) => `at:project-ui:${user ?? ""}:${pid}`;
+const PREFIX = "at:project-ui:";
+export const projectUiKey = (user: User, pid: string) => `${PREFIX}${user ?? ""}:${pid}`;
 
 export const useProjectUiStore = defineStore("projectUi", () => {
   /** This page's entries, over what storage holds: with storage blocked they last as long as the page. */
@@ -37,6 +38,15 @@ export const useProjectUiStore = defineStore("projectUi", () => {
     if (readLocal(key) === next) unsaved.delete(key);
     else unsaved.add(key);
   }
+
+  /** What the user put away in another window is put away here; the rest of what that window keeps is its own. */
+  function onStorage(e: StorageEvent) {
+    if (!e.key?.startsWith(PREFIX)) return;
+    const own = entries.get(e.key) ?? parseProjectUi(e.oldValue);
+    entries.set(e.key, changed(own, { browserDismissed: parseProjectUi(e.newValue).browserDismissed }));
+  }
+  window.addEventListener("storage", onStorage);
+  onScopeDispose(() => window.removeEventListener("storage", onStorage));
 
   function visit(user: User, path: string): void {
     const seen = visitOf(path);

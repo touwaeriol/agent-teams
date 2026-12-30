@@ -234,7 +234,7 @@ type MessageView struct {
 	ID          int64          `json:"id"`
 	Role        string         `json:"role"`
 	Author      string         `json:"author"`
-	Kind        string         `json:"kind" doc:"chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay)."`
+	Kind        string         `json:"kind" doc:"chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, browser)."`
 	Content     string         `json:"content"`
 	Meta        map[string]any `json:"meta" doc:"Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text."`
 	CreatedAt   time.Time      `json:"created_at"`

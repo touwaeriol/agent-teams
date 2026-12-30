@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
+import { FakeBrowserPlatform } from "./fake-browser.js";
 // The protocol package's own ajv setup: every frame the daemon sends must validate.
 import { createAjv, describeErrors, messageValidator } from "../../../protocol/scripts/validator.mjs";
 
@@ -32,6 +33,8 @@ export class FakeConsole {
   /** GET /nodes/ssh (remote-servers.md §6.4): upgrade headers seen, and the handler for accepted ones. */
   readonly sshUpgrades: Array<Record<string, string | string[] | undefined>> = [];
   onSsh: ((ws: WebSocket, req: IncomingMessage) => void) | null = null;
+  /** /nodes/browser/* of the same console. */
+  readonly browser = new FakeBrowserPlatform();
   /** Refuse /nodes/ssh with this HTTP status (instead of upgrading). */
   sshRefuse: number | null = null;
   private seq = 0;
@@ -42,9 +45,10 @@ export class FakeConsole {
   private waiters: Array<() => void> = [];
 
   async start(): Promise<string> {
-    this.http = createServer((req, res) => this.serveImage(req.url ?? "", req.headers.authorization, res));
+    this.http = createServer((req, res) => req.url?.startsWith("/nodes/browser/") ? void this.browser.request(req, res) : this.serveImage(req.url ?? "", req.headers.authorization, res));
     this.wss = new WebSocketServer({ noServer: true });
     this.http.on("upgrade", (req, socket, head) => {
+      if (req.url?.startsWith("/nodes/browser/")) return this.browser.upgrade(req, socket, head);
       if (req.url === "/nodes/ssh") return this.sshUpgrade(req, socket, head);
       if (req.url !== "/nodes/connect" || req.headers.authorization !== `Bearer ${this.token}`) return socket.destroy();
       this.wss!.handleUpgrade(req, socket, head, (ws) => this.onConnection(ws));

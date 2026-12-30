@@ -9,6 +9,8 @@ const (
 	TypeApprovalCancel        = "approval.cancel"
 	TypeApprovalRequest       = "approval.request"
 	TypeApprovalResolve       = "approval.resolve"
+	TypeBrowserDial           = "browser.dial"
+	TypeBrowserDialResult     = "browser.dial_result"
 	TypeCredRequest           = "cred.request"
 	TypeCredResponse          = "cred.response"
 	TypeError                 = "error"
@@ -79,6 +81,8 @@ var Messages = map[string]MessageMeta{
 	TypeApprovalCancel:        {Direction: NodeToConsole, Reliable: true, Key: []string{"approval_id"}, New: func() any { return new(ApprovalCancel) }},
 	TypeApprovalRequest:       {Direction: NodeToConsole, Reliable: true, Key: []string{"approval_id"}, New: func() any { return new(ApprovalRequest) }},
 	TypeApprovalResolve:       {Direction: ConsoleToNode, Reliable: true, Key: []string{"approval_id"}, New: func() any { return new(ApprovalResolve) }},
+	TypeBrowserDial:           {Direction: ConsoleToNode, Reliable: false, Key: []string{"stream_id"}, New: func() any { return new(BrowserDial) }},
+	TypeBrowserDialResult:     {Direction: NodeToConsole, Reliable: false, Key: []string{"stream_id"}, New: func() any { return new(BrowserDialResult) }},
 	TypeCredRequest:           {Direction: NodeToConsole, Reliable: false, Key: []string{"req_id"}, New: func() any { return new(CredRequest) }},
 	TypeCredResponse:          {Direction: ConsoleToNode, Reliable: false, Key: []string{"req_id"}, New: func() any { return new(CredResponse) }},
 	TypeError:                 {Direction: Both, Reliable: false, Key: nil, New: func() any { return new(ProtocolError) }},
@@ -181,6 +185,7 @@ const (
 	ToolReplyTo            = "reply_to"
 	ToolReportProgress     = "report_progress"
 	ToolReportResult       = "report_result"
+	ToolRequestBrowserHelp = "request_browser_help"
 	ToolReviewPermission   = "review_permission"
 	ToolScheduleCancel     = "schedule_cancel"
 	ToolScheduleCreate     = "schedule_create"
@@ -194,6 +199,7 @@ const (
 	ToolThreadStatus       = "thread_status"
 	ToolUpdateMilestones   = "update_milestones"
 	ToolUpdatePlan         = "update_plan"
+	ToolUseBrowser         = "use_browser"
 	ToolWaitAgents         = "wait_agents"
 )
 
@@ -347,6 +353,10 @@ var Tools = map[string]ToolMeta{
 		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "agent_run",
 		NewInput: func() any { return new(ReportResultInput) }, NewResult: func() any { return new(ReportResultResult) },
 	},
+	ToolRequestBrowserHelp: {
+		Tiers: []Tier{TierCoordinator, TierLead, TierMember}, Blocking: []Tier{TierCoordinator, TierLead, TierMember}, Requires: "browser",
+		NewInput: func() any { return new(RequestBrowserHelpInput) }, NewResult: func() any { return new(RequestBrowserHelpResult) },
+	},
 	ToolReviewPermission: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(ReviewPermissionInput) }, NewResult: nil,
@@ -398,6 +408,10 @@ var Tools = map[string]ToolMeta{
 	ToolUpdatePlan: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(UpdatePlanInput) }, NewResult: nil,
+	},
+	ToolUseBrowser: {
+		Tiers: []Tier{TierCoordinator, TierLead, TierMember}, Blocking: nil, Requires: "browser",
+		NewInput: func() any { return new(UseBrowserInput) }, NewResult: func() any { return new(UseBrowserResult) },
 	},
 	ToolWaitAgents: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",

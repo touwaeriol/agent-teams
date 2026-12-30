@@ -2,11 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"strings"
 	"time"
 
@@ -18,15 +16,12 @@ import (
 )
 
 // GET /api/voice/stream: the browser streams microphone audio here (WebSocket) and the server
-// relays it to the routed channel with its sealed key (voice.Relay). Browsers can't set headers on a
-// WebSocket, so the CSRF token rides in the subprotocol list: ["agent-teams-voice",
-// "csrf.<agent_teams_csrf cookie>"]; the server answers with "agent-teams-voice". The Origin must
-// match the host (coder/websocket's default check).
+// relays it to the routed channel with its sealed key (voice.Relay). Subprotocol "agent-teams-voice";
+// who the user is: socket.go.
 
 const (
 	voiceStreamPath     = "/api/voice/stream"
 	voiceStreamProtocol = "agent-teams-voice"
-	voiceCSRFPrefix     = "csrf."
 	// voiceMaxStreams is how many recordings one user may relay at the same time.
 	voiceMaxStreams = 2
 	// voiceStreamsPerMinute is how many recordings one user may start per minute.
@@ -37,38 +32,18 @@ const (
 var voiceStreamOptions = voice.RelayOptions{}
 
 func (s *Server) registerVoiceStream(r gin.IRoutes) {
-	r.GET(voiceStreamPath, s.voiceStream)
-}
-
-func wsSubprotocolToken(r *http.Request, prefix string) string {
-	for _, h := range r.Header.Values("Sec-WebSocket-Protocol") {
-		for _, p := range strings.Split(h, ",") {
-			if tok, ok := strings.CutPrefix(strings.TrimSpace(p), prefix); ok && tok != "" {
-				return tok
-			}
-		}
-	}
-	return ""
-}
-
-// voiceCSRF finds csrf.<token> among the offered subprotocols and checks it against the session.
-func voiceCSRF(r *http.Request, secret string) bool {
-	tok := wsSubprotocolToken(r, voiceCSRFPrefix)
-	return secret != "" && tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
+	Socket(r, voiceStreamPath, s.voiceStream)
 }
 
 func (s *Server) voiceStream(c *gin.Context) {
 	r := c.Request
 	ctx := r.Context()
+	accept, err := SocketAccess(r, voiceStreamProtocol)
+	if err != nil {
+		writeError(c.Writer, err)
+		return
+	}
 	p := principalOf(ctx)
-	if p == nil {
-		writeError(c.Writer, fail(http.StatusUnauthorized, "unauthorized", "请先登录"))
-		return
-	}
-	if !p.Bearer && !voiceCSRF(r, p.Session.CSRFSecret) {
-		writeError(c.Writer, fail(http.StatusForbidden, "csrf", "安全校验失败，请刷新页面后重试"))
-		return
-	}
 	lang := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("language")))
 	if !voice.KnownLanguage(lang) {
 		writeError(c.Writer, invalidf([]FieldError{{Path: "language", Message: "不支持这个语言"}}, "不支持这个语言：{language}", "language", lang))
@@ -76,10 +51,6 @@ func (s *Server) voiceStream(c *gin.Context) {
 	}
 	if lang == "" {
 		lang = "auto"
-	}
-	accept := &websocket.AcceptOptions{Subprotocols: []string{voiceStreamProtocol}}
-	if p.Bearer {
-		accept.OriginPatterns = []string{"*"}
 	}
 	conn, err := websocket.Accept(c.Writer, r, accept)
 	if err != nil {

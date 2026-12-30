@@ -44,6 +44,7 @@
 | `node` | `{node: NodeBrief}` | 该项目用到的节点上下线、槽位变化 |
 | `context` | `{thread_no, conversation_id, session_id, reason: "turn"\|"refresh", refresh_id?, error?, updated_at?}` | 会话（多仓库会话）的上下文细分存好了（每轮结束或刷新），或刷新失败（`error`）；网页重新拉 `GET /api/conversations/{cid}/context/detail` |
 | `milestones`、`observer` | `{project_id}` | 里程碑变了；观察员的检查或发现变了（#175，[redesign.md](redesign.md) §3）：网页重新拉 |
+| `browser` | `{browser_id?, conversation_id?}` | 员工浏览器、标签页、协助请求或项目的浏览器设置变了（[browser.md](browser.md) §6）：网页重新拉 |
 | `layout` | `{layout_id, version}` | 办公室布局更新（前端重新拉布局并重画） |
 | `reset` | `{}` | 补发窗口不够，前端需整体重新拉取 |
 
@@ -118,10 +119,12 @@ QuestionView    = {id, thread_no, asker, task_id, audience: "lead"|"user", kind:
                    blocking, answer, status, decided_by,
                    created_at, answered_at}
 MessageView     = {id, role: "user"|"leader"|"employee"|"system"|"error", author,
-                   kind: "chat"|"note"|"interrupt"|"todos"|"plan"|"artifact"|"image"|"resumed",   // 后五种是对话卡片（architecture.md §6.6）
+                   kind: "chat"|"note"|"interrupt"|"todos"|"plan"|"artifact"|"image"|"browser"|"resumed",   // 后六种是对话卡片（architecture.md §6.6）
                    content, meta: {thread_no?, task_id?, opens_thread?: number, employee?, todos?: [{content, status, active_form?}],
                    deliverable?: {id, kind, title, url, hosted, entry, render, version},
-                   attachments?: [{id, name, content_type, size}], title?}, created_at}   // image 卡片：员工用 publish_file 发的截图（不是交付物）
+                   attachments?: [{id, name, content_type, size}], title?,
+                   browser?: {browser_id, target_id}}, created_at}   // image 卡片：员工用 publish_file 发的截图（不是交付物）
+                   // browser 卡片：员工在这个会话里第一次有了自己的标签页（browser.md §6），每个员工每个会话一条；只在网页显示，不通知、不计未读、不投递给任何会话
                    // todos 卡片原地更新：同一 id 的 message 事件再来一次，网页按 id 替换
 MailView        = {id, sender, recipient, body, created_at}
 EmployeeBrief   = {id, name, tier, role, title, runtime, agent_id, node: {id, name, online} | null, look: Look,
@@ -597,6 +600,10 @@ v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/
 ### 3.14 新版界面（#175）
 
 项目首页、里程碑、变化、动态、观察员的接口，以及已有视图加的字段：见 [redesign.md](redesign.md) §3。
+
+### 3.15 员工浏览器（#191）
+
+接口、画面 WebSocket 和错误码：见 [browser.md](browser.md) §6、§7。
 
 ## 4. 网页路由（v2）
 

@@ -1,7 +1,7 @@
 // The open / close plumbing every modal layer of ours shares (BottomSheet, ActionSheet): stays mounted
 // until its leave transition ends, stacks above Element's layers, isolates the page behind it, joins the
 // overlay stack (Esc, Android back), keeps Tab inside the panel and gives focus back on close.
-import { isolate, isTopOverlay, pushOverlay, trapTab } from "@/lib/overlay";
+import { inFreeLayer, isolate, isTopOverlay, pushOverlay, trapTab } from "@/lib/overlay";
 import { useZIndex } from "element-plus";
 import { nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
 
@@ -24,7 +24,7 @@ export function useModalLayer(open: Ref<boolean>, opts: { onOpen?: (layer: HTMLE
   let leaveTimer: ReturnType<typeof setTimeout> | undefined;
   let restoreFocus: HTMLElement | null = null;
   function onKey(e: KeyboardEvent) {
-    if (!isTopOverlay(close)) return;
+    if (!isTopOverlay(close) || inFreeLayer(e.target)) return;
     if (e.key === "Escape") {
       // A select / date picker / menu opened from the panel closes first (Element handles its own Esc).
       if (openPopper()) return;

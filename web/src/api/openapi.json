@@ -1560,6 +1560,249 @@
         ],
         "type": "object"
       },
+      "BrowserAskingView": {
+        "additionalProperties": false,
+        "properties": {
+          "question_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "what": {
+            "enum": [
+              "login",
+              "captcha",
+              "confirm",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "what",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BrowserSetup": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "phone: touch, a mobile user agent and layout (default desktop)",
+            "enum": [
+              "desktop",
+              "phone"
+            ],
+            "type": "string"
+          },
+          "height": {
+            "description": "Page height in CSS pixels (default by device)",
+            "format": "int64",
+            "maximum": 2160,
+            "minimum": 320,
+            "type": "integer"
+          },
+          "language": {
+            "description": "BCP 47 tag such as ja-JP ('' = the service's default)",
+            "maxLength": 35,
+            "type": "string"
+          },
+          "proxy": {
+            "description": "http, https, socks5 or socks5h URL, used as written. A password in it is stored sealed and never returned",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "timezone": {
+            "description": "IANA name such as Asia/Tokyo ('' = the service's default)",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "width": {
+            "description": "Page width in CSS pixels (default by device)",
+            "format": "int64",
+            "maximum": 3840,
+            "minimum": 320,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "BrowserSite": {
+        "additionalProperties": false,
+        "properties": {
+          "signed_in_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "site": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "signed_in_at"
+        ],
+        "type": "object"
+      },
+      "BrowserTabView": {
+        "additionalProperties": false,
+        "properties": {
+          "asking": {
+            "description": "The open request for the user's help in this tab",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrowserAskingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "busy": {
+            "description": "The employee is working in it now",
+            "type": "boolean"
+          },
+          "doing": {
+            "description": "What the employee is doing, one line ('' = unknown)",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "role_title": {
+            "description": "The employee's role ('' = the user's tab)",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "who": {
+            "description": "The employee whose tab it is (lead, a2, dev-1…); '' = the user's",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "url",
+          "who",
+          "role_title",
+          "doing",
+          "busy",
+          "asking"
+        ],
+        "type": "object"
+      },
+      "BrowserTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "browser": {
+            "description": "Its product and version ('' = not reached)",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why not ('' = ok); never repeats the address",
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "browser",
+          "error"
+        ],
+        "type": "object"
+      },
+      "BrowserView": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "description": "null: the project's, shared by its tasks",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed ('' = it did not)",
+            "type": "string"
+          },
+          "external": {
+            "description": "The project's own browser, not one of the platform's",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "project",
+              "task",
+              "session",
+              "incognito"
+            ],
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "'' = named after its kind",
+            "type": "string"
+          },
+          "phase": {
+            "description": "idle: closed for want of use, POST .../open starts it again",
+            "enum": [
+              "starting",
+              "queued",
+              "live",
+              "idle",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/BrowserSetup",
+            "description": "A proxy comes without its password"
+          },
+          "tabs": {
+            "description": "This conversation's only: other tasks' tabs in the project's browser are left out",
+            "items": {
+              "$ref": "#/components/schemas/BrowserTabView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "conversation_id",
+          "name",
+          "phase",
+          "error",
+          "setup",
+          "external",
+          "last_used_at",
+          "created_at",
+          "tabs"
+        ],
+        "type": "object"
+      },
       "BuiltinTools": {
         "additionalProperties": false,
         "properties": {
@@ -2262,6 +2505,35 @@
         ],
         "type": "object"
       },
+      "ConversationBrowsers": {
+        "additionalProperties": false,
+        "properties": {
+          "browsers": {
+            "description": "The project's first, then the conversation's own by age",
+            "items": {
+              "$ref": "#/components/schemas/BrowserView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "default": {
+            "description": "What its employees use unless they switch",
+            "enum": [
+              "project",
+              "task",
+              "session"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "default",
+          "browsers"
+        ],
+        "type": "object"
+      },
       "ConversationModel": {
         "additionalProperties": false,
         "properties": {
@@ -2388,6 +2660,48 @@
           "conversation_id",
           "employee",
           "session_state"
+        ],
+        "type": "object"
+      },
+      "CreateBrowserInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "task",
+              "incognito"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/BrowserSetup"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CreateBrowserTabInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "description": "Whose page opens it: the project's browser is shared by many",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "url": {
+            "description": "http or https ('' = an empty tab)",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id"
         ],
         "type": "object"
       },
@@ -4793,6 +5107,32 @@
         ],
         "type": "object"
       },
+      "HelpRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "browser_id": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "what": {
+            "enum": [
+              "login",
+              "captcha",
+              "confirm",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "browser_id",
+          "target_id",
+          "what"
+        ],
+        "type": "object"
+      },
       "Item": {
         "additionalProperties": false,
         "properties": {
@@ -5529,7 +5869,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay).",
+            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, browser).",
             "type": "string"
           },
           "meta": {
@@ -7363,6 +7703,47 @@
           "peak_concurrency",
           "by_def",
           "by_thread"
+        ],
+        "type": "object"
+      },
+      "ProjectBrowserView": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "What a new task's employees use",
+            "enum": [
+              "project",
+              "task"
+            ],
+            "type": "string"
+          },
+          "external_saved": {
+            "description": "The project uses its own browser; its address is never returned",
+            "type": "boolean"
+          },
+          "external_saved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sites": {
+            "description": "Hosts the project's browser is signed in to",
+            "items": {
+              "$ref": "#/components/schemas/BrowserSite"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "default",
+          "external_saved",
+          "external_saved_at",
+          "sites"
         ],
         "type": "object"
       },
@@ -9628,6 +10009,25 @@
         ],
         "type": "object"
       },
+      "SaveProjectBrowserInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "Absent = unchanged",
+            "enum": [
+              "project",
+              "task"
+            ],
+            "type": "string"
+          },
+          "external_url": {
+            "description": "CDP address (ws, wss, http, https), stored sealed; '' removes it, absent = unchanged",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SaveSharedBody": {
         "additionalProperties": false,
         "properties": {
@@ -11273,6 +11673,17 @@
         "required": [
           "url"
         ],
+        "type": "object"
+      },
+      "TestProjectBrowserInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "external_url": {
+            "description": "The address to try ('' = the saved one)",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "TestResult": {
@@ -13544,6 +13955,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "browser": {
+            "$ref": "#/components/schemas/HelpRequest",
+            "description": "question: the browser and tab an employee wants help in, answered done or skipped (absent on any other)"
+          },
           "conversation_id": {
             "description": "Where to answer it",
             "type": "string"
@@ -15176,6 +15591,179 @@
         ]
       }
     },
+    "/api/browsers/{id}": {
+      "delete": {
+        "operationId": "close-browser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Close a browser and its tabs; only the project's keeps its sign-ins",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/api/browsers/{id}/open": {
+      "post": {
+        "operationId": "open-browser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start an idle or failed browser again (one that runs: nothing)",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/api/browsers/{id}/tabs": {
+      "post": {
+        "operationId": "create-browser-tab",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBrowserTabInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserTabView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open a tab of the user's own (409 browser_not_running)",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/api/browsers/{id}/tabs/{tab}": {
+      "delete": {
+        "operationId": "close-browser-tab",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tab",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Close a tab",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
     "/api/commands": {
       "get": {
         "operationId": "builtin-commands",
@@ -15204,6 +15792,98 @@
         "summary": "The platform's built-in custom commands",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/api/conversations/{cid}/browsers": {
+      "get": {
+        "operationId": "conversation-browsers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationBrowsers"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The browsers a conversation can use, with its tabs (503 browser_unavailable: this console has none)",
+        "tags": [
+          "browsers"
+        ]
+      },
+      "post": {
+        "operationId": "create-browser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBrowserInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A separate or incognito browser for the conversation; phase queued when every slot is taken",
+        "tags": [
+          "browsers"
         ]
       }
     },
@@ -18977,6 +19657,229 @@
         "summary": "Upload a file to attach to a message: an image or PDF (at most 5 MB) or a text file (at most 1 MB)",
         "tags": [
           "conversations"
+        ]
+      }
+    },
+    "/api/projects/{pid}/browser": {
+      "get": {
+        "operationId": "project-browser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBrowserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The project's browser settings",
+        "tags": [
+          "browsers"
+        ]
+      },
+      "put": {
+        "operationId": "save-project-browser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectBrowserInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBrowserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the project's browser settings; running browsers keep theirs",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/api/projects/{pid}/browser/sites": {
+      "delete": {
+        "operationId": "forget-browser-sites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign the project's browser out everywhere",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/api/projects/{pid}/browser/sites/{site}": {
+      "delete": {
+        "operationId": "forget-browser-site",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign the project's browser out of a host",
+        "tags": [
+          "browsers"
+        ]
+      }
+    },
+    "/api/projects/{pid}/browser/test": {
+      "post": {
+        "operationId": "test-project-browser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestProjectBrowserInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Try the address of the project's own browser",
+        "tags": [
+          "browsers"
         ]
       }
     },

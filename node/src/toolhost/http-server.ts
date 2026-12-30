@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { PlatformToolSpec } from "../protocol.js";
 import { randomSecret } from "../util/ids.js";
 import type { Logger } from "../util/log.js";
+import { safeEqual } from "../util/secret.js";
 import { DAEMON_VERSION } from "../version.js";
 import type { ToolInvoker } from "./sdk-server.js";
 
@@ -23,7 +23,8 @@ interface Route {
  */
 export class LoopbackToolHost {
   private server: HttpServer | null = null;
-  private port = 0;
+  /** The loopback port it listens on (0 before start). */
+  port = 0;
   private readonly routes = new Map<string, Route>();
 
   constructor(private readonly log: Logger) {}
@@ -98,10 +99,4 @@ function buildMcpServer(route: Route): Server {
     return route.invoke(req.params.name, (req.params.arguments ?? {}) as Record<string, unknown>);
   });
   return server;
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
 }

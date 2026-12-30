@@ -66,3 +66,20 @@ export function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => Error
   });
   return Promise.race([p, timer]).finally(() => clearTimeout(t));
 }
+
+/** Runs at most n of the given jobs at a time; the others wait in order. */
+export function limitConcurrency(n: number): <T>(job: () => Promise<T>) => Promise<T> {
+  let running = 0;
+  const waiting: Array<() => void> = [];
+  return async (job) => {
+    if (running >= n) await new Promise<void>((go) => waiting.push(go)); // takes over the finished job's place
+    else running++;
+    try {
+      return await job();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}

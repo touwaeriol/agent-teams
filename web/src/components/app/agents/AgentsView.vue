@@ -92,6 +92,7 @@ const onMenu = (key: string) => menuFor.value && MENU[key]?.(menuFor.value);
         :run="r"
         :now="now"
         :compact="compact"
+        :pid="thread.project_id"
         :selected="shown?.handle === r.handle && shown?.tid === (r.thread_id || thread.id)"
         @output="show(r)"
         @message="show(r, true)"

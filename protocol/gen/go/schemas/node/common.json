@@ -401,6 +401,12 @@
           "$ref": "#/$defs/Timestamp"
         }
       }
+    },
+    "BrowserStreamId": {
+      "title": "BrowserStreamId",
+      "description": "One localhost connection of a browser: random, used once.",
+      "type": "string",
+      "pattern": "^bst_[0-9a-z]{16,64}$"
     }
   }
 }

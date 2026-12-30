@@ -116,6 +116,20 @@ export const conversations = {
     unwrap(client.POST("/api/conversations/{cid}/questions/{qid}/answer", { params: { path: { cid, qid } }, body: { answer, reason, ...(answers ? { answers } : {}) }, ...idem() })),
 };
 
+/** The employees' browsers (docs/v2/browser.md §6). A request for help in one is answered as the question it is (conversations.answer). */
+export const browsers = {
+  create: (cid: string, body: S["CreateBrowserInputBody"]) => unwrap(client.POST("/api/conversations/{cid}/browsers", { params: { path: { cid } }, body })),
+  open: (id: string) => unwrap(client.POST("/api/browsers/{id}/open", { params: { path: { id } } })),
+  close: (id: string) => unwrap(client.DELETE("/api/browsers/{id}", { params: { path: { id } } })),
+  /** The page the tab is for goes along: the project's browser is shared by many. */
+  addTab: (id: string, cid: string) => unwrap(client.POST("/api/browsers/{id}/tabs", { params: { path: { id } }, body: { conversation_id: cid } })),
+  closeTab: (id: string, tab: string) => unwrap(client.DELETE("/api/browsers/{id}/tabs/{tab}", { params: { path: { id, tab } } })),
+  saveSettings: (pid: string, body: S["SaveProjectBrowserInputBody"]) => unwrap(client.PUT("/api/projects/{pid}/browser", { params: { path: { pid } }, body })),
+  test: (pid: string, external_url: string) => unwrap(client.POST("/api/projects/{pid}/browser/test", { params: { path: { pid } }, body: { external_url } })),
+  forgetSite: (pid: string, site: string) => unwrap(client.DELETE("/api/projects/{pid}/browser/sites/{site}", { params: { path: { pid, site } } })),
+  forgetSites: (pid: string) => unwrap(client.DELETE("/api/projects/{pid}/browser/sites", { params: { path: { pid } } })),
+};
+
 export const threads = {
   update: (
     tid: string,

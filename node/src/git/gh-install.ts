@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { fetchAsset, fetchBytes, placeTool, sharedDownload, type ReleaseAsset } from "../util/release-asset.js";
 
 /**
  * The GitHub CLI every employee session gets (architecture.md §10.4). Nodes usually have no
@@ -11,7 +11,7 @@ import { delimiter, join } from "node:path";
 export interface GhRelease {
   version: string;
   /** Release asset per `${platform}-${arch}` with its pinned sha256. */
-  assets: Record<string, { name: string; sha256: string }>;
+  assets: Record<string, ReleaseAsset>;
 }
 
 export const GH_RELEASE: GhRelease = {
@@ -57,7 +57,7 @@ export function installedGh(toolsDir: string, release: GhRelease = GH_RELEASE): 
  * Concurrent callers share one download.
  */
 export class GhInstaller {
-  private pending: Promise<string> | null = null;
+  private readonly download = sharedDownload(() => downloadGh(this.o));
 
   constructor(private readonly o: GhInstallOptions) {}
 
@@ -66,8 +66,7 @@ export class GhInstaller {
     if (local) return Promise.resolve(local);
     const bin = installedGh(this.o.toolsDir, this.o.release);
     if (existsSync(bin)) return Promise.resolve(bin);
-    this.pending ??= downloadGh(this.o).finally(() => (this.pending = null));
-    return this.pending;
+    return this.download();
   }
 }
 
@@ -79,10 +78,9 @@ export async function downloadGh(o: GhInstallOptions): Promise<string> {
   if (!asset) throw new Error(`no gh release for ${key}`);
   const base = `${o.baseUrl ?? GH_DOWNLOAD_BASE}/v${release.version}`;
   const get = o.fetchFn ?? fetch;
-  const sums = parseChecksums(await fetchText(get, `${base}/gh_${release.version}_checksums.txt`));
-  const data = await fetchBytes(get, `${base}/${asset.name}`);
-  const sha = createHash("sha256").update(data).digest("hex");
-  if (sha !== asset.sha256 || sums.get(asset.name) !== sha) throw new Error(`gh ${asset.name}: sha256 mismatch`);
+  const sums = parseChecksums((await fetchBytes(get, `${base}/gh_${release.version}_checksums.txt`)).toString("utf8"));
+  const data = await fetchAsset(get, `${base}/${asset.name}`, asset);
+  if (sums.get(asset.name) !== asset.sha256) throw new Error(`${asset.name}: sha256 mismatch with the release's checksums file`);
   return unpack(o.toolsDir, release.version, asset.name, data);
 }
 
@@ -96,9 +94,7 @@ export function parseChecksums(text: string): Map<string, string> {
 }
 
 function unpack(toolsDir: string, version: string, name: string, data: Buffer): string {
-  mkdirSync(toolsDir, { recursive: true, mode: 0o755 });
-  const stage = mkdtempSync(join(toolsDir, ".gh-"));
-  try {
+  const dest = placeTool(toolsDir, `gh-${version}`, (stage) => {
     const archive = join(stage, name);
     writeFileSync(archive, data);
     const out = join(stage, "x");
@@ -111,20 +107,7 @@ function unpack(toolsDir: string, version: string, name: string, data: Buffer): 
     const bin = join(inner, "bin", "gh");
     if (!existsSync(bin)) throw new Error(`${name} has no bin/gh`);
     chmodSync(bin, 0o755);
-    const dest = join(toolsDir, `gh-${version}`);
-    if (!existsSync(dest)) renameSync(inner, dest);
-    return join(dest, "bin", "gh");
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
-}
-
-async function fetchBytes(get: typeof fetch, url: string): Promise<Buffer> {
-  const r = await get(url, { redirect: "follow", signal: AbortSignal.timeout(10 * 60_000) });
-  if (!r.ok) throw new Error(`GET ${url}: ${r.status}`);
-  return Buffer.from(await r.arrayBuffer());
-}
-
-async function fetchText(get: typeof fetch, url: string): Promise<string> {
-  return (await fetchBytes(get, url)).toString("utf8");
+    return inner;
+  });
+  return join(dest, "bin", "gh");
 }

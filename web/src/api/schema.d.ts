@@ -420,6 +420,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/browsers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Close a browser and its tabs; only the project's keeps its sign-ins */
+        delete: operations["close-browser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/browsers/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idle or failed browser again (one that runs: nothing) */
+        post: operations["open-browser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/browsers/{id}/tabs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a tab of the user's own (409 browser_not_running) */
+        post: operations["create-browser-tab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/browsers/{id}/tabs/{tab}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Close a tab */
+        delete: operations["close-browser-tab"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/commands": {
         parameters: {
             query?: never;
@@ -431,6 +499,24 @@ export interface paths {
         get: operations["builtin-commands"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{cid}/browsers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The browsers a conversation can use, with its tabs (503 browser_unavailable: this console has none) */
+        get: operations["conversation-browsers"];
+        put?: never;
+        /** A separate or incognito browser for the conversation; phase queued when every slot is taken */
+        post: operations["create-browser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1516,6 +1602,75 @@ export interface paths {
         put?: never;
         /** Upload a file to attach to a message: an image or PDF (at most 5 MB) or a text file (at most 1 MB) */
         post: operations["upload-attachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project's browser settings */
+        get: operations["project-browser"];
+        /** Change the project's browser settings; running browsers keep theirs */
+        put: operations["save-project-browser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/browser/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Sign the project's browser out everywhere */
+        delete: operations["forget-browser-sites"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/browser/sites/{site}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Sign the project's browser out of a host */
+        delete: operations["forget-browser-site"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/browser/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try the address of the project's own browser */
+        post: operations["test-project-browser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3697,6 +3852,88 @@ export interface components {
             items: components["schemas"]["AuditEntry"][] | null;
             next_cursor: string | null;
         };
+        BrowserAskingView: {
+            question_id: string;
+            reason: string;
+            /** @enum {string} */
+            what: "login" | "captcha" | "confirm" | "other";
+        };
+        BrowserSetup: {
+            /**
+             * @description phone: touch, a mobile user agent and layout (default desktop)
+             * @enum {string}
+             */
+            device?: "desktop" | "phone";
+            /**
+             * Format: int64
+             * @description Page height in CSS pixels (default by device)
+             */
+            height?: number;
+            /** @description BCP 47 tag such as ja-JP ('' = the service's default) */
+            language?: string;
+            /** @description http, https, socks5 or socks5h URL, used as written. A password in it is stored sealed and never returned */
+            proxy?: string;
+            /** @description IANA name such as Asia/Tokyo ('' = the service's default) */
+            timezone?: string;
+            /**
+             * Format: int64
+             * @description Page width in CSS pixels (default by device)
+             */
+            width?: number;
+        };
+        BrowserSite: {
+            /** Format: date-time */
+            signed_in_at: string;
+            site: string;
+        };
+        BrowserTabView: {
+            /** @description The open request for the user's help in this tab */
+            asking: components["schemas"]["BrowserAskingView"] | null;
+            /** @description The employee is working in it now */
+            busy: boolean;
+            /** @description What the employee is doing, one line ('' = unknown) */
+            doing: string;
+            id: string;
+            /** @description The employee's role ('' = the user's tab) */
+            role_title: string;
+            title: string;
+            url: string;
+            /** @description The employee whose tab it is (lead, a2, dev-1…); '' = the user's */
+            who: string;
+        };
+        BrowserTestResult: {
+            /** @description Its product and version ('' = not reached) */
+            browser: string;
+            /** @description Why not ('' = ok); never repeats the address */
+            error: string;
+            ok: boolean;
+        };
+        BrowserView: {
+            /** @description null: the project's, shared by its tasks */
+            conversation_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Why it failed ('' = it did not) */
+            error: string;
+            /** @description The project's own browser, not one of the platform's */
+            external: boolean;
+            id: string;
+            /** @enum {string} */
+            kind: "project" | "task" | "session" | "incognito";
+            /** Format: date-time */
+            last_used_at: string;
+            /** @description '' = named after its kind */
+            name: string;
+            /**
+             * @description idle: closed for want of use, POST .../open starts it again
+             * @enum {string}
+             */
+            phase: "starting" | "queued" | "live" | "idle" | "failed";
+            /** @description A proxy comes without its password */
+            setup: components["schemas"]["BrowserSetup"];
+            /** @description This conversation's only: other tasks' tabs in the project's browser are left out */
+            tabs: components["schemas"]["BrowserTabView"][] | null;
+        };
         BuiltinTools: {
             /**
              * @description Omitted: all
@@ -3912,6 +4149,15 @@ export interface components {
             /** Format: date-time */
             since: string;
         };
+        ConversationBrowsers: {
+            /** @description The project's first, then the conversation's own by age */
+            browsers: components["schemas"]["BrowserView"][] | null;
+            /**
+             * @description What its employees use unless they switch
+             * @enum {string}
+             */
+            default: "project" | "task" | "session";
+        };
         ConversationModel: {
             /** @description The agent the employee runs on, or opens its next session on (the old one only while switch_pending) */
             agent: components["schemas"]["AgentRef"];
@@ -3950,6 +4196,18 @@ export interface components {
             employee: components["schemas"]["EmployeeBrief"];
             /** @description '' until the first message opens a session */
             session_state: string;
+        };
+        CreateBrowserInputBody: {
+            /** @enum {string} */
+            kind: "task" | "incognito";
+            name?: string;
+            setup?: components["schemas"]["BrowserSetup"];
+        };
+        CreateBrowserTabInputBody: {
+            /** @description Whose page opens it: the project's browser is shared by many */
+            conversation_id: string;
+            /** @description http or https ('' = an empty tab) */
+            url?: string;
         };
         CreateGitRepoInputBody: {
             /** @description Or a new one (host taken from the URL) */
@@ -4718,6 +4976,12 @@ export interface components {
             ok: boolean;
             version: string;
         };
+        HelpRequest: {
+            browser_id: string;
+            target_id: string;
+            /** @enum {string} */
+            what: "login" | "captcha" | "confirm" | "other";
+        };
         Item: {
             roles: string[] | null;
             server_id: string;
@@ -4951,7 +5215,7 @@ export interface components {
             delivered_at?: string;
             /** Format: int64 */
             id: number;
-            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay). */
+            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, browser). */
             kind: string;
             /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
             meta: {
@@ -5529,6 +5793,19 @@ export interface components {
             to: string;
             /** Format: int64 */
             total: number;
+        };
+        ProjectBrowserView: {
+            /**
+             * @description What a new task's employees use
+             * @enum {string}
+             */
+            default: "project" | "task";
+            /** @description The project uses its own browser; its address is never returned */
+            external_saved: boolean;
+            /** Format: date-time */
+            external_saved_at: string | null;
+            /** @description Hosts the project's browser is signed in to */
+            sites: components["schemas"]["BrowserSite"][] | null;
         };
         ProjectChanges: {
             /** @description Newest first */
@@ -6225,6 +6502,15 @@ export interface components {
             /** @description Servers using the key, by name */
             used_by: components["schemas"]["ServerRef"][] | null;
         };
+        SaveProjectBrowserInputBody: {
+            /**
+             * @description Absent = unchanged
+             * @enum {string}
+             */
+            default?: "project" | "task";
+            /** @description CDP address (ws, wss, http, https), stored sealed; '' removes it, absent = unchanged */
+            external_url?: string;
+        };
         SaveSharedBody: {
             /** @description Replace a file at the path (default false: 409 file_exists) */
             overwrite?: boolean;
@@ -6728,6 +7014,10 @@ export interface components {
             credential?: components["schemas"]["GitCredentialInput"];
             credential_id?: string;
             url: string;
+        };
+        TestProjectBrowserInputBody: {
+            /** @description The address to try ('' = the saved one) */
+            external_url?: string;
         };
         TestResult: {
             errors: string[] | null;
@@ -7495,6 +7785,8 @@ export interface components {
              * @description Since when it waits
              */
             at: string;
+            /** @description question: the browser and tab an employee wants help in, answered done or skipped (absent on any other) */
+            browser?: components["schemas"]["HelpRequest"];
             /** @description Where to answer it */
             conversation_id: string;
             /** @description Who waits, or why */
@@ -8573,6 +8865,131 @@ export interface operations {
             };
         };
     };
+    "close-browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "open-browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-browser-tab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBrowserTabInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserTabView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "close-browser-tab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                tab: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "builtin-commands": {
         parameters: {
             query?: never;
@@ -8589,6 +9006,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "conversation-browsers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationBrowsers"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBrowserInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserView"];
                 };
             };
             /** @description Error */
@@ -11365,6 +11848,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttachmentView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "project-browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBrowserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "save-project-browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveProjectBrowserInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBrowserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "forget-browser-sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "forget-browser-site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "test-project-browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestProjectBrowserInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserTestResult"];
                 };
             };
             /** @description Error */

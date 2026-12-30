@@ -219,6 +219,62 @@
         }
       }
     },
+    "BrowserDial": {
+      "title": "BrowserDial",
+      "description": "A page in the session's browser opened a localhost address (docs/v2/browser.md §5): connect to that port on this node (127.0.0.1, then ::1), then join it to GET /nodes/browser/streams/{stream_id} (WebSocket, binary frames, the session key). A connection that fails answers browser.dial_result. Best effort: not in the outbox, a lost one times out on the console. Only sent to daemons with the browser feature.",
+      "type": "object",
+      "required": [
+        "stream_id",
+        "session_id",
+        "port"
+      ],
+      "properties": {
+        "stream_id": {
+          "$ref": "#/$defs/BrowserStreamId"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "BrowserDialResult": {
+      "title": "BrowserDialResult",
+      "description": "browser.dial failed; a connection that works sends none, it opens the stream instead.",
+      "type": "object",
+      "required": [
+        "stream_id",
+        "session_id",
+        "error"
+      ],
+      "properties": {
+        "stream_id": {
+          "$ref": "#/$defs/BrowserStreamId"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "error": {
+          "description": "refused: nothing listens on the port; timeout: no answer; unknown_session: not a live session of this node; failed: anything else.",
+          "type": "string",
+          "enum": [
+            "refused",
+            "timeout",
+            "unknown_session",
+            "failed"
+          ]
+        },
+        "message": {
+          "description": "Details for the log.",
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
     "SessionId": {
       "title": "SessionId",
       "description": "Console-generated session id: s_ + ULID (at_agent_sessions.id).",
@@ -616,6 +672,12 @@
           "$ref": "#/$defs/Timestamp"
         }
       }
+    },
+    "BrowserStreamId": {
+      "title": "BrowserStreamId",
+      "description": "One localhost connection of a browser: random, used once.",
+      "type": "string",
+      "pattern": "^bst_[0-9a-z]{16,64}$"
     },
     "CredRequest": {
       "title": "CredRequest",
@@ -1607,7 +1669,7 @@
           "$ref": "#/$defs/Runtimes"
         },
         "features": {
-          "description": "Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs), agent_spec (session.open.agent instead of the per-runtime options block), transcript (session.transcript, session.transcribed, /nodes/transcripts), run_entries (session.open.run, session.entries, session.archive, session.archived, /nodes/runs/{id}/transcript).",
+          "description": "Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs), agent_spec (session.open.agent instead of the per-runtime options block), transcript (session.transcript, session.transcribed, /nodes/transcripts), run_entries (session.open.run, session.entries, session.archive, session.archived, /nodes/runs/{id}/transcript), browser (session.open.browser, browser.dial, browser.dial_result, /nodes/browser).",
           "type": "array",
           "items": {
             "type": "string"
@@ -3952,6 +4014,24 @@
           },
           "additionalProperties": {
             "$ref": "#/$defs/McpServer"
+          }
+        },
+        "browser": {
+          "description": "The employee may use a browser (docs/v2/browser.md §5): the daemon gets a session key (POST /nodes/browser/keys), opens its local CDP address and sets the AGENT_BROWSER_* environment. Only sent to daemons with the browser feature while the console has a browser service; omitted = no browser.",
+          "type": "object",
+          "required": [
+            "enabled",
+            "host_label"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host_label": {
+              "description": "This node's name in the browser: its localhost pages are http://<host_label>.localhost:<port>, so nodes sharing a browser keep apart. The same for every session of the node.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            }
           }
         }
       }
@@ -7106,6 +7186,54 @@
         }
       }
     },
+    "RequestBrowserHelpResult": {
+      "title": "RequestBrowserHelpResult",
+      "type": "object",
+      "required": [
+        "question_id",
+        "outcome"
+      ],
+      "properties": {
+        "question_id": {
+          "type": "string"
+        },
+        "outcome": {
+          "description": "done: the user says it is done; skipped: go on without it.",
+          "type": "string",
+          "enum": [
+            "done",
+            "skipped"
+          ]
+        }
+      }
+    },
+    "RequestBrowserHelpInput": {
+      "title": "RequestBrowserHelpInput",
+      "description": "Ask the user to do one step in the browser tab you are on (sign in, a captcha, a confirmation you must not make yourself) and wait. They see the page live next to your reason and answer done or skipped. Never ask for a password in the conversation, use this. Afterwards take a new snapshot before you go on: the page has changed.",
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "description": "What the user should do and why, in their language, one or two sentences.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "what": {
+          "description": "The kind of step (default other).",
+          "type": "string",
+          "enum": [
+            "login",
+            "captcha",
+            "confirm",
+            "other"
+          ]
+        }
+      }
+    },
     "ReviewPermissionInput": {
       "title": "ReviewPermissionInput",
       "description": "Decide a member's permission request (\"[Permission request q5 from dev-1 ...]\"). allow lets the member run it once, deny refuses it (the reason goes to the member), ask_user hands it to the user. Choose ask_user when unsure, or when it touches secrets, production, money, other people or anything irreversible. Decide quickly: the member waits.",
@@ -7755,6 +7883,60 @@
             "minLength": 1,
             "maxLength": 40
           }
+        }
+      }
+    },
+    "UseBrowserResult": {
+      "title": "UseBrowserResult",
+      "type": "object",
+      "required": [
+        "browser_id",
+        "kind",
+        "name",
+        "phase"
+      ],
+      "properties": {
+        "browser_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "project",
+            "task",
+            "session",
+            "incognito"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "phase": {
+          "description": "queued: every browser is in use, commands work once one is free.",
+          "type": "string",
+          "enum": [
+            "starting",
+            "queued",
+            "live",
+            "idle",
+            "failed"
+          ]
+        }
+      }
+    },
+    "UseBrowserInput": {
+      "title": "UseBrowserInput",
+      "description": "Choose the browser your next browser commands run in. project: the project's, shared by its tasks, stays signed in. task: this task's own, forgotten when it closes (in a session: the session's browser). incognito: a new empty one. Or the id of a browser of this task. Your tabs in the browser you leave stay open. You need this only to switch: a browser is ready without it.",
+      "type": "object",
+      "required": [
+        "browser"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "browser": {
+          "description": "project, task, incognito, or a browser id (br_…).",
+          "type": "string",
+          "pattern": "^(project|task|incognito|br_[0-9a-z]+)$"
         }
       }
     },

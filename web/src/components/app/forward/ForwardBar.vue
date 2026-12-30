@@ -4,11 +4,12 @@ import { $t } from "@/i18n";
 import { Forward } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted } from "vue";
 import { MAX_FORWARD } from "@/lib/forward";
+import { appKey } from "@/lib/shortcuts";
 
 defineProps<{ count: number }>();
 const emit = defineEmits<{ forward: []; cancel: [] }>();
 // Esc leaves the selection (unless a dialog or the image preview is open: it closes first).
-const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".el-overlay-dialog, .el-image-viewer__wrapper") && emit("cancel");
+const onKey = (e: KeyboardEvent) => e.key === "Escape" && appKey(e) && !document.querySelector(".el-overlay-dialog, .el-image-viewer__wrapper") && emit("cancel");
 onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>

@@ -400,6 +400,9 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 .el-message { margin-top: var(--safe-top); }
 /* Phones: a toast with a button (撤销) stays in reach of the finger under a notification card (NotificationToasts), and over the next ones. */
 @media (max-width: 699.98px) { body:has([data-toast]) .el-message:has([data-toast-action]) { z-index: 3001 !important; margin-top: calc(var(--safe-top) + 5.5rem); } }
+/* The employees' browser (components/browser): over the app's dialogs; its own dialogs and menus count up from here (BrowserHost), toasts lie over it. */
+.at-float { z-index: 4000; }
+body:has(> [data-browser-layer]) .el-message { z-index: 6000 !important; }
 .el-drawer.rtl { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0; }
 .el-drawer.ltr { padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left); }
 .el-drawer.btt { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }

@@ -20,6 +20,8 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/artifacts"
+	"github.com/touwaeriol/agent-teams/server/internal/browserhub"
+	"github.com/touwaeriol/agent-teams/server/internal/browsers"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
@@ -81,6 +83,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerJobs(api)
 	a.registerNotifications(api)
 	a.registerRedesign(api)
+	a.registerBrowsers(api, r)
 }
 
 // registerNodeLinks mounts the daemon WebSocket (and its v2 alias). Without an engine
@@ -182,6 +185,13 @@ var errorMap = []struct {
 	{orchestrator.ErrModelRuntime, 422, "validation"},
 	{orchestrator.ErrNotSession, 409, "not_session"},
 	{orchestrator.ErrControlsBusy, 409, "switch_pending"},
+	{browsers.ErrUnavailable, 503, "browser_unavailable"},
+	{browsers.ErrFull, 409, "browser_full"},
+	{browsers.ErrNotRunning, 409, "browser_not_running"},
+	{browsers.ErrBadProxy, 422, "validation"},
+	{browsers.ErrBadURL, 422, "validation"},
+	{browserhub.ErrNoLocal, 422, "validation"},
+	{browsers.ErrBadExternal, 422, "validation"},
 	{core.ErrMilestonesStale, 409, "stale"},
 	{core.ErrMilestoneUnknown, 422, "validation"},
 	{core.ErrMilestoneTitle, 422, "validation"},

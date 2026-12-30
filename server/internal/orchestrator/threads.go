@@ -466,6 +466,25 @@ func (o *Orchestrator) SetStatus(ctx context.Context, tx *core.Tx, t core.Thread
 	return o.setStatus(ctx, tx, t, next, reason)
 }
 
+// RefreshThread moves a thread between running and waiting after one of its cards opened or closed.
+func (o *Orchestrator) RefreshThread(ctx context.Context, tx *core.Tx, threadID *string) error {
+	if threadID == nil {
+		return nil
+	}
+	next, err := core.RefreshWaiting(ctx, tx, *threadID)
+	if err != nil {
+		return err
+	}
+	if next == "" {
+		return tx.EmitThread(ctx, *threadID)
+	}
+	t, err := core.ThreadByID(ctx, tx, *threadID)
+	if err != nil {
+		return err
+	}
+	return o.setStatus(ctx, tx, t, next, "")
+}
+
 // stopsAsking are the statuses in which a thread's lead no longer waits for the user's reply.
 var stopsAsking = []string{"done", "failed", "archived", "paused"}
 
@@ -524,6 +543,10 @@ func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID 
 			return err
 		}
 	}
+	// Before the sessions: one that ends with an open request for help would set the thread going again.
+	if err := o.cancelOpenCards(ctx, tx, tx.Gorm(ctx).Where("thread_id = ?", threadID), "system:thread_ended"); err != nil {
+		return err
+	}
 	sessions, err := core.ThreadLiveSessions(ctx, tx, threadID)
 	if err != nil {
 		return err
@@ -537,9 +560,6 @@ func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID 
 	}
 	for _, id := range held {
 		o.touch(tx, id, "session.hold_dropped")
-	}
-	if err := o.cancelOpenCards(ctx, tx, tx.Gorm(ctx).Where("thread_id = ?", threadID), "system:thread_ended"); err != nil {
-		return err
 	}
 	return tx.Gorm(ctx).Exec(`DELETE FROM at_rate_limit_waits WHERE thread_id = ?`, threadID).Error
 }

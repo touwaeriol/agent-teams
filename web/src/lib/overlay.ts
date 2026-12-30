@@ -29,8 +29,12 @@ export function closeTopOverlay(): boolean {
   return Boolean(top);
 }
 
-/** Body children that must stay reachable: Element's poppers (selects, date pickers) and toasts. */
-const KEEP = '[id^="el-popper-container"], .el-popper, .el-message, .el-notification, script, style, link';
+/** The employees' browser floats over every modal layer and stays usable: an employee may ask for help while one is open. */
+const FREE = "[data-browser-layer]";
+export const inFreeLayer = (target: EventTarget | null): boolean => target instanceof Element && target.closest(FREE) !== null;
+
+/** Body children that must stay reachable: Element's poppers (selects, date pickers), toasts and the free layer. */
+const KEEP = '[data-browser-layer], [id^="el-popper-container"], .el-popper, .el-message, .el-notification, script, style, link';
 
 const supportsInert = (): boolean => typeof HTMLElement !== "undefined" && "inert" in HTMLElement.prototype;
 
