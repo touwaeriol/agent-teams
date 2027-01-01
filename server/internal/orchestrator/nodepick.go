@@ -40,10 +40,12 @@ const SessionWeight = 10.0
 // them: each new session goes to the (agent, node) pair with the lowest load score (pickRank: used
 // quota plus SessionWeight per live session on the node, so sessions spread over the nodes and the
 // less used ones get more) over every enabled agent of the role and its candidate nodes (the
-// order of the agents only breaks ties; a hardFull pair comes last), and the employee stays on its current node and agent only while it must
+// order of the agents only breaks ties; a hardFull pair comes last), and the employee
+// stays on its current node and agent only while it must
 // (stay: it resumes a conversation or has a worktree in its thread) and that node is online,
 // still a candidate, not hardFull (a free slot, every window under QuotaHardFull) and either not
-// tight (under the user's thresholds) or tight with no other usable pair under them and not hardFull (openElsewhere). With no usable pair online it is the current node and
+// tight (under the user's thresholds) or tight with no other usable pair under them and
+// not hardFull (openElsewhere). With no usable pair online it is the current node and
 // runtime (the session waits for it), else the first candidate; when that node is online and
 // reports its runtime CLIs (runtime_status) but the runtime is not ready there, the pick is held
 // instead (hold = why no node can take the session, see holdReason).
@@ -398,8 +400,9 @@ func openElsewhere(cands []nodeState, cur int) bool {
 	return false
 }
 
-// pickRank orders two usable pairs, negative when a goes first: a hardFull one last, then one with a free slot and quota
-// that is not tight (quotaTight: under the user's 5-hour and weekly thresholds) before a full one, then the lowest load score (score: the used quota — 5 h, weekly, the model's
+// pickRank orders two usable pairs, negative when a goes first: a hardFull one last, then one with a
+// free slot and quota that is not tight (quotaTight: under the user's 5-hour and weekly
+// thresholds) before a full one, then the lowest load score (score: the used quota — 5 h, weekly, the model's
 // weekly window; Codex: every window — plus SessionWeight per live session on the node, so a
 // lightly used node gets more new sessions without taking all of them), then the employee's
 // current node and runtime (it keeps its clones), then the most free slots. Equal pairs keep
