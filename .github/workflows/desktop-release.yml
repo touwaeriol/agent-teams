@@ -153,7 +153,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p 'require("./desktop/package.json").version')
+          version=$(jq -r .version desktop/package.json)
           if gh release view "desktop-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "desktop-v$version is already released"; exit 0
           fi
