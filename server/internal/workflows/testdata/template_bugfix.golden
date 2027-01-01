@@ -1,7 +1,7 @@
 ## Workflow: Bug 修复
 The flow chart is a reference for running the work with subagents: you decide what each step needs (a step that names a role suggests the role for its subagent; steps whose role is the lead, decision steps with no role or the lead's, and summary or wrap-up steps are yours to do). Spawn a subagent (spawn_agent) for each work step; when a step has several "then" arrows, those steps run in parallel: spawn them in the same turn. A "then" arrow is an order, not always a dependency: wait for a step's result before spawning only the steps that need its output (its code or conclusion). The platform does not review the work: for a review step, spawn a read-only subagent (read_only=true) to check what the steps before it produced, or check it yourself when that is quicker. When several arrows point into a step, read the step's Join line: it says which of them to wait for. When a step has several "branch" arrows, take only one: choose by the condition on the line, spawn nothing for the steps of the branches not taken, and at the join wait only for the branch actually taken. When a review or decision step fails, follow its "reject" arrow: have the step it points to redone (message_agent its subagent when it is still running, else spawn a new one with the findings), then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. Independent subproblems of one thread may each follow a flow of their own and start at the same time. You may adjust the flow or add subagents for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to spawn_agent), or be marked "Multi" (several copies of the same work done independently by subagents; candidates are not merged by themselves: the step's Multi line and the review after it say how). The chart is a reference: you may run a Multi step with one subagent when the agents are unavailable or the user does not want the cost, and say so. When you start, record the flow you work by with update_plan (flows: its name; several when you combine them): the last step of the recorded flows, Delivery, decides how the thread ends (the strictest of several: manual, then pr, then auto; report only when all say so) and what you do about GitHub CI (by itself the strictest of several: checks, then background, then off). A flow may have no Delivery step: working by it alone, you end the thread with finish when the work is done; recorded with others, it leaves the delivery to them. Record none when you work by none: the thread is then delivered as pr (the PR is left for a person to merge), and nothing is asked of you about GitHub CI (off). Whatever the delivery, a thread that changed no code needs no PR: end it with finish. Once recorded, other flows cannot make the delivery looser.
 Flow description (written by the user):
-修一个已知的缺陷：复现和定位根因同时进行，修复和回归测试同时进行，合并后验证。
+修一个已知的缺陷：复现和定位根因同时进行，修复和回归测试同时进行，审查和检查通过后合并，再验证。
 
 Flow chart (Mermaid; solid = then, solid with a condition = branch, dashed = reject):
 ```mermaid
@@ -12,10 +12,11 @@ flowchart LR
   s4["等用户确认修法<br/>user approval"]
   s5["修复<br/>work"]
   s6["回归测试<br/>work"]
-  s7["合并、开 PR、检查<br/>lead · review"]
-  s8["等用户授权部署<br/>user approval · optional"]
-  s9["部署更新服务<br/>work · optional"]
-  s10["验证关闭<br/>review"]
+  s7["代码审查<br/>review"]
+  s8["合并、开 PR、检查<br/>lead · review"]
+  s9["等用户授权部署<br/>user approval · optional"]
+  s10["部署更新服务<br/>work · optional"]
+  s11["验证关闭<br/>review"]
   s1 --> s3
   s2 --> s3
   s3 -.->|"复现不了：问用户补信息"| s1
@@ -27,13 +28,16 @@ flowchart LR
   s4 -.->|"不同意：重出方案"| s3
   s5 --> s7
   s6 --> s7
-  s7 -.->|"检查失败"| s5
-  s7 -.->|"检查失败"| s6
-  s7 -->|"需要更新服务"| s8
-  s7 -->|"不需要更新服务"| s10
-  s8 --> s9
+  s7 -.->|"审查不通过：退回修改"| s5
+  s7 -.->|"审查不通过：退回修改"| s6
+  s7 --> s8
+  s8 -.->|"检查失败"| s5
+  s8 -.->|"检查失败"| s6
+  s8 -->|"需要更新服务"| s9
+  s8 -->|"不需要更新服务"| s11
   s9 --> s10
-  s10 -.->|"没修好：重新定位"| s2
+  s10 --> s11
+  s11 -.->|"没修好：重新定位"| s2
 ```
 
 Each step in detail (in flow order):
@@ -58,30 +62,37 @@ Each step in detail (in flow order):
    Instructions: 按选定的修法改代码，和回归测试同时进行。
    做完的标准：复现用例修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 report_result，已提交推送。
    Join: waits only for the branch actually taken among "复现了吗？选修法", "等用户确认修法" (conditional).
-   then → 合并、开 PR、检查
+   then → 代码审查
 6. 回归测试 (work)
    Instructions: 基于复现用例补回归测试，覆盖根因和相关的边界情况，和修复同时进行。
    做完的标准：测试在修复前失败、在修复后的代码上通过（修复还没合并时在修复分支上验证）；跑了什么、结果如何写进 report_result，已提交推送。
    Join: waits only for the branch actually taken among "复现了吗？选修法", "等用户确认修法" (conditional).
-   then → 合并、开 PR、检查
-7. 合并、开 PR、检查 (the lead: you, review)
-   Instructions: 平台不审查：需要时起只读子代理审查修复和回归测试，再用 merge_branch 合并分支，在合并后的提交上做检查，通过就开 PR。
-   做完的标准：检查全部通过、PR 已开；失败退回修复或回归测试。
+   then → 代码审查
+7. 代码审查 (review)
+   Instructions: 合并前起独立的只读子代理审查全部改动，不能由写代码的子代理自己审。下面两方面都要审：
+   1. 代码逻辑：行为正确，边界和出错情况都处理，测试覆盖到改动（修缺陷要覆盖根因），没有安全隐患。
+   2. 编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入，逐项给结论；项目另有规范的一并遵守。
+   改动大或风险高时，可以用不同模型的审查员各审一遍（可选）。
+   做完的标准：必须修的问题都已修完并复审通过，才能合并、开 PR、请用户验收；审查结论写进最终汇报。
    Join: waits for all of "修复", "回归测试" (parallel).
+   then → 合并、开 PR、检查; on failure, back to → 修复 (审查不通过：退回修改), 回归测试 (审查不通过：退回修改)
+8. 合并、开 PR、检查 (the lead: you, review)
+   Instructions: 代码审查通过后，用 merge_branch 合并分支，在合并后的提交上做检查，通过就开 PR。
+   做完的标准：检查全部通过、PR 已开；失败退回修复或回归测试。
    take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 验证关闭; on failure, back to → 修复 (检查失败), 回归测试 (检查失败)
-8. 等用户授权部署 (user approval, optional, do it only when needed)
+9. 等用户授权部署 (user approval, optional, do it only when needed)
    Instructions: 需要更新服务时，说明修复内容和目标机器，请用户授权。
    做完的标准：用户明确说部署。
    then → 部署更新服务
-9. 部署更新服务 (work, optional, do it only when needed)
+10. 部署更新服务 (work, optional, do it only when needed)
    Instructions: 部署前在要部署的提交上做一次全量检查、备份数据库，然后更新服务。
    做完的标准：修复已上线。
    then → 验证关闭
-10. 验证关闭 (review)
+11. 验证关闭 (review)
    Instructions: 按原来的复现步骤再走一遍，写关闭说明。
    做完的标准：问题不再出现；还在就回去重新定位。
    Join: waits only for the branch actually taken among "合并、开 PR、检查", "部署更新服务" (conditional).
    on failure, back to → 定位根因 (没修好：重新定位)
-11. Delivery (交付, the last step, set by the user: you can neither change nor skip it)
+12. Delivery (交付, the last step, set by the user: you can neither change nor skip it)
    pr: A person merges: you wrap up with finish, and the PR stays open for a person to merge on GitHub. Do not merge it.
    GitHub CI checks: Before you merge or wrap up, see the PR's GitHub checks pass yourself. After open_pr wait for them in a background command (gh pr checks <number> -R <owner/repo> --watch; its end wakes you) or set a wake-up with schedule_create, and end the turn; do not poll in a loop. All passed: go on to merge_pr or finish (when the user accepts the PR, tell them the checks passed). One failed: have a sub-agent fix it, merge the fix and wait again. No check appears within a few minutes: see whether the workflow has to be started by hand; when there still is none, say so in the final report, do not count it as passed. merge_branch does not wait for CI. The platform holds nothing back for CI and does not tell you when a check passes or fails.
