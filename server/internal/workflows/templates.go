@@ -5,8 +5,8 @@ import "github.com/touwaeriol/agent-teams/server/internal/msg"
 // Template is a built-in flow a user can add as is or start from (docs/v2/workflows.md 内置模板).
 // Its texts are message keys (Chinese); the web app translates them into the user's language
 // before saving. Steps name no member role (the lead decides who does each one); the lead's own
-// steps (decisions, merging, wrapping up) are role lead. The platform does not review: the lead's
-// merge step spawns read-only sub-agents to review when it needs to.
+// steps (decisions, merging, wrapping up) are role lead. The platform does not review: the
+// development flows have a code review step (codeReview) between the changes and the merge.
 type Template struct {
 	Key              string     `json:"key" doc:"feature / bugfix / research / security"`
 	Name             string     `json:"name"`
@@ -81,11 +81,25 @@ func joined(parts ...[]FlowEdge) []FlowEdge {
 	return out
 }
 
+// codeReview is the review of all changes before the merge, shared by the development flows.
+func codeReview(col, row int) FlowStep {
+	return step("code_review", reviewKind, col, row, msg.K("代码审查"), msg.K("合并前起独立的只读子代理审查全部改动，不能由写代码的子代理自己审。下面两方面都要审：\n1. 代码逻辑：行为正确，边界和出错情况都处理，测试覆盖到改动（修缺陷要覆盖根因），没有安全隐患。\n2. 编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入，逐项给结论；项目另有规范的一并遵守。\n改动大或风险高时，可以用不同模型的审查员各审一遍（可选）。\n做完的标准：必须修的问题都已修完并复审通过，才能合并、开 PR、请用户验收；审查结论写进最终汇报。"))
+}
+
+// reviewEdges puts codeReview between the steps that change code and the merge, back to each on a failed review.
+func reviewEdges(changes []string) []FlowEdge {
+	return joined(
+		edges(nextEdge, "", changes, "code_review"),
+		edges(rejectEdge, msg.K("审查不通过：退回修改"), from("code_review"), changes...),
+		chain("code_review", "pr_ci"),
+	)
+}
+
 func featureTemplate() Template {
 	devs := from("dev_a", "dev_b", "dev_n")
 	return Template{
 		Key: "feature", Name: msg.K("功能开发"), Delivery: defaultDelivery, CI: defaultCI, EnabledByDefault: true,
-		Description: msg.K("做一个新功能或较大的改动：方案和调研同时进行，定好契约后拆开并行开发，检查通过后合并。"),
+		Description: msg.K("做一个新功能或较大的改动：方案和调研同时进行，定好契约后拆开并行开发，审查和检查通过后合并。"),
 		Steps: []FlowStep{
 			step("design", "work", 0, 0, msg.K("需求和方案"), msg.K("问清目标、范围和验收标准，比较可行方案，定下推荐方案；改动大的写成设计文档并发布成交付物。\n做完的标准：目标、验收标准和方案都写清楚了。")),
 			step("survey", "work", 0, 2, msg.K("调研现有代码"), msg.K("和需求方案同时进行：读相关代码，找出要改的文件、可复用的部分和测试的写法，只读不改。\n做完的标准：改动点和可复用的代码列清楚，带文件路径。")),
@@ -93,13 +107,14 @@ func featureTemplate() Template {
 			step("dev_a", "work", 2, 0, msg.K("开发 A"), msg.K("按方案和契约拆成可以并行的几块，块数按方案定（图里画 A、B……N 示意），每块一个子代理，各自改代码、测试、文档和配置，同一回合起。\n做完的标准：按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 report_result，已提交推送。")),
 			step("dev_b", "work", 2, 1, msg.K("开发 B"), msg.K("同上，和其他块同时进行。\n做完的标准：同开发 A。")),
 			optional(step("dev_n", "work", 2, 2, msg.K("开发 N"), msg.K("同上，块数按方案定，用不到的块不起。\n做完的标准：同开发 A。"))),
-			lead(step("pr_ci", "review", 3, 1, msg.K("合并、开 PR、检查"), msg.K("平台不审查：需要时起只读子代理审查各块的结果，再用 merge_branch 合并各块的分支、开 PR，在合并结果上做检查。\n做完的标准：检查全部通过、PR 已开；失败退回对应的开发；需要更新服务时进入部署，否则结束。"))),
-			optional(step("deploy", "work", 4, 1, msg.K("部署更新服务"), msg.K("部署前备份数据库，在要部署的提交上做一次全量检查，然后更新服务并验证。\n做完的标准：新版本在线、功能可用。"))),
+			codeReview(3, 1),
+			lead(step("pr_ci", "review", 4, 1, msg.K("合并、开 PR、检查"), msg.K("代码审查通过后，用 merge_branch 合并各块的分支、开 PR，在合并结果上做检查。\n做完的标准：检查全部通过、PR 已开；失败退回对应的开发；需要更新服务时进入部署，否则结束。"))),
+			optional(step("deploy", "work", 5, 1, msg.K("部署更新服务"), msg.K("部署前备份数据库，在要部署的提交上做一次全量检查，然后更新服务并验证。\n做完的标准：新版本在线、功能可用。"))),
 		},
 		Edges: joined(
 			edges(nextEdge, "", from("design", "survey"), "contract"),
 			edges(nextEdge, "", from("contract"), devs...),
-			edges(nextEdge, "", devs, "pr_ci"),
+			reviewEdges(devs),
 			edges(rejectEdge, msg.K("检查失败：退回开发"), from("pr_ci"), devs...),
 			edges(branchEdge, msg.K("需要更新服务"), from("pr_ci"), "deploy"),
 		),
@@ -110,7 +125,7 @@ func bugfixTemplate() Template {
 	fixes := from("fix", "test")
 	return Template{
 		Key: "bugfix", Name: msg.K("Bug 修复"), Delivery: defaultDelivery, CI: defaultCI, EnabledByDefault: true,
-		Description: msg.K("修一个已知的缺陷：复现和定位根因同时进行，修复和回归测试同时进行，合并后验证。"),
+		Description: msg.K("修一个已知的缺陷：复现和定位根因同时进行，修复和回归测试同时进行，审查和检查通过后合并，再验证。"),
 		Steps: []FlowStep{
 			step("reproduce", "work", 0, 0, msg.K("复现问题"), msg.K("按描述、日志、截图做出最小复现，最好写成一个失败的测试。\n做完的标准：能稳定复现，或说清复现不了的原因。")),
 			step("root_cause", "work", 0, 2, msg.K("定位根因"), msg.K("和复现同时进行：读代码、日志，找到出问题的代码和触发条件。\n做完的标准：根因能解释全部现象。")),
@@ -118,10 +133,11 @@ func bugfixTemplate() Template {
 			step("fix_ok", approvalKind, 2, 0, msg.K("等用户确认修法"), msg.K("给出几种修法、影响面和推荐。\n做完的标准：用户选定修法；不同意就重新出方案。")),
 			step("fix", "work", 3, 0, msg.K("修复"), msg.K("按选定的修法改代码，和回归测试同时进行。\n做完的标准：复现用例修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 report_result，已提交推送。")),
 			step("test", "work", 3, 2, msg.K("回归测试"), msg.K("基于复现用例补回归测试，覆盖根因和相关的边界情况，和修复同时进行。\n做完的标准：测试在修复前失败、在修复后的代码上通过（修复还没合并时在修复分支上验证）；跑了什么、结果如何写进 report_result，已提交推送。")),
-			lead(step("pr_ci", "review", 4, 1, msg.K("合并、开 PR、检查"), msg.K("平台不审查：需要时起只读子代理审查修复和回归测试，再用 merge_branch 合并分支，在合并后的提交上做检查，通过就开 PR。\n做完的标准：检查全部通过、PR 已开；失败退回修复或回归测试。"))),
-			optional(step("deploy_ok", approvalKind, 5, 0, msg.K("等用户授权部署"), msg.K("需要更新服务时，说明修复内容和目标机器，请用户授权。\n做完的标准：用户明确说部署。"))),
-			optional(step("deploy", "work", 6, 0, msg.K("部署更新服务"), msg.K("部署前在要部署的提交上做一次全量检查、备份数据库，然后更新服务。\n做完的标准：修复已上线。"))),
-			step("verify", "review", 7, 1, msg.K("验证关闭"), msg.K("按原来的复现步骤再走一遍，写关闭说明。\n做完的标准：问题不再出现；还在就回去重新定位。")),
+			codeReview(4, 1),
+			lead(step("pr_ci", "review", 5, 1, msg.K("合并、开 PR、检查"), msg.K("代码审查通过后，用 merge_branch 合并分支，在合并后的提交上做检查，通过就开 PR。\n做完的标准：检查全部通过、PR 已开；失败退回修复或回归测试。"))),
+			optional(step("deploy_ok", approvalKind, 6, 0, msg.K("等用户授权部署"), msg.K("需要更新服务时，说明修复内容和目标机器，请用户授权。\n做完的标准：用户明确说部署。"))),
+			optional(step("deploy", "work", 7, 0, msg.K("部署更新服务"), msg.K("部署前在要部署的提交上做一次全量检查、备份数据库，然后更新服务。\n做完的标准：修复已上线。"))),
+			step("verify", "review", 8, 1, msg.K("验证关闭"), msg.K("按原来的复现步骤再走一遍，写关闭说明。\n做完的标准：问题不再出现；还在就回去重新定位。")),
 		},
 		Edges: joined(
 			edges(nextEdge, "", from("reproduce", "root_cause"), "decide"),
@@ -130,7 +146,7 @@ func bugfixTemplate() Template {
 			edges(branchEdge, msg.K("修法明确"), from("decide"), fixes...),
 			edges(nextEdge, "", from("fix_ok"), fixes...),
 			edges(rejectEdge, msg.K("不同意：重出方案"), from("fix_ok"), "decide"),
-			edges(nextEdge, "", fixes, "pr_ci"),
+			reviewEdges(fixes),
 			edges(rejectEdge, msg.K("检查失败"), from("pr_ci"), fixes...),
 			edges(branchEdge, msg.K("需要更新服务"), from("pr_ci"), "deploy_ok"),
 			edges(branchEdge, msg.K("不需要更新服务"), from("pr_ci"), "verify"),
