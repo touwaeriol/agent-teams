@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   image:
-    runs-on: namespace-profile-linux-amd64
+    runs-on: ${{ vars.KILN_SPOT == 'true' && format('gcp-spot-linux-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       PUBLISH: ${{ github.ref == 'refs/heads/main' }}
