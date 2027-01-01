@@ -180,7 +180,13 @@ func checkTemplateShape(t *testing.T, tpl Template) {
 	if !has(rejectEdge, "", "") {
 		t.Fatalf("%s has no reject edge", tpl.Key)
 	}
+	at := map[[2]float64]string{}
 	for _, s := range tpl.Steps {
+		pos := [2]float64{s.X, s.Y}
+		if other, taken := at[pos]; taken {
+			t.Fatalf("%s steps %s and %s overlap on the canvas", tpl.Key, other, s.ID)
+		}
+		at[pos] = s.ID
 		if s.Role != "" && s.Role != leadRole {
 			t.Fatalf("%s step %s names role %q", tpl.Key, s.ID, s.Role)
 		}
