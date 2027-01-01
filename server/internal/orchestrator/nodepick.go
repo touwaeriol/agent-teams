@@ -40,10 +40,10 @@ const SessionWeight = 10.0
 // them: each new session goes to the (agent, node) pair with the lowest load score (pickRank: used
 // quota plus SessionWeight per live session on the node, so sessions spread over the nodes and the
 // less used ones get more) over every enabled agent of the role and its candidate nodes (the
-// order of the agents only breaks ties), and the employee stays on its current node and agent only while it must
+// order of the agents only breaks ties; a hardFull pair comes last), and the employee stays on its current node and agent only while it must
 // (stay: it resumes a conversation or has a worktree in its thread) and that node is online,
 // still a candidate, not hardFull (a free slot, every window under QuotaHardFull) and either not
-// tight (under the user's thresholds) or tight with no other usable pair under them (openElsewhere). With no usable pair online it is the current node and
+// tight (under the user's thresholds) or tight with no other usable pair under them and not hardFull (openElsewhere). With no usable pair online it is the current node and
 // runtime (the session waits for it), else the first candidate; when that node is online and
 // reports its runtime CLIs (runtime_status) but the runtime is not ready there, the pick is held
 // instead (hold = why no node can take the session, see holdReason).
@@ -235,7 +235,7 @@ func (s nodeState) score() float64 { return s.used + SessionWeight*float64(s.act
 func (s nodeState) same(o nodeState) bool { return s.id == o.id && s.agent == o.agent && s.rt == o.rt }
 
 // full: no free slot, or the quota is tight (a window over the user's threshold). A full pair is
-// only picked when every usable pair is full.
+// only picked when every usable pair is full or hardFull.
 func (s nodeState) full() bool { return s.free <= 0 || s.tight != "" }
 
 // hardFull: no free slot, or a window at QuotaHardFull. A session that must stay leaves its node
@@ -380,24 +380,25 @@ func chooseNode(current nodeState, cands []nodeState, stay bool) nodeState {
 }
 
 // stays: the employee's current pair is a candidate it may stay on (usable, not hardFull, and not
-// tight unless no other usable pair is under the user's thresholds).
+// tight unless no other usable pair is under the user's thresholds and not hardFull).
 func stays(current nodeState, cands []nodeState) bool {
 	cur := slices.IndexFunc(cands, func(c nodeState) bool { return c.same(current) })
 	return cur >= 0 && cands[cur].usable && !cands[cur].hardFull() && (!cands[cur].full() || !openElsewhere(cands, cur))
 }
 
-// openElsewhere: a usable pair other than cands[cur] has a free slot and quota that is not tight,
-// so a session that would stay on a tight node (over the user's thresholds) goes there instead.
+// openElsewhere: a usable pair other than cands[cur] has a free slot and quota that is neither
+// tight nor at QuotaHardFull (with a threshold of 100 such a pair is not tight), so a session that
+// would stay on a tight node (over the user's thresholds) goes there instead.
 func openElsewhere(cands []nodeState, cur int) bool {
 	for i, c := range cands {
-		if i != cur && c.usable && !c.full() {
+		if i != cur && c.usable && !c.full() && !c.hardFull() {
 			return true
 		}
 	}
 	return false
 }
 
-// pickRank orders two usable pairs, negative when a goes first: one with a free slot and quota
+// pickRank orders two usable pairs, negative when a goes first: a hardFull one last, then one with a free slot and quota
 // that is not tight (quotaTight: under the user's 5-hour and weekly thresholds) before a full one, then the lowest load score (score: the used quota — 5 h, weekly, the model's
 // weekly window; Codex: every window — plus SessionWeight per live session on the node, so a
 // lightly used node gets more new sessions without taking all of them), then the employee's
@@ -405,6 +406,8 @@ func openElsewhere(cands []nodeState, cur int) bool {
 // the candidates' order (chooseNode takes the first), so the pick is deterministic.
 func pickRank(a nodeState, aCur bool, b nodeState, bCur bool) int {
 	switch {
+	case a.hardFull() != b.hardFull():
+		return boolRank(!a.hardFull())
 	case a.full() != b.full():
 		return boolRank(!a.full())
 	case a.score() != b.score():
