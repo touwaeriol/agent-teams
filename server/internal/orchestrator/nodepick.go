@@ -46,18 +46,19 @@ const SessionWeight = 10.0
 // tight (under the user's thresholds) or tight with no other usable pair under them (openElsewhere). With no usable pair online it is the current node and
 // runtime (the session waits for it), else the first candidate; when that node is online and
 // reports its runtime CLIs (runtime_status) but the runtime is not ready there, the pick is held
-// instead (hold = why no node can take the session, see holdReason).
+// instead (hold = why no node can take the session, see holdReason). A run never waits on a node:
+// without a usable pair its pick is always held, with each node's reason (noNodeReason).
 // A task binding (core.Employee.Bound, #93) narrows the agents to the ones it allows: the pick
 // stays among them, the user's thresholds still only rank their nodes, and the current agent is
 // no fallback when the binding excludes it.
 // purpose names the caller in the "pick node" log: pickOpen (a new session) or pickSync (the
 // pre-task sync of a review).
 func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, stay bool, purpose string) (nodePick, error) {
-	nodes, err := o.store.On(tx).ListNodes(ctx, p.UserID)
+	all, err := o.store.On(tx).ListNodes(ctx, p.UserID)
 	if err != nil {
 		return nodePick{}, err
 	}
-	nodes = runCapable(e, nodes)
+	nodes := runCapable(e, all)
 	current := nodeState{rt: e.Runtime}
 	if a, ok := e.Agent(); ok {
 		current.agent = a.ID
@@ -86,12 +87,18 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		if e.PinAgent != nil { // the switch waits for its agent rather than failing
 			return nodePick{hold: holdReason(agentRuntimes(agents), states)}, nil
 		}
+		if e.IsRun() {
+			return nodePick{hold: o.noNodeReason(e, agents, all, states)}, nil
+		}
 		return nodePick{}, ErrNoNode
 	}
 	got := chooseNode(current, states, stay)
 	i := slices.IndexFunc(nodes, func(n store.Node) bool { return n.ID == got.id })
 	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent, usable: got.usable && !got.hardFull()}
-	if held(got, states) {
+	switch {
+	case e.IsRun() && !pick.usable:
+		pick.hold = o.noNodeReason(e, agents, all, states)
+	case held(got, states):
 		pick.hold = holdReason(agentRuntimes(agents), states)
 	}
 	o.logPick(e, p, stay, purpose, nodes, states, pick)
@@ -223,10 +230,11 @@ type nodeState struct {
 	gated  bool   // online with runtime_status: usable only when the runtime is ready (rs)
 	unseen bool   // gated, but the node's first node.runtimes has not arrived yet (no rows)
 	rs     *store.NodeRuntime
-	free   int     // freeSlots
-	active int     // live sessions on the node (core.ActiveSessionCount)
-	used   float64 // quotaUsed of the runtime
-	tight  string  // quotaTight: which window is over the user's threshold ("" = none)
+	free   int                   // freeSlots
+	active int                   // live sessions on the node (core.ActiveSessionCount)
+	used   float64               // quotaUsed of the runtime
+	window *platform.UsageWindow // the window used comes from (fullestWindow)
+	tight  string                // quotaTight: which window is over the user's threshold ("" = none)
 }
 
 // score is the pair's load score, lower first: used quota plus SessionWeight per live session.
@@ -267,7 +275,7 @@ func (o *Orchestrator) nodeStates(ctx context.Context, tx core.DB, cands []store
 			}
 			st.free = freeSlots(o.gw.Capacity(n), active)
 			st.active = active
-			st.used = quotaUsed(ru, model, now)
+			st.used, st.window = quotaUsed(ru, model, now), fullestWindow(ru, model, now)
 			st.tight = quotaTight(ru, model, now, limits)
 			if o.modelDown(ctx, n.ID, model) {
 				st.tight = tightModelDown
@@ -301,6 +309,23 @@ func holdReason(rts []string, states []nodeState) string {
 
 func runtimeHoldReason(rt string, states []nodeState) string {
 	title := runtimes.Of(rt).Title
+	switch runtimeBlock(rt, states) {
+	case blockOffline:
+		return "没有能运行 " + title + " 的在线节点"
+	case blockUnseen:
+		return "正在检测节点上 " + title + " 的安装和登录状态"
+	case blockNotInstalled:
+		return title + " 没有安装在任何在线的候选节点上"
+	case blockExpired:
+		return title + " 在在线节点上的登录已过期"
+	case blockOutdated:
+		return title + " 在在线节点上的版本过低，需要升级"
+	}
+	return "没有已登录 " + title + " 的在线节点"
+}
+
+// runtimeBlock is why none of the states' nodes can run rt, given that none is usable.
+func runtimeBlock(rt string, states []nodeState) block {
 	var online, installed, expired, outdated, unseen bool
 	for _, s := range states {
 		if s.rt != rt || !s.online {
@@ -314,17 +339,17 @@ func runtimeHoldReason(rt string, states []nodeState) string {
 	}
 	switch {
 	case !online:
-		return "没有能运行 " + title + " 的在线节点"
+		return blockOffline
 	case unseen:
-		return "正在检测节点上 " + title + " 的安装和登录状态"
+		return blockUnseen
 	case !installed:
-		return title + " 没有安装在任何在线的候选节点上"
+		return blockNotInstalled
 	case expired:
-		return title + " 在在线节点上的登录已过期"
+		return blockExpired
 	case outdated:
-		return title + " 在在线节点上的版本过低，需要升级"
+		return blockOutdated
 	}
-	return "没有已登录 " + title + " 的在线节点"
+	return blockLoggedOut
 }
 
 // boundAgents are the agents e's session may run on (core.Employee.Agents: narrowed by its task's
@@ -459,14 +484,27 @@ func quotaUsed(ru *platform.RuntimeUsage, model string, now time.Time) float64 {
 	if ru == nil || ru.Status != "ok" || len(ru.Windows) == 0 {
 		return unknownUsage
 	}
-	used := 0.0
-	for _, w := range ru.Windows {
+	if w := fullestWindow(ru, model, now); w != nil {
+		return w.UsedPercent
+	}
+	return 0
+}
+
+// fullestWindow is the window quotaUsed reads (nil: no numbers, or none applies).
+func fullestWindow(ru *platform.RuntimeUsage, model string, now time.Time) *platform.UsageWindow {
+	if ru == nil || ru.Status != "ok" {
+		return nil
+	}
+	var top *platform.UsageWindow
+	for i, w := range ru.Windows {
 		if (w.ResetsAt != nil && !w.ResetsAt.After(now)) || !windowApplies(w, model) {
 			continue
 		}
-		used = max(used, w.UsedPercent)
+		if top == nil || w.UsedPercent > top.UsedPercent {
+			top = &ru.Windows[i]
+		}
 	}
-	return used
+	return top
 }
 
 // quotaTight tells which of the runtime's windows that apply to the model and have not reset is
