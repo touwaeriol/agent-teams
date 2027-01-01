@@ -28,9 +28,6 @@ type NoNodeError struct{ Reason string }
 
 func (e *NoNodeError) Error() string { return "no node for the run: " + e.Reason }
 
-// noRunNode is the reason when no online node fits the run (offline, quota, not logged in, old daemon).
-const noRunNode = "没有可用的节点（离线、额度已满、未登录或守护进程版本过旧）"
-
 // OpenRunSession picks a node for the run's spec and opens its session with first as the first
 // message (the brief, recorded in the thread addressed to the handle), preparing its worktree
 // (RunBranch from each repository's base). *NoNodeError when no node fits.
@@ -271,14 +268,11 @@ func (o *Orchestrator) reopenRun(ctx context.Context, tx *core.Tx, e core.Employ
 func (o *Orchestrator) openRun(ctx context.Context, tx *core.Tx, env sessionEnv, first *protocol.FirstMessage,
 	resume *protocol.ResumeRef) (core.AgentSession, error) {
 	pick, err := o.pickNode(ctx, tx, env.emp, env.project, resume != nil, pickOpen)
-	if errors.Is(err, ErrNoNode) {
-		return core.AgentSession{}, &NoNodeError{Reason: noRunNode}
-	}
 	if err != nil {
 		return core.AgentSession{}, err
 	}
-	if pick.hold != "" || !pick.usable {
-		return core.AgentSession{}, &NoNodeError{Reason: orDefault(pick.hold, noRunNode)}
+	if pick.hold != "" {
+		return core.AgentSession{}, &NoNodeError{Reason: pick.hold}
 	}
 	if first, resume, err = o.moveResume(ctx, tx, env.emp, pick.node.ID, pick.rt, first, resume); err != nil {
 		return core.AgentSession{}, err
@@ -343,16 +337,25 @@ func runRecap(run core.AgentRun) string {
 		"如果某条消息你已经处理过，请忽略。\n\n---\n" + run.Instruction
 }
 
-// runCapable keeps the nodes a run may open on: a run that writes needs a daemon that pushes its
-// branch (FeatureAgentRuns), and never the node it must leave (AvoidNode, out of quota); every
-// node takes an employee or a read-only run.
+// runCapable keeps the nodes a run may open on (runBar); every node takes an employee.
 func runCapable(e core.Employee, nodes []store.Node) []store.Node {
 	if !e.IsRun() {
 		return nodes
 	}
-	return slices.DeleteFunc(slices.Clone(nodes), func(n store.Node) bool {
-		return n.ID == e.Run.AvoidNode || (!e.Run.ReadOnly && !n.HasFeature(FeatureAgentRuns))
-	})
+	return slices.DeleteFunc(slices.Clone(nodes), func(n store.Node) bool { return runBar(e, n) != 0 })
+}
+
+// runBar is what bars run e from node n whatever its runtime (0 = nothing): the node it must leave
+// (AvoidNode, out of quota), or for a run that writes a daemon that cannot push its branch
+// (FeatureAgentRuns).
+func runBar(e core.Employee, n store.Node) block {
+	switch {
+	case n.ID == e.Run.AvoidNode:
+		return blockAvoided
+	case !e.Run.ReadOnly && !n.HasFeature(FeatureAgentRuns):
+		return blockOldDaemon
+	}
+	return 0
 }
 
 // runBaseOf is a run's spawn base in a repository ("" for an employee, no base given, or the

@@ -114,7 +114,7 @@ func (e *Engine) remind(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 	default:
 		_, err = e.send(ctx, tx, run, orchestrator.Delivery{Text: reminderNote, Kind: "system", Priority: "now"})
 		if noNode(err) {
-			_, err = e.requeue(ctx, tx, run, core.RunChange{}, beforeStart+reminderNote)
+			_, err = e.requeue(ctx, tx, run, core.RunChange{}, beforeStart+reminderNote, err)
 		}
 	}
 	if err != nil {
@@ -216,7 +216,7 @@ func (e *Engine) PrepareFailed(ctx context.Context, tx *core.Tx, run core.AgentR
 func (e *Engine) resume(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange) error {
 	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
 	if noNode(err) {
-		_, err = e.requeue(ctx, tx, run, ch, "")
+		_, err = e.requeue(ctx, tx, run, ch, "", err)
 		return err
 	}
 	if err == nil {
@@ -265,9 +265,9 @@ var toQueue = map[string][]string{
 }
 
 // requeue puts a run no node can take now back in the queue (ch on its way out, note appended to
-// its instruction: a message it would have lost), closing what is left of its session; Kick
-// starts it again with the handoff brief.
-func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange, note string) (core.AgentRun, error) {
+// its instruction: a message it would have lost; cause: why no node takes it), closing what is left
+// of its session; Kick starts it again with the handoff brief.
+func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange, note string, cause error) (core.AgentRun, error) {
 	if run.Observer() { // its check is tried again later, by itself
 		return e.fail(ctx, tx, run, protocol.AgentErrorKindNodeLost, "")
 	}
@@ -279,7 +279,7 @@ func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch
 	if err := e.sessions.CloseRunSession(ctx, tx, run, string(protocol.AgentErrorKindNodeLost)); err != nil {
 		return run, err
 	}
-	reason := "没有可用节点，等节点恢复后重开"
+	reason := requeueReason(cause)
 	var err error
 	for _, to := range toQueue[run.Status] {
 		next := ch
@@ -292,6 +292,15 @@ func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch
 		ch = core.RunChange{}
 	}
 	return run, nil
+}
+
+// requeueReason is the queue reason of a run put back in the queue by cause, a *NoNodeError.
+func requeueReason(cause error) string {
+	var none *orchestrator.NoNodeError
+	if !errors.As(cause, &none) || none.Reason == "" {
+		return "没有可用节点，等节点恢复后重开"
+	}
+	return none.Reason + "。节点恢复后会重开"
 }
 
 // lostKind maps SessionLost's kind to the error a failed run reports (subagents.md §4 point 10).
