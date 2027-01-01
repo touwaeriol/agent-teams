@@ -22,7 +22,7 @@ func TestTemplates(t *testing.T) {
 		steps int
 		on    bool
 		ends  string
-	}{{"feature", 8, true, "pr"}, {"bugfix", 10, true, "pr"}, {"research", 7, true, "report"}, {"security", 11, false, "pr"}}
+	}{{"feature", 9, true, "pr"}, {"bugfix", 11, true, "pr"}, {"research", 7, true, "report"}, {"security", 11, false, "pr"}}
 	list := Templates()
 	if len(list) != len(want) {
 		t.Fatalf("%d templates", len(list))
@@ -102,9 +102,7 @@ func TestTemplateParallel(t *testing.T) {
 	}
 	for _, c := range []struct{ key, join, inputs string }{
 		{"bugfix", "decide", "reproduce,root_cause"},
-		{"bugfix", "pr_ci", "fix,test"},
 		{"feature", "contract", "design,survey"},
-		{"feature", "pr_ci", "dev_a,dev_b,dev_n"},
 		{"research", "report", "code,logs,external"},
 	} {
 		if got := strings.Join(parallel(byKey[c.key], c.join), ","); got != c.inputs {
@@ -117,13 +115,58 @@ func TestTemplateParallel(t *testing.T) {
 			t.Errorf("%s: merging is not the lead's", key)
 		}
 	}
-	// 开发 N is a placeholder for more parts: optional, so the merge skips it when not created.
+	// 开发 N is a placeholder for more parts: optional, so the review skips it when not created.
 	joins := JoinScenarios(Flow{Steps: byKey["feature"].Steps, Edges: byKey["feature"].Edges})
-	if !slices.ContainsFunc(joins, func(j Join) bool { return j.Step == "pr_ci" && j.Optional }) {
-		t.Error("feature: 开发 N is not optional at the merge")
+	if !slices.ContainsFunc(joins, func(j Join) bool { return j.Step == "code_review" && j.Optional }) {
+		t.Error("feature: 开发 N is not optional at the code review")
 	}
 	if slices.ContainsFunc(byKey["feature"].Steps, func(s FlowStep) bool { return s.Kind == approvalKind }) {
 		t.Error("feature asks the user to approve a step")
+	}
+}
+
+// TestTemplateCodeReview: in both development flows every step that changes code joins in the code
+// review, the only way to the merge; a failed review goes back to each, and the lead does not do it.
+func TestTemplateCodeReview(t *testing.T) {
+	impls := map[string][]string{"feature": {"dev_a", "dev_b", "dev_n"}, "bugfix": {"fix", "test"}}
+	for _, tpl := range Templates() {
+		want, ok := impls[tpl.Key]
+		if !ok {
+			continue
+		}
+		i := slices.IndexFunc(tpl.Steps, func(s FlowStep) bool { return s.ID == "code_review" })
+		if i < 0 {
+			t.Fatalf("%s has no code review", tpl.Key)
+		}
+		review := tpl.Steps[i]
+		if review.Kind != reviewKind || review.Role != "" || review.Optional {
+			t.Errorf("%s: code review is %+v", tpl.Key, review)
+		}
+		for _, rule := range []string{"抽象", "复用", "解耦", "低嵌套", "简洁", "低侵入"} {
+			if !strings.Contains(review.Instructions, rule) {
+				t.Errorf("%s: code review does not check %s", tpl.Key, rule)
+			}
+		}
+		if !slices.ContainsFunc(JoinScenarios(Flow{Steps: tpl.Steps, Edges: tpl.Edges}), func(j Join) bool {
+			return j.Step == review.ID && j.Kind == JoinParallel && slices.Equal(j.Inputs, want)
+		}) {
+			t.Errorf("%s: %v do not join in parallel at the code review", tpl.Key, want)
+		}
+		var back, beforeMerge []string
+		for _, e := range tpl.Edges {
+			if e.Kind == rejectEdge && e.From == review.ID {
+				back = append(back, e.To)
+			}
+			if e.Kind != rejectEdge && e.To == "pr_ci" {
+				beforeMerge = append(beforeMerge, e.From)
+			}
+		}
+		if !slices.Equal(back, want) {
+			t.Errorf("%s: a failed review goes back to %v, want %v", tpl.Key, back, want)
+		}
+		if !slices.Equal(beforeMerge, []string{review.ID}) {
+			t.Errorf("%s: the merge follows %v, want only the code review", tpl.Key, beforeMerge)
+		}
 	}
 }
 
@@ -137,16 +180,19 @@ func checkTemplateShape(t *testing.T, tpl Template) {
 	if !has(rejectEdge, "", "") {
 		t.Fatalf("%s has no reject edge", tpl.Key)
 	}
+	at := map[[2]float64]string{}
 	for _, s := range tpl.Steps {
+		pos := [2]float64{s.X, s.Y}
+		if other, taken := at[pos]; taken {
+			t.Fatalf("%s steps %s and %s overlap on the canvas", tpl.Key, other, s.ID)
+		}
+		at[pos] = s.ID
 		if s.Role != "" && s.Role != leadRole {
 			t.Fatalf("%s step %s names role %q", tpl.Key, s.ID, s.Role)
 		}
-		// Decisions are the lead's; the platform's review gate already reviews every task.
+		// Decisions are the lead's.
 		if s.Kind == "decision" && s.Role != leadRole {
 			t.Fatalf("%s decision %s is not the lead's", tpl.Key, s.ID)
-		}
-		if s.ID == "code_review" {
-			t.Fatalf("%s has a code review step besides the review gate", tpl.Key)
 		}
 		// A step that branches only branches, so the lead takes exactly one way out.
 		if has(branchEdge, s.ID, "") && has(nextEdge, s.ID, "") {
