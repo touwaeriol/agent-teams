@@ -20,7 +20,7 @@ func TestRenderParallelGuide(t *testing.T) {
 		for _, want := range []string{
 			"yours to do", "Spawn a subagent (spawn_agent) for each work step", "spawn them in the same turn",
 			`A "then" arrow is an order, not always a dependency`, "The platform does not review the work",
-			"spawn a read-only subagent (read_only=true)", "Independent subproblems of one thread may each follow a flow",
+			"spawn a read-only subagent (read_only=true)", "check it yourself only when the step does not ask for an independent review", "Independent subproblems of one thread may each follow a flow",
 		} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("%s: rendering lacks %q", name, want)
