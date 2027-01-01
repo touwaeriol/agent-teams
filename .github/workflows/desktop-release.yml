@@ -45,7 +45,7 @@ defaults:
 
 jobs:
   test:
-    runs-on: namespace-profile-linux-amd64
+    runs-on: ${{ vars.KILN_SPOT == 'true' && format('gcp-spot-linux-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -67,13 +67,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: namespace-profile-macos-arm64
+          - os: macos-latest
             name: mac
             args: --mac
           - os: windows-latest
             name: windows
             args: --win
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.name == 'windows' && vars.KILN_SPOT == 'true' && format('gcp-spot-windows-{0}-{1}', github.run_id, github.run_attempt) || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
@@ -95,20 +95,20 @@ jobs:
           # Empty secrets are unset for electron-builder, which then builds unsigned.
           CSC_LINK: ${{ matrix.name == 'mac' && secrets.MAC_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.name == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ matrix.name == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'mac' && secrets.APPLE_TEAM_ID || '' }}
           ASC_API_KEY_P8: ${{ matrix.name == 'mac' && secrets.ASC_API_KEY_P8 || '' }}
-          APPLE_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.ASC_API_ISSUER_ID }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
-          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
-          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+          APPLE_API_KEY_ID: ${{ matrix.name == 'mac' && secrets.ASC_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ matrix.name == 'mac' && secrets.ASC_API_ISSUER_ID || '' }}
+          WIN_CSC_LINK: ${{ matrix.name == 'windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ matrix.name == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          AZURE_TENANT_ID: ${{ matrix.name == 'windows' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ matrix.name == 'windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ matrix.name == 'windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_SIGN_ENDPOINT: ${{ matrix.name == 'windows' && secrets.AZURE_SIGN_ENDPOINT || '' }}
+          AZURE_SIGN_ACCOUNT: ${{ matrix.name == 'windows' && secrets.AZURE_SIGN_ACCOUNT || '' }}
+          AZURE_SIGN_PROFILE: ${{ matrix.name == 'windows' && secrets.AZURE_SIGN_PROFILE || '' }}
         run: |
           # electron-builder notarizes with an API key when APPLE_API_KEY (a .p8 path) and the two ids are set.
           if [ -n "$ASC_API_KEY_P8" ]; then
