@@ -56,7 +56,7 @@ func (f *fakeRunSessions) DeliverToRun(_ context.Context, _ *core.Tx, run core.A
 		f.avoided = append(f.avoided, run.Handle+": "+run.AvoidNode)
 	}
 	if f.sendNone {
-		return core.Message{}, &orchestrator.NoNodeError{Reason: "没有可用的节点"}
+		return core.Message{}, &orchestrator.NoNodeError{Reason: "没有可用的节点：n1：离线"}
 	}
 	f.delivered, f.kinds = append(f.delivered, run.Handle+": "+d.Text), append(f.kinds, d.Kind)
 	return core.Message{}, nil
@@ -453,7 +453,7 @@ func TestRunWithoutNodeQueues(t *testing.T) {
 		return rt.w.e.Runs.SessionLost(rt.w.ctx, tx, rt.run(t, "a2"), "crashed")
 	})
 	for _, h := range []string{"a1", "a2"} {
-		if r := rt.run(t, h); r.Status != core.RunQueued || r.QueueReason != "没有可用节点，等节点恢复后重开" || r.TimeoutAt != nil {
+		if r := rt.run(t, h); r.Status != core.RunQueued || r.QueueReason != "没有可用的节点：n1：离线。节点恢复后会重开" || r.TimeoutAt != nil {
 			t.Fatalf("%s: %s %q timeout %v", h, r.Status, r.QueueReason, r.TimeoutAt)
 		}
 	}

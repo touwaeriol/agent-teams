@@ -125,3 +125,34 @@ func TestRunCapable(t *testing.T) {
 		}
 	}
 }
+
+// TestQuotaText: the window is named as on the nodes page, with its model group.
+func TestQuotaText(t *testing.T) {
+	mins := func(m int) *int { return &m }
+	cases := []struct {
+		w    platform.UsageWindow
+		want string
+	}{
+		{platform.UsageWindow{Key: "five_hour"}, "5 小时额度已用 96.4%"},
+		{platform.UsageWindow{Key: "weekly"}, "每周额度已用 96.4%"},
+		{platform.UsageWindow{Key: "weekly_opus"}, "每周 Opus 额度已用 96.4%"},
+		{platform.UsageWindow{Key: "weekly_sonnet"}, "每周 Sonnet 额度已用 96.4%"},
+		{platform.UsageWindow{Key: "weekly_model", Label: "Gemini", WindowMinutes: mins(10080)}, "每周 Gemini 额度已用 96.4%"},
+		{platform.UsageWindow{Key: "weekly_model", Label: " "}, "每周（模型）额度已用 96.4%"},
+		{platform.UsageWindow{Key: "five_hour_model", Label: "Claude/GPT"}, "5 小时 Claude/GPT 额度已用 96.4%"},
+		{platform.UsageWindow{Key: "five_hour_model"}, "5 小时额度已用 96.4%"},
+		{platform.UsageWindow{Key: "primary", WindowMinutes: mins(300)}, "5 小时额度已用 96.4%"},
+		{platform.UsageWindow{Key: "secondary", WindowMinutes: mins(10080)}, "每周额度已用 96.4%"},
+		{platform.UsageWindow{Key: "secondary", WindowMinutes: mins(2880)}, "2 天额度已用 96.4%"},
+		{platform.UsageWindow{Key: "primary", WindowMinutes: mins(90)}, "90 分钟额度已用 96.4%"},
+		{platform.UsageWindow{Key: "primary"}, "短窗口额度已用 96.4%"},
+		{platform.UsageWindow{Key: "secondary"}, "长窗口额度已用 96.4%"},
+		{platform.UsageWindow{Key: "primary", Label: "Fast"}, "Fast 额度已用 96.4%"},
+	}
+	for _, c := range cases {
+		c.w.UsedPercent = 96.4
+		if got := quotaText(c.w); got != c.want {
+			t.Errorf("%s %q: got %q, want %q", c.w.Key, c.w.Label, got, c.want)
+		}
+	}
+}

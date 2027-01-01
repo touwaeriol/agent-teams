@@ -139,10 +139,10 @@ func TestQueueReasonNamesEachNode(t *testing.T) {
 
 	weekly := func(pct float64) {
 		t.Helper()
-		now := time.Now().UTC()
+		now, group := time.Now().UTC(), "Gemini"
 		if err := n2.SendUnreliable(w.ctx, protocol.TypeNodeUsage, protocol.NodeUsage{Runtimes: protocol.NodeUsageRuntimes{
 			Antigravity: &protocol.RuntimeUsage{Auth: "subscription", Status: "ok", FetchedAt: &now,
-				Windows: []protocol.UsageWindow{{Key: "weekly_model", UsedPercent: pct}}}}}); err != nil {
+				Windows: []protocol.UsageWindow{{Key: "weekly_model", Label: &group, UsedPercent: pct}}}}}); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "usage cached", func() bool {
@@ -156,7 +156,7 @@ func TestQueueReasonNamesEachNode(t *testing.T) {
 	if err := store.QueryRow(w.ctx, w.db.Pool, `SELECT status, queue_reason FROM at_agent_runs WHERE handle = 'a1'`).Scan(&status, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if want := "没有可用的节点：docker-erio：每周额度已用 96.4%；claude：未标记隔离（Antigravity 只派到隔离的节点）"; status != "queued" || reason != want {
+	if want := "没有可用的节点：docker-erio：每周 Gemini 额度已用 96.4%；claude：未标记隔离（Antigravity 只派到隔离的节点）"; status != "queued" || reason != want {
 		t.Fatalf("a1 %s: %q, want %q", status, reason, want)
 	}
 	weekly(20)

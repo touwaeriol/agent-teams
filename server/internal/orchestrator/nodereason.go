@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
@@ -139,7 +140,7 @@ func unusableBlock(s nodeState, title string, now time.Time) nodeBlock {
 // fullBlock: the runtime is ready but the pair is hardFull, or (not full) pickRank put a full one first.
 func fullBlock(s nodeState) nodeBlock {
 	switch {
-	case s.used >= QuotaHardFull && s.window != nil:
+	case s.used >= QuotaHardFull: // from a window: without numbers used is unknownUsage or 0
 		return nodeBlock{blockQuota, quotaText(*s.window)}
 	case s.free <= 0:
 		return nodeBlock{blockNoSlot, fmt.Sprintf("没有空槽（%d/%d）", s.active, s.active+s.free)}
@@ -149,9 +150,9 @@ func fullBlock(s nodeState) nodeBlock {
 
 // quotaText names the window and its used percent, cut (not rounded up) to one decimal.
 func quotaText(w platform.UsageWindow) string {
-	name := "每周"
-	if shortWindow(w) {
-		name = "5 小时"
+	name := windowLabel(w)
+	if name[len(name)-1] < utf8.RuneSelf { // a Latin name is set off from the Chinese after it
+		name += " "
 	}
 	pct := math.Floor(w.UsedPercent*10+1e-6) / 10
 	text := name + "额度已用 " + strconv.FormatFloat(pct, 'f', -1, 64) + "%"
@@ -159,4 +160,40 @@ func quotaText(w platform.UsageWindow) string {
 		text += "（" + w.ResetsAt.UTC().Format("01-02 15:04 UTC") + " 重置）"
 	}
 	return text
+}
+
+var windowNames = map[string]string{"five_hour": "5 小时", "weekly": "每周", "weekly_opus": "每周 Opus", "weekly_sonnet": "每周 Sonnet"}
+
+// windowLabel names a usage window as the nodes page does (web nodes.ts windowLabel).
+func windowLabel(w platform.UsageWindow) string {
+	label := strings.TrimSpace(w.Label)
+	switch {
+	case w.Key == "weekly_model" && label == "":
+		return "每周（模型）"
+	case w.Key == "weekly_model":
+		return "每周 " + label
+	case w.Key == "five_hour_model":
+		return strings.TrimSpace("5 小时 " + label)
+	case label != "":
+		return label
+	case windowNames[w.Key] != "":
+		return windowNames[w.Key]
+	case w.WindowMinutes != nil && *w.WindowMinutes > 0:
+		return lengthLabel(*w.WindowMinutes)
+	case shortWindow(w):
+		return "短窗口"
+	}
+	return "长窗口"
+}
+
+func lengthLabel(minutes int) string {
+	switch {
+	case minutes == 7*24*60:
+		return "每周"
+	case minutes%(24*60) == 0:
+		return fmt.Sprintf("%d 天", minutes/(24*60))
+	case minutes%60 == 0:
+		return fmt.Sprintf("%d 小时", minutes/60)
+	}
+	return fmt.Sprintf("%d 分钟", minutes)
 }
