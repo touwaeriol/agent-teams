@@ -96,7 +96,10 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 		return m, err
 	}
 	if stale || sess.State == "crashed" {
-		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
+		if sess, err = core.LockSession(ctx, tx, sess.ID); err != nil { // one reopen at a time folds what is on its way
+			return m, err
+		}
+		return m, o.reopenWith(ctx, tx, e, sess, *firstMessage(msgID, d.Text, d))
 	}
 	return m, o.send(ctx, tx, sess, e.ProjectID, msgID, d)
 }

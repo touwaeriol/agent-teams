@@ -287,17 +287,30 @@ func prepareError(name string, meta map[string]any, r *protocol.GitResult) msg.T
 		return msg.T("准备 {name} 的工作目录失败（{code}）：{detail}", "name", name, "code", code(r), "detail", tail(r))
 	}
 	repo, base := str(meta["repo"]), str(meta["base"])
+	if r.Error != nil && strings.Contains(*r.Error, "remote repository is empty") {
+		return emptyRepoError(name, repo, str(meta["run_id"]) != "")
+	}
 	if base == "" {
 		return msg.T("准备 {name} 的工作目录失败：仓库 {repo} 没有配置起点分支，任务不知道从哪个分支开始。"+
-			"请到项目设置的仓库里填上起点分支（例如 develop），再点继续。", "name", name, "repo", repo)
+			"请到项目设置的仓库里填上起点分支（例如 develop），然后发条消息重试（已暂停可点继续）。", "name", name, "repo", repo)
 	}
 	if str(meta["run_id"]) != "" {
 		return msg.T("准备 {name} 的工作目录失败：起点 {base} 在仓库 {repo} 的远端找不到（分支可能被删除或改名了，或者提交还没推送）。"+
 			"请组长先推送它，或者换一个 base，再重新 spawn_agent。", "name", name, "base", base, "repo", repo)
 	}
 	return msg.T("准备 {name} 的工作目录失败：起点分支 {base} 在仓库 {repo} 里不存在（可能被删除或改名了）。"+
-		"请到项目设置的仓库里把起点分支改成一个存在的分支，再点继续；如果是统筹给这个任务指定的分支，请让统筹换一个。",
+		"请到项目设置的仓库里把起点分支改成一个存在的分支，然后发条消息重试（已暂停可点继续）；如果这个任务专门指定了其他分支，请关闭后重新开任务。",
 		"name", name, "base", base, "repo", repo)
+}
+
+// emptyRepoError: no start branch can exist until someone pushes one.
+func emptyRepoError(name, repo string, run bool) msg.Text {
+	if run {
+		return msg.T("准备 {name} 的工作目录失败：仓库 {repo} 的远端还是空的（没有任何分支）。"+
+			"请组长先推送一个分支，再重新 spawn_agent。", "name", name, "repo", repo)
+	}
+	return msg.T("准备 {name} 的工作目录失败：仓库 {repo} 的远端还是空的（没有任何分支）。"+
+		"请先向仓库推送一个初始分支，并在项目设置的仓库里核对起点分支，然后发条消息重试（已暂停可点继续）。", "name", name, "repo", repo)
 }
 
 func code(r *protocol.GitResult) string {

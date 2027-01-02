@@ -54,18 +54,23 @@ func (r *Relay) DefaultBranch(ctx context.Context, repo store.GitRepo) (string, 
 	if repo.DefaultBranch != "" {
 		return repo.DefaultBranch, nil
 	}
-	rem, err := r.remote(ctx, repo)
+	refs, err := r.Refs(ctx, repo)
 	if err != nil {
 		return "", err
 	}
-	refs, err := r.Git.LsRemote(ctx, rem)
-	if err != nil {
-		return "", err
-	}
-	if refs.Head == "" {
+	if refs.Head == "" || len(refs.Branches) == 0 { // HEAD may name a branch nobody pushed yet
 		return "", ErrNoDefault
 	}
 	return refs.Head, nil
+}
+
+// Refs asks the upstream for its branches now, without touching the mirror.
+func (r *Relay) Refs(ctx context.Context, repo store.GitRepo) (gitremote.Refs, error) {
+	rem, err := r.remote(ctx, repo)
+	if err != nil {
+		return gitremote.Refs{}, err
+	}
+	return r.Git.LsRemote(ctx, rem)
 }
 
 // CompareFile is one changed file between two commits (matching GitHub's compare files[] entry).

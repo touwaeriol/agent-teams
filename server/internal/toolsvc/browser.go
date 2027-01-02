@@ -69,8 +69,8 @@ func (s *Service) requestBrowserHelp(ctx context.Context, tx *core.Tx, c *call) 
 	return Result{Wait: true}, s.orch.RefreshThread(ctx, tx, q.ThreadID)
 }
 
-// ahead is what a call needs of the browsers, asked before its transaction: the hub has connections and
-// writes of its own.
+// ahead is what a call needs from outside the database, asked before its transaction: the browsers
+// (the hub has connections and writes of its own), the start branches upstream.
 type ahead struct {
 	help map[string]any
 	err  error
@@ -79,6 +79,9 @@ type ahead struct {
 func (s *Service) lookAhead(ctx context.Context, m *protocol.ToolCall) (a ahead) {
 	if m.Tool == protocol.ToolRequestBrowserHelp && s.Browsers != nil {
 		a.help, a.err = s.helpRequest(ctx, string(m.SessionID))
+	}
+	if m.Tool == protocol.ToolOpenThread || m.Tool == protocol.ToolOpenSubthread {
+		a.err = s.checkBases(ctx, m)
 	}
 	return a
 }

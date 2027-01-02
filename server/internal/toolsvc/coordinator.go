@@ -2,13 +2,16 @@ package toolsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
@@ -20,6 +23,9 @@ func (s *Service) openThread(ctx context.Context, tx *core.Tx, c *call) (Result,
 	}
 	if m := deref(in.LeadModel); m != "" && !composer.ValidModel(m) {
 		return Result{}, refuse("lead_model %q is not a model id", m)
+	}
+	if c.ahead.err != nil {
+		return Result{}, c.ahead.err
 	}
 	owner := c.sc.OwnerID
 	source, err := s.sourceMessage(ctx, tx, c, in.MessageID)
@@ -74,6 +80,34 @@ func focusOf(in []protocol.RepoFocus) []orchestrator.RepoFocus {
 		out[i] = orchestrator.RepoFocus{Repo: r.Repo, Base: deref(r.Base)}
 	}
 	return out
+}
+
+// baseCheckTimeout bounds asking the upstreams for the branches a new thread names.
+const baseCheckTimeout = 15 * time.Second
+
+// checkBases refuses an open_thread / open_subthread whose explicit base does not exist upstream:
+// the thread could never prepare its checkout. What it cannot look up is left to the call.
+func (s *Service) checkBases(ctx context.Context, m *protocol.ToolCall) error {
+	var in struct {
+		Repos []protocol.RepoFocus `json:"repos"`
+	}
+	if json.Unmarshal(m.Args, &in) != nil || len(in.Repos) == 0 {
+		return nil
+	}
+	sc, err := core.SessionContextOf(ctx, s.core.Pool, string(m.SessionID))
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, baseCheckTimeout)
+	defer cancel()
+	f, err := s.orch.CheckBases(ctx, sc.Employee.ProjectID, focusOf(in.Repos))
+	switch {
+	case errors.Is(err, ghops.ErrEmptyRepo):
+		return refuse("repository %s is empty: it has no branch yet, so base %q does not exist. Push a first branch to it before opening a thread there", f.Repo, f.Base)
+	case errors.Is(err, ghops.ErrNoBranch):
+		return refuse("branch %q does not exist in repository %s: name a branch that exists, or leave base out to start from the project's starting branch", f.Base, f.Repo)
+	}
+	return nil
 }
 
 // noteOpened puts a clickable "opened #n" line in the coordinator conversation (meta.opens_thread).
