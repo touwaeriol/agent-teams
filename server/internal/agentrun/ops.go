@@ -56,7 +56,7 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, by
 	e.resetReminders(tx, run.ID)
 	switch {
 	case noNode(err):
-		return e.requeue(ctx, tx, run, rework, beforeStart+text)
+		return e.requeue(ctx, tx, run, rework, beforeStart+text, err)
 	case err != nil:
 		return run, err
 	case run.Status == core.RunCompleted:
@@ -95,7 +95,7 @@ func (e *Engine) Wake(ctx context.Context, tx *core.Tx, projectID, runID string,
 	}
 	m, err := e.send(ctx, tx, run, d)
 	if noNode(err) {
-		_, err = e.requeue(ctx, tx, run, core.RunChange{}, beforeStart+d.Text)
+		_, err = e.requeue(ctx, tx, run, core.RunChange{}, beforeStart+d.Text, err)
 	}
 	return m, false, err
 }
