@@ -568,6 +568,9 @@ func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionC
 	if ev.Code != nil {
 		code = string(*ev.Code)
 	}
+	if code == "spawn_failed" && orchestrator.PrepareReported(val(ev.Message)) {
+		return nil
+	}
 	return r.e.Orch.PostError(ctx, tx, sc.Employee, msg.T("{name} 的会话出错（{code}）：{detail}", "name", sc.Employee.Name, "code", code, "detail", val(ev.Message)))
 }
 

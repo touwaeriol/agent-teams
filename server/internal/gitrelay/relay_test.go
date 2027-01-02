@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
+	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/gitrelay"
 	"github.com/touwaeriol/agent-teams/server/internal/gitremote/gittest"
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial"
@@ -197,5 +198,41 @@ func TestRelayAbsorb(t *testing.T) {
 	}
 	if tree := gittest.Git(t, f.upstream, "rev-parse", "refs/heads/panel/1/g1^{tree}"); tree != gittest.Git(t, f.upstream, "rev-parse", main+"^{tree}") {
 		t.Fatal("the absorb changed the panel's content")
+	}
+}
+
+// TestStandaloneBranches: whether an upstream has a branch is asked there and then, without a
+// mirror; one with no branch at all has no default branch, whatever its HEAD names.
+func TestStandaloneBranches(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	gh := &ghops.GitHub{Store: f.relay.Store, Relay: f.relay}
+	repos, err := gh.ReposOf(ctx, store.Project{UserID: f.repo.UserID, Repos: []store.ProjectRepo{{Repo: f.repo.Slug, GitRepoID: &f.repo.ID}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(branch string, want error) {
+		t.Helper()
+		if err := gh.CheckBranch(ctx, repos[0], branch); !errors.Is(err, want) {
+			t.Fatalf("%s: %v, want %v", branch, err, want)
+		}
+	}
+	check("main", nil)
+	check("later", ghops.ErrNoBranch)
+	gittest.Git(t, f.upstream, "branch", "later", "main")
+	check("later", nil)
+	if _, err := os.Stat(f.relay.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("mirrored to look a branch up: %v", err)
+	}
+
+	gittest.Git(t, f.upstream, "update-ref", "refs/unborn/main", "main")
+	gittest.Git(t, f.upstream, "symbolic-ref", "HEAD", "refs/unborn/main")
+	gittest.Git(t, f.upstream, "update-ref", "-d", "refs/heads/main")
+	gittest.Git(t, f.upstream, "update-ref", "-d", "refs/heads/later")
+	check("main", ghops.ErrEmptyRepo)
+	untested := f.repo
+	untested.DefaultBranch = ""
+	if b, err := f.relay.DefaultBranch(ctx, untested); !errors.Is(err, gitrelay.ErrNoDefault) {
+		t.Fatalf("default branch of a repository without branches: %q %v", b, err)
 	}
 }

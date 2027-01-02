@@ -88,6 +88,9 @@ func (s *Service) openSubthread(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if err := subthreadAllowed(ctx, tx, parent); err != nil {
 		return Result{}, err
 	}
+	if c.ahead.err != nil {
+		return Result{}, c.ahead.err
+	}
 	files, err := s.useAttachments(ctx, tx, c, in.Attachments)
 	if err != nil {
 		return Result{}, err

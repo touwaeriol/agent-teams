@@ -86,15 +86,34 @@ func (o *Orchestrator) reopenInFlight(ctx context.Context, tx *core.Tx, e core.E
 	if err != nil || cur.State == "closed" || cur.OpenGen != s.OpenGen {
 		return err
 	}
+	return o.reopenWith(ctx, tx, e, s)
+}
+
+// reopenWith reopens s with what was on its way to it followed by more, folded into one first
+// message: a session that crashed before it read its brief still gets it.
+func (o *Orchestrator) reopenWith(ctx context.Context, tx *core.Tx, e core.Employee, s core.AgentSession, more ...protocol.FirstMessage) error {
 	queued, err := o.inFlight(ctx, tx, s, nil)
 	if err != nil {
 		return err
 	}
-	first, err := o.fold(ctx, tx, s.ID, "", queued)
+	first, err := o.fold(ctx, tx, s.ID, "", append(queued, more...))
 	if err != nil {
 		return err
 	}
 	return o.reopen(ctx, tx, e, s, first)
+}
+
+// reviveLead reopens the crashed session of a thread's lead when the thread runs again.
+func (o *Orchestrator) reviveLead(ctx context.Context, tx *core.Tx, threadID string) error {
+	lead, err := core.Lead(ctx, tx, threadID)
+	if err != nil {
+		return ignoreMissing(err)
+	}
+	s, err := core.LiveSession(ctx, tx, lead.ID)
+	if err != nil || s.State != "crashed" {
+		return ignoreMissing(err)
+	}
+	return o.reopenInFlight(ctx, tx, lead, s)
 }
 
 // fold merges head (a recap, "" = none) and the queued messages of session sessionID into one

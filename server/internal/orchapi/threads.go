@@ -322,8 +322,8 @@ func (a *API) updateThread(ctx context.Context, in *patchThreadInput) (*threadOu
 	if err != nil {
 		return nil, err
 	}
-	if in.Body.Goal != nil {
-		a.e.Orch.WarmProject(ctx, t.ProjectID) // telling the lead may open its session
+	if in.Body.Goal != nil || deref(in.Body.Status) == "running" {
+		a.e.Orch.WarmProject(ctx, t.ProjectID) // telling the lead, or resuming, may open its session
 	}
 	err = a.e.Core.InTx(ctx, func(tx *core.Tx) error { return a.patchThread(ctx, tx, u.ID, t, in) })
 	if err != nil {

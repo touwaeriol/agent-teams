@@ -516,6 +516,11 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 				return err
 			}
 		}
+		if t.Status != "waiting" { // an answered card is not the user resuming the thread
+			if err := o.reviveLead(ctx, tx, t.ID); err != nil {
+				return err
+			}
+		}
 		tx.AfterCommit(func(ctx context.Context) { o.Kick(ctx, t.ProjectID) })
 	}
 	return nil

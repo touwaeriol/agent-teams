@@ -26,6 +26,7 @@ type runTeam struct {
 	userID    string
 	thread    core.ThreadView
 	lead      *fakeAgent
+	gh        *fakeGitHub
 }
 
 var runFeatures = []string{"sessions", "git_worktree", "cred_helper", "file_download", orchestrator.FeatureAgentRuns}
@@ -38,10 +39,10 @@ func startRunTeam(t *testing.T) *runTeam {
 // startRunTeamWith is startRunTeam with the node's hello.features and a tune of the engine.
 func startRunTeamWith(t *testing.T, features []string, tune func(*engine.Engine)) *runTeam {
 	t.Helper()
-	_, ghSrv := newFakeGitHub(t)
+	gh, ghSrv := newFakeGitHub(t)
 	w := newWorldWith(t, ghSrv, tune)
 	b := w.signUp("runs@example.com")
-	rt := &runTeam{w: w, b: b}
+	rt := &runTeam{w: w, b: b, gh: gh}
 	var node nodeCreated
 	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
 	rt.token, rt.nodeID = node.Token, node.Node.ID

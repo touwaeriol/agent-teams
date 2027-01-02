@@ -249,6 +249,9 @@ func (g *GitHub) DefaultBranch(ctx context.Context, r Repo) (string, error) {
 // ErrEmptyRepo means the upstream has no branch at all (nothing pushed yet).
 var ErrEmptyRepo = errors.New("仓库是空的，还没有任何分支")
 
+// ErrNoBranch means the upstream does not have the branch.
+var ErrNoBranch = errors.New("分支不存在")
+
 // UpstreamDefault asks the upstream for its default branch (see branchTTL for the caching).
 func (g *GitHub) UpstreamDefault(ctx context.Context, r Repo) (string, error) {
 	return cachedBranchOf(ctx, branchKey(r), func(ctx context.Context) (string, error) { return g.fetchDefaultBranch(ctx, r) })
@@ -309,7 +312,36 @@ func (g *GitHub) fetchDefaultBranch(ctx context.Context, r Repo) (string, error)
 	if out.DefaultBranch == "" {
 		return "", ErrEmptyRepo
 	}
+	// GitHub names a default branch before anything is pushed.
+	if err := g.CheckBranch(ctx, r, out.DefaultBranch); errors.Is(err, ErrEmptyRepo) || errors.Is(err, ErrNoBranch) {
+		return "", ErrEmptyRepo
+	}
 	return out.DefaultBranch, nil
+}
+
+// CheckBranch asks the upstream whether it has the branch: ErrNoBranch when it does not,
+// ErrEmptyRepo when it has none at all, another error when it cannot tell.
+func (g *GitHub) CheckBranch(ctx context.Context, r Repo, branch string) error {
+	if r.git != nil {
+		refs, err := g.relay().Refs(ctx, *r.git) // not RefSHA: that fetches the whole repository first
+		switch {
+		case err != nil:
+			return err
+		case len(refs.Branches) == 0:
+			return ErrEmptyRepo
+		case refs.Branches[branch] == "":
+			return ErrNoBranch
+		}
+		return nil
+	}
+	_, err := g.RefSHA(ctx, r, branch)
+	switch Status(err) {
+	case http.StatusConflict: // "Git Repository is empty."
+		return ErrEmptyRepo
+	case http.StatusNotFound:
+		return ErrNoBranch
+	}
+	return err
 }
 
 // HasChecks reports whether the connection can read check runs.
