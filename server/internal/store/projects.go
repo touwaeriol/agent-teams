@@ -450,6 +450,9 @@ func dedupe(ids []string) []string {
 // SetProjectRepos replaces a project's repositories (order = position).
 func (s *Store) SetProjectRepos(ctx context.Context, userID, id string, repos []ProjectRepo) (Project, error) {
 	err := s.Tx(ctx, func(tx *Store) error {
+		if err := tx.moveThreadBases(ctx, id, repos); err != nil { // thread rows lock before the project's
+			return err
+		}
 		res := tx.g(ctx).Table("at_projects").Where("id = ? AND user_id = ?", id, userID).Update("updated_at", gorm.Expr("now()"))
 		if err := Changed(res); err != nil {
 			return err
@@ -463,6 +466,25 @@ func (s *Store) SetProjectRepos(ctx context.Context, userID, id string, repos []
 		return Project{}, mapErr(err)
 	}
 	return s.ProjectOf(ctx, userID, id)
+}
+
+// moveThreadBases gives the project's threads that follow a repository's old base branch and have
+// no branch of their own there yet the new one in repos.
+func (s *Store) moveThreadBases(ctx context.Context, projectID string, repos []ProjectRepo) error {
+	names, bases := make([]string, len(repos)), make([]string, len(repos))
+	for i, r := range repos {
+		names[i], bases[i] = r.Repo, r.BaseBranch
+	}
+	_, err := Exec(ctx, s.db, `WITH stale AS (
+			SELECT tr.thread_id, tr.repo, n.base FROM at_thread_repos tr
+			JOIN at_threads t ON t.id = tr.thread_id AND t.project_id = $1
+			JOIN at_project_repos p ON p.project_id = $1 AND lower(p.repo) = lower(tr.repo) AND p.base_branch = tr.base_branch
+			JOIN unnest($2::text[], $3::text[]) AS n(repo, base) ON lower(n.repo) = lower(tr.repo)
+			WHERE NOT tr.branch_created AND tr.base_branch <> '' AND n.base NOT IN ('', tr.base_branch)
+			ORDER BY tr.thread_id, tr.repo FOR NO KEY UPDATE OF tr)
+		UPDATE at_thread_repos tr SET base_branch = stale.base, updated_at = now() FROM stale
+		WHERE tr.thread_id = stale.thread_id AND tr.repo = stale.repo`, projectID, names, bases)
+	return err
 }
 
 // projectRepoRow is a row of at_project_repos.

@@ -212,7 +212,7 @@ func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Emplo
 	case !live:
 		return m, o.reopenRun(ctx, tx, e, firstMessage(msgID, d.Text, d))
 	case sess.State == "crashed":
-		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
+		return m, o.reopenWith(ctx, tx, e, sess, *firstMessage(msgID, d.Text, d))
 	}
 	return m, o.sendTurn(ctx, tx, sess, e.ProjectID, msgID, d)
 }

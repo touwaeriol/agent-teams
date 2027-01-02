@@ -766,7 +766,10 @@ func (s *Server) runGitTest(ctx context.Context, r gitremote.Remote) (GitTestRes
 		res.setFailure(gitTestError(err))
 		return res, seen
 	}
-	res.OK, res.DefaultBranch, res.Branches, res.Access = true, refs.Head, len(refs.Branches), "read"
+	res.OK, res.Branches, res.Access = true, len(refs.Branches), "read"
+	if res.Branches > 0 { // an empty repository's HEAD names a branch nobody pushed yet
+		res.DefaultBranch = refs.Head
+	}
 	if ok, err := s.gitRunner().CanPush(ctx, r); err == nil && ok {
 		res.Access = "write"
 	}

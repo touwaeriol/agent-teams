@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -134,6 +135,9 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 		}
 		o.observeState(tx, s.EmployeeID, state, m.Detail)
 		if state == "crashed" {
+			if s.State == "crashed" || PrepareReported(deref(m.Detail)) {
+				return nil // told already
+			}
 			return o.crashed(ctx, tx, s, m)
 		}
 		if cutTurn(s.State, state) && (m.OpenGen == nil || int(*m.OpenGen) == s.OpenGen) {
@@ -154,6 +158,14 @@ func setBackground(ctx context.Context, tx *core.Tx, id, state string, n *int) e
 		count = max(*n, 0)
 	}
 	return core.SetBackgroundTasks(ctx, tx, id, count)
+}
+
+// PrepareReported reports whether a session's failure (session.event spawn_failed, session.state
+// crashed) only repeats a failed git.prepare ("prepare g_… failed: …"), which its git.result tells
+// (delivery.prepared), before or after. A job the daemon stopped waiting for has no failed result.
+func PrepareReported(detail string) bool {
+	return strings.HasPrefix(detail, "prepare g_") && strings.Contains(detail, " failed:") &&
+		!strings.HasSuffix(detail, "did not finish in time")
 }
 
 func (o *Orchestrator) crashed(ctx context.Context, tx *core.Tx, s core.AgentSession, m *protocol.SessionState) error {

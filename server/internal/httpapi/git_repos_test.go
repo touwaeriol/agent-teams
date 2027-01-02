@@ -49,6 +49,16 @@ func TestGitReposAPI(t *testing.T) {
 	if !good.OK || good.Access != "write" || good.DefaultBranch != "main" || good.Branches != 1 {
 		t.Fatalf("draft test %+v", good)
 	}
+	// No branch, yet HEAD names one: ls-remote reports it only when it points at something.
+	bare := gittest.Bare(t, root, "acme/empty")
+	gittest.Git(t, bare, "update-ref", "refs/unborn/master", "main")
+	gittest.Git(t, bare, "symbolic-ref", "HEAD", "refs/unborn/master")
+	gittest.Git(t, bare, "update-ref", "-d", "refs/heads/main")
+	var empty GitTestResult
+	c.must(200, "POST", "/api/git/repos/test", map[string]any{"url": up.URL + "/acme/empty.git", "credential": map[string]any{"username": "oauth2", "token": "tok-secret-1"}}, &empty)
+	if !empty.OK || empty.DefaultBranch != "" || empty.Branches != 0 {
+		t.Fatalf("empty repository %+v", empty)
+	}
 
 	var repo GitRepoView
 	r := c.must(201, "POST", "/api/git/repos", map[string]any{"url": url, "name": "web",
