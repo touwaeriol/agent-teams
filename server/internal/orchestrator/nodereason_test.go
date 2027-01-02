@@ -73,7 +73,6 @@ func TestRunBlock(t *testing.T) {
 		{name: "two runtimes: the nearest to running, named", agents: []store.RoleAgent{agy, claude}, states: []nodeState{quota(claude, "weekly", 95, nil)}, want: "Claude Code 每周额度已用 95%"},
 		{name: "two runtimes, both offline: said once", agents: []store.RoleAgent{agy, claude},
 			states: []nodeState{{id: "n1", agent: "agy", rt: "antigravity"}, {id: "n1", agent: "claude", rt: "claude"}}, want: "离线"},
-		{name: "usable but ranked after a full one", agents: one, states: []nodeState{at(claude, nodeState{usable: true, free: 1, used: 90})}, want: "可用，但排在了已满的节点后面"},
 	}
 	for _, c := range cases {
 		n := nodeWith("n1", FeatureAgentRuns)

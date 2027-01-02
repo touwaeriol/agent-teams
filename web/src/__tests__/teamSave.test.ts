@@ -94,6 +94,9 @@ async function type(el: Element, v: string) {
 const threshold = (w: VueWrapper) => w.get("[data-compact-field] [data-token-input]").element;
 const teamDefault = (w: VueWrapper) => w.get("[data-team-defaults] [data-token-input]").element;
 
+// Mounting the whole page cold takes about 5 s under load, right at vitest's default limit.
+vi.setConfig({ testTimeout: 15_000 });
+
 beforeEach(() => {
   document.cookie = "agent_teams_csrf=tok";
   calls.length = 0;

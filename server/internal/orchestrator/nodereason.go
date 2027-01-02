@@ -36,7 +36,6 @@ const (
 	blockUnseen
 	blockQuota
 	blockNoSlot
-	blockOutranked
 )
 
 // nodeBlock is a node's main block and its text.
@@ -137,15 +136,12 @@ func unusableBlock(s nodeState, title string, now time.Time) nodeBlock {
 	return nodeBlock{blockLoggedOut, "未登录 " + title}
 }
 
-// fullBlock: the runtime is ready but the pair is hardFull, or (not full) pickRank put a full one first.
+// fullBlock: the runtime is ready and no node was picked, so the pair is hardFull (quota or slots).
 func fullBlock(s nodeState) nodeBlock {
-	switch {
-	case s.used >= QuotaHardFull: // from a window: without numbers used is unknownUsage or 0
+	if s.used >= QuotaHardFull { // from a window: without numbers used is unknownUsage or 0
 		return nodeBlock{blockQuota, quotaText(*s.window)}
-	case s.free <= 0:
-		return nodeBlock{blockNoSlot, fmt.Sprintf("没有空槽（%d/%d）", s.active, s.active+s.free)}
 	}
-	return nodeBlock{blockOutranked, "可用，但排在了已满的节点后面"}
+	return nodeBlock{blockNoSlot, fmt.Sprintf("没有空槽（%d/%d）", s.active, s.active+s.free)}
 }
 
 // quotaText names the window and its used percent, cut (not rounded up) to one decimal.
