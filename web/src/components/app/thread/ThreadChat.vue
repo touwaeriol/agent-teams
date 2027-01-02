@@ -3,7 +3,8 @@ import { $t } from "@/i18n";
 /**
  * You and the lead: the brief the thread was opened with first, then the lead's messages as
  * Markdown, yours as bubbles, open cards where they were asked. While the thread is queued or
- * running and the lead has neither spoken nor asked yet, a quiet "组长正在阅读任务…" sits under it.
+ * running and the lead has neither spoken nor asked yet, a quiet "组长正在阅读任务…" sits under it
+ * (a lead that is down gets the thread's phase line instead).
  * Older threads with no brief and no messages keep the plain empty state.
  */
 import { computed } from "vue";
@@ -20,7 +21,7 @@ import ProgressLine from "../ProgressLine.vue";
 import ReviewCard from "../cards/ReviewCard.vue";
 import WaitingCard from "../cards/WaitingCard.vue";
 import Spin from "../Spin.vue";
-import { leadReading } from "./detail";
+import { leadCanRead, leadReading } from "./detail";
 import DispatchMessage from "./DispatchMessage.vue";
 import ThreadDeliverables from "./ThreadDeliverables.vue";
 import TypingLine from "./TypingLine.vue";
@@ -41,12 +42,12 @@ const messages = useMessages(() => props.thread.id);
 // A draft of the lead's reply being written (lib/liveDeltas.ts) shows the progress by itself.
 const streaming = computed(() => isStreaming(props.thread.id, flattenMessages(messages.data.value)));
 const progress = computed(() => chatProgress(flattenMessages(messages.data.value), leadOf(props.thread), streaming.value));
-// Only while the thread is queued or running, before the lead's first message or question card.
+// Only while the thread is queued or the lead is up and at it, before the lead's first message or question card.
 const reading = computed(
   () =>
     !progress.value &&
     !streaming.value &&
-    (props.thread.status === "queued" || props.thread.status === "running") &&
+    leadCanRead(props.thread) &&
     !messages.isLoading.value &&
     inserts.value.length === 0 &&
     leadReading(flattenMessages(messages.data.value), messages.hasNextPage.value),
