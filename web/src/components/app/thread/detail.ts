@@ -1,7 +1,8 @@
 // Pure helpers of the thread panel / page (web/src/components/app/ThreadDetail.tsx).
 import { $t } from "@/i18n";
 import type { MessageView, ThreadView } from "@/api/views";
-import { phaseLine, type PhaseInput } from "@/lib/phase";
+import { phaseLine, threadPhase, type PhaseId, type PhaseInput } from "@/lib/phase";
+import { leadOf } from "@/lib/present";
 import { neighbours } from "@/lib/threadList";
 import { THREAD_VIEWS, type ThreadViewId } from "../threadMenu";
 
@@ -11,13 +12,27 @@ export function detailViewOf(value: unknown): ThreadViewId | null {
   return THREAD_VIEWS.find(([v]) => v === id)?.[0] ?? null;
 }
 
+/** Phases that say the lead is at work (before its first word: reading the task). */
+const LEAD_AT_WORK = new Set<PhaseId>(["reading", "working"]);
+
+/** Why the lead (a session's employee) cannot go on, null when it can: its node is offline or its session broke. */
+function leadDown(thread: PhaseInput): string | null {
+  const lead = leadOf({ members: thread.members ?? [] });
+  if (lead?.status?.state === "offline" || lead?.node?.online === false) return $t("节点离线，恢复后继续");
+  return lead?.status?.state === "broken" ? $t("会话出错了，平台会尝试恢复") : null;
+}
+
 /**
  * The quiet line at the bottom of a thread's chat while it is going: from threadPhase, so it says
  * what the list and the header say (组长这一轮做完了，等它收尾 without a spinner once the lead
  * stopped and nothing else is going; 等子代理完成 / 等合并 / 组长在等定时唤醒 while those are open;
- * 组长正在阅读任务 before its first word).
+ * 组长正在阅读任务 before its first word). While the phase has not caught up with a
+ * lead that is down, the line says that, without a spinner.
  */
-export const typingLine = (thread: PhaseInput): { text: string; spin: boolean } | null => phaseLine(thread);
+export function typingLine(thread: PhaseInput): { text: string; spin: boolean } | null {
+  const down = LEAD_AT_WORK.has(threadPhase(thread).id) ? leadDown(thread) : null;
+  return down ? { text: down, spin: false } : phaseLine(thread);
+}
 
 /** The bar above the message box of a closed thread: what happened and the lifecycle step that undoes it. */
 export interface ClosedBar {
@@ -77,4 +92,10 @@ export function briefFoldable(brief: string): boolean {
 /** The empty state of a thread's chat: shown until the lead's first message. */
 export function leadReading(messages: Pick<MessageView, "role">[], olderPages: boolean): boolean {
   return !olderPages && !messages.some((m) => m.role === "leader");
+}
+
+/** Whether the lead can be reading the task: not while it is down, waits for a slot, stopped or asks. */
+export function leadCanRead(thread: PhaseInput): boolean {
+  const { id } = threadPhase(thread);
+  return (id === "queued" || LEAD_AT_WORK.has(id)) && !leadDown(thread);
 }

@@ -3,16 +3,18 @@
 // long), the user's words it came from (text, thumbnails, link back to the project chat), and the
 // "组长正在阅读任务…" line until the lead's first message.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import type { MessageView, ThreadDispatch, ThreadView } from "@/api/views";
+import type { EmployeeBrief, MessageView, ThreadDispatch, ThreadView } from "@/api/views";
 import DispatchMessage from "@/components/app/thread/DispatchMessage.vue";
+import Spin from "@/components/app/Spin.vue";
 import Markdown from "@/components/Markdown.vue";
-import { briefFoldable, dispatchSpeaker, leadReading } from "@/components/app/thread/detail";
+import { briefFoldable, dispatchSpeaker, leadCanRead, leadReading, typingLine } from "@/components/app/thread/detail";
 import ThreadChat from "@/components/app/thread/ThreadChat.vue";
 import { message, thread } from "./fixtures";
+import { serverPhase } from "./server/words.mjs";
 
 async function plugins(path = "/projects/p1/threads/12") {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -24,6 +26,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
+
+const leadIn = (state: string, online = true) =>
+  ({ id: "e1", name: "lead-12", tier: "lead", status: { state, bubble: "", since: "" }, node: { id: "n1", name: "n1", online } }) as unknown as EmployeeBrief;
 
 const longBrief = ["## 目标", "", ...Array.from({ length: 10 }, (_, i) => `- 第 ${i + 1} 条要求`)].join("\n");
 const BRIEF = "把 **登录页** 改成暗色";
@@ -58,6 +63,28 @@ describe("helpers", () => {
     expect(leadReading([{ role: "user" }, { role: "system" }], false)).toBe(true);
     expect(leadReading([{ role: "user" }, { role: "leader" }], false)).toBe(false);
     expect(leadReading([], true)).toBe(false);
+  });
+  it.each([
+    ["starting or in its first turn", { members: [leadIn("thinking")], phase: serverPhase("lead working") }, true],
+    ["before its first word", { members: [leadIn("idle")], phase: serverPhase("reading") }, true],
+    ["the thread is queued", { status: "queued", phase: serverPhase("queued for a node") }, true],
+    ["broken", { members: [leadIn("broken")], phase: serverPhase("lead broken") }, false],
+    ["offline within the grace", { members: [leadIn("offline")], phase: serverPhase("lead offline within the grace") }, false],
+    ["its node is offline, the status not yet", { members: [leadIn("typing", false)], phase: serverPhase("lead working") }, false],
+    ["broken, a server from before phase", { members: [leadIn("broken")], phase: undefined }, false],
+    ["queued for a slot", { members: [leadIn("queued")], phase: serverPhase("lead queued") }, false],
+    ["stalled", { members: [leadIn("idle")], phase: serverPhase("stalled after the reminder") }, false],
+    ["a broken session", { solo: true, members: [leadIn("broken")], phase: serverPhase("lead broken") }, false],
+    ["paused", { status: "paused", phase: serverPhase("paused by the user") }, false],
+  ] as [string, Partial<ThreadView>, boolean][])("whether the lead can be reading: %s", (_, patch, want) => {
+    expect(leadCanRead(thread(12, patch))).toBe(want);
+  });
+  it("the bottom line never spins for a lead that is down while the phase still says working or reading", () => {
+    const working = { phase: serverPhase("lead working") };
+    expect(typingLine(thread(12, { ...working, members: [leadIn("typing", false)] }))).toEqual({ text: "节点离线，恢复后继续", spin: false });
+    expect(typingLine(thread(12, { phase: serverPhase("reading"), members: [leadIn("idle", false)] }))).toEqual({ text: "节点离线，恢复后继续", spin: false });
+    expect(typingLine(thread(12, { members: [leadIn("broken")], phase: undefined }))).toEqual({ text: "会话出错了，平台会尝试恢复", spin: false });
+    expect(typingLine(thread(12, { ...working, members: [leadIn("typing")] }))).toEqual({ text: "组长正在回复…", spin: true });
   });
 });
 
@@ -147,12 +174,14 @@ describe("ThreadChat", () => {
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     });
   }
-  async function mountChat(t: ThreadView) {
-    const w = mount(ThreadChat, { props: { pid: "p1", thread: t, compact: true }, global: { plugins: await plugins() } });
+  async function mountChat(t: ThreadView, session = false) {
+    const w = mount(ThreadChat, { props: { pid: "p1", thread: t, compact: true, session }, global: { plugins: await plugins() } });
     await flushPromises();
     await nextTick();
     return w;
   }
+  /** The quiet lines at the bottom of the chat, and whether each spins. */
+  const statusLines = (w: VueWrapper) => w.findAll('p[role="status"]').map((p) => ({ text: p.text(), spin: p.findComponent(Spin).exists() }));
   const EMPTY = "还没有对话";
 
   it("shows the brief (thread.brief) first and 组长正在阅读任务… under it while the lead has not spoken", async () => {
@@ -169,6 +198,31 @@ describe("ThreadChat", () => {
     serve([]);
     const w = await mountChat(thread(12, { status: "queued", brief: BRIEF, dispatch: dispatch() }));
     expect(w.find("[data-lead-reading]").exists()).toBe(true);
+  });
+  it("a queued thread keeps its queue line, the only one that spins", async () => {
+    serve([]);
+    const w = await mountChat(thread(12, { status: "queued", brief: BRIEF, dispatch: dispatch() }));
+    expect(statusLines(w)).toEqual([
+      { text: "组长正在阅读任务…", spin: false },
+      { text: "排队中，等节点空出来", spin: true },
+    ]);
+  });
+  it("a lead at work that has not spoken: one spinning reading line", async () => {
+    serve([]);
+    const w = await mountChat(thread(12, { members: [leadIn("running")], phase: serverPhase("lead working"), dispatch: dispatch() }));
+    expect(w.find("[data-lead-reading]").exists()).toBe(true);
+    expect(statusLines(w)).toEqual([{ text: "组长正在阅读任务…", spin: true }]);
+  });
+  it.each([
+    ["broken", false, "组长的会话出错了，需要你看一下"],
+    ["offline", false, "组长离线：节点不在线，节点上线后才能继续"],
+    ["broken", true, "员工的会话出错了，需要你看一下"],
+    ["offline", true, "员工离线：节点不在线，节点上线后才能继续"],
+  ])("a lead that is %s before its first word (session: %s): one still line says so", async (state, session, text) => {
+    serve([message("1", { role: "error", author: "platform", content: "启动失败" })]);
+    const w = await mountChat(thread(12, { solo: session, members: [leadIn(state)], phase: serverPhase(`lead ${state}`), dispatch: dispatch() }), session);
+    expect(w.find("[data-lead-reading]").exists()).toBe(false);
+    expect(statusLines(w)).toEqual([{ text, spin: false }]);
   });
   it("drops the reading line once the lead's first message is there", async () => {
     serve([message("2", { role: "leader", content: "收到，开始拆任务。" })]);
