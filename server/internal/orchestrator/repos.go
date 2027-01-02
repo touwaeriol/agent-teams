@@ -2,7 +2,9 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -141,6 +143,36 @@ func repoNames(p store.Project) []string {
 		out[i] = r.Repo
 	}
 	return out
+}
+
+// CheckBases looks up the explicit bases of focus upstream, outside any transaction: the first that
+// does not exist is the error (ghops.ErrNoBranch, ErrEmptyRepo). A repository the project does not
+// bind is left to matchRepo, and one that cannot be asked now passes.
+func (o *Orchestrator) CheckBases(ctx context.Context, projectID string, focus []RepoFocus) (RepoFocus, error) {
+	focus = slices.DeleteFunc(slices.Clone(focus), func(f RepoFocus) bool { return strings.TrimSpace(f.Base) == "" })
+	if len(focus) == 0 {
+		return RepoFocus{}, nil
+	}
+	p, err := o.Project(ctx, projectID)
+	if err != nil {
+		return RepoFocus{}, err
+	}
+	repos := o.Repos(ctx, p)
+	for _, f := range focus {
+		r, ok := ghops.Find(repos, f.Repo)
+		if !ok {
+			continue
+		}
+		f = RepoFocus{Repo: r.Slug, Base: strings.TrimSpace(f.Base)}
+		err := o.gh.CheckBranch(ctx, r, f.Base)
+		if errors.Is(err, ghops.ErrNoBranch) || errors.Is(err, ghops.ErrEmptyRepo) {
+			return f, err
+		}
+		if err != nil {
+			o.log.Warn("check base branch", "project_id", projectID, "repo", r.Slug, "base", f.Base, "err", err)
+		}
+	}
+	return RepoFocus{}, nil
 }
 
 // applyFocus validates open_thread repos and records their explicit bases; it returns the
