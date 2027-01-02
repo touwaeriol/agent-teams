@@ -108,6 +108,63 @@ describe("git jobs", () => {
     expect(existsSync(join(h.opts.root, "projects/p1/threads/12/dev-3"))).toBe(false);
   });
 
+  it("reports a zero-branch empty remote repository distinctly from a missing start point", async () => {
+    h = await startHarness();
+    const empty = join(h.dir, "remotes", "acme", "empty.git");
+    mkdirSync(empty, { recursive: true });
+    execFileSync("git", ["init", "--bare", empty]);
+    let jobs = 0;
+    const runPrepare = async (repo: string, name: string, mode: "worktree" | "clone", base?: string) => {
+      const job = `g_e${++jobs}`;
+      h.console.command("git.prepare", {
+        job_id: job, project_id: "p1", repo, mode,
+        ...(mode === "worktree" ? { shared: `projects/p1/${repo.replace("/", "__")}` } : {}),
+        cwd: `projects/p1/threads/12/${name}`, branch: `thread/12/${name}`,
+        ...(base !== undefined ? { base } : {}), fetch: true,
+      });
+      const { body } = await h.console.waitType("git.result", (b) => b.job_id === job);
+      return { body, dir: join(h.opts.root, "projects/p1/threads/12", name) };
+    };
+
+    for (const mode of ["worktree", "clone"] as const) {
+      for (const base of ["master", undefined]) {
+        const { body, dir } = await runPrepare("acme/empty", `${mode}-${base ?? "nobase"}`, mode, base);
+        expect(body).toMatchObject({
+          ok: false,
+          error_code: "base_missing",
+          error: "remote repository is empty (no branches pushed yet)",
+        });
+        expect(existsSync(dir)).toBe(false);
+      }
+    }
+
+    // Non-empty remote (only main pushed): missing branch, unpushed sha, and omitted base keep their own messages.
+    const onlyMain = join(h.dir, "remotes", "acme", "mainonly.git");
+    mkdirSync(onlyMain, { recursive: true });
+    execFileSync("git", ["init", "--bare", "-b", "main", onlyMain]);
+    const seed = join(h.dir, "seed-mainonly");
+    execFileSync("git", ["clone", onlyMain, seed], { stdio: "ignore" });
+    git(seed, "commit", "--allow-empty", "-m", "init");
+    git(seed, "push", "origin", "HEAD:main");
+    git(seed, "commit", "--allow-empty", "-m", "local unpushed");
+    const unpushed = git(seed, "rev-parse", "HEAD");
+
+    const missingBranch = await runPrepare("acme/mainonly", "missing-master", "worktree", "master");
+    expect(missingBranch.body).toMatchObject({ ok: false, error_code: "base_missing" });
+    expect(missingBranch.body.error).toBe("start point master is neither a branch on the remote nor a commit on one of its branches (deleted, renamed or not pushed)");
+
+    const missingSha = await runPrepare("acme/mainonly", "missing-sha", "worktree", unpushed);
+    expect(missingSha.body).toMatchObject({ ok: false, error_code: "base_missing" });
+    expect(missingSha.body.error).toBe(`start point ${unpushed} is neither a branch on the remote nor a commit on one of its branches (deleted, renamed or not pushed)`);
+
+    const noBase = await runPrepare("acme/mainonly", "no-base", "worktree");
+    expect(noBase.body).toMatchObject({
+      ok: false,
+      error_code: "base_missing",
+      error: "no start branch is configured for this repository",
+    });
+  });
+
   it.each(["worktree", "clone"])("starts from a commit when base is a sha (%s)", async (mode) => {
     h = await startHarness();
     makeRemote(h.dir);

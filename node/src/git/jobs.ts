@@ -411,16 +411,22 @@ export class GitJobs {
 
   /**
    * Where a new checkout starts: origin/<branch> when the branch already exists remotely, else
-   * origin/<base>, else the commit base names. None of them (a branch renamed, deleted or never
-   * there, a commit not pushed) is its own error, so the console says what to fix instead of
-   * retrying a checkout that cannot work.
+   * origin/<base>, else the commit base names. An empty remote or a missing start point (renamed,
+   * deleted or unpushed) gets its own base_missing message so the console tells the user what to fix.
    */
   private async startPoint(repo: string, branch: string, base?: string): Promise<string> {
     if (await this.hasCommit(repo, `refs/remotes/origin/${branch}`)) return `origin/${branch}`;
+    if (!(await this.hasRemoteBranch(repo))) throw new JobError("base_missing", "remote repository is empty (no branches pushed yet)");
     if (!base) throw new JobError("base_missing", "no start branch is configured for this repository");
     if (await this.hasCommit(repo, `refs/remotes/origin/${base}`)) return `origin/${base}`;
     if (COMMIT_BASE.test(base) && (await this.hasCommit(repo, base))) return base;
     throw new JobError("base_missing", `start point ${base} is neither a branch on the remote nor a commit on one of its branches (deleted, renamed or not pushed)`);
+  }
+
+  /** True when origin has at least one branch ref (ignoring any origin/HEAD symbolic ref). */
+  private async hasRemoteBranch(repo: string): Promise<boolean> {
+    const r = await this.git(repo, ["for-each-ref", "--count=2", "--format=%(refname)", "refs/remotes/origin/"]);
+    return r.code === 0 && r.stdout.split(/\r?\n/).some((ref) => ref !== "" && ref !== "refs/remotes/origin/HEAD");
   }
 
   /** Clones from the mirror (no token), then points origin at the real remote for employees' own fetches. */
